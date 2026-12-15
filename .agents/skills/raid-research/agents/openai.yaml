@@ -1,0 +1,4 @@
+interface:
+  display_name: "六款竞品机制拆解"
+  short_description: "从公开玩法、社区模型和开源代码交叉分析横版探索、库存、生产和客流机制"
+  default_prompt: "用 $raid-research 分析一个竞品机制，区分证据和假设，给出可证伪的对照实验。"
