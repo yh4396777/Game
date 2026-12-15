@@ -1,0 +1,4 @@
+interface:
+  display_name: "事件编剧与原稿审校"
+  short_description: "检查探索与经营触发的分支剧情，审核中文批量文本的稳定键与变量"
+  default_prompt: "用 $story-editing 检查事件条件、人物动机、中文文本引用与旧档兼容。"

@@ -1,4 +1,0 @@
-interface:
-  display_name: "事件编剧与长文本管线"
-  short_description: "编排探索和经营触发的分支剧情，审核稳定文本键、翻译变量和大批量更新风险"
-  default_prompt: "用 $story-localization 审查叙事分支、条件、存档兼容性和文本导入风险。"
