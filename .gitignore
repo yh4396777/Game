@@ -1,0 +1,26 @@
+# Local design sources, decisions and playtest evidence
+.studio/
+private/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Godot generates these locally. Keep *.uid and import settings in version control.
+.godot/
+.import/
+*.translation
+export_credentials.cfg
+*.keystore
+*.pck
+/build/
+/dist/
+*.tmp
+*.log
