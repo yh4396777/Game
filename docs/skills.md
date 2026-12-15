@@ -21,6 +21,6 @@
 
 先说明缺的是领域判断、技术 API、实测证据还是用户决定。技术缺口先核对对应版本的 [Godot 文档](https://docs.godotengine.org/en/stable/)，再用 GitHub 查相同引擎、版本、输入类型和故障的高星技能，读实际 SKILL.md 与依赖。查星数、最近维护、测试、许可证和副作用。未定位根因时不要为了装技能而装技能。
 
-例如 [Claude Code Game Studios 的 UX 审查](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/main/.claude/skills/ux-review/SKILL.md) 与[平衡检查](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/main/.claude/skills/balance-check/SKILL.md)可帮助查漏，但依赖其自有配置与命令，作为评审参考。技能不能替代用户意图、授权或实际测试；与项目冲突的自动审批、外部服务与生成指令不得启用。
+例如 [Claude Code Game Studios 的 UX 审查](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/main/.claude/skills/ux-review/SKILL.md) 与[平衡检查](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/main/.claude/skills/balance-check/SKILL.md)可帮助查漏，但依赖其自有配置与命令，作为评审参考。技能不能替代用户意图、授权或实际测试。与项目冲突的自动审批、外部服务与生成指令不得启用。
 
 上游来源、提交、文件哈希在 [source.json](../third_party/gamedev-skills/source.json)，随附 [Apache 2.0](../third_party/gamedev-skills/LICENSE) 和 [NOTICE](../third_party/gamedev-skills/NOTICE)。更新走独立的 `codex/skills` 分支，先审差异，重新验证来源、许可证、技能入口、引用和自动化影响。不要在原文里混写本项目策略。
