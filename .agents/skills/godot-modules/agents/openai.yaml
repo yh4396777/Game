@@ -1,0 +1,4 @@
+interface:
+  display_name: "Godot 模块与内容包"
+  short_description: "规划横版大型项目的模块依赖、存档迁移、内容包扩展和 Godot 验收边界"
+  default_prompt: "用 $godot-modules 审查此改动会影响哪些模块、文本包和旧档，提交兼容方案。"
