@@ -4,7 +4,9 @@
 
 你负责定方向和批准改动。当前 Codex 对话担任执行制作人，按问题调度 **20 个专业 Agent**。仓库内有 **9 项项目技能**和 **12 项外部技术技能**。你可以直接说“我觉得这里不对”，不需要自己找人、写工单或运行脚本。
 
-> **准备阶段**　等待你发来正式设计文档。当前没有创建游戏工程、关卡、剧情或数值方案。架构是评审稿。近期原稿只处理单语，多语言仅预留扩展位置。
+> **《雾港杂货铺》共创入口**　[玩法框架草案](docs/design/DESIGN.md) · [版本记录](docs/design/CHANGELOG.md) · [决策记录](docs/design/DECISIONS.md)
+>
+> 这份草案整理自 [Windows 试玩版 v0.4.0-win64](https://github.com/yh4396777/Game/tree/b5b2378cde8d92ea86c36cb6b957c1dc68834de6)。工程保留在试玩版分支，玩法取舍由两位共创者审阅。下方架构蓝图仍为技术评审稿。
 
 [架构蓝图](docs/architecture.md) · [六款竞品拆解](docs/research.md) · [经济分析方法](docs/economy.md) · [中文原稿检查](docs/text.md) · [技能选用](docs/skills.md) · [分支规范](docs/git.md) · [工作流操作](docs/operations.md)
 
