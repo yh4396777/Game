@@ -1,0 +1,4 @@
+interface:
+  display_name: "2.5D 横版关卡与遭遇"
+  short_description: "分析侧视空间、遮挡、交互可读性、遭遇节奏和撤离路线在 Godot 中的取舍"
+  default_prompt: "用 $sideview-encounters 检查横版空间及交互反馈，比较两种呈现方案与验证成本。"
