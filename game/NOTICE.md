@@ -1,0 +1,7 @@
+# 雾港杂货铺 · 试作素材与许可
+
+标题、店铺、街区、生产间、人物绘画与可检视物件包含为雾港生成的原创试作素材。店主由实时网格、分区材质、动作与光照构成。项目用代码绘制或合成天气、部分图标、环境声、音乐与交互音效。参考游戏的截图和视频仅用于研究，未纳入游戏或仓库。
+
+游戏使用 [Godot Engine](https://godotengine.org/license/)。Godot 引擎及其第三方组件的许可可在游戏内的暂停菜单中查看。
+
+Harbor SC 是 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 的静态 500 字重实例，使用 FontTools 从可变字体生成并改名。源文件 Git blob 为 fb0637bafbcd804fe32152370a1225990745b4bc。字体的 SIL Open Font License 1.1 及著作权声明随 [OFL.txt](fonts/OFL.txt) 提供。

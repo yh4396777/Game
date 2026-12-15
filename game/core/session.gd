@@ -1,0 +1,269 @@
+extends RefCounted
+## One save owns one economy. The scene only dispatches player commands.
+const Day = preload("res://shop/day.gd")
+const Trade = preload("res://shop/trade.gd")
+const Workshop = preload("res://shop/workshop.gd")
+const Inventory = preload("res://pack/inventory.gd")
+const Run = preload("res://raid/run.gd")
+
+var day = Day.new()
+var trade = Trade.new()
+var inv = Inventory.new()
+var run = Run.new()
+var gear = preload("res://raid/gear.gd").new()
+var harbor = preload("res://raid/harbor.gd").new()
+var industry = preload("res://shop/industry.gd").new()
+var skills = preload("res://shop/skills.gd").new()
+var market = preload("res://shop/market.gd").new()
+var copy := preload("res://core/catalog.gd").read()
+var draw_seed: int
+var note := false
+var tao := false
+var relief := false
+var feet := Vector2(512,315)
+var level := 3
+var installs := {}
+var broadcast := false
+var unlocked := false
+var tuning := 884
+var torch := ""
+
+func start(seed_value: int) -> void:
+	draw_seed = seed_value
+	inv.init_stock()
+	inv.add("flashlight","bag",55,"店里的旧手电")
+	market.morning(self)
+	trade.generate(day, draw_seed, market.flags)
+
+func away() -> bool:
+	return day.raid == "away"
+
+func enter(area := "") -> String:
+	if day.raid != "fresh" or day.hour < 18 or day.hour >= 22 or day.shop == "open" or day.pressure >= 5:
+		return "夜探时段为 18:00 至 22:00"
+	if not harbor.can_start(area): return "要先走到那里，修通近路"
+	day.raid = "away"
+	run = Run.new()
+	run.begin(day.pressure)
+	inv.extra_slots = industry.bonus_slots()
+	feet = Vector2(388,615)
+	level = 1
+	var error: String = harbor.enter(self,area)
+	if error != "":
+		day.raid = "fresh"
+		inv.extra_slots = 0
+		return error
+	day.record("进入"+harbor.title())
+	return ""
+
+func finish(success: bool) -> String:
+	if not away():
+		return ""
+	harbor.finish(self,success)
+	inv.finish_run(success)
+	inv.unload_extra()
+	day.hour = 22
+	day.raid = "returned"
+	feet = Vector2(305,615)
+	level = 1
+	var result := "撤离成功" if success else "撤离失败 · 本趟新物已退回"
+	day.record(result)
+	return result
+
+func close_day() -> String:
+	if inv.extra_slots>0: return "先把临时格的物品卸下"
+	if day.hour!=22 or day.shop=="open" or away() or day.pressure>=5: return "请在 22:00 回店后结算。"
+	market.settle(self)
+	industry.before_night(self)
+	var err: String = day.settle(inv,industry)
+	if err == "" and day.pressure < 5:
+		industry.after_night(self)
+		for unit in inv.owned():
+			if unit.kind=="echo": inv.items[unit.id].loops = 5
+		day.outside = [10,8,9,7,6,8,4,6,5,8,9,4,6,8][(day.day-1)%14]
+		day.temperature = day.outside + 4 + skills.insulation()
+		market.morning(self)
+		trade.generate(day, draw_seed, market.flags)
+		feet = Vector2(512,315)
+		level = 3
+	return err
+
+func carried(kind: String) -> Dictionary:
+	for it in inv.list_at("bag"):
+		if it.kind==kind and it.get("order","")=="": return it
+	return {}
+
+func lit() -> bool:
+	if torch=="": return false
+	var it: Dictionary = inv.items.get(torch,{})
+	return it.get("kind")=="flashlight" and it.loc=="bag" and it.get("order","")==""
+
+func switch_light() -> String:
+	if lit():
+		torch = ""
+		return ""
+	torch = carried("flashlight").get("id","")
+	return "" if torch!="" else "手电筒不在包里"
+
+func echo_left() -> int:
+	var unit := carried("echo")
+	if unit.is_empty(): return 0
+	return clampi(int(unit.get("loops",5)),0,5)
+
+func can_echo() -> bool:
+	return echo_left()>0
+
+func use_echo() -> bool:
+	if not can_echo(): return false
+	var unit := carried("echo")
+	inv.items[unit.id].loops = echo_left()-1
+	return true
+
+func changed() -> void:
+	if not lit(): torch = ""
+	if day.raid == "returned": inv.unload_extra()
+	harbor.changed(self)
+	if not away():
+		return
+	for item in inv.owned():
+		if item.home == "relief" and not relief:
+			relief = true
+			day.record("首周救济已发放")
+		if item.kind == "clue" and not note:
+			note = true
+			if not market.flags.has("lid"): market.flags.lid = false
+			day.record("找到一只旧饭盒")
+
+# Earlier saves recorded the note immediately on pickup.
+func lid_read() -> bool:
+	return market.flags.get("lid",note)
+
+func after_sale(id: String) -> int:
+	var meals: int = inv.count_kind("meal")
+	var water: int = inv.count_kind("water")
+	for i in trade.batch(inv,id):
+		if i.get("order","")!="": continue
+		if i.kind=="meal": meals-=1
+		if i.kind=="water": water-=1
+	return mini(water,meals)
+
+func protected_sale(id: String) -> bool:
+	for i in trade.batch(inv,id):
+		if i.get("order","")!="": return true
+		if i.kind in ["meal","water"] and (i.loc=="kitchen" or inv.count_kind(i.kind)-trade.batch(inv,id).size()<market.reserve[i.kind]): return true
+	return false
+
+func sell(id: String, delegate := false) -> String:
+	var guest: Dictionary = trade.current()
+	var items: Array = trade.batch(inv,id,delegate)
+	var amount: int = trade.quote(inv,id,delegate)
+	if delegate and (not industry.on_duty("clerk") or not market.authorised or guest.get("story",true) or items.is_empty() or items[0].kind!=guest.kind or inv.count_kind(guest.kind)-items.size()<market.reserve.get(guest.kind,0)):
+		return "未授权代售"
+	var err: String = trade.sell(day,inv,id,delegate)
+	if err=="":
+		market.sold(self,items,guest,amount,delegate)
+		if not lit(): torch=""
+	return err
+
+func delegate_sale() -> String:
+	if not industry.on_duty("clerk") or not market.authorised or trade.serving: return ""
+	var guest: Dictionary = trade.current()
+	if guest.is_empty() or guest.story or guest.seller: return ""
+	for i in inv.list_at("shelf"):
+		if i.kind!=guest.kind or trade.quote(inv,i.id,true)<=0: continue
+		trade.start_service()
+		if sell(i.id,true)=="": return i.kind
+		trade.serving=false
+	return ""
+
+func shortage() -> void:
+	market.missed(self)
+	var guest: Dictionary = trade.current()
+	if guest.is_empty() or guest.story or guest.seller: return
+	if market.options(self,guest.kind,int(guest.get("min_q",1))).size()<guest.get("qty",1):
+		industry.shortage(self,guest)
+
+func dump() -> Dictionary:
+	return {"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
+		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
+			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
+
+func restore(data: Dictionary) -> bool:
+	if data.is_empty() or not inv.restore(data.inventory):
+		return false
+	if not gear.restore(data.get("gear",{})): return false
+	if not skills.restore(data.get("skills",{})): return false
+	harbor.restore(data.get("harbor",{}))
+	if not market.restore(data.get("market",{}),inv): return false
+	if not industry.restore(data.get("industry",{})): return false
+	day.restore(data.day)
+	trade.restore(data.trade)
+	run.restore(data.run)
+	var w: Dictionary = data.world
+	level = clampi(int(w.floor),0,3)
+	feet = Vector2(float(w.x),765-level*150)
+	tao = w.tao
+	note = w.note
+	relief = w.relief
+	draw_seed = int(w.seed)
+	torch = w.get("torch","")
+	if not lit(): torch=""
+	broadcast = w.get("broadcast",false)
+	unlocked = w.get("unlocked",note)
+	tuning = clampi(int(w.get("tuning",884)),880,1080)
+	preload("res://shop/placement.gd").restore(self,w.get("installs",{}))
+	return true
+
+
+# Salvage a small part from a separate inner compartment. Opening a compartment
+# does not grant an inventory item directly. It still has to fit and make it home.
+const CASES := {
+	"shore":["street","油布匣",["oilskin","cord","wax"]],
+	"office":["ferry","电工匣",["coil","lens","spring"]],
+	"sealed":["depot","零件匣",["spring","coil","metal"]]
+}
+
+func case_available(loc: String) -> bool:
+	if not away() or loc not in CASES or harbor.area!=CASES[loc][0]: return false
+	if loc=="shore" and harbor.tide(day.day)!="low": return false
+	var last := int(market.flags.get("case:"+loc,-3))
+	if day.day<last+3: return false
+	var stamp: String=CASES[loc][1]
+	for item in inv.items.values():
+		if (item.loc==loc or item.home==loc) and item.origin==stamp: return false
+	return true
+
+func open_case(loc: String) -> String:
+	if not skills.knows("pick") or not case_available(loc): return "匣子已空"
+	var spec: Array=CASES[loc]
+	var turn := floori((day.day-1)/3.0)
+	var kind: String=spec[2][turn%spec[2].size()]
+	var rng := RandomNumberGenerator.new()
+	rng.seed=hash([draw_seed,loc,turn])
+	if inv.add(kind,loc,harbor.quality(rng),spec[1])=="": return "先给匣里的零件腾个位置。"
+	market.flags["case:"+loc]=day.day
+	skills.practice("pick")
+	return ""
+
+func key_in_bag() -> bool:
+	for item in inv.list_at("bag"):
+		if item.kind=="brass" and item.get("order","")=="": return true
+	return false
+
+func seek_aid() -> String:
+	if day.pressure<3 or day.pressure>=5 or day.raid!="fresh" or day.hour<18 or day.hour>=22 or day.shop=="open":
+		return "今晚不能求助"
+	var original: Dictionary = inv.dump()
+	for kind in ["meal","water"]:
+		var added := ""
+		for loc in ["kitchen","bag","shelf","store"]:
+			added = inv.add(kind,loc,24,"小满 · 短途求助")
+			if added!="": break
+		if added=="":
+			inv.restore(original)
+			return "腾出放一餐一水的地方"
+	day.wait_until(22)
+	day.raid = "returned"
+	day.record("小满把自己的那份饭和水塞给了我。")
+	market.flags.aid = true
+	return ""

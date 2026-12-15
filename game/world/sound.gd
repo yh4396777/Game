@@ -1,0 +1,499 @@
+extends Node
+## 环境、事件、界面分组。交互部件各自发声，前一声的尾音可以自然结束。
+## All samples use local synthesis, so no file reads or global RNG changes during play.
+
+# Keep the three original indices stable for existing settings.
+const BUSES := [&"HarborAmbience", &"HarborEvents", &"HarborUI", &"HarborMusic", &"HarborMotion", &"HarborDialogue"]
+const LABELS := ["环境","关键事件","界面","音乐","动作","对白"]
+const ROUTE := {"air":0,"rain":0,"click":2,"sole":4,"insert":4,"paper":4,"tune":4,
+	"latch":4,"dial":4,"static":4,"beacon":5,"pipe":0,"plate":0,"rope":0,"wire":0,
+	"drip":0,"ratchet":0,"bottle":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
+const RATE := 12000
+# Delay, main frequency, decay time and strike level.
+const NOTES := {
+	"bell": [[0.14, 733, 0.115, 0.107], [0.28, 980, 0.082, 0.073]],
+	"patience": [[0, 624, 0.06, 0.16]],
+	"limit": [[0, 713, 0.054, 0.15], [0.14, 535, 0.048, 0.13]],
+	"click": [[0.00, 390, 0.014, 0.09]],
+	"build": [[0.00, 156, 0.048, 0.18], [0.11, 261, 0.060, 0.16]],
+	"ready": [[0.,318,.05,.11], [.115,473,.062,.088]],
+	"warn": [[0.00, 440, 0.08, 0.20], [0.15, 294, 0.12, 0.19]]
+}
+
+# 触碰时刻、共振频率、振幅、衰减秒数、摩擦力度。纸张的几次脆响没有金属泛音。
+const CONTACTS := {
+	"knock":[[.09,138,.125,.068,.23],[.32,131,.114,.058,.23],[.68,145,.138,.082,.26]],
+	"bottle":[[0,217,.087,.054,.17],[.009,853,.03,.092,.03],[.091,158,.042,.047,.025]],
+	"lid":[[0,641,.04,.062,.14],[.053,1126,.047,.066,.084],[.104,461,.062,.054,.045]],
+	"enamel":[[0,152,.09,.068,.21],[.008,794,.07,.078,.08],[.031,1440,.036,.106,.018]],
+	"keys":[[0,1120,.062,.116,.16],[.029,1793,.048,.105,.095],[.122,1283,.058,.103,.05]],
+	"wet":[[0,91,.104,.086,.21],[.041,131,.057,.068,.35],[.134,172,.032,.059,.19]],
+	"drip":[[0,735,.048,.041,.015],[.019,977,.051,.084,.023]],
+	"ratchet":[[0,113,.069,.087,.15],[.093,521,.033,.028,.21],[.164,412,.046,.037,.12]],
+	"pipe":[[0,195,.086,.29,.09],[.137,421,.031,.16,.042],[.391,181,.052,.37,.07]],
+	"plate":[[0,865,.064,.107,.08],[.016,1335,.053,.129,.09],[.13,956,.053,.12,.05]],
+	"wire":[[0,97,.064,.49,.032],[.1,199,.032,.42,.02]],
+	"rope":[[0,145,.027,.17,.079],[.064,135,.034,.16,.097],[.13,111,.047,.44,.14],
+		[.209,95,.037,.54,.063],[.381,117,.018,.52,.029]],
+	"register": [[0,173,.115,.038,.23],[.046,497,.037,.018,.12],
+		[.082,1268,.039,.161,.03],[.17,121,.068,.042,.14]],
+	"coin": [[0, 463, 0.046, 0.025, 0.30],[0.068, 806, 0.043, 0.027, 0.19],
+		[0.096, 1248, 0.013, 0.022, 0.15]],
+	"dial": [[0, 528, 0.078, 0.013, 0.16],[0.035, 735, 0.046, 0.017, 0.14]],
+	"trunk": [[0, 186, 0.172, 0.047, 0.23],[0.056, 420, 0.109, 0.037, 0.14],
+		[0.151, 145, 0.099, 0.071, 0.20],[0.18, 306, 0.042, 0.116, 0.16],
+		[0.319, 88, 0.177, 0.092, 0.24]],
+	"insert": [[0.0, 946, 0.046, 0.027, 0.18], [0.043, 1450, 0.029, 0.019, 0.11],
+		[0.078, 1150, 0.034, 0.016, 0.12], [0.122, 465, 0.082, 0.031, 0.11]],
+	"unlock": [[0.0, 313, 0.042, 0.039, 0.18], [0.087, 528, 0.047, 0.02, 0.08],
+		[0.141, 237, 0.116, 0.039, 0.20], [0.156, 826, 0.031, 0.025, 0.12]],
+	"latch": [[0.0, 662, 0.068, 0.037, 0.15], [0.070, 165, 0.138, 0.053, 0.18],
+		[0.083, 330, 0.045, 0.029, 0.12]],
+	"paper": [[0.0, 0, 0.0, 0.030, 0.18], [0.053, 0, 0.0, 0.021, 0.15],
+		[0.123, 0, 0.0, 0.065, 0.24], [0.150, 0, 0.0, 0.022, 0.19],
+		[0.228, 0, 0.0, 0.039, 0.16], [0.279, 0, 0.0, 0.027, 0.09]],
+	"tune": [[0.0, 382, 0.058, 0.019, 0.13], [0.016, 931, 0.027, 0.011, 0.10],
+		[0.064, 504, 0.037, 0.051, 0.025]]
+}
+
+var levels := [0.45, 0.75, 0.65, 0.56, 0.71, 0.80]
+var score := preload("res://world/score.gd").new()
+var _players := {}
+var _cache := {}
+var _last := {}
+var _place := ""
+var _paused := false
+var _opening := 0.0
+var _target := 0.0
+var _left := false
+var _radio_target := -1.0
+var _strength := 0.0
+var _headless := false
+var _roof := 1.
+var _weather := 1.
+var _ground := ""
+var _prior_day := 0
+var _due := -1
+var _made := false
+var _announce := 0.
+var _work := ""
+var _work_delay := 0.
+var _stocked := false
+var _back := false
+var _signals_held := false
+var _title := false
+var _destination := "harbor"
+var _resume_world := false
+
+
+func _ready() -> void:
+	_headless = DisplayServer.get_name() == "headless"
+	for index in BUSES.size():
+		if AudioServer.get_bus_index(BUSES[index]) == -1:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, BUSES[index])
+		volume(index, levels[index])
+	for key in ["air", "rain", "sole", "static", "beacon"] + NOTES.keys() + CONTACTS.keys():
+		var player := AudioStreamPlayer.new()
+		player.bus = BUSES[ROUTE.get(key,1)]
+		if CONTACTS.has(key):
+			player.max_polyphony = 2
+		add_child(player)
+		_players[key] = player
+	if not _headless:
+		_prepare_receiver()
+	score.setup(self)
+
+
+func _exit_tree() -> void:
+	score.stop()
+	for player in _players.values():
+		player.stop()
+		player.stream = null
+	_cache.clear()
+
+func volume(index: int, value: float) -> void:
+	if index < 0 or index >= BUSES.size():
+		return
+	var level := clampf(value, 0.0, 1.0)
+	levels[index] = level
+	var bus := AudioServer.get_bus_index(BUSES[index])
+	if bus >= 0:
+		AudioServer.set_bus_mute(bus, level <= 0)
+		AudioServer.set_bus_volume_linear(bus, level * level)
+
+
+func suspend(value: bool) -> void:
+	_paused = value
+	score.suspend(value)
+	for player in _players.values():
+		player.stream_paused = value
+	_hold_signals(score.held or value)
+
+func _hold_signals(value: bool) -> void:
+	_signals_held=value
+	for key in ["pipe","plate","rope","wire"]: _players[key].stream_paused=value
+
+func title_mode(enabled: bool) -> void:
+	# Keep the window, prologue and slot picker on the same rain loop. A
+	# scene() issued while loading only chooses where this loop will recede.
+	if enabled==_title: return
+	if enabled:
+		_destination=_place if _place!="" else "harbor"
+		_title=true
+		reset_session()
+		_loop(_players.rain,true,1.,.82)
+		_loop(_players.air,false,.87,.38)
+	else:
+		_title=false
+		_resume_world=true
+		_opening=.82
+		scene(_destination=="rain",_destination=="dusk")
+
+func sync(s, map, page: String) -> void:
+	if _paused or _title: return
+	if map is Node and map.closeup.register_pressed:
+		map.closeup.register_pressed=false
+		cue("register")
+	score.sync(self,s,map,page)
+	if _resume_world:
+		# A restored lower floor has no new descent. Keep the day's
+		# "already played" mark without playing a historical pickup.
+		if score.scene=="morning" and s.level<3 and map.stair==0: score._play("")
+		_resume_world=false
+	if _signals_held!=score.held: _hold_signals(score.held)
+	var cabin := ""
+	if map is Node and not map.visible and map.get_parent() and "halls" in map.get_parent():
+		cabin=map.get_parent().halls.hall
+	var ground := str(s.harbor.area) if s.away() else cabin
+	if ground=="" and s.level==1 and s.feet.x>1318: ground="yard"
+	if _ground!=ground:
+		_ground=ground
+		for key in ["pipe","plate","wire","rope","drip","ratchet"]: _players[key].stop()
+	var outside: bool = ground in ["street","pier","yard"] or (ground=="apartment" and s.feet.x>1318)
+	_roof=1. if outside else .28
+	_weather=.66+.52*preload("res://world/weather.gd").rainfall(s)
+	if ground=="yard": _target=.91
+	elif cabin!="": _target=.16
+	var sound := ""
+	if ground in ["garden","yard"]:
+		for field in s.industry.fields+[s.industry.garden]:
+			if not field.get("water",{}).is_empty():
+				sound="drip"
+				break
+	elif (ground in ["brew","mill"] or (ground=="" and s.level==2)) and not s.industry.jobs.is_empty():
+		sound="ratchet"
+	if _work!=sound:
+		_work=sound
+		_work_delay=.4
+	# Nightly collection may immediately empty a station. Remember the due
+	# day while the batch still exists. A restored snapshot establishes a baseline.
+	if _prior_day and ((_due>_prior_day and _due<=s.day.day) or
+			(s.day.day==_prior_day and not _made and s.day.made)):
+		_announce=1.
+	_prior_day=s.day.day
+	_due=-1
+	for batch in s.industry.jobs.values():
+		if not batch.is_empty() and batch[0].due>s.day.day:
+			_due=int(batch[0].due) if _due<0 else mini(_due,batch[0].due)
+	_made=s.day.made
+	var telling: bool = s.trade.serving and not s.trade.queue.is_empty() and s.trade.queue[0].id=="tao"
+	if telling and not _stocked and _back and s.inv.count_kind("water")>0: cue("bottle")
+	_stocked=telling
+	_back=true
+
+func reset_session() -> void:
+	# Keep the player's mixer settings and the sample cache. A newly loaded
+	# dialogue or receipt is historical, so it cannot enqueue any old cues.
+	for id in _players:
+		if _title and id in ["rain","air"]: continue
+		_players[id].stop()
+	_last.clear()
+	_place = "title" if _title else ""
+	_radio_target = -1.0
+	_opening = 0.0
+	_target = 0.0
+	_prior_day=0
+	_work=""
+	_ground=""
+	_announce=0.
+	_back=false
+	_stocked=false
+	_weather=1.
+	_roof=1.
+	score.reset_session()
+
+
+func scene(away: bool, night: bool) -> void:
+	var place := "rain" if away else ("dusk" if night else "harbor")
+	if _title:
+		_destination=place
+		return
+	if place == _place:
+		return
+	var from_title := _place=="title"
+	_place = place
+	radio(-1)
+	if not from_title or away: _players.air.stop()
+	if not from_title: _players.rain.stop()
+	_last.clear()
+	# The alley and the open door share a single rain source.
+	if away:
+		if not from_title: _opening = 0.0
+		_target = 0.0
+		_loop(_players.rain, true, 1.0, _opening)
+	else:
+		_loop(_players.air, false, 0.82 if night else 1.0, 1.0 - 0.55 * _opening)
+		_loop(_players.rain, true, 1.08, _opening)
+
+
+func _loop(player: AudioStreamPlayer, rain: bool, pitch: float, gain: float) -> void:
+	player.pitch_scale = pitch
+	player.volume_linear = gain
+	if _headless:
+		return
+	if player.stream == null:
+		player.stream = _ambience(rain)
+	if not player.playing: player.play()
+	player.stream_paused = _paused
+
+
+func exposure(value: float) -> void:
+	if not _paused and not _title and _place != "rain":
+		_target = clampf(value, 0.0, 1.0)
+
+
+func _process(delta: float) -> void:
+	if _paused or _title:
+		return
+	score.advance(delta)
+	if _announce>0.:
+		_announce-=delta
+		if not score.talking and not score._duck.has("bell") and _announce<.86 and _announce>0.:
+			cue("ready")
+			_announce=0.
+	if _work!="":
+		_work_delay-=delta
+		if _work_delay<=0.:
+			cue(_work)
+			_work_delay=3.4 if _work=="drip" else 6.2
+	if _radio_target >= 0.0 and _strength != _radio_target:
+		_strength = move_toward(_strength, _radio_target, 12.0*delta)
+		_blend_receiver()
+	if _place=="rain":
+		_opening=move_toward(_opening,_roof,delta*1.8)
+		_players.rain.volume_linear = _opening*_weather
+		return
+	# Door motion reveals the bright rain over the muffled room. Ease sudden camera cuts.
+	_opening = move_toward(_opening, _target, delta * (5.0 if _target>_opening else 1.75))
+	_players.rain.volume_linear = _opening*_weather
+	_players.air.volume_linear = 1.0 - 0.55 * _opening
+
+
+func cue(key: String) -> void:
+	if _paused or _title or levels[ROUTE.get(key,1)] == 0:
+		return
+	if not NOTES.has(key) and not CONTACTS.has(key):
+		return
+	if key in ["build","paper"] and score._duck.has("bell"): return
+	if key=="bell":
+		for id in ["ready","paper","build"]: _players[id].stop()
+	var now := Time.get_ticks_msec()
+	if now - _last.get(key, -1000) < (86 if key in ["click","tune","dial","paper","insert"] else 145):
+		return
+	_last[key] = now
+	if key in ["bell","patience","limit"]:
+		score.duck(key,-5.0 if key=="limit" else -4.0,0.76 if key=="bell" else 0.40)
+	if _headless: return
+	var player: AudioStreamPlayer = _players[key]
+	if player.stream == null:
+		player.stream = _contact(key) if CONTACTS.has(key) else _chime(NOTES[key])
+	player.pitch_scale = 0.97 + (now % 7) * 0.01 if key == "click" else 1.0
+	player.play()
+
+
+func tune(frequency: int) -> void:
+	if _paused: return
+	cue("tune")
+	radio(1.0-smoothstep(0.0,18.0,absf(frequency-936.0)))
+
+func radio(strength: float) -> void:
+	if _title: return
+	if strength < 0:
+		if _radio_target >= 0:
+			_players.static.stop()
+			_players.beacon.stop()
+		_radio_target = -1.0
+		return
+	var starting := _radio_target < 0
+	_radio_target = clampf(strength,0.0,1.0)
+	if not starting: return
+	_strength = _radio_target
+	_blend_receiver()
+	if _headless: return
+	_players.static.play()
+	_players.beacon.play()
+	_players.static.stream_paused = _paused
+	_players.beacon.stream_paused = _paused
+
+
+func _blend_receiver() -> void:
+	# 两路共用同一个起点。转动旋钮只改包络，不重新开始播报。
+	var clarity := smoothstep(0.0,1.0,_strength)
+	_players.static.volume_linear = lerpf(0.90,0.064,clarity)
+	_players.beacon.volume_linear = clarity
+
+
+func _prepare_receiver() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 26389
+	var hiss := PackedFloat32Array()
+	hiss.resize(RATE*3)
+	var beacon := PackedFloat32Array()
+	beacon.resize(hiss.size())
+	var slow := 0.0
+	var fast := 0.0
+	for i in hiss.size():
+		var t := float(i)/RATE
+		var noise := rng.randf_range(-1.0,1.0)
+		fast = lerpf(fast,noise,0.71)
+		slow = lerpf(slow,fast,0.17)
+		var flutter := 0.085 + 0.012*sin(TAU*t*3.0) + 0.006*sin(TAU*t*11.0)
+		var fade := minf(1.0,mini(i,hiss.size()-i-1)/92.0)
+		hiss[i] = (fast-slow)*flutter*fade
+		# 短、短、长。载波轻微漂移，起止软化以免产生尖锐的数字点击声。
+		var local := fposmod(t,0.42) if t<0.84 else t-0.84
+		var length_s := 0.19 if t<0.84 else 0.64
+		if local >= length_s: continue
+		var envelope := smoothstep(0.0,0.016,local)*smoothstep(0.0,0.045,length_s-local)
+		var phase := TAU*t*504.0+0.22*sin(TAU*t*3.1)
+		beacon[i] = envelope*(0.046*sin(phase)+0.008*sin(phase*2.01)+0.003*noise)
+	_players.static.stream = _pcm(hiss,true)
+	_players.beacon.stream = _pcm(beacon,true)
+
+
+func _contact(key: String) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var events: Array = CONTACTS[key]
+	var samples := PackedFloat32Array()
+	var last: Array = events.back()
+	samples.resize(ceili((last[0]+last[3]*6.0)*RATE))
+	var paper := key in ["paper","coin"]
+	for event in events:
+		var start := roundi(event[0]*RATE)
+		var phase: float = TAU*event[1]/RATE
+		var decay := exp(-1.0/(RATE*event[3]))
+		var tone: float = event[2]
+		var friction: float = event[4]
+		var slow := 0.0
+		var fast := 0.0
+		var duration := mini(samples.size()-start,ceili(6.0*event[3]*RATE))
+		for i in duration:
+			fast = lerpf(fast,rng.randf_range(-1.0,1.0),0.67)
+			slow = lerpf(slow,fast,0.32 if paper else 0.14)
+			var impact := 0.0 if paper else tone*(sin(i*phase)+0.26*sin(i*phase*2.58))
+			var onset := minf(1.0,i/(74.0 if paper else 13.0))
+			samples[start+i] += onset*(impact+friction*(fast-slow))
+			tone *= decay
+			friction *= decay if paper else decay*decay
+	return _pcm(samples,false)
+
+
+func footfall(stairs: bool, quiet: bool) -> void:
+	if _paused or _title or levels[4] == 0 or _headless: return
+	var timber := stairs or _ground in ["pier","ferry","brew"]
+	var name_id := "tread" if timber else "sole"
+	if not _cache.has(name_id):
+		_cache[name_id] = _strike(timber)
+	var shoe: AudioStreamPlayer = _players.sole
+	_left = not _left
+	shoe.stream = _cache[name_id]
+	shoe.volume_linear = 0.18 if quiet else 0.58
+	shoe.pitch_scale = (.94 if _left else 1.035)*{"depot":.87,"apartment":.94,"street":1.11}.get(_ground,1.)
+	shoe.play()
+
+func _strike(stairs: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 137 if stairs else 379
+	var samples := PackedFloat32Array()
+	samples.resize(roundi(RATE*0.19))
+	var low := 0.0
+	for i in samples.size():
+		var t := float(i)/RATE
+		var noise := rng.randf_range(-1.0,1.0)
+		low = lerpf(low,noise,0.21)
+		# Heel impact, then a quieter scuff as weight moves to the toe.
+		var impact := sin(TAU*t*(111.0-167.0*t))*0.22+low*0.65
+		var heel := minf(t*480.0,1.0)*exp(-t*48.0)*impact
+		var toe := low*0.29*exp(-absf(t-0.067)*55.0)
+		var wood := 0.11*sin(TAU*203.0*t)*exp(-t*29.0) if stairs else 0.0
+		samples[i] = clampf(heel+toe+wood,-1.0,1.0)
+	return _pcm(samples,false)
+
+func _chime(notes: Array) -> AudioStreamWAV:
+	var last: Array = notes.back()
+	var samples := PackedFloat32Array()
+	samples.resize(ceili((last[0] + last[2] * 6.0) * RATE))
+	for note in notes:
+		var start := int(note[0] * RATE)
+		var phase: float = TAU * note[1] / RATE
+		var decay: float = exp(-1.0 / (RATE * note[2]))
+		var amplitude: float = note[3]
+		for i in samples.size() - start:
+			var body := 0.74 * sin(i * phase) + 0.26 * sin(i * phase * 2.17)
+			samples[start + i] += body * minf(1.0, i * 600.0 / RATE) * amplitude
+			amplitude *= decay
+	return _pcm(samples, false)
+
+
+func _ambience(rain: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9617 if rain else 8461
+	var samples := PackedFloat32Array()
+	samples.resize(RATE * 8)
+	var wash := 0.0
+	for i in samples.size():
+		var noise := rng.randf_range(-1, 1)
+		wash = lerpf(wash, noise, 0.16 if rain else 0.055)
+		# A passing wave under the wharf, a steadier hiss in the alley.
+		var swell := 0.82 - 0.18 * cos(TAU * i / samples.size())
+		var fade := minf(1.0, mini(i, samples.size() - i - 1) / 90.0)
+		samples[i] = fade * (wash * 0.11 * swell + (0.025 * noise if rain else 0.0))
+		if not rain:
+			# A low, gently beating compressor motor under the filtered rain.
+			var sec := float(i)/RATE
+			samples[i] += fade*(.005*sin(TAU*61.*sec)+.003*sin(TAU*122.375*sec))
+	# Long, decorrelated reflections widen the street without moving near
+	# effects such as a heel or the register away from the counter.
+	if rain:
+		var field := PackedByteArray()
+		field.resize(samples.size()*4)
+		for i in samples.size():
+			var wet := float(samples[(i+653)%samples.size()])
+			field.encode_s16(4*i,roundi(samples[i]*32767))
+			field.encode_s16(4*i+2,roundi((samples[i]*.48+wet*.84)*32767))
+		var stream := AudioStreamWAV.new()
+		stream.format=AudioStreamWAV.FORMAT_16_BITS
+		stream.stereo=true
+		stream.mix_rate=RATE
+		stream.data=field
+		stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		stream.loop_end=samples.size()
+		return stream
+	return _pcm(samples, true)
+
+
+func _pcm(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
+	var data := PackedByteArray()
+	data.resize(samples.size() * 2)
+	for i in samples.size():
+		data.encode_s16(i * 2, roundi(samples[i] * 32767))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.data = data
+	if loop:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_end = samples.size()
+	return stream

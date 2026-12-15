@@ -1,0 +1,65 @@
+extends RefCounted
+## Coordinates are occupied cells, never the full bounding rectangle.
+## rot is a clockwise quarter turn. The top left of the bounds is (0, 0).
+
+
+static func cells(shape: String, rot: int = 0) -> Array[Vector2i]:
+	var rows := shape.split("/")
+	var size := Vector2i(rows[0].length(), rows.size())
+	var result: Array[Vector2i] = []
+	for y in rows.size():
+		for x in rows[y].length():
+			if rows[y][x] == "1":
+				result.append(_rotated(Vector2i(x, y), size, rot))
+	return result
+
+
+static func bounds(shape: String, rot: int = 0) -> Vector2i:
+	var rows := shape.split("/")
+	var size := Vector2i(rows[0].length(), rows.size())
+	return size if rot % 2 == 0 else Vector2i(size.y, size.x)
+
+
+static func rotate_grip(shape: String, rot: int, grip: Vector2i) -> Vector2i:
+	return _rotated(grip, bounds(shape, rot), 1)
+
+
+static func _rotated(point: Vector2i, size: Vector2i, rot: int) -> Vector2i:
+	match posmod(rot, 4):
+		1:
+			return Vector2i(size.y - 1 - point.y, point.x)
+		2:
+			return size - Vector2i.ONE - point
+		3:
+			return Vector2i(point.y, size.x - 1 - point.x)
+	return point
+
+
+static func check(
+	size: Vector2i, taken: Dictionary, offsets: Array[Vector2i], anchor: Vector2i
+) -> String:
+	if offsets.is_empty():
+		return "物品形状无效"
+	var area := Rect2i(Vector2i.ZERO, size)
+	for offset in offsets:
+		if not area.has_point(anchor + offset):
+			return "超出边界，请向内移动或旋转"
+	for offset in offsets:
+		if taken.has(anchor + offset):
+			return "格子已占用，请换个位置"
+	return ""
+
+
+## Search all four orientations at the current layout. Never reshuffle other items.
+static func first_fit(
+	size: Vector2i, taken: Dictionary, shape: String, start_rot: int = 0
+) -> Vector3i:
+	for turn in 4:
+		var rot := posmod(start_rot + turn, 4)
+		var offsets := cells(shape, rot)
+		var last := size - bounds(shape, rot)
+		for y in last.y + 1:
+			for x in last.x + 1:
+				if check(size, taken, offsets, Vector2i(x, y)).is_empty():
+					return Vector3i(x, y, rot)
+	return Vector3i(-1, -1, -1)

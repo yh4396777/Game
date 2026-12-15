@@ -1,0 +1,187 @@
+"""Run Fog Harbor, export Web or package the standalone Windows game."""
+import argparse
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import webbrowser
+
+ROOT = Path(__file__).resolve().parents[1]
+GAME = ROOT / "game"
+WEB = ROOT / "build" / "web"
+TEMPLATE = WEB.parent / "templates" / "web_release.zip"
+DIGEST = "ea15200d6d393ac13028bcb236e51b3d401810fc9d0b1f2f29374d2443eda274"
+
+
+WIN_TEMPLATE = TEMPLATE.with_name("windows_release_x86_64.exe")
+WIN_DIGEST = "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"
+DIST = ROOT / "dist"
+LOCAL_SUITES = (ROOT / "game/tests/rules.gd").is_file()
+SUITES = ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening", "boot")
+
+
+def find_engine():
+    if specified := os.environ.get("GODOT_BIN"):
+        candidates = [os.path.expanduser(specified)]
+    else:
+        candidates = ["godot4", "godot"]
+        if sys.platform == "win32":
+            stem = "Godot_v4.8-stable_win64"
+            for drive in ("D:/", "C:/"):
+                for folder in (Path(drive) / (stem + ".exe"), Path(drive)):
+                    candidates.append(str(folder / (stem + "_console.exe")))
+        elif sys.platform == "darwin":
+            candidates.append("/Applications/Godot.app/Contents/MacOS/Godot")
+    for name in candidates:
+        if path := shutil.which(name):
+            exe = Path(path).resolve()
+            version = subprocess.check_output([exe, "--version"], timeout=15, cwd=GAME)
+            if version.strip().startswith(b"4.8.stable"):
+                return exe
+    raise RuntimeError("找不到 Godot 4.8 stable，请将 GODOT_BIN 设为编辑器可执行文件路径。")
+
+
+def headless(exe, *args):
+    print("Godot", *args, flush=True)
+    result = subprocess.run(
+        [exe, "--headless", "--path", GAME, *args], cwd=GAME, timeout=240,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+    )
+    print(result.stdout, end="", flush=True)
+    # Some GDScript failures don't cause the engine to exit with a non-zero code.
+    if result.returncode or "ERROR:" in result.stdout:
+        raise RuntimeError(f"Godot 执行失败，退出码 {result.returncode}。")
+
+
+def check_template(template=TEMPLATE, digest=DIGEST):
+    home = Path.home()
+    if sys.platform == "win32":
+        data = Path(os.environ["APPDATA"]) / "Godot"
+    elif sys.platform == "darwin":
+        data = home / "Library/Application Support/Godot"
+    else:
+        data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "godot"
+    installed = data / "export_templates" / "4.8.stable" / template.name
+    source = template if template.is_file() else installed
+    if not source.is_file():
+        raise RuntimeError(
+            f"请安装 Godot 4.8 stable 导出模板，或将 {template.name} 放在 {template}\n"
+            "https://github.com/godotengine/godot-builds/releases/tag/4.8-stable"
+        )
+    with source.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != digest:
+            raise RuntimeError(f"导出模板与 4.8 stable 校验值不符，请检查 {source}")
+    if source != template:
+        template.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, template)
+
+
+def export_windows(exe):
+    check_template(WIN_TEMPLATE, WIN_DIGEST)
+    DIST.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=DIST) as stage:
+        out = Path(stage) / "FogHarbor.exe"
+        headless(exe, "--export-release", "Windows Desktop", out)
+        if not out.is_file() or out.stat().st_size <= WIN_TEMPLATE.stat().st_size or out.with_suffix(".pck").exists():
+            raise RuntimeError("未生成内嵌游戏资源的 Windows 可执行文件")
+        with out.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        sums = out.with_name("SHA256SUMS.txt")
+        sums.write_text(f"{digest}  {out.name}\n", encoding="ascii", newline="\n")
+        out.replace(DIST / out.name)
+        sums.replace(DIST / sums.name)
+    print(DIST / out.name, digest, flush=True)
+
+
+def export_web(exe):
+    check_template()
+    WEB.mkdir(parents=True, exist_ok=True)
+    # Validate a fresh export before replacing files from the previous build.
+    with TemporaryDirectory(dir=WEB.parent) as stage:
+        out = Path(stage)
+        headless(exe, "--export-release", "Web", out / "index.html")
+        for extension in ("html", "js", "wasm", "pck"):
+            file = out / f"index.{extension}"
+            if not file.is_file() or not file.stat().st_size:
+                raise RuntimeError(f"导出文件缺失或为空，检查 {file.name}")
+        for file in out.iterdir():
+            if file.is_file():
+                file.replace(WEB / file.name)
+    print(WEB / "index.html", flush=True)
+
+
+class GodotHandler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        super().end_headers()
+
+    # Windows may map .js to text/plain. Audio worklets require JavaScript MIME.
+    extensions_map = {
+        **SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript",
+        ".wasm": "application/wasm",
+        ".pck": "application/octet-stream",
+    }
+
+
+def serve(port, launch):
+    handler = partial(GodotHandler, directory=str(WEB))
+    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(f"{url}  ·  Ctrl+C 停止", flush=True)
+        if launch:
+            Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+        server.serve_forever()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="雾港杂货铺 · Godot 4.8 stable")
+    parser.add_argument("action", nargs="?", default="desktop",
+                        choices=["desktop", "web", "export", "windows"] + (["test"] if LOCAL_SUITES else []),
+                        help="桌面试玩、本机网页、仅导出网页、导出 Windows 单文件")
+    parser.add_argument("--no-browser", action="store_true", help="启动网页服务后不打开浏览器")
+    parser.add_argument("--port", type=int, default=8765, help="本机网页端口，默认 8765")
+    parser.set_defaults(suite=None)
+    if LOCAL_SUITES:
+        parser.add_argument("--suite", choices=[*SUITES, "all"])
+    args = parser.parse_args()
+    if args.suite and args.action != "test":
+        parser.error("--suite 只用于 test")
+    if not (GAME / "project.godot").is_file():
+        raise RuntimeError("未找到 game/project.godot。请在原游戏工程中运行，工作流包未附游戏主体。")
+    if not 0 <= args.port <= 65535:
+        parser.error("端口范围为 0 至 65535")
+    exe = find_engine()
+    headless(exe, "--import")
+    if args.action == "desktop":
+        return subprocess.call([exe, "--path", GAME], cwd=GAME)
+    if args.action == "windows":
+        export_windows(exe)
+    elif args.action == "test":
+        suites = SUITES if args.suite in (None, "all") else (args.suite,)
+        for suite in suites:
+            if suite == "boot":
+                headless(exe, "--quit-after", "60", "--", "--test")
+            else:
+                headless(exe, "--script", f"res://tests/{suite}.gd")
+    else:
+        export_web(exe)
+        if args.action == "web":
+            serve(args.port, not args.no_browser)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

@@ -1,0 +1,614 @@
+extends RefCounted
+## Only real tickets count. Reservations are labels on physical items.
+const Day = preload("res://shop/day.gd")
+var reserve := {"meal":2,"water":2}
+var flags := {}
+var legend := {}
+var orders := {}
+var history: Array = []
+var debt := 0
+var rent := 0
+var overdue := 0
+var given := 0
+var facade := false
+var authorised := false
+var kept := 0
+var broken := 0
+var best := {}
+var holders := {}
+var first_trade := ""
+var review := ""
+var day_start := 60
+var last_cash := 0
+var _held := {}
+var targets := {}
+var misses: Array = []
+var accounts: Array = []
+var sold_lines := {}
+var event_filled := {}
+var opened_day := 0
+var settled_day := 0
+var peak_sale := {}
+var short_totals := {}
+var day_sales := 0
+var builds: Array = []
+var idle := {}
+var _assets := {}
+var inbound := {}
+const FREIGHT := {
+	"lumber":{"wood":3,"metal":2,"screw":3},
+	"repairs":{"cloth":2,"wire":2,"tin":2},
+	"grain":{"grain_seed":2,"grain":1},
+	"orchard":{"grape_seed":1,"leaf_seed":1},
+	"clinic":{"chem":2},
+	"craft":{"relic":1,"design":1}
+}
+const CAMPAIGNS := {0:["wood","栈桥检修","修栈桥"],5:["medicine","诊所补货","送诊所"],10:["cloth","车队启程","给车队"]}
+const SOURCES := {
+	"water":"南堤补给船、轮渡冷藏室", "meal":"南堤补给船、轮渡冷藏室", "raw":"公寓 B1 水箱、轮渡配餐台",
+	"cloth":"公寓衣柜、南堤磅房", "wood":"南堤卸货区、低潮货箱", "screw":"公寓工具箱、低潮货箱",
+	"metal":"南堤卸货区、工具箱", "cup":"轮渡办公室、公寓衣柜", "relic":"南堤封存区",
+	"design":"南堤封存区、推销员", "chem":"轮渡办公室、南堤封存区",
+	"grain":"轮渡配餐台、后院", "grape":"后院、推销员", "leaf":"后院、推销员",
+	"grain_seed":"轮渡冷藏室、推销员", "grape_seed":"南堤封存区、推销员", "leaf_seed":"轮渡配餐台、推销员"
+}
+
+func dump() -> Dictionary:
+	return {"reserve":reserve,"flags":flags,"legend":legend,"orders":orders,"history":history,
+		"debt":debt,"rent":rent,"overdue":overdue,"given":given,"facade":facade,"authorised":authorised,
+		"kept":kept,"broken":broken,"best":best,"holders":holders,"first_trade":first_trade,"review":review,
+		"day_start":day_start,"last_cash":last_cash,"held":_held,
+		"targets":targets,"misses":misses,"accounts":accounts,"sold_lines":sold_lines,"event_filled":event_filled,
+		"opened_day":opened_day,"settled_day":settled_day,"peak_sale":peak_sale,"short_totals":short_totals,
+		"day_sales":day_sales,"builds":builds,"idle":idle,"assets":_assets,"inbound":inbound}.duplicate(true)
+
+func restore(data: Dictionary, inv) -> bool:
+	if data.is_empty(): return true
+	var all := dump()
+	for k in all:
+		if not data.has(k): continue
+		if all[k] is int:
+			if not (data[k] is float or data[k] is int) or int(data[k])!=data[k]: return false
+			all[k]=int(data[k])
+		elif typeof(data[k])==typeof(all[k]): all[k]=data[k]
+		else: return false
+	for key in ["meal","water"]:
+		if not _whole_fields(all.reserve,[key]): return false
+		all.reserve[key] = clampi(int(all.reserve[key]),0,14)
+	if all.given<0 or all.given>2 or all.debt<0 or all.rent<0 or all.overdue<0: return false
+	for order_id in all.orders:
+		var o = all.orders[order_id]
+		if not o is Dictionary or not o.has_all(["id","kind","name","qty","min_q","total","due","deposit"]): return false
+		if o.id!=order_id or not o.kind is String or inv.info(o.kind).is_empty(): return false
+		for attr in ["qty","min_q","total","due","deposit"]:
+			if not (o[attr] is float or o[attr] is int) or o[attr]<0 or int(o[attr])!=o[attr]: return false
+			o[attr]=int(o[attr])
+		if o.qty<=0 or o.min_q<1 or o.min_q>100 or o.deposit>o.total or not o.name is String: return false
+	var counts := {}
+	for i in inv.items.values():
+		var tag = i.get("order","")
+		if tag=="": continue
+		if not all.orders.has(tag) or i.loc not in inv.OWN: return false
+		var o: Dictionary = all.orders[tag]
+		if o.kind!=i.kind or i.q<o.min_q: return false
+		counts[tag]=int(counts.get(tag,0))+1
+		if counts[tag]>o.qty: return false
+	for batch in all.history:
+		if not batch is Dictionary: return false
+		for k in batch:
+			if not k is String or not _whole_fields(batch,[k]) or inv.info(k.get_slice(":",0)).is_empty(): return false
+			if not k.get_slice(":",1).is_valid_int() or int(k.get_slice(":",1))<1 or int(k.get_slice(":",1))>100: return false
+	for key in all.targets:
+		if not key is String or inv.info(key).is_empty() or not _whole_fields(all.targets,[key]): return false
+		all.targets[key] = clampi(int(all.targets[key]),0,99)
+	for row in all.misses:
+		if not row is Dictionary or not row.has_all(["id","day","name","kind","qty","q","need","declined","reason"]): return false
+		for key in ["id","name","kind","reason"]:
+			if not row[key] is String: return false
+		if inv.info(row.kind).is_empty() or not _whole_fields(row,["day","qty","q","need","declined"]): return false
+	for row in all.accounts:
+		if not row is Dictionary or not row.has_all(["day","start","cash","paid","income","receipts"]): return false
+		if not _whole_fields(row,["day","start","cash","paid","income"]): return false
+		for k in ["buyers","sales"]:
+			if row.has(k) and not _whole_fields(row,[k]): return false
+		if not row.receipts is Array or not Day.valid_receipts(row.receipts,inv): return false
+	for key in all.sold_lines:
+		var row = all.sold_lines[key]
+		if not key is String or not row is Dictionary or inv.info(key).is_empty() or not _whole_fields(row,["qty","cost","sold","last"]): return false
+	for row in all.builds:
+		if not row is Dictionary or not row.get("name") is String or not _whole_fields(row,["day","level"]): return false
+	if not all.inbound.is_empty():
+		var manifest: Dictionary=all.inbound
+		if manifest.get("id") not in FREIGHT or not _whole_fields(manifest,["arrival","total","q"]): return false
+		if manifest.q<1 or manifest.q>100 or manifest.arrival<6 or manifest.arrival%3!=0: return false
+		if not manifest.get("prices") is Dictionary or not _whole_fields(manifest.prices,FREIGHT[manifest.id].keys()): return false
+		var amount:=0
+		for kind in FREIGHT[manifest.id]: amount+=int(manifest.prices[kind])*int(FREIGHT[manifest.id][kind])
+		if amount!=manifest.total or not inv.list_at("freight").is_empty(): return false
+	if not all.peak_sale.is_empty():
+		if not all.peak_sale.get("line") is String or not (all.peak_sale.get("margin") is float or all.peak_sale.get("margin") is int): return false
+	for key in all.best:
+		if not key is String or inv.info(key).is_empty(): return false
+		if not all.best[key] is Dictionary or not _whole_fields(all.best[key],["q"]): return false
+		if not all.best[key].get("source") is String or not all.best[key].get("buyer") is String: return false
+		if all.best[key].has("day") and not _whole_fields(all.best[key],["day"]): return false
+		if not all.best[key].get("material","") is String: return false
+	for key in all.short_totals:
+		if not key is String or inv.info(key).is_empty(): return false
+	for table in [all.idle,all.short_totals,all.assets,all.event_filled]:
+		for key in table:
+			if not (table[key] is float or table[key] is int) or int(table[key])!=table[key] or table[key]<0: return false
+			table[key]=int(table[key])
+	for k in all:
+		set({"held":"_held","assets":"_assets"}.get(k,k), all[k])
+	return true
+
+static func _whole_fields(row: Dictionary,keys: Array) -> bool:
+	for key in keys:
+		var n=row.get(key)
+		if not (n is float or n is int) or int(n)!=n or n<0: return false
+		row[key]=int(n)
+	return true
+
+func exposure(s) -> int:
+	if overdue>=2: return 0
+	var stations: int = s.industry.stations_count()+int(s.day.waterworks)
+	return clampi(2*int(s.day.sign)+s.inv.shelves-3+int(stations>=2)+int(stations>=4)+2*int(facade),0,9)
+
+func morning(s) -> void:
+	s.day.receipts.clear()
+	day_sales = 0
+	s.day.exposure = exposure(s)
+	s.day.scarce = s.day.day in [16,17] and given<2
+	var event := campaign(s.day.day)
+	s.day.demand = event.get("kind","")
+	if event.is_empty():
+		var next := campaign(s.day.day+1)
+		if not next.is_empty() and s.day.day!=15:
+			s.day.record("明日%s · %s紧缺两日" % [next.name,s.inv.info(next.kind).name])
+	else: s.day.record("%s · %s紧缺" % [event.name,s.inv.info(event.kind).name])
+	day_start = s.day.cash
+	_arrival(s)
+	if s.day.day==15: s.day.record("断桥延误。明后两天食堂还差两瓶水。")
+	if s.day.day==18: s.day.record("补给船已靠南堤，食堂重新开伙。")
+	if s.harbor.registered: legend["陈渡"]=true
+	if flags.get("handoff",false) and not flags.get("confirmed",false):
+		flags.confirmed = true
+		s.day.record("阿岑翻过原件，指了指压痕。「星期四送的。原本写的是星期五。」")
+	s.industry.dawn(s)
+	if s.day.day==31:
+		var story := "老梁还没有消息。"
+		if flags.get("reunion",false): story = "窗边的第三双筷子，是老梁留给小满的。"
+		elif s.harbor.registered: story = "车队七人已登记，食堂还等着归期。"
+		elif s.harbor.driver_found: story = "老梁还在替六个工人补登记。"
+		elif s.lid_read(): story = "饭盒上两个日期，留下了一天的空白。"
+		var sale: String = peak_sale.get("line",first_trade if first_trade!="" else "三十天，柜台还没收过一笔货款。")
+		review = "%s\n%s\n准时交付 %d 笔，失约 %d 笔。\n%s" % [sale,story,kept,broken,need_text(s)]
+
+func opened(s) -> void:
+	if opened_day==s.day.day: return
+	opened_day=s.day.day
+	var batch := {}
+	for guest in s.trade.queue:
+		if guest.seller: continue
+		var key := "%s:%d" % [guest.kind,guest.get("min_q",1)]
+		batch[key] = int(batch.get(key,0))+int(guest.get("qty",1))
+	history.append(batch)
+	if history.size()>3: history.pop_front()
+
+func stock_plan(s) -> Array:
+	var totals := {}
+	for batch in history:
+		for k in batch: totals[k] = int(totals.get(k,0))+int(batch[k])
+	var rows := []
+	for k: String in totals:
+		var target := ceili(2.0*totals[k]/history.size())
+		rows.append({"kind":k.get_slice(":",0),"q":int(k.get_slice(":",1)),"target":target,"requests":totals[k]})
+	for kind in targets:
+		if not totals.has(kind+":1") and targets[kind]>0:
+			rows.append({"kind":kind,"q":1,"target":int(targets[kind]),"requests":0})
+	rows.sort_custom(func(a,b): return a.q>b.q if a.q!=b.q else a.kind<b.kind)
+	# Allocate the least expensive qualifying grade first. Each physical ID
+	# can cover exactly one of life, a contract or a retail requirement.
+	var stock: Array = s.inv.owned().filter(func(i): return i.get("order","")=="")
+	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
+	var life := reserve.duplicate()
+	for i in stock.duplicate():
+		if life.get(i.kind,0)>0:
+			life[i.kind]-=1
+			stock.erase(i)
+	for row in rows:
+		row.usable = 0
+		for i in stock.duplicate():
+			if i.kind!=row.kind or i.q<row.q: continue
+			row.usable+=1
+			if row.usable<=row.target: stock.erase(i)
+		row.need=maxi(0,row.target-row.usable)
+	return rows
+
+func gap(s) -> Array:
+	return stock_plan(s).filter(func(r):return r.need>0)
+
+func order_short(s,kind: String,omit := []) -> Array:
+	var result := []
+	var eligible := options(s,kind).filter(func(i): return i.id not in omit)
+	var sorted := orders.values().filter(func(o): return o.kind==kind)
+	sorted.sort_custom(func(a,b):
+		if a.min_q!=b.min_q: return a.min_q>b.min_q
+		if a.due!=b.due: return a.due<b.due
+		return a.id<b.id)
+	for o in sorted:
+		var need := int(o.qty)-locked(s,o).filter(func(i):return i.id not in omit).size()
+		for item in eligible.duplicate():
+			if not need: break
+			if item.q<o.min_q: continue
+			eligible.erase(item)
+			need-=1
+		if need: result.append({"q":o.min_q,"need":need,"due":o.due,"name":o.name,"id":o.id})
+	return result
+
+func risks(s,items: Array) -> Array:
+	if items.is_empty(): return []
+	var changes := []
+	var kind: String=items[0].kind
+	var before := {}
+	for row in order_short(s,kind): before[row.id]=row.need
+	for row in order_short(s,kind,items.map(func(i): return i.id)):
+		var prev := int(before.get(row.id,0))
+		if row.need>prev: changes.append({"name":row.name,"due":row.due,"before":prev,"after":row.need})
+	return changes
+
+func supply(s,kind: String,q: int) -> Dictionary:
+	var a = s.industry
+	var out := {"source":SOURCES.get(kind,"推销员"),"ready":0,"incoming":0}
+	if s.skills.RECIPES.has(kind):
+		out.source="二楼工作台"
+		if s.skills.preview(s,kind,true).get("quality",0)>=q:
+			out.ready=s.day.day+int(s.day.hour>=18)
+	if not a.RECIPES.has(kind): return out
+	var recipe: Dictionary = a.RECIPES[kind]
+	var bench: String = recipe.bench
+	out.source=a.STATIONS[bench]+" · "+SOURCES.get(recipe.source,"推销员")
+	for item in a.jobs.get(bench,[]):
+		if item.kind==kind and item.q>=q:
+			out.incoming+=1
+			out.ready=maxi(s.day.day,int(item.due))
+	if out.ready or not a.level(s,bench): return out
+	if not options(s,recipe.source,q).is_empty():
+		var first: int = s.day.day+int(s.day.hour>=18 or a.used.get(bench)==s.day.day)
+		if a.jobs.has(bench): first=maxi(first,int(a.jobs[bench][0].due))
+		if bench=="customs": first=maxi(first,8)
+		out.ready=first+int(recipe.nights)
+	return out
+
+func need_text(s) -> String:
+	if not s.inv.count_kind("water"):
+		if s.day.hour>=18: return "今晚缺水，原水来不及加工"
+		if s.industry.busy(s,"waterworks")=="" and s.inv.count_kind("raw"): return "今晚缺水　·　供水台可加工原水"
+		return "今晚缺水　·　低潮货箱或南堤补给船"
+	if not s.inv.count_kind("meal"): return "今晚缺餐　·　公寓冰箱或轮渡冷藏室"
+	for o in orders.values():
+		if locked(s,o).size()<o.qty: return "第 %d 天交%s　还缺 %d 份" % [o.due,s.inv.info(o.kind).name,o.qty-locked(s,o).size()]
+	var rows := gap(s)
+	if rows.is_empty(): return "餐水还够 %d 天" % s.day.days_left(s.inv)
+	var first: Dictionary = rows[0]
+	var minimum: String="　至少 %d 分" % first.q if first.q>1 else ""
+	return "备货　%s × %d%s" % [s.inv.info(first.kind).name,first.need,minimum]
+
+func offer(s, tao := false) -> Dictionary:
+	var d = s.day
+	var id := "tao" if tao else "dock-%d" % floori((d.day-1)/3.0)
+	if flags.has("signed:"+id) or orders.has(id): return {}
+	if tao and (d.day<15 or not s.trade.serving or s.trade.current().get("id")!="tao"): return {}
+	var stage := floori((d.day-1)/3.0)
+	var kind: String = "water" if tao else ["cloth","wood","beer","medicine","wine","craft"][stage%6]
+	var q := 80 if tao else (40 if stage%6>=2 else 1)
+	var qty := 1 if tao or q>=40 else 2
+	var base_price: int = 44 if tao else roundi(s.inv.info(kind).price*qty*(1.45 if q>=40 else 1.2))
+	var total := roundi(base_price*(1.1 if d.rep>=70 else 1.0))
+	return {"id":id,"kind":kind,"min_q":q,"qty":qty,"due":d.day+2,"name":"陶叔" if tao else "码头","total":total,
+		"deposit":roundi(total*0.2) if d.rep>=30 else 0}
+
+func locked(s,o: Dictionary) -> Array:
+	return s.inv.owned().filter(func(i):return i.get("order","")==o.id)
+
+func options(s,kind: String,minimum := 1) -> Array:
+	var stock: Array = s.inv.owned().filter(func(i):return i.kind==kind and i.q>=minimum and i.get("order","")=="")
+	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
+	return stock
+
+func _complete(s,o: Dictionary,success: bool) -> void:
+	var d = s.day
+	var basis := 0
+	for i in locked(s,o):
+		if success:
+			basis+=int(i.get("cost",0))
+			_trace(i,o.name,d.day)
+			s.inv.remove(i.id)
+		else: s.inv.items[i.id].erase("order")
+	if success:
+		d.post(int(o.total-o.deposit),"尾款",o.name,o.kind,int(o.qty),basis,int(o.total))
+		kept+=1
+		d.record("%s收货，尾款 +%d 券" % [o.name,o.total-o.deposit])
+	else:
+		broken+=1
+		debt+=int(o.deposit)
+		d.record("%s失约 · 应退 %d 券" % [o.name,o.deposit])
+	d.rep=clampi(d.rep+(3 if success else -6),0,100)
+	orders.erase(o.id)
+	if o.id=="tao": flags.promise = "kept" if success else "broken"
+
+func _pay(s) -> void:
+	var refund := mini(debt,s.day.cash)
+	s.day.post(-refund,"退款","定金")
+	debt-=refund
+	var paid := mini(rent,s.day.cash)
+	s.day.post(-paid,"付租","铺租")
+	rent-=paid
+	if rent==0: overdue=0
+	if refund or paid: s.day.record("退定金 %d 券 · 付租 %d 券" % [refund,paid])
+
+func settle(s) -> void:
+	if settled_day==s.day.day: return
+	settled_day=s.day.day
+	for o in orders.values():
+		if o.due<=s.day.day: _complete(s,o,false)
+	if s.day.day%5==0: rent+=50
+	_pay(s)
+	if rent>0:
+		overdue+=1
+		s.day.record("欠租 %d 券 · %s" % [rent,"转临时摊位" if overdue>=2 else "宽限一晚"])
+	last_cash = s.day.cash-day_start
+	_close(s)
+
+func _trace(i: Dictionary,buyer: String,date: int) -> void:
+	if i.kind in ["ledger","clue","brass","old_map","lab_record"]: holders[i.kind]=buyer
+	if not best.has(i.kind) or best[i.kind].q<i.q:
+		best[i.kind]={"q":i.q,"source":i.origin,"buyer":buyer,"day":date,"material":str(i.get("material",""))}
+
+func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
+	day_sales+=1
+	for i in items: _trace(i,guest.name,s.day.day)
+	if items[0].kind!=guest.kind:
+		_miss(s,guest,0,items[0].kind)
+		if not guest.story and options(s,guest.kind,int(guest.get("min_q",1))).size()<int(guest.get("qty",1)):
+			s.industry.shortage(s,guest)
+	if first_trade=="":
+		first_trade = "第 %d 天，%s用 %d 券买走了%s。" % [s.day.day,guest.name,price,s.inv.info(items[0].kind).name]
+	if not guest.story: s.industry.record_sale(s,delegated)
+
+func execute(s,action: String) -> String:
+	if s.away() or s.day.pressure>=5: return "当前无法办理"
+	var op := action.get_slice(":",0)
+	var id := action.get_slice(":",1)
+	var d = s.day
+	var o: Dictionary = orders.get(id,{})
+	match op:
+		"accept":
+			if orders.size()>=3: return "交货箱只能同时处理三笔委托"
+			if d.pressure>=4: return "压力过高，暂缓接单"
+			var proposal := offer(s,id=="tao")
+			if proposal.is_empty() or proposal.id!=id: return "这份委托已处理"
+			flags["signed:"+id]=true
+			orders[id]=proposal
+			d.post(int(proposal.deposit),"定金",proposal.name,proposal.kind)
+			d.record("接下%s的委托 · 定金 +%d 券" % [proposal.name,proposal.deposit])
+		"lock","free","deliver":
+			if o.is_empty() or d.day>o.due: return "已过交期"
+			var stock := locked(s,o)
+			if op=="deliver":
+				if stock.size()!=o.qty: return "请先备齐整单"
+				_complete(s,o,true)
+			elif op=="free":
+				if stock.is_empty(): return "没有预留物"
+				s.inv.items[stock.back().id].erase("order")
+			else:
+				var valid := options(s,o.kind,o.min_q)
+				if valid.is_empty() or stock.size()>=o.qty: return "缺合格现货或已备齐"
+				s.inv.items[valid[0].id].order=id
+		"relieve":
+			var event := campaign(d.day)
+			if event.is_empty() or event.kind!=id or id=="water": return "本轮已收齐"
+			var stock := options(s,id)
+			if stock.is_empty(): return "没有可用现货"
+			s.inv.remove(stock[0].id)
+			event_filled[str(event.start)] = event.filled+1
+			d.record("%s · %s %d / 2" % [event.name,s.inv.info(id).name,event.filled+1])
+		"donate":
+			if d.day not in [16,17] or given>=2: return "食堂已经收齐，或已过收货日"
+			var stock := options(s,"water")
+			if stock.is_empty(): return "没有可用的饮用水"
+			s.inv.remove(stock[0].id)
+			given+=1
+			flags.canteen=true
+			d.record("小满带走一瓶水 · 食堂 %d / 2" % given)
+		"pass":
+			if id not in ["clue","ledger"] or options(s,id).is_empty(): return "原件不在手里"
+			holders[id]="阿岑"
+			flags.handoff=true
+			flags.canteen=true
+			s.inv.remove(options(s,id)[0].id)
+			d.record("把%s原件交给阿岑" % s.inv.info(id).name)
+		"message":
+			if not s.harbor.driver_found or flags.get("sent",false): return "还没找到老梁，或已带过口信"
+			flags.sent=true
+			d.record("给食堂送了老梁的平安信。")
+		"supper":
+			if not s.harbor.registered or not flags.get("sent",false) or flags.get("reunion",false) or d.hour<18: return "再等等晚饭。"
+			flags.reunion=true
+			d.record("小满把车停好，老梁又摆了一双筷子。")
+		"shelf","front":
+			var cost := 40 if op=="shelf" else 60
+			if d.hour>=18 or d.shop=="open" or d.cash<cost: return "请在白天备足代金券"
+			if op=="shelf":
+				if s.inv.shelves>=6: return "已经有六架了"
+				s.inv.shelves+=1
+			else:
+				if facade: return "门面已经修好"
+				facade=true
+			d.post(-cost,"扩建","货架" if op=="shelf" else "门面")
+			d.advance_hour()
+			d.record("扩建 · 支付 %d 券，明晨重算曝光" % cost)
+		"pay": _pay(s)
+		"freight": return _prepay(s,id,int(action.get_slice(":",2)))
+		"delegate": authorised=not authorised
+		"keep":
+			if not reserve.has(id): return "请选择餐或水"
+			reserve[id]=clampi(int(reserve[id])+int(action.get_slice(":",2)),0,14)
+		"target":
+			if s.inv.info(id).is_empty(): return "未知商品"
+			targets[id]=clampi(int(targets.get(id,0))+int(action.get_slice(":",2)),0,99)
+		_: return "此事项已失效"
+	return ""
+
+
+func waybill(s,id: String) -> Dictionary:
+	if id not in FREIGHT: return {}
+	var arrival := int(s.day.day)-int(s.day.day)%3+3
+	var rng := RandomNumberGenerator.new()
+	rng.seed=hash("freight:%d:%d:%s" % [s.draw_seed,arrival,id])
+	var grade := 35 if id=="lumber" else rng.randi_range(40,94)
+	var prices := {}
+	var total := 0
+	for kind in FREIGHT[id]:
+		prices[kind]=s.trade.purchase_price(kind,grade)
+		total+=int(prices[kind])*int(FREIGHT[id][kind])
+	return {"id":id,"arrival":arrival,"q":grade,"prices":prices,"total":total}
+
+func _prepay(s,id: String,date: int) -> String:
+	if s.day.day<3: return "首船靠港后可订货"
+	if s.day.shop=="open" or s.day.hour>=18: return "请在白天停业时订货"
+	if not inbound.is_empty(): return "已付清本船托运款"
+	if not s.inv.list_at("freight").is_empty(): return "上次托运的货还在南堤"
+	var bill:=waybill(s,id)
+	if bill.is_empty() or bill.arrival!=date: return "请重看船期"
+	if not s.day.post(-int(bill.total),"托运","南堤第 %d 日船" % date): return "代金券不足"
+	inbound=bill
+	s.day.record("第 %d 日到南堤补给船取货，已付 %d 券" % [date,bill.total])
+	return ""
+
+func _arrival(s) -> void:
+	if inbound.is_empty() or s.day.day<inbound.arrival: return
+	var manifest: Dictionary=FREIGHT[inbound.id]
+	var ids := []
+	for kind in manifest:
+		for n in manifest[kind]:
+			var id: String=s.inv.add(kind,"freight",inbound.q,"南堤第 %d 日托运" % inbound.arrival)
+			if id=="":
+				for pending in ids: s.inv.remove(pending)
+				s.day.record("托运柜未清空，货物暂存船上")
+				return
+			ids.append(id)
+			s.inv.items[id].cost=int(inbound.prices[kind])
+	s.day.record("南堤补给船 · 托运柜到货 %d 件" % ids.size())
+	inbound={}
+
+
+func offer_booking(s,g: Dictionary) -> Dictionary:
+	var id := "held-%d" % s.day.day
+	if g.is_empty() or flags.has("signed:"+id) or g.get("story",true) or g.get("seller",true): return {}
+	var qty := int(g.get("qty",1))
+	var q := int(g.get("min_q",1))
+	var total := mini(int(g.budget),roundi(qty*s.inv.info(g.kind).price*s.trade._rate(q)*(1.1 if s.day.rep>=70 else 1.0)))
+	return {"id":id,"name":g.name,"kind":g.kind,"qty":qty,"min_q":q,"due":s.day.day+2,"total":total,
+		"deposit":roundi(total*0.2) if s.day.rep>=30 else 0}
+
+func accept_booking(s,g: Dictionary) -> String:
+	var o := offer_booking(s,g)
+	if o.is_empty(): return "预订已失效"
+	if orders.size()>=3 or s.day.pressure>=4: return "暂时无法接受新单"
+	flags["signed:"+o.id]=true
+	orders[o.id]=o
+	s.day.post(int(o.deposit),"定金",o.name,o.kind)
+	s.day.record("接下%s的预订 · 定金 +%d 券" % [o.name,o.deposit])
+	return ""
+
+
+func campaign(date: int) -> Dictionary:
+	if date in [16,17]:
+		if given>=2: return {}
+		return {"kind":"water","name":"断桥延误","deliver":"送食堂","start":16,"filled":given}
+	if date<20: return {}
+	var step := (date-20)%15
+	var start := date-step%5
+	if step%5>=2: return {}
+	var done := int(event_filled.get(str(start),0))
+	if done>=2: return {}
+	var event: Array = CAMPAIGNS[step-step%5]
+	return {"kind":event[0],"name":event[1],"deliver":event[2],"start":start,"filled":done}
+
+func missed(s) -> void:
+	var guest: Dictionary = s.trade.current()
+	if guest.is_empty() or guest.seller: return
+	var value := 0
+	if s.trade.serving:
+		for item in options(s,guest.kind,int(guest.get("min_q",1))):
+			value = maxi(value,s.trade.quote(s.inv,item.id))
+	_miss(s,guest,value,"")
+
+func _miss(s,guest: Dictionary,declined: int,substitute: String) -> void:
+	var id := "%d:%d" % [s.day.day,s.trade.queue.size()+int(substitute!="")]
+	if misses.any(func(row): return row.id==id): return
+	var q := int(guest.get("min_q",1))
+	var qty := int(guest.get("qty",1))
+	var shortfall := maxi(0,qty-options(s,guest.kind,q).size())
+	var why := "缺货" if shortfall else ("未售" if declined else "超预算")
+	if substitute!="": why="改购"+s.inv.info(substitute).name
+	elif not s.trade.serving and not shortfall: why="未接待"
+	if shortfall: short_totals[guest.kind]=int(short_totals.get(guest.kind,0))+shortfall
+	misses.push_front({"id":id,"day":s.day.day,"name":guest.name,"kind":guest.kind,
+		"q":q,"qty":qty,"need":shortfall,"declined":declined,"reason":why})
+	if misses.size()>64: misses.pop_back()
+
+func balance(s) -> Dictionary:
+	var income := 0
+	var paid := 0
+	for row in s.day.receipts:
+		income+=maxi(0,int(row.amount))
+		paid+=maxi(0,-int(row.amount))
+	return {"day":s.day.day,"start":day_start,"income":income,"paid":paid,"cash":s.day.cash,
+		"buyers":s.trade.buyers if opened_day==s.day.day else 0,"sales":day_sales,
+		"balanced":day_start+income-paid==s.day.cash,"receipts":s.day.receipts.duplicate(true)}
+
+func _close(s) -> void:
+	var bill := balance(s)
+	accounts.push_front(bill)
+	if accounts.size()>30: accounts.pop_back()
+	for receipt in bill.receipts:
+		if int(receipt.gross)<=0: continue
+		var line: Dictionary = sold_lines.get(receipt.kind,{"qty":0,"cost":0,"sold":0,"last":0})
+		line.qty+=int(receipt.qty)
+		line.cost+=int(receipt.basis)
+		line.sold+=int(receipt.gross)
+		line.last=s.day.day
+		sold_lines[receipt.kind]=line
+		var gain := int(receipt.gross-receipt.basis)
+		if peak_sale.is_empty() or gain>int(peak_sale.margin):
+			var text := "第 %d 天，%s用 %d 券买走%s × %d。" % [s.day.day,receipt.name,receipt.gross,s.inv.info(receipt.kind).name,receipt.qty]
+			peak_sale={"margin":gain,"line":text}
+	for station in s.industry.STATIONS:
+		var level: int = s.industry.level(s,station)
+		if level<=0: continue
+		var tag: String = s.industry.STATIONS[station]
+		if int(_assets.get(station,0))!=level:
+			_assets[station]=level
+			builds.append({"day":s.day.day,"name":tag,"level":level})
+		var state: String = s.industry.busy(s,station)
+		if s.industry.used.get(station)==s.day.day: continue
+		var reason := "未排产"
+		if state.begins_with("待领"): reason="积压"
+		elif state!="": continue
+		else:
+			var stocked := false
+			for recipe in s.industry.RECIPES.values():
+				if recipe.bench==station and s.inv.count_kind(recipe.source)>0: stocked=true
+			if not stocked: reason="缺料"
+		var key := tag+" · "+reason
+		idle[key]=int(idle.get(key,0))+1
+	for key in ["sign","store","shelf","front"]:
+		var lv: int = {"sign":int(s.day.sign),"store":int(s.inv.built)*s.inv.store_pages,"shelf":s.inv.shelves-3,"front":int(facade)}[key]
+		if lv<=int(_assets.get(key,0)): continue
+		_assets[key]=lv
+		var label: String = {"sign":"招牌","store":"仓库","shelf":"添货架","front":"门面"}[key]
+		builds.append({"day":s.day.day,"name":label,"level":lv})
+	if builds.size()>64: builds = builds.slice(-64)

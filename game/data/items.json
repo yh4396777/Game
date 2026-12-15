@@ -1,0 +1,307 @@
+{
+  "meal": {
+    "name": "口粮", "price": 14, "grams": 650, "shape": "11",
+    "tags": ["生存", "食物"], "sources": ["fridge", "relief"],
+    "description": "一日一餐。收工时留给自己，也可以卖给客人。"
+  },
+  "water": {
+    "name": "饮用水", "price": 20, "grams": 1000, "shape": "1/1",
+    "tags": ["生存", "饮水"], "sources": ["relief", "workshop"],
+    "description": "一日一瓶。卖出之前，记得看看今晚的储备。"
+  },
+  "raw": {
+    "name": "原水", "price": 9, "grams": 1500, "shape": "10/11",
+    "tags": ["生产", "水源"], "sources": ["tank"],
+    "description": "无法直接饮用。供水台可制成一瓶同分饮用水。"
+  },
+  "wood": {
+    "name": "木板", "price": 4, "grams": 3500, "shape": "1111",
+    "tags": ["施工", "建材"], "sources": ["tools", "vendor"],
+    "description": "建仓、挂牌或搭建供水台，每项都要两块。"
+  },
+  "screw": {
+    "name": "螺丝", "price": 2, "grams": 150, "shape": "1",
+    "tags": ["施工", "零件"], "sources": ["tools", "vendor"],
+    "description": "施工用的小零件。两份就够动一次工。"
+  },
+  "metal": {
+    "name": "金属板", "price": 5, "grams": 8000, "shape": "11/11",
+    "tags": ["施工", "建材"], "sources": ["tools", "vendor"],
+    "description": "建仓或搭建供水台要用一块，挂牌可以省下它。"
+  },
+  "cloth": {
+    "name": "布料", "price": 6, "grams": 450, "shape": "11/01",
+    "tags": ["日用品", "织物"], "sources": ["closet", "vendor"],
+    "description": "折好的蓝布，适合留在货架上等客人。"
+  },
+  "cup": {
+    "name": "搪瓷杯", "price": 7, "grams": 250, "shape": "1",
+    "tags": ["日用品", "餐具"], "sources": ["closet", "vendor"],
+    "description": "蓝边白釉的旧杯子，只占一格。"
+  },
+  "clue": {
+    "name": "旧饭盒", "price": 3, "grams": 350, "shape": "11",
+    "tags": ["线索", "饭盒"], "sources": ["locker"],
+    "description": "盒盖上的蓝漆已经磨白了。"
+  },
+  "ledger": {
+    "name": "食堂值班簿", "price": 4, "grams": 280, "shape": "1/1",
+    "tags": ["线索", "值班簿"], "sources": ["office"],
+    "description": "周四的值班栏上压着周五的字迹。转手后只剩抄本。"
+  },
+  "brass": {
+    "name": "铜钥匙", "price": 12, "grams": 48, "shape": "1",
+    "tags": ["线索", "钥匙"], "sources": ["trunk"],
+    "description": "齿缝里还有旧车的机油。带在身上可开铁柜，卖掉后也可以学撬锁。"
+  },
+  "receiver": {
+    "name": "手摇收音机", "price": 32, "grams": 950, "shape": "11/10",
+    "tags": ["组装", "收音机"], "sources": ["workshop"],
+    "description": "转动侧面的手柄，调到港区广播。随身携带会占三格，也可在柜台报价。"
+  },
+  "flashlight": {
+    "name": "手电筒", "price": 18, "grams": 360, "shape": "1/1",
+    "tags": ["组装", "照明"], "sources": ["workshop"],
+    "description": "灯口嵌着玻璃片。带上它，夜里能看清更远的地方。"
+  },
+  "echo": {
+    "name": "回声匣", "price": 30, "grams": 720, "shape": "11/11",
+    "tags": ["组装", "录音"], "sources": ["workshop"],
+    "description": "港口的老式录音匣，上一次录下的是雾笛。"
+  },
+  "wire": {
+    "name": "铜线", "price": 4, "grams": 95, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["tools", "vendor"],
+    "description": "线圈、风铃和灯芯共用的细铜线。"
+  },
+  "lens": {
+    "name": "玻璃片", "price": 5, "grams": 100, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["shore", "vendor"],
+    "description": "刚好能嵌进提灯，或装入指南针的表盖。"
+  },
+  "cell": {
+    "name": "干电池", "price": 7, "grams": 110, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["cold", "vendor"],
+    "description": "还没受潮的旧电池。能装进台灯和提灯。"
+  },
+  "wax": {
+    "name": "蜡块", "price": 3, "grams": 80, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["shore", "vendor"],
+    "description": "布料沾上它就能挡雨，也能替小船的舱底封缝。"
+  },
+  "cord": {
+    "name": "棉绳", "price": 3, "grams": 105, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["shipment", "vendor"],
+    "description": "捆扎旅行用品或缝制挎包。拆下的伞绳也能用。"
+  },
+  "spring": {
+    "name": "发条", "price": 5, "grams": 120, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["unload", "vendor"],
+    "description": "旧钟里的螺旋发条。八音盒里还少一个。"
+  },
+  "tin": {
+    "name": "铁皮盒", "price": 6, "grams": 235, "shape": "1",
+    "tags": ["材料", "零件"], "sources": ["unload", "vendor"],
+    "description": "原来装过薄荷糖。修理包、台灯和八音盒都能用上。"
+  },
+  "scrap_radio": {
+    "name": "坏收音机", "price": 7, "grams": 830, "shape": "11",
+    "tags": ["旧物", "拆解"], "sources": ["manifest"],
+    "description": "用修理包翻新，或拆下线圈和螺丝。"
+  },
+  "umbrella": {
+    "name": "破伞", "price": 5, "grams": 490, "shape": "11",
+    "tags": ["旧物", "拆解"], "sources": ["closet"],
+    "description": "伞骨弯了。还剩一片油布和一截棉绳。"
+  },
+  "clock": {
+    "name": "旧座钟", "price": 7, "grams": 1200, "shape": "11",
+    "tags": ["旧物", "拆解"], "sources": ["office"],
+    "description": "指针停在两点。表面玻璃和发条还完好。"
+  },
+  "coil": {
+    "name": "线圈", "price": 10, "grams": 180, "shape": "1",
+    "tags": ["组装", "配件"], "sources": ["workshop"],
+    "description": "用铜线绕成的线圈。指南针和收音机都得用它。"
+  },
+  "bulb": {
+    "name": "灯芯", "price": 12, "grams": 140, "shape": "1",
+    "tags": ["组装", "配件"], "sources": ["workshop"],
+    "description": "台灯与提灯通用的玻璃灯芯。"
+  },
+  "oilskin": {
+    "name": "油布", "price": 12, "grams": 475, "shape": "11",
+    "tags": ["组装", "配件"], "sources": ["workshop"],
+    "description": "雨衣、提灯和挎包都用得上。"
+  },
+  "kit": {
+    "name": "修理包", "price": 13, "grams": 390, "shape": "11",
+    "tags": ["组装", "配件"], "sources": ["workshop"],
+    "description": "用它翻新坏收音机，可以省下金属板。"
+  },
+  "patch": {
+    "name": "布贴", "price": 10, "grams": 175, "shape": "1",
+    "tags": ["组装", "配件"], "sources": ["workshop"],
+    "description": "加固衣角，也能裹住保温壶的杯身。"
+  },
+  "lamp": {
+    "name": "台灯", "price": 28, "grams": 435, "shape": "10/11",
+    "tags": ["组装", "日用品"], "sources": ["workshop"],
+    "description": "旧糖盒成了灯座，盒底还印着《港湾薄荷》。"
+  },
+  "raincoat": {
+    "name": "雨衣", "price": 32, "grams": 860, "shape": "11/11",
+    "tags": ["组装", "日用品"], "sources": ["workshop"],
+    "description": "领口的棉绳可以收紧，后摆留了一块蓝布贴。"
+  },
+  "lantern": {
+    "name": "提灯", "price": 39, "grams": 705, "shape": "1/1",
+    "tags": ["组装", "日用品"], "sources": ["workshop"],
+    "description": "油布做成的提手上缠了两圈棉绳。"
+  },
+  "flask": {
+    "name": "保温壶", "price": 26, "grams": 495, "shape": "1/1",
+    "tags": ["组装", "日用品"], "sources": ["workshop"],
+    "description": "把搪瓷杯嵌进盒里，再用布贴包好。"
+  },
+  "compass": {
+    "name": "指南针", "price": 29, "grams": 413, "shape": "1",
+    "tags": ["组装", "日用品"], "sources": ["workshop"],
+    "description": "玻璃片下藏着一小圈铜丝。"
+  },
+  "chime": {
+    "name": "风铃", "price": 18, "grams": 340, "shape": "11",
+    "tags": ["组装", "收藏"], "sources": ["workshop"],
+    "description": "杯底碰到玻璃的响声能传到后院。"
+  },
+  "musicbox": {
+    "name": "八音盒", "price": 46, "grams": 605, "shape": "11",
+    "tags": ["组装", "收藏"], "sources": ["workshop"],
+    "description": "旧钟发条又走了起来，带出几小节码头的曲子。"
+  },
+  "sailboat": {
+    "name": "帆船模型", "price": 29, "grams": 880, "shape": "11/10",
+    "tags": ["组装", "收藏"], "sources": ["workshop"],
+    "description": "油布裁帆，棉绳系桅。可以继续做成瓶中船。"
+  },
+  "glass_ship": {
+    "name": "瓶中船", "price": 56, "grams": 1120, "shape": "111",
+    "tags": ["组装", "收藏"], "sources": ["workshop"],
+    "description": "船舷下刻了两个小字，读起来像是回家。"
+  },
+  "satchel": {
+    "name": "挎包", "price": 23, "grams": 590, "shape": "11",
+    "tags": ["组装", "旅行"], "sources": ["workshop"],
+    "description": "旧油布和棉绳缝的单肩袋，常有水手来问。"
+  },
+  "travel_set": {
+    "name": "旅行套装", "price": 83, "grams": 1490, "shape": "11/11",
+    "tags": ["组装", "旅行"], "sources": ["workshop"],
+    "description": "挎包里放着保温壶和指南针，候船的人可以直接带走。"
+  },
+  "old_map": {
+    "name": "旧温室地契", "price": 9, "grams": 120, "shape": "1",
+    "tags": ["线索", "温室"], "sources": ["galley"],
+    "description": "边角画着两只空盆。交给后院的周禾，找到旧地块，让它喝上两晚的水。"
+  },
+  "lab_record": {
+    "name": "停电记录", "price": 11, "grams": 250, "shape": "11",
+    "tags": ["线索", "实验楼"], "sources": ["manifest"],
+    "description": "停电那一分钟的签字栏空着。带回二楼工坊，从扩建页找许澄核对。"
+  },
+  "grain_seed": {
+    "name": "谷种", "price": 24, "grams": 80, "shape": "1",
+    "tags": ["农资", "种源"], "sources": ["vendor", "dock"],
+    "description": "灌溉一晚，收获三份谷物。粮铺的谷物还要加工，不能直接抵餐。"
+  },
+  "leaf_seed": {
+    "name": "雾叶种", "price": 28, "grams": 60, "shape": "1",
+    "tags": ["农资", "种源"], "sources": ["vendor", "dock"],
+    "description": "灌溉两晚，收获三份雾叶。缺水暂停生长。"
+  },
+  "grape_seed": {
+    "name": "葡萄种", "price": 48, "grams": 70, "shape": "1",
+    "tags": ["农资", "种源"], "sources": ["vendor", "dock"],
+    "description": "灌溉三晚，收获三份葡萄。好水能让葡萄达到精选等级。"
+  },
+  "grain": {
+    "name": "谷物", "price": 24, "grams": 800, "shape": "11",
+    "tags": ["作物", "酒坊"], "sources": ["farm", "vendor"],
+    "description": "可委托酒坊做啤酒或烈酒。不能直接当作口粮。"
+  },
+  "leaf": {
+    "name": "雾叶", "price": 28, "grams": 200, "shape": "1",
+    "tags": ["作物", "原料"], "sources": ["farm", "vendor"],
+    "description": "港区的烟草商品原料，委托烟草台即时交付。"
+  },
+  "grape": {
+    "name": "葡萄", "price": 48, "grams": 500, "shape": "11",
+    "tags": ["作物", "酒坊"], "sources": ["farm", "vendor"],
+    "description": "酒坊的葡萄酒订单要占用工位两晚。"
+  },
+  "chem": {
+    "name": "医疗物资卡", "price": 36, "grams": 40, "shape": "1",
+    "tags": ["原料", "诊所"], "sources": ["vendor", "dock"],
+    "description": "凭编号在药品台委托一批港区医疗物资。"
+  },
+  "relic": {
+    "name": "藏品卡", "price": 60, "grams": 60, "shape": "1",
+    "tags": ["原料", "收藏"], "sources": ["vendor", "dock"],
+    "description": "向港区工匠委托一份署名收藏品，次日交付。"
+  },
+  "design": {
+    "name": "定制卡", "price": 80, "grams": 40, "shape": "1",
+    "tags": ["原料", "收藏"], "sources": ["vendor", "dock"],
+    "description": "凭此卡预约港城纪念品。第八天恢复接单。"
+  },
+  "beer": {
+    "name": "啤酒", "price": 24, "grams": 700, "shape": "1/1",
+    "tags": ["加工", "酒坊"], "sources": ["workshop"],
+    "description": "货单只过了一夜，纸封上印着酒坊的潮汐纹。"
+  },
+  "spirits": {
+    "name": "烈酒", "price": 38, "grams": 800, "shape": "1/1",
+    "tags": ["加工", "酒坊"], "sources": ["workshop"],
+    "description": "谷物的另一种去处，等待两夜后才有货可卖。"
+  },
+  "wine": {
+    "name": "葡萄酒", "price": 48, "grams": 900, "shape": "1/1",
+    "tags": ["加工", "酒坊"], "sources": ["workshop"],
+    "description": "瓶签上写着那批葡萄的分数。"
+  },
+  "tobacco": {
+    "name": "雾叶烟草", "price": 28, "grams": 180, "shape": "1",
+    "tags": ["加工", "商品"], "sources": ["workshop"],
+    "description": "印着海鸥的封包。只用于交易或陈列。"
+  },
+  "medicine": {
+    "name": "港区医疗包", "price": 36, "grams": 300, "shape": "11",
+    "tags": ["加工", "诊所"], "sources": ["workshop"],
+    "description": "留给诊所，或在后院登记自用。今晚餐水齐全时额外减一点压力。"
+  },
+  "craft": {
+    "name": "潮纹藏品", "price": 60, "grams": 900, "shape": "111",
+    "tags": ["加工", "收藏"], "sources": ["workshop"],
+    "description": "港区匠人签名的刀作藏品，落款记在来源里。"
+  },
+  "star_tide": {
+    "name": "星潮", "price": 78, "grams": 1200, "shape": "11/11", "earliest": 8,
+    "tags": ["定制", "收藏"], "sources": ["manifest"],
+    "description": "旧磅房留下的纪念匣，里面还录着雾笛。"
+  },
+  "star_legacy": {
+    "name": "星潮·旧港纪念", "price": 118, "grams": 1250, "shape": "11/11",
+    "tags": ["定制", "收藏"], "sources": ["workshop"],
+    "description": "黄铜匣盖上印着老码头。港口的藏家一直在找这个版本。"
+  },
+  "star_night": {
+    "name": "星潮·夜航", "price": 106, "grams": 1450, "shape": "111/110",
+    "tags": ["定制", "收藏"], "sources": ["workshop"],
+    "description": "匣内多了一枚蓝色浮标。夜探时能多给一次预警。"
+  },
+  "custom": {
+    "name": "雾港纪念章", "price": 80, "grams": 350, "shape": "11",
+    "tags": ["定制", "收藏"], "sources": ["workshop"],
+    "description": "港区独有的珐琅纪念品，每件都有独立编号。"
+  }
+}

@@ -1,0 +1,399 @@
+extends RefCounted
+## Atlas crops are the actual objects, shared between stock, receipts and the shop.
+const ATLAS := preload("res://art/fixtures.png")
+const ECHO := preload("res://art/echo.png")
+const Grid := preload("res://pack/grid.gd")
+const BRASS := preload("res://art/brass.png")
+const CROPS := {
+	"meal": Rect2(16,101,340,228), "water": Rect2(474,19,135,343),
+	"raw": Rect2(765,45,276,303), "screw": Rect2(1166,94,234,227),
+	"wood": Rect2(8,482,354,138), "metal": Rect2(379,418,311,267),
+	"cloth": Rect2(729,429,345,245), "cup": Rect2(1133,428,302,249),
+	"clue": Rect2(26,789,334,237), "waterworks": Rect2(380,742,344,326),
+	"store": Rect2(731,757,349,308), "sign": Rect2(1100,735,340,304)
+}
+
+## Preserve the exact quarter turn, including the orientation of square items.
+## An L-shaped object's empty corner always belongs to a different cell.
+static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,rot: int,step: int,tone: Color) -> void:
+	var bounds:=Grid.bounds(shape,rot)
+	var quarter:=posmod(rot,4)
+	var center:=origin+Vector2(bounds)*step*0.5
+	var cells:=Grid.cells(shape)
+	var size:=Grid.bounds(shape)
+	if kind=="raw" and shape=="10/11":
+		c.draw_set_transform(center,PI*0.5*quarter,Vector2.ONE*(step/65.0))
+		# The webbing occupies the vertical leg, leaving the upper corner open.
+		var rope:=PackedVector2Array([Vector2(-52,9),Vector2(-54,-38),Vector2(-50,-49),
+			Vector2(-44,-54),Vector2(-32,-55),Vector2(-26,-50),Vector2(-18,-37),Vector2(-19,9)])
+		c.draw_polyline(rope,Color("614536")*tone,6,true)
+		c.draw_polyline(rope,Color("c7ae83")*tone,2,true)
+		c.draw_texture_rect_region(ATLAS,Rect2(-57,3,114,57),CROPS.raw,tone)
+		for j in 4:
+			c.draw_line(Vector2(-51,5+j*3),Vector2(-16,6+j*3),Color("aa986c")*tone,2,true)
+		c.draw_set_transform(Vector2.ZERO,0)
+		return
+	var block:=Rect2i(Vector2i.ZERO,size)
+	if cells.size()<size.x*size.y:
+		block=Rect2i(cells[0],Vector2i.ONE)
+		for cell in cells:
+			for h in range(1,size.y-cell.y+1):
+				for w in range(1,size.x-cell.x+1):
+					if w*h<=block.get_area(): continue
+					var trial:=Rect2i(cell,Vector2i(w,h))
+					if cells.filter(func(v):return trial.has_point(v)).size()==w*h: block=trial
+		center+=(Vector2(block.position)+Vector2(block.size)*0.5-Vector2(size)*0.5).rotated(PI*0.5*quarter)*step
+	var extent:=Vector2(block.size)*step-Vector2.ONE*9
+	draw_item(c,kind,Rect2(center-extent*0.5,extent),tone,false,quarter)
+
+static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0) -> void:
+	if not rect.has_area(): return
+	if not CROPS.has(kind):
+		_goods(canvas,kind,rect,tone,mirror,quarter)
+		return
+	var source: Rect2 = CROPS[kind]
+	var turn := (kind in ["wood","clue","meal"] and rect.size.y>rect.size.x*1.4) or (
+		kind=="water" and rect.size.x>rect.size.y*1.4)
+	var bounds := Vector2(rect.size.y,rect.size.x) if turn else rect.size
+	var dims := source.size*minf(bounds.x/source.size.x,bounds.y/source.size.y)
+	if kind=="wood" and bounds.x>bounds.y*3: dims.x=bounds.x
+	canvas.draw_set_transform(rect.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-1 if mirror else 1,1))
+	canvas.draw_texture_rect_region(ATLAS,Rect2(-dims*0.5,dims),source,tone)
+	canvas.draw_set_transform(Vector2.ZERO,0)
+
+# Catalogue additions share the shop's worn paint, grain and tin textures.
+# Local coordinates use a 100-unit pitch, also on the small exchange sprite.
+const INK := Color("211f1a")
+const GOLD := Color("d3a666")
+const PAPER := Color("e2d0a3")
+
+static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool,quarter: int) -> void:
+	var tall := k in ["beer","spirits","wine","ledger","lantern","flask","flashlight"]
+	var turn := r.size.x > r.size.y*1.45 if tall else r.size.y > r.size.x*1.45
+	var size := Vector2(r.size.y,r.size.x) if turn else r.size
+	var nominal := Vector2(100,100)
+	if tall: nominal = Vector2(66,100)
+	if k in ["craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
+	var scale := minf(size.x/nominal.x,size.y/nominal.y)
+	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
+	match k:
+		"brass": c.draw_texture_rect(BRASS,Rect2(-50,-25,100,50),false,tint)
+		"receiver": _radio(c,tint)
+		"ledger","old_map","lab_record":
+			var cover: Color = {"ledger":Color("6f9289"),"old_map":Color("c49a69"),"lab_record":Color("778aa5")}[k]
+			c.draw_rect(Rect2(-30,-44,60,90),INK*tint)
+			c.draw_rect(Rect2(-28,-44,56,86),PAPER*tint)
+			_surface(c,Rect2(-31,-46,59,84),cover*tint)
+			c.draw_rect(Rect2(-28,-46,4,84),Color("bfa784")*tint)
+			c.draw_rect(Rect2(-15,-31,34,20),PAPER*tint)
+			for j in 3: c.draw_line(Vector2(-11,-26+j*5),Vector2(14,-26+j*5),INK*tint,1.2)
+			c.draw_rect(Rect2(9,-45,4,91),Color("7b3626")*tint)
+			if k=="ledger": c.draw_arc(Vector2(-1,14),11,0,TAU,18,GOLD*tint,2,true)
+			else: _mark(c,"relic" if k=="old_map" else "design",Vector2(-2,13),PAPER*tint)
+		"grain_seed","leaf_seed","grape_seed","tobacco":
+			var crop := "leaf" if k=="tobacco" else k.trim_suffix("_seed")
+			var ink: Color = {"grain":Color("734b26"),"leaf":Color("294934"),"grape":Color("58334f")}[crop]
+			_surface(c,Rect2(-33,-44,66,89),(Color("ab7750") if k=="tobacco" else Color("ffedcc"))*tint)
+			c.draw_rect(Rect2(-30,-41,60,10),ink*tint)
+			c.draw_rect(Rect2(-26,-24,52,52),PAPER*tint)
+			_crop(c,crop,ink*tint,0.55)
+			for y in [32,38]: c.draw_line(Vector2(-31,y),Vector2(31,y),ink*tint,2)
+			if k=="tobacco": c.draw_rect(Rect2(-38,-21,76,8),GOLD*tint)
+		"grain","grape","leaf":
+			_crop(c,k,tint,1.0)
+		"chem","relic","design":
+			var ink: Color = {"chem":Color("8d4336"),"relic":Color("946126"),"design":Color("255469")}[k]
+			_surface(c,Rect2(-42,-29,85,68),ink*tint)
+			_surface(c,Rect2(-46,-37,86,63),Color("f7eac3")*tint)
+			c.draw_rect(Rect2(-44,-36,13,60),ink*tint)
+			c.draw_circle(Vector2(-38,0),4,INK*tint)
+			c.draw_arc(Vector2(4,-9),21,0,TAU,24,ink*tint,2,true)
+			_mark(c,k,Vector2(4,-9),ink*tint)
+			for n in 10: c.draw_rect(Rect2(-24+5*n,15,2+n%2,6),ink*tint)
+		"beer","spirits","wine":
+			_bottle(c,k,tint)
+		"medicine":
+			c.draw_texture_rect_region(ATLAS,Rect2(-47,-27,94,54),CROPS.meal,Color("c4fbdc")*tint)
+			c.draw_rect(Rect2(-19,-22,38,34),PAPER*tint)
+			_mark(c,"chem",Vector2(0,-5),Color("913b31")*tint)
+		"craft":
+			_surface(c,Rect2(-48,-19,96,38),Color("b37850")*tint)
+			c.draw_rect(Rect2(-44,-15,88,30),GOLD*tint,false,1.5)
+			for x in [-36,33]: c.draw_rect(Rect2(x,-19,4,38),GOLD*tint)
+			_mark(c,"relic",Vector2.ZERO,GOLD*tint)
+		"star_tide","star_legacy","star_night":
+			var face: Color = {"star_tide":Color("588574"),"star_legacy":Color("a86535"),"star_night":Color("355e8e")}[k]
+			_surface(c,Rect2(-44,-37,88,78),face*tint)
+			c.draw_rect(Rect2(-37,-30,74,63),GOLD*tint,false,2)
+			_disk(c,Vector2.ZERO,25,face.darkened(0.23)*tint,GOLD*tint)
+			_mark(c,"design" if k=="star_legacy" else "relic",Vector2.ZERO,PAPER*tint)
+			for x in [-30,30]:
+				c.draw_circle(Vector2(x,-23),3,GOLD*tint)
+				c.draw_circle(Vector2(x,26),3,GOLD*tint)
+			if k=="star_night": c.draw_circle(Vector2(0,-11),5,Color("bddaff")*tint)
+		"custom":
+			c.draw_colored_polygon(PackedVector2Array([Vector2(-38,-17),Vector2(38,-17),Vector2(31,0),Vector2(38,17),Vector2(-38,17),Vector2(-31,0)]),Color("994739")*tint)
+			c.draw_circle(Vector2.ZERO,27,GOLD*tint)
+			c.draw_circle(Vector2.ZERO,23,Color("254a54")*tint)
+			c.draw_arc(Vector2.ZERO,20,0,TAU,28,PAPER*tint,1.5,true)
+			_mark(c,"design",Vector2.ZERO,PAPER*tint)
+		_: _bench(c,k,tint)
+	c.draw_set_transform(Vector2.ZERO,0)
+
+static func _surface(c: CanvasItem,r: Rect2,tone: Color) -> void:
+	c.draw_rect(r,INK)
+	c.draw_rect(r.grow(-1),tone)
+	c.draw_texture_rect_region(ATLAS,r.grow(-1),Rect2(457,498,152,98),Color(tone*1.48,0.7))
+	for i in 5:
+		var x := r.end.x - (i+1)*r.size.x/6
+		var cut := r.end-Vector2(r.end.x-x,4+sin(3*i))
+		c.draw_line(cut,cut+Vector2(-4,2.5),Color("efd6a946"),1,true)
+	c.draw_line(r.position,r.position+Vector2(r.size.x,0),Color("fff2c690"),1.45)
+	c.draw_line(r.position+Vector2(1,0),Vector2(r.position.x+1,r.end.y-2),Color("fff2c674"),1.3)
+	c.draw_line(Vector2(r.end.x-2,r.position.y+1),r.end-Vector2(2,0),Color("2219037e"),3)
+	c.draw_line(r.position+Vector2(0,r.size.y-3),r.end-Vector2(0,3),Color("140f0e8a"),3)
+
+static func _mark(c: CanvasItem,k: String,p: Vector2,col: Color) -> void:
+	match k:
+		"chem":
+			c.draw_rect(Rect2(p-Vector2(4,13),Vector2(8,26)),col)
+			c.draw_rect(Rect2(p-Vector2(13,4),Vector2(26,8)),col)
+		"relic":
+			for y in [0,8]:
+				c.draw_polyline(PackedVector2Array([p+Vector2(-14,y),p+Vector2(-7,y-6),p+Vector2(0,y),p+Vector2(7,y-6),p+Vector2(14,y)]),col,2.5,true)
+		"design":
+			c.draw_colored_polygon(PackedVector2Array([p+Vector2(-7,11),p+Vector2(-3,-6),p+Vector2(3,-6),p+Vector2(7,11)]),col)
+			c.draw_circle(p+Vector2(0,-11),3,col)
+			c.draw_line(p+Vector2(-11,-6),p+Vector2(11,-6),col,2)
+
+static func _crop(c: CanvasItem,k: String,tint: Color,scale: float) -> void:
+	if k=="grape":
+		var col := Color("856887")*tint if scale==1 else tint
+		c.draw_line(Vector2(-27,-12)*scale,Vector2(25,-26)*scale,Color("9a9f6d")*tint,4*scale,true)
+		for j in 3:
+			for n in 4-j:
+				var p := Vector2(-26+16*n+j*10,-12+j*15)*scale
+				c.draw_circle(p,10*scale,col.darkened(0.54),true,-1,true)
+				for layer in 4:
+					c.draw_circle(p-Vector2(0.85,1.0)*scale*layer,(9-layer*1.45)*scale,col.darkened(0.4-0.18*layer),true,-1,true)
+				c.draw_arc(p-Vector2(2,2)*scale,4*scale,3.7,4.8,6,col.lightened(0.5),1.5*scale,true)
+	elif k=="grain":
+		var col := GOLD*tint if scale==1 else tint
+		for j in 3:
+			var root := Vector2(-33,13+5*j)*scale
+			var tip := Vector2(21+9*j,-21+11*j)*scale
+			c.draw_line(root,tip,col.darkened(0.2),1.6*scale,true)
+			for n in 5:
+				var p := root.lerp(tip,0.4+n*0.12)
+				for side in [-1,1]:
+					var grain := p+Vector2(4+side*3,side*6-2)*scale
+					c.draw_line(p,grain,col.darkened(0.4),4.6*scale,true)
+					c.draw_line(p,grain,col,2.7*scale,true)
+					c.draw_line(grain,grain+Vector2(5,side*4)*scale,col.lightened(0.18),0.95*scale,true)
+	else:
+		var col := Color("8f9c60")*tint if scale==1 else tint
+		for n in 3:
+			var root := Vector2(-17,33)*scale
+			var tip := Vector2(-27+n*29,-30+(n-1)*9)*scale
+			var mid := root.lerp(tip,0.58)
+			var side := Vector2(10,4)*scale
+			c.draw_colored_polygon(PackedVector2Array([root,mid-side,tip,mid+side]),col.lightened(n*0.1))
+			c.draw_line(root,tip,col.darkened(0.38),2*scale,true)
+
+static func _bottle(c: CanvasItem,k: String,tint: Color) -> void:
+	var glass: Color = {"beer":Color("83502d"),"spirits":Color("799383"),"wine":Color("45432b")}[k]
+	var ink: Color = {"beer":Color("ac7237"),"spirits":Color("305a67"),"wine":Color("7f3438")}[k]
+	var neck := 11 if k=="spirits" else 7
+	var w := 24 if k=="spirits" else 17
+	var y := -18 if k=="beer" else -9
+	c.draw_colored_polygon(PackedVector2Array([Vector2(-w+3,46),Vector2(-w,42),Vector2(-w,y+6),
+		Vector2(-neck-1,y),Vector2(-neck,-40),Vector2(neck,-40),Vector2(neck+1,y),
+		Vector2(w,y+6),Vector2(w,42),Vector2(w-3,46)]),glass*tint)
+	c.draw_texture_rect_region(ATLAS,Rect2(-w,y+7,2*w,35-y),Rect2(506,218,73,103),Color(glass*1.38*tint,0.78))
+	c.draw_texture_rect_region(ATLAS,Rect2(-neck,-40,2*neck,40+y),Rect2(516,94,52,47),Color(glass*1.35*tint,0.86))
+	c.draw_line(Vector2(-w+3,y+11),Vector2(-w+3,39),glass.lightened(0.18)*tint,2,true)
+	c.draw_rect(Rect2(-neck-2,-45,neck*2+4,8),ink.lightened(0.28)*tint)
+	c.draw_texture_rect_region(ATLAS,Rect2(-neck-2,-45,neck*2+4,8),Rect2(520,33,47,19),Color(ink.lightened(0.54)*tint,0.66))
+	c.draw_line(Vector2(-neck+3,-35),Vector2(-neck+3,y),Color("fff5d166")*tint,3)
+	c.draw_rect(Rect2(-w+2,3,2*w-4,28),PAPER*tint)
+	c.draw_texture_rect_region(ATLAS,Rect2(-w+2,3,2*w-4,28),Rect2(210,921,42,42),Color(PAPER*tint,0.56))
+	c.draw_rect(Rect2(-w+2,4,2*w-4,26),ink*tint,false,1)
+	c.draw_arc(Vector2(0,17),10,0,TAU,18,ink*tint,3,true)
+	c.draw_circle(Vector2(0,17),5,ink*tint)
+	c.draw_rect(Rect2(-w+2,y+7,3,34-y),Color("fff6df4a")*tint)
+	c.draw_rect(Rect2(w-6,y+7,5,34-y),Color("0f14124a")*tint)
+	c.draw_line(Vector2(-w+3,44),Vector2(w-3,44),INK*tint,2)
+
+static func _radio(c: CanvasItem,tint: Color) -> void:
+	c.draw_line(Vector2(17,-17),Vector2(42,-45),PAPER*tint,2,true)
+	c.draw_rect(Rect2(-27,-34,51,20),Color("6f6153")*tint,false,5)
+	_surface(c,Rect2(-46,-23,92,61),Color("bf8d5d")*tint)
+	c.draw_rect(Rect2(-40,-17,80,45),INK*tint)
+	c.draw_rect(Rect2(-36,-13,39,37),Color("74634c")*tint)
+	c.draw_texture_rect_region(ATLAS,Rect2(-36,-13,39,37),Rect2(829,476,100,92),Color(tint,0.65))
+	for i in 7:
+		c.draw_line(Vector2(-34,-10+5*i),Vector2(1,-10+5*i),INK*tint,2)
+	c.draw_rect(Rect2(8,-12,27,11),PAPER*tint)
+	c.draw_rect(Rect2(23,-12,2,11),Color("a94837")*tint)
+	for x in [14,29]:
+		c.draw_circle(Vector2(x,15),6,GOLD*tint,true,-1,true)
+		c.draw_line(Vector2(x,15),Vector2(x+2,10),INK*tint,2)
+
+
+static func _poly(c: CanvasItem,points: Array,col: Color) -> void:
+	var pts := PackedVector2Array()
+	for n in range(0,points.size(),2): pts.append(Vector2(points[n],points[n+1]))
+	c.draw_colored_polygon(pts,col)
+	pts.append(pts[0])
+	c.draw_polyline(pts,col.darkened(0.5),1.6,true)
+
+static func _disk(c: CanvasItem,p: Vector2,r: float,face: Color,rim: Color) -> void:
+	c.draw_circle(p,r,INK,true,-1,true)
+	c.draw_circle(p,r-1,rim,true,-1,true)
+	c.draw_circle(p,r-5,face,true,-1,true)
+	c.draw_arc(p,r-3,3.6,5.65,20,rim.lightened(0.38),2,true)
+	c.draw_arc(p,r-6,0.2,2.2,20,rim.darkened(0.35),2,true)
+
+static func _bench(c: CanvasItem,k: String,t: Color) -> void:
+	var tin := Color("899290")*t
+	var red := Color("bb5240")*t
+	var sea := Color("47757b")*t
+	var brass := GOLD*t
+	var ivory := PAPER*t
+	var dark := INK*t
+	match k:
+		"wire","cord","spring":
+			var col := {"wire":Color("cc7442"),"cord":PAPER,"spring":Color("98a4ad")}[k] as Color
+			var w := 5 if k=="spring" else 8
+			for n in 4:
+				var r := 36-n*8
+				var p := Vector2(-3+n%2,-1+n%2)
+				c.draw_arc(p,r,0.8,7.4,44,col.darkened(0.6)*t,w+2,true)
+				c.draw_arc(p,r,0.8,7.4,44,col*t,w-1,true)
+				c.draw_arc(p,r+1,3.7,4.8,18,col.lightened(0.3)*t,2,true)
+			c.draw_line(Vector2(19,24),Vector2(45,35),col*t,w-2,true)
+			if k=="cord":
+				for x in [-11,7]: c.draw_line(Vector2(x,-34),Vector2(x+6,-4),red,6,true)
+		"lens":
+			_disk(c,Vector2.ZERO,36,Color("55939cbb")*t,tin)
+			for x in [-13,0]:
+				c.draw_line(Vector2(x-6,11),Vector2(x+15,-17),Color("e1ffffb5")*t,6,true)
+		"cell","flashlight":
+			var hand := k=="flashlight"
+			_surface(c,Rect2(-16,-33,32,71),sea if hand else red)
+			_surface(c,Rect2(-16,26,32,14),dark)
+			if hand:
+				_poly(c,[-17,-18,-26,-32,-25,-43,25,-43,26,-32,17,-18],tin)
+				c.draw_texture_rect_region(ATLAS,Rect2(-16,-33,32,69),Rect2(546,458,97,185),Color(0.45,0.76,0.80,0.82)*t)
+				c.draw_rect(Rect2(8,-19,8,48),Color("041e249f")*t)
+				c.draw_line(Vector2(-13,-27),Vector2(-13,23),Color("d8f5e670")*t,2.8,true)
+				c.draw_line(Vector2(-20,-30),Vector2(-11,-19),Color("ffefc1a6")*t,3.5,true)
+				_surface(c,Rect2(-27,-46,54,12),dark)
+				c.draw_line(Vector2(-23,-43),Vector2(23,-43),ivory,3)
+				_disk(c,Vector2(2,-5),8,red,brass.darkened(0.51))
+				for x in [-10,-4,2,8]: c.draw_line(Vector2(x,6),Vector2(x,24),dark,2)
+			else:
+				_surface(c,Rect2(-7,-40,14,8),tin)
+				_surface(c,Rect2(-16,-32,32,19),brass)
+				c.draw_line(Vector2(-8,-2),Vector2(8,-2),ivory,4)
+				c.draw_line(Vector2(0,-10),Vector2(0,6),ivory,4)
+		"wax":
+			_surface(c,Rect2(-37,-18,65,46),brass)
+			_poly(c,[-37,-18,-23,-30,43,-30,28,-18],ivory)
+			_poly(c,[28,-18,43,-30,43,16,28,28],brass.darkened(0.35))
+			c.draw_circle(Vector2(-4,4),11,brass.darkened(0.28))
+		"echo":
+			c.draw_rect(Rect2(-49,-28,98,56),Color("32261a")*t)
+			c.draw_texture_rect_region(ECHO,Rect2(-48,-26,96,52),Rect2(260,166,1172,604),t)
+			for x in [-30,-3]: c.draw_line(Vector2(x,-29),Vector2(x+8,-29),brass,2,true)
+		"tin","kit","musicbox","scrap_radio":
+			if k=="scrap_radio":
+				_radio(c,t.darkened(0.28))
+				c.draw_polyline(PackedVector2Array([Vector2(-28,-20),Vector2(-8,-4),Vector2(-17,4),Vector2(-2,32)]),dark,5,true)
+				return
+			if k=="musicbox": _surface(c,Rect2(-34,-44,68,39),brass)
+			if k=="kit": c.draw_rect(Rect2(-19,-34,38,17),tin,false,5)
+			var col := tin if k=="tin" else (red if k=="kit" else sea)
+			_surface(c,Rect2(-44,-23,88,52),col)
+			_surface(c,Rect2(-44,-26,88,19),col.lightened(0.12))
+			if k=="musicbox":
+				_surface(c,Rect2(-37,-18,74,22),dark)
+				for x in range(-29,8,6): c.draw_line(Vector2(x,-13),Vector2(x,1),ivory,3)
+				_disk(c,Vector2(22,-7),11,red,brass)
+			else:
+				_surface(c,Rect2(-9,-14,18,16),brass)
+				if k=="kit": c.draw_texture_rect_region(ATLAS,Rect2(-37,-3,25,25),CROPS.screw,t)
+		"umbrella":
+			c.draw_arc(Vector2(-35,5),10,1.5,6.3,20,brass,4,true)
+			c.draw_line(Vector2(-25,4),Vector2(49,4),tin,4,true)
+			_poly(c,[-23,-16,41,4,-21,22,-16,3],red)
+			c.draw_line(Vector2(-14,3),Vector2(40,5),red.lightened(0.3),3)
+			c.draw_line(Vector2(-3,-11),Vector2(-3,15),dark,6)
+		"clock","compass":
+			if k=="clock": _surface(c,Rect2(-43,-30,86,64),Color("98603f")*t)
+			else: c.draw_arc(Vector2(0,-40),8,0,TAU,20,brass,3,true)
+			_disk(c,Vector2.ZERO,32,ivory,brass)
+			for j in 12:
+				var v := Vector2.UP.rotated(j*TAU/12)
+				c.draw_line(v*20,v*25,dark,2,true)
+			if k=="clock":
+				for v in [Vector2(0,-21),Vector2(15,-8)]: c.draw_line(Vector2.ZERO,v,dark,3,true)
+			else:
+				_poly(c,[9,-24,5,3,-4,0],red)
+				_poly(c,[-9,24,5,3,-4,0],dark)
+		"coil":
+			for y in [-29,21]: _surface(c,Rect2(-39,y,78,11),tin)
+			_surface(c,Rect2(-30,-19,60,40),red)
+			for i in 10:
+				c.draw_line(Vector2(-30,-18+4*i),Vector2(29,-16+4*i),brass,2)
+		"bulb","lamp","lantern":
+			if k=="bulb":
+				_disk(c,Vector2(0,-12),28,ivory,tin)
+				_surface(c,Rect2(-13,12,26,28),tin)
+				for y in [19,26,33]: c.draw_line(Vector2(-13,y),Vector2(13,y),dark,2)
+			elif k=="lamp":
+				_surface(c,Rect2(-5,-9,10,50),brass)
+				_surface(c,Rect2(-33,31,66,12),sea)
+				c.draw_circle(Vector2(0,-1),13,ivory)
+				_poly(c,[-23,-38,20,-38,42,-1,-40,-1],sea)
+				c.draw_line(Vector2(-37,-4),Vector2(39,-4),brass,4)
+			else:
+				c.draw_arc(Vector2(0,-22),20,PI,TAU,24,tin,3,true)
+				_surface(c,Rect2(-24,-22,48,58),ivory)
+				for x in [-19,19]: c.draw_line(Vector2(x,-22),Vector2(x,35),dark,3)
+				for y in [-29,29]: _surface(c,Rect2(-29,y,58,13),red)
+		"oilskin","patch","satchel","travel_set":
+			var bag := k in ["satchel","travel_set"]
+			if bag: c.draw_rect(Rect2(-20,-39,40,22),brass,false,6)
+			var col := sea if k in ["oilskin","satchel"] else red
+			_surface(c,Rect2(-40,-24,80,55),col)
+			_surface(c,Rect2(-40,-24,80,28),col.lightened(0.1))
+			if bag:
+				_surface(c,Rect2(-7,-8,14,20),brass)
+				if k=="travel_set": _disk(c,Vector2(24,13),13,ivory,brass)
+			else:
+				for x in range(-34,33,9): c.draw_line(Vector2(x,21),Vector2(x+4,21),ivory,2)
+				if k=="oilskin": c.draw_line(Vector2(18,-24),Vector2(18,30),ivory,6)
+		"raincoat":
+			c.draw_circle(Vector2(0,-26),18,brass)
+			c.draw_circle(Vector2(0,-25),13,dark)
+			_poly(c,[-27,-20,26,-20,46,16,33,24,19,5,29,43,-28,43,-19,6,-33,24,-46,16],brass)
+			c.draw_line(Vector2(0,-19),Vector2(0,41),brass.darkened(0.5),2)
+			for y in [-10,2,14,26]: c.draw_circle(Vector2(5,y),2,dark)
+		"flask":
+			_surface(c,Rect2(-23,-28,46,70),sea)
+			_surface(c,Rect2(-21,-44,42,20),tin)
+			_surface(c,Rect2(-24,33,48,10),brass)
+			c.draw_rect(Rect2(17,-14,13,38),tin,false,4)
+		"chime":
+			_poly(c,[-13,-37,13,-37,28,-10,-28,-10],brass)
+			for x in [-18,0,18]:
+				c.draw_line(Vector2(x,-10),Vector2(x,30),ivory,2)
+				_surface(c,Rect2(x-4,0,8,32+x*0.5),sea)
+		"sailboat","glass_ship":
+			if k=="glass_ship":
+				_surface(c,Rect2(-47,-26,94,53),sea)
+				c.draw_rect(Rect2(-42,-22,84,43),ivory,false,2)
+			_poly(c,[-35,6,36,6,23,20,-21,20],red)
+			_poly(c,[-6,-21,-6,3,-29,3],ivory)
+			_poly(c,[-2,-21,24,3,-2,3],brass)

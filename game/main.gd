@@ -1,0 +1,954 @@
+extends Node2D
+## The sole scene controller. Views dispatch intent. Clocks run only here.
+const Session = preload("res://core/session.gd")
+const Workshop = preload("res://shop/workshop.gd")
+const Sites = preload("res://shop/placement.gd")
+const T = preload("res://ui/theme.gd")
+const KEYS := {KEY_A:"left",KEY_D:"right",KEY_W:"up",KEY_S:"down",KEY_E:"use",KEY_B:"bag",
+	KEY_SPACE:"evade",KEY_Q:"call",KEY_L:"light",KEY_F:"light",KEY_R:"echo",KEY_T:"clock",KEY_TAB:"camera",KEY_H:"markers",KEY_SHIFT:"sneak",KEY_F1:"help",KEY_ESCAPE:"back"}
+var s = Session.new()
+var saves = preload("res://core/save_store.gd").new()
+var world = preload("res://world/map.gd").new()
+var audio = preload("res://world/sound.gd").new()
+var beam = preload("res://world/beam.gd").new()
+var halls = preload("res://world/halls.gd").new()
+var hud = preload("res://ui/hud.gd").new()
+var opening = preload("res://ui/opening.gd").new()
+var prologue = preload("res://ui/prologue.gd").new()
+var _has_resume:=false
+var _title_slots:=false
+var _launch_warning:=""
+var panel = preload("res://ui/panels.gd").new()
+var layout = preload("res://ui/placement.gd").new()
+var overlay := CanvasLayer.new()
+var notice: Label
+var countdown := 0.0
+var autosave := 0.0
+var paused := false
+var focus_lost := false
+var sandbox := false
+var _loaded := false
+var _auto_failure := false
+var _holding_surface := false
+var _saved_settings := {}
+var _previous := ""
+var _arrival_bell := false
+var _container := ""
+var _inspected := ""
+
+func _ready() -> void:
+	sandbox = sandbox or (OS.is_debug_build() and OS.get_cmdline_user_args().has("--test"))
+	for key in KEYS:
+		var name_id: String = "harbor_"+KEYS[key]
+		if not InputMap.has_action(name_id):
+			InputMap.add_action(name_id)
+			var ev := InputEventKey.new()
+			ev.keycode = key
+			InputMap.action_add_event(name_id,ev)
+	var state: Dictionary = {} if sandbox else saves.load_latest()
+	if not s.restore(state):
+		if not state.is_empty():
+			saves.warning = "库存存档无效，未覆盖原档"
+		s = Session.new()
+		s.start(2 if sandbox else randi())
+	else:
+		_saved_settings = state.get("settings",{})
+		_has_resume=true
+	add_child(world)
+	world.setup(s)
+	add_child(halls)
+	halls.request.connect(command)
+	halls.footfall.connect(_footfall)
+	if DisplayServer.get_name()!="headless": world.closeup.prewarm()
+	world.arrived.connect(interact)
+	world.markers = _saved_settings.get("markers",true)
+	world.quiet = _saved_settings.get("quiet",false)
+	add_child(audio)
+	world.player.planted.connect(_footfall)
+	if _saved_settings.has("volumes"):
+		for n in mini(audio.levels.size(),_saved_settings.volumes.size()):
+			audio.volume(n,float(_saved_settings.volumes[n]))
+	add_child(overlay)
+	overlay.add_child(beam)
+	overlay.add_child(hud)
+	hud.setup(s,world)
+	hud.command.connect(command)
+	overlay.add_child(prologue)
+	prologue.act.connect(_lesson)
+	overlay.add_child(opening)
+	opening.choose.connect(_title_action)
+	overlay.add_child(panel)
+	panel.setup(s,audio)
+	panel.store = saves
+	_apply_access(_saved_settings)
+	panel.command.connect(command)
+	panel.preview.connect(world.closeup.select_item)
+	overlay.add_child(layout)
+	layout.setup(self)
+	notice = T.label(overlay,"",Rect2(375,709,850,58),23,T.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
+	var wash:=Control.new()
+	notice.add_child(wash)
+	wash.show_behind_parent=true
+	wash.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	notice.resized.connect(wash.queue_redraw)
+	wash.draw.connect(func():
+		T.shade(wash,Rect2(Vector2.ZERO,notice.size).grow(27),Vector2(.5,.5),.87)
+		T.carbon(wash,Rect2(Vector2.ZERO,notice.size),.985 if panel.deep_ink else .75))
+	notice.hide()
+	_loaded = true
+	_sync()
+	_launch_warning=saves.warning
+	if not sandbox: show_title()
+
+func show_title() -> void:
+	_title_slots=false
+	for n in range(1,4):
+		if saves.slot_info(n) not in ["空档","损坏或版本不兼容"]: _title_slots=true
+	panel.clear()
+	world.hide()
+	world.process_mode=Node.PROCESS_MODE_DISABLED
+	beam.hide()
+	hud.hide()
+	prologue.hide()
+	notice.hide()
+	audio.title_mode(true)
+	opening.present(_has_resume,_title_slots,panel.large_type,panel.quiet_motion)
+
+func _leave_title() -> void:
+	if not opening.visible: return
+	opening.close()
+	beam.show()
+	panel.clear()
+	world.show()
+	hud.show()
+	world.process_mode=Node.PROCESS_MODE_INHERIT
+	audio.title_mode(false)
+	_sync(true)
+
+func _title_action(id: String) -> void:
+	if not opening.visible: return
+	match id:
+		"resume":
+			_leave_title()
+			if _launch_warning!="":
+				_save_failure(_launch_warning)
+				_launch_warning=""
+			elif s.day.pressure>=5: show_page("end")
+			elif s.trade.serving: show_page("dialog")
+			# Never advance a saved night until the player explicitly resumes.
+			elif s.away() or s.day.shop=="open": command("pause")
+			else: checkpoint()
+		"begin":
+			if _has_resume or _launch_warning!="": show_page("reset","title")
+			else: command("new")
+		"load_menu": show_page("load_menu")
+		"settings": show_page("settings")
+		"exit_game":
+			if not OS.has_feature("web") and not sandbox: get_tree().quit()
+			else: opening.reveal()
+
+func _lesson(id: String) -> void:
+	if not prologue.active(s) or opening.visible or panel.visible or layout.visible or paused or focus_lost: return
+	match id:
+		"skip":
+			prologue.finish(s)
+			checkpoint()
+		"stairs": world.stairs(-1)
+		"bag": command("bag")
+		"book","till":
+			if world.nearby()==id: interact(id)
+			else: world.request(id)
+
+func _footfall() -> void:
+	audio.footfall(world.stair != 0, world.quiet)
+
+func _save_failure(reason: String) -> void:
+	_auto_failure=true
+	_freeze(true)
+	show_page("save_error","请检查保存位置能否写入。" if reason in ["",saves.RETRY] else reason)
+
+func checkpoint() -> void:
+	if sandbox or not _loaded or opening.visible or saves.auto_blocked() or _auto_failure: return
+	if not saves.save(_snapshot()):
+		_save_failure(saves.warning)
+	autosave = 0.0
+
+func _notification(what: int) -> void:
+	if not _loaded or sandbox: return
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_background(true)
+		checkpoint()
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_WM_WINDOW_FOCUS_IN]:
+		_background(false)
+	elif what in [NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_APPLICATION_PAUSED]:
+		checkpoint()
+
+func _background(lost: bool) -> void:
+	if lost==focus_lost: return
+	focus_lost=lost
+	if opening.visible:
+		audio.suspend(lost)
+		return
+	if lost:
+		if paused or panel.page=="end": return
+		# Keep the actual container and its selected item on the stack. Losing
+		# focus cancels a drag, never the player's independent pause reason.
+		if panel.page in ["pack","inspect","echo","lock","radio","trunk"]:
+			_holding_surface=true
+			panel.process_mode=Node.PROCESS_MODE_DISABLED
+			audio.suspend(true)
+			world.process_mode=Node.PROCESS_MODE_DISABLED
+		else: command("pause")
+	elif _holding_surface:
+		_holding_surface=false
+		panel.process_mode=Node.PROCESS_MODE_INHERIT
+		_freeze(paused)
+
+func _sync(reset := false) -> void:
+	world.refresh(reset)
+	audio.scene(s.away(),s.day.hour>=18)
+	hud.refresh(panel.visible,panel.page)
+
+func toast(text: String) -> void:
+	if text.is_empty() or _auto_failure and panel.page=="save_error": return
+	var px:=29 if panel.large_type else 22
+	var width:=minf(1380,T.FONT.get_multiline_string_size(text,0,-1,px).x+64)
+	notice.add_theme_font_size_override("font_size",px)
+	notice.text=text
+	notice.size=Vector2(width,px+35+text.count("\n")*(px+12))
+	notice.position=Vector2((1600.-width)*.5,801 if not panel.visible and not layout.visible else 65)
+	if panel.visible and panel.card and is_instance_valid(panel.card) and panel.card.size.x<1160:
+		notice.position.x=clampf(panel.card.position.x*.5-width*.5,46,1554-width)
+		notice.position.y=720
+	notice.show()
+	countdown=2.4
+
+func _process(delta: float) -> void:
+	if not _loaded: return
+	step(delta,int(Input.is_action_pressed("harbor_right"))-int(Input.is_action_pressed("harbor_left")))
+
+func step(delta: float, axis := 0) -> void:
+	if countdown > 0:
+		countdown -= delta
+		if countdown <= 0: notice.hide()
+	if opening.visible or paused or focus_lost or s.day.pressure >= 5: return
+	prologue.sync(self,delta)
+	if halls.visible:
+		halls.tick(delta,axis,panel.visible)
+	elif not panel.visible and not layout.visible:
+		world.navigate(delta,axis,world.quiet)
+	else:
+		world.player.pose(world.facing,false)
+	if s.away() and panel.page not in ["pack","inspect","echo"]:
+		var outcome: String = s.run.tick(delta,world.player.position.x,s.level if not world.stair else -1,world.quiet)
+		if s.run.last_alert:
+			audio.cue("warn")
+			if panel.captions: toast("脚步声靠近")
+		if s.run.last_hit:
+			audio.cue("warn")
+			if panel.captions and not s.run.last_alert: toast("急促的脚步声")
+		if outcome != "":
+			var result: String = s.finish(outcome=="escaped")
+			world.quiet = false
+			panel.clear()
+			_sync(true)
+			toast(result)
+			checkpoint()
+	elif s.day.shop == "open":
+		if not s.trade.serving and s.trade.patience<=delta: s.shortage()
+		var msg: String = s.trade.tick(s.day,delta)
+		if msg=="" and s.trade.patience<=57 and not s.trade.serving:
+			var kind: String = s.delegate_sale()
+			if kind!="":
+				world.closeup.handover(kind)
+				audio.cue("coin")
+				_next_guest()
+				_sync()
+				checkpoint()
+		if msg != "":
+			toast(msg)
+			_next_guest()
+			_sync()
+			checkpoint()
+	autosave += delta
+	if autosave >= 2.0:
+		autosave = 0
+		if s.day.shop=="open" or s.away() or _previous != str(s.feet):
+			checkpoint()
+			_previous = str(s.feet)
+	if halls.visible:
+		hud.refresh(true,panel.page)
+		audio.sync(s,world,panel.page)
+		return
+	world.update_view(delta,not panel.visible and not layout.visible)
+	beam.sync(world,delta,panel.visible or layout.visible)
+	audio.exposure(world.closeup.exposure)
+	audio.sync(s,world,panel.page)
+	if _arrival_bell and not world.closeup.departing():
+		_arrival_bell = false
+		if s.day.shop=="open": audio.cue("bell")
+	hud.refresh(panel.visible or layout.visible,panel.page)
+
+func _input(ev: InputEvent) -> void:
+	if not _loaded or focus_lost or not ev is InputEventKey or ev.echo or not ev.pressed: return
+	var key: int = ev.keycode
+	if opening.visible and not panel.visible: return
+	if prologue.visible and not panel.visible and key==KEY_SPACE:
+		_lesson("skip")
+		get_viewport().set_input_as_handled()
+		return
+	if layout.visible:
+		layout.key(key)
+	elif panel.visible:
+		if key==KEY_ESCAPE and panel.page=="pack" and panel.pack._held!="":
+			panel.pack._clear()
+		elif key==KEY_ESCAPE or (key==KEY_B and panel.page=="pack"):
+			command("back")
+		elif panel.shortcuts.has(key):
+			command(panel.shortcuts[key])
+		elif key==KEY_F1 and panel.page=="help":
+			command("back")
+		else: return
+	else:
+		if halls.visible:
+			match key:
+				KEY_ESCAPE: command("hall/exit")
+				KEY_E,KEY_ENTER: halls.use()
+				KEY_B: command("bag")
+				KEY_L,KEY_F: command("light")
+				KEY_H: world.markers=not world.markers
+				KEY_F1: command("help")
+				_: return
+			get_viewport().set_input_as_handled()
+			return
+		if not KEYS.has(key): return
+		match KEYS[key]:
+			"left","right": return
+			"evade":
+				if s.away() and not world.stair: world.evade()
+			"call":
+				if s.away() and not world.stair:
+					var before: int = s.echo_left()
+					var result: String = s.run.confront(s.feet.x,s.level,s)
+					if before>s.echo_left(): beam.check(s.echo_left(),true)
+					else: toast(result)
+					checkpoint()
+			"up": world.stairs(1)
+			"down": world.stairs(-1)
+			"use": interact(world.nearby())
+			"markers": world.markers = not world.markers
+			"sneak":
+				if s.away(): world.quiet = not world.quiet
+			"back": command("pause")
+			_: command(KEYS[key])
+	get_viewport().set_input_as_handled()
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if opening.visible or panel.visible or layout.visible or not ev is InputEventMouseButton or not ev.pressed: return
+	if halls.visible:
+		if ev.button_index==MOUSE_BUTTON_LEFT: halls.click(ev.position)
+		return
+	match ev.button_index:
+		MOUSE_BUTTON_WHEEL_UP: world.camera(0.1)
+		MOUSE_BUTTON_WHEEL_DOWN: world.camera(-0.1)
+		MOUSE_BUTTON_LEFT:
+			var id: String = world.at_pointer(world.stage.to_local(ev.position))
+			if id != "": world.request(id)
+
+func interact(id: String) -> void:
+	if id=="" or world.nearby()!=id or panel.visible or layout.visible: return
+	if s.day.hour==22 and id not in ["kitchen","shelf","store","bed","book","stairs_down","till","closet_home","clock"]:
+		toast("22:00    卸货或夜结")
+		return
+	if s.away():
+		if s.harbor.is_crossing(id):
+			var result: String = s.harbor.cross(s,id)
+			_sync(true)
+			checkpoint()
+			if result!="": toast(result)
+			return
+		if id=="radio":
+			show_page("radio")
+			return
+		if id=="locker" and not s.unlocked:
+			show_page("lock")
+			return
+		if id=="trunk" and not s.market.flags.get("trunk",false):
+			show_page("trunk")
+			return
+		var msg: String = s.harbor.inspect(s,id)
+		world.refresh()
+		checkpoint()
+		if msg!="":
+			toast(msg)
+			return
+	match id:
+		"stairs_down": world.stairs(-1)
+		"till":
+			if absf(world.player.position.x-world.places.till[0])>6:
+				world.request("till")
+				return
+			world.at_desk = true
+			if s.day.shop=="fresh": show_page("open")
+			elif s.day.shop=="open":
+				if s.trade.start_service()=="": show_page("dialog")
+				checkpoint()
+			else: show_page("market","counter")
+		"bed","clock": command("clock")
+		"book":
+			if prologue.active(s) and not s.market.flags.get("morning_book",false):
+				s.market.flags.morning_book=true
+				audio.cue("paper")
+				show_page("first_note")
+				checkpoint()
+			else: show_page("journal")
+		"closet_home": command("bag")
+		"build": show_page("build")
+		"yard": command("hall/garden")
+		"waterworks": show_page("industry","item:water")
+		"store":
+			if s.inv.built: show_page("pack",id)
+			elif s.day.hour==22: toast("尚未建仓")
+			else: show_page("project","store")
+		"door":
+			if s.day.hour>=18 and s.day.raid=="fresh": show_page("night")
+			else: command("clock")
+		"exit": pass
+		_: show_page("pack",id)
+
+func show_page(id: String, param := "") -> void:
+	if id not in ["bid","reserve"]: panel.direct_sale=false
+	if prologue.active(s):
+		prologue.hide()
+		if id=="pack" and param=="bag": s.market.flags.morning_bag=true
+		if id=="dialog" or s.day.hour>=12: prologue.finish(s)
+	if notice and panel.page!=id: notice.hide()
+	var kind := ""
+	if id in ["bid","reserve"] and s.inv.items.has(param):
+		kind = s.inv.items[param].kind
+	elif id == "purchase":
+		kind = s.trade.current().offers[int(param)].kind
+	world.closeup.select_item(kind)
+	panel.view(id,param)
+	hud.refresh(true,panel.page)
+	world.active = false
+	world.marks.queue_redraw()
+
+func _next_guest() -> void:
+	_arrival_bell = false
+	if s.day.shop=="open":
+		# Ring on entry, after the previous customer's receipt and walk back to the door.
+		_arrival_bell = world.closeup.visible
+		if not _arrival_bell: audio.cue("bell")
+	else:
+		toast("收 %d 券　付 %d 券　·　%s" % [s.trade.received,s.trade.paid,s.market.need_text(s)])
+
+func _freeze(value: bool) -> void:
+	paused = value
+	audio.suspend(value)
+	world.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
+
+func _back() -> void:
+	if opening.visible:
+		match panel.page:
+			"slot_read": show_page("load_menu")
+			"access","sound","help","license": show_page("settings")
+			_:
+				panel.clear()
+				opening.present(_has_resume,_title_slots,panel.large_type,panel.quiet_motion)
+		return
+	if halls.visible and panel.page in ["skills","industry","pack"]:
+		panel.clear()
+		halls.refresh()
+		return
+	match panel.page:
+		"lock":
+			if s.case_available(panel.arg) and world.nearby()==panel.arg:
+				show_page("pack",panel.arg)
+				panel.pack._selected=_inspected
+				return
+		"inspect","radio":
+			if panel.page=="inspect" or panel.arg!="":
+				show_page("pack",_container)
+				panel.pack._selected = _inspected
+				return
+		"talk":
+			show_page("more")
+			return
+		"skills","industry","gear":
+			show_page("settle" if s.day.hour==22 else "build")
+			return
+		"save_error":
+			_auto_failure=false
+			show_page("pause")
+			return
+		"end": return
+		"pause":
+			_freeze(false)
+			if s.trade.serving:
+				show_page("dialog")
+				return
+		"market":
+			match panel.arg:
+				"expand": show_page("build")
+				"tao": show_page("talk")
+				"counter":
+					if s.day.hour==22: show_page("settle")
+					elif s.day.shop=="fresh" and world.nearby()=="till": show_page("open")
+					else:
+						panel.clear()
+						hud.refresh(false)
+				_: show_page("market","counter")
+			return
+		"slot_write","slot_read":
+			show_page("slots")
+			return
+		"help","license","sound","reset","journal","slots","access":
+			if panel.page=="help" and panel.arg=="direct":
+				_freeze(false)
+				panel.clear()
+				hud.refresh(false)
+				return
+			if s.day.pressure>=5:
+				show_page("end")
+				return
+			if paused:
+				show_page("pause")
+				return
+		"bid","purchase":
+			if panel.direct_sale:
+				panel.direct_sale=false
+				show_page("dialog")
+				panel._responses_view()
+				return
+			show_page("goods")
+			return
+		"reserve":
+			show_page("bid",panel.arg)
+			return
+		"goods","more","booking":
+			show_page("dialog")
+			return
+		"dialog": s.trade.serving = false
+		"skip":
+			show_page("time")
+			return
+		"make","project":
+			show_page("build")
+			return
+	panel.clear()
+	checkpoint()
+	hud.refresh(false)
+
+func command(id: String) -> void:
+	var op := id.get_slice("/",0)
+	var param := id.get_slice("/",1) if "/" in id else ""
+	var d = s.day
+	var t = s.trade
+	var err := ""
+	if op not in ["inventory","tune","unbolt","lift","read","inspect"]: audio.cue("click")
+	match op:
+		"hall":
+			if s.away() or paused or layout.visible: return
+			if param=="exit":
+				halls.leave()
+				world.show()
+				world._fade=.22
+				_sync()
+			elif halls.PLATES.has(param) and d.hour<22:
+				panel.clear()
+				world.hide()
+				beam.field.hide()
+				hud.refresh(true,"")
+				halls.visit(param,s,world._bloom)
+			return
+		"light","echo":
+			if paused or layout.visible: return
+			if op=="light":
+				err = s.switch_light()
+				if err=="": checkpoint()
+			elif s.carried("echo").is_empty(): err = "回声匣不在包里"
+			if err!="": toast(err)
+			else:
+				if panel.page in ["inspect","pack"]:
+					panel.clear()
+					hud.refresh(false)
+				if op=="echo": show_page("echo")
+				if not halls.visible:
+					world.building.sync(world)
+					beam.sync(world,0.016,false)
+			return
+		"booking":
+			if not t.serving: return
+			if panel.page!="booking":
+				show_page("booking")
+				return
+			err=s.market.accept_booking(s,t.current())
+			if err=="":
+				t.dismiss(d)
+				_next_guest()
+		"gear_commit":
+			if panel.page!="gear": return
+			err=s.gear.commit(s,param)
+			if err!="": toast(err)
+			else:
+				_sync()
+				show_page("gear")
+				checkpoint()
+			return
+		"gear","market","slots","slot_write","slot_read","access":
+			if panel.page=="save_error": _auto_failure=false
+			show_page(op,param)
+			return
+		"option":
+			if panel.page!="access" or not panel.OPTIONS.has(param): return
+			var preferences: Dictionary = _snapshot().settings
+			preferences[param] = not preferences[param]
+			_apply_access(preferences)
+			show_page("access",param)
+			checkpoint()
+			return
+		"retry":
+			if panel.page!="save_error" or saves.auto_blocked(): return
+			_auto_failure=false
+			show_page("pause")
+			checkpoint()
+			return
+		"write","load":
+			if sandbox: return
+			if op=="write" and panel.page=="slot_write":
+				var ok: bool = saves.manual_save(int(param),_snapshot())
+				show_page("slots")
+				if ok: _auto_failure=false
+				else: toast(saves.warning)
+			elif op=="load" and panel.page=="slot_read":
+				_restore_slot(int(param))
+			return
+		"claim":
+			if panel.page not in ["night","routes"]: return
+			var result: String=s.harbor.claim(s)
+			show_page(panel.page,panel.arg)
+			toast(result)
+			checkpoint()
+			return
+		"reply":
+			if not t.serving or t.current().get("id")!="tao": return
+			s.market.flags.reply = param
+			show_page("dialog")
+			checkpoint()
+			return
+		"deal":
+			if panel.page!="market": return
+			err = s.market.execute(s,param)
+			if err!="":
+				toast(err)
+				return
+			_sync()
+			if param=="supper": show_page("supper")
+			elif param=="accept:tao": show_page("dialog")
+			elif param.begins_with("accept:"): show_page("market","counter")
+			else: show_page("market",panel.arg)
+			checkpoint()
+			return
+		"industry","skills","routes","talk":
+			show_page(op,param)
+			return
+		"work","skill":
+			if panel.page not in ["industry","skills"]: return
+			err = s.industry.execute(s,param) if op=="work" else s.skills.execute(s,param)
+			if err!="":
+				toast(err)
+				return
+			_sync()
+			s.changed()
+			audio.cue("build")
+			if halls.visible: halls.refresh()
+			show_page(panel.page,panel.arg)
+			checkpoint()
+			return
+		"inspect":
+			if panel.page!="pack" or not s.inv.items.has(param) or s.inv.items[param].loc not in [panel.arg,"bag"]: return
+			_container = panel.arg
+			_inspected = param
+			if s.inv.items[param].kind=="ledger":
+				s.harbor.read_ledger(s,param)
+				checkpoint()
+			show_page("inspect",param)
+			return
+		"read":
+			if panel.page=="inspect" and panel.arg==param and panel.get_child(0).turned and s.inv.items.get(param,{}).get("kind")=="clue":
+				s.note = true
+				s.market.flags.lid = true
+				checkpoint()
+			return
+		"listen":
+			if panel.page=="inspect" and s.inv.items.get(param,{}).get("kind")=="receiver": show_page("radio",param)
+			return
+		"tune":
+			if panel.page!="radio": return
+			s.tuning = clampi(int(param),880,1080)
+			audio.tune(s.tuning)
+			if s.tuning==936:
+				if not s.broadcast:
+					if s.away(): s.harbor.inspect(s,"radio")
+					else:
+						s.broadcast = true
+						d.record(s.copy["story.radio"])
+				if panel.arg!="" and not s.market.flags.get("tuned",false):
+					s.skills.practice("assembly")
+					s.market.flags.tuned = true
+				checkpoint()
+			return
+		"case":
+			if panel.page!="pack" or panel.arg!=param or panel.pack._held!="": return
+			if not s.case_available(param) or world.nearby()!=param: return
+			_inspected=panel.pack._selected
+			show_page("lock",param)
+			return
+		"unbolt","lift":
+			if not s.away() or panel.page!=("lock" if op=="unbolt" else "trunk"): return
+			var detail = panel.get_child(0)
+			if not detail._finished or detail.stage!=1: return
+			if op=="unbolt" and param!=("key" if detail.keyed else "pick"): return
+			if op=="unbolt" and panel.arg!="":
+				var target: String=panel.arg
+				if param!="pick" or world.nearby()!=target or not s.case_available(target): return
+				err=s.open_case(target)
+				if err=="":
+					audio.cue("unlock")
+					_sync()
+					checkpoint()
+				show_page("pack",target)
+				if err!="": toast(err)
+				else:
+					for item in s.inv.list_at(target):
+						if item.origin==s.CASES[target][1]: panel.pack._selected=item.id
+				return
+			var loc := "locker" if op=="unbolt" else "trunk"
+			if world.nearby()!=loc: return
+			if loc=="locker":
+				if s.unlocked or panel.page!="lock": return
+				if param=="pick" and s.skills.knows("pick"): s.skills.practice("pick")
+				elif not s.key_in_bag(): return
+				s.unlocked = true
+				audio.cue("unlock")
+			else:
+				if panel.page!="trunk" or s.market.flags.get("trunk",false): return
+				s.market.flags.trunk = true
+				audio.cue("trunk")
+			s.harbor.inspect(s,loc)
+			_sync()
+			show_page("pack",loc)
+			checkpoint()
+			return
+		"markers":
+			world.markers = not world.markers
+			return
+		"sneak":
+			if s.away(): world.quiet = not world.quiet
+			return
+		"action":
+			if world.nearby()==hud.tip: interact(hud.tip)
+			else: world.request(hud.tip)
+			return
+		"camera":
+			world.camera()
+			return
+		"back":
+			if layout.visible:
+				layout.cancel()
+				return
+			_back()
+			return
+		"pause":
+			if layout.visible: layout.end()
+			_freeze(true)
+			show_page("pause")
+			return
+		"help":
+			if not paused:
+				_freeze(true)
+				show_page("help","direct")
+			else: show_page("help")
+			return
+		"settings","reset","license","sound","journal","build","make","project","bid","purchase","reserve","dialog":
+			show_page(op,param)
+			return
+		"new":
+			if opening.visible: _leave_title()
+			halls.leave()
+			world.show()
+			_arrival_bell = false
+			s = Session.new()
+			s.start(2 if sandbox else randi())
+			world.s = s
+			hud.s = s
+			panel.s = s
+			world.quiet = false
+			prologue.begin(s)
+			if not world.follow: world.camera()
+			audio.reset_session()
+			_freeze(false)
+			audio.cue("knock")
+			notice.hide()
+		"open":
+			err = t.open(d)
+			if err=="":
+				s.market.opened(s)
+				_next_guest()
+		"offer_water":
+			if not t.serving or t.current().get("id","")!="tao" or panel.page not in ["dialog","more"]: return
+			var water: Array=s.inv.owned().filter(func(i):return i.kind=="water" and i.get("order","")=="")
+			if water.is_empty() or not water.all(func(i):return i.loc==water[0].loc and i.q==water[0].q and i.get("cost",0)==water[0].get("cost",0)):
+				command("goods")
+				return
+			panel.direct_sale=true
+			show_page("bid",water[0].id)
+			return
+		"goods":
+			panel.direct_sale=false
+			panel.row_page = 0
+			show_page("goods")
+			return
+		"prev","next":
+			panel.row_page += 1 if op=="next" else -1
+			show_page("goods")
+			return
+		"more":
+			if t.current().id=="tao": s.tao = true
+			show_page("more")
+			checkpoint()
+			return
+		"breakdown":
+			if panel.page in ["bid","purchase","reserve"]:
+				panel.expanded=not panel.expanded
+				show_page(panel.page,panel.arg)
+				if panel._choices.size()>=2: panel._choices[1].grab_focus()
+			return
+		"sell","reject","dismiss":
+			if op=="sell":
+				if not t.serving or panel.page not in ["bid","reserve"] or panel.arg!=param or not s.inv.items.has(param): return
+				var item: Dictionary = s.inv.items[param]
+				if s.protected_sale(param) and (panel.page!="reserve" or panel.arg!=param):
+					show_page("reserve",param)
+					return
+				err = s.sell(param)
+				if err=="":
+					s.changed()
+					world.closeup.handover(item.kind)
+					audio.cue("coin")
+			else:
+				if not t.serving: return
+				s.shortage()
+				err = t.dismiss(d)
+			if err=="": _next_guest()
+		"buy":
+			if panel.page!="purchase" or panel.arg!=param or not t.current().get("seller",false) or int(param)>=t.current().offers.size(): return
+			var purchased: String = t.current().offers[int(param)].kind
+			err = t.buy(d,s.inv,int(param))
+			if err=="":
+				world.closeup.receive(purchased)
+				audio.cue("coin")
+				show_page("goods")
+				checkpoint()
+				return
+		"bag":
+			show_page("pack","bag")
+			return
+		"inventory":
+			s.changed()
+			world.fixtures.queue_redraw()
+			checkpoint()
+			return
+		"clock":
+			if s.away() or d.shop=="open":
+				toast("当前无法等待")
+			else: show_page("settle" if d.hour==22 else "time")
+			return
+		"wait","confirm":
+			if op=="wait" and (d.shop=="fresh" or int(param)==22):
+				show_page("skip",param)
+				return
+			err = d.wait_until(int(param))
+		"depart":
+			notice.hide()
+			err = s.enter(param)
+		"aid":
+			err = s.seek_aid()
+			if err=="": toast("小满给了你一餐一水。")
+		"settle": err = s.close_day()
+		"place":
+			layout.begin(param)
+			return
+		"execute","produce":
+			if op=="produce":
+				err = Workshop.produce(d,s.inv,param)
+			elif not Sites.CHOICES.has(param) or Sites.built(s,param):
+				return
+			else:
+				err = Sites.apply(s,param,Sites.DEFAULT[param],Sites.facing(s,param))
+			if err=="":
+				audio.cue("build")
+		_: return
+	if err!="":
+		toast(err)
+		return
+	panel.clear()
+	_sync(op in ["depart","settle","new"])
+	if d.pressure>=5 and op!="new": show_page("end")
+	elif op=="settle" and d.day==31: show_page("review")
+	if op=="new":
+		if _launch_warning!="":
+			_save_failure(_launch_warning)
+			_launch_warning=""
+			return
+		prologue.sync(self,0.)
+	checkpoint()
+
+func _apply_access(prefs: Dictionary) -> void:
+	for key in panel.OPTIONS:
+		var opt: Array = panel.OPTIONS[key]
+		panel.set(opt[0],prefs.get(key,opt[2]))
+	hud.captions=panel.captions
+	for prop in ["show_keys","large_type","deep_ink","auto_zoom"]:
+		world.set(prop,panel.get(prop))
+	world.marks.queue_redraw()
+
+func _snapshot() -> Dictionary:
+	var data: Dictionary = s.dump()
+	data.settings = {"markers":world.markers,"volumes":audio.levels.duplicate(),
+		"large":panel.large_type,"ink":panel.deep_ink,"quiet":world.quiet}
+	for key in panel.OPTIONS: data.settings[key]=panel.get(panel.OPTIONS[key][0])
+	return data
+
+func _restore_slot(index: int) -> void:
+	var state: Dictionary = saves.manual_load(index)
+	var loaded := Session.new()
+	if state.is_empty() or not loaded.restore(state):
+		toast("该存档无法读取，保留当前进度")
+		return
+	_leave_title()
+	panel.clear()
+	notice.hide()
+	_auto_failure=false
+	_arrival_bell = false
+	audio.reset_session()
+	halls.leave()
+	world.show()
+	s = loaded
+	world.s=s
+	hud.s=s
+	panel.s=s
+	var prefs: Dictionary = state.get("settings",{})
+	world.markers=prefs.get("markers",true)
+	world.quiet=prefs.get("quiet",false)
+	_apply_access(prefs)
+	for i in mini(audio.levels.size(),prefs.get("volumes",[]).size()):
+		audio.volume(i,prefs.volumes[i])
+	world.closeup.update_stage(world,0.0,false)
+	_freeze(false)
+	_sync(true)
+	if s.day.pressure>=5: show_page("end")
+	elif s.trade.serving: show_page("dialog")
+	elif s.day.shop=="open" or s.away(): command("pause")
+	checkpoint()
