@@ -1,0 +1,4 @@
+interface:
+  display_name: "横版搜打撤工作室"
+  short_description: "受理制作人文档和多角度反馈，调度横版搜打撤、背包、经营和叙事团队，先审方案再动工"
+  default_prompt: "用 $raid-studio 读取当前工作室状态，分派独立评审并只向我提出会改变下一步的决策。"
