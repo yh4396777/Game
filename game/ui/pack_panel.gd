@@ -8,6 +8,7 @@ signal message(text: String)
 const Inventory = preload("res://pack/inventory.gd")
 const Grid = preload("res://pack/grid.gd")
 const Icons = preload("res://ui/icons.gd")
+const ItemText = preload("res://ui/item_text.gd")
 const T = preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 
@@ -609,7 +610,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event.pressed or event.echo: return
 	if event.is_command_or_control_pressed():
-		if event.keycode==KEY_A and _held=="":
+		if event.keycode==KEY_A and _held=="" and _menu.is_empty():
 			var source:=_hit()
 			if source=="": source=_loc
 			_batch=_select_cells(_grids[source].area,source)
@@ -710,7 +711,7 @@ func _show_menu(id:String) -> void:
 		_menu.append(["inspect","检视"])
 	for pair in [["marked","标记"],["personal","个人保留"],["lock","固定位置"]]:
 		_menu.append([pair[0],("取消" if a.get(pair[0],false) else "")+pair[1]])
-	if a.loc=="bag" and not a.kind in Inventory.PROTECTED and "剧情" not in _inv.info(a.kind).tags:
+	if a.loc=="bag" and (_batch.size()>1 or _inv.discard_error(_batch)==""):
 		_menu.append(["discard","丢弃…"])
 	_menu_origin=_pointer.clamp(Vector2(12,16),Vector2(1360,874-48*_menu.size()))
 	_hover_id=""
@@ -723,13 +724,15 @@ func _menu_action(op:String) -> void:
 	var a:Dictionary=_inv.items[_target]
 	var reason:=""
 	match op:
-		"discard":
-			_menu=[["destroy","确认丢弃 %d 件"%_batch.size()],["cancel","返回"]]
-			return
-		"destroy":
-			for id in _batch:
-				var error:=_inv.discard(id)
-				if error!="": reason=error
+		"discard","destroy":
+			reason=_inv.discard_error(_batch) if op=="discard" else _inv.discard_batch(_batch)
+			if reason!="":
+				_clear()
+				_notice(reason,true)
+				return
+			if op=="discard":
+				_menu=[["destroy","确认丢弃 %d 件"%_batch.size()],["cancel","返回"]]
+				return
 		"wear": reason=_inv.equip(_target)
 		"hold": reason=_inv.hold(_target)
 		"split": reason=_inv.split_stack(_target)
@@ -917,12 +920,8 @@ func _draw() -> void:
 	if _loc=="store" and _held=="" and _inv.items.get(_selected,{}).get("loc")=="store":
 		_page=int(_inv.items[_selected].y)>>3
 	var focus:=_focus_id()
-	var solo:=_loc=="bag"
 	_position_inspect(focus)
 	_tabs.clear()
-	T.shade(self,Rect2(800,18,800,874),Vector2(0.68,0.42),0.47)
-	if solo and _session:
-		T.shade(self,Rect2(-320,-390,2350,1840),Vector2(.5,.51),.54)
 	_exchange=""
 	_merge=""
 	if _held!="":
@@ -934,30 +933,51 @@ func _draw() -> void:
 		var win:Dictionary=_windows[loc]
 		if not win.open: continue
 		_draw_window(loc)
-		if loc=="gear": _profile()
+		if loc=="gear": _draw_gear()
 		else: _draw_grid(loc,focus)
 		if loc=="store" and _inv.store_pages>1:
-			_button(_prev,"上一页",false)
-			_button(_next,"下一页",false)
-			_text(_prev.end.x,_prev.position.y+38,"%d / %d" % [_page+1,_inv.store_pages],20,FAINT,105,HORIZONTAL_ALIGNMENT_CENTER)
+			for arrow in [_prev,_next]:
+				var at:Vector2=arrow.get_center()
+				var side:=Vector2(-8 if arrow==_prev else 8,0)
+				var tone:=VALID if arrow.has_point(_pointer) else FAINT
+				draw_polyline(PackedVector2Array([at+Vector2.UP*9,at+side,at+Vector2.DOWN*9]),tone,2,true)
+			_text(_prev.end.x,_prev.get_center().y+T.px(20)*.36,"%d / %d" % [_page+1,_inv.store_pages],20,FAINT,105,HORIZONTAL_ALIGNMENT_CENTER)
 		if loc!="bag" and loc!="gear" and _held=="" and not _page_items().is_empty():
 			_button(_take,_action("F","全取"),false)
 	var reason:=_preview() if _held!="" else ""
 	_footer(focus,reason)
-	T.carbon(self,Rect2(911,762,635,78),.95)
-	if focus!="" and _held=="":
-		var op:=_verb(focus)
-		if op!="":
-			_button(_use,_action("E",("熄灯" if _session.lit() else "开灯") if op=="light" else "回声匣"),true)
-		elif _can_quick(focus):
-			_button(_use,_action("","拿取" if _inv.items[focus].loc!="bag" else "移出"),true)
-	elif _held!="" and _keys:
-		_text(932,810,"R 旋转    F 镜像    "+("合并" if _merge!="" else ("X 交换" if _exchange!="" else "Esc 取消")),18,PAPER,407)
-	_button(_close,_action(KeyMap.label(KEY_TAB),"关闭"),false)
+	# Even the tallest movable bag ends at y=749. Keep actions beyond its last row.
+	var compact:=false
+	if focus!="" and _held=="" and not _boxing:
+		for win in _windows.values():
+			if win.open and win.rect.intersects(Rect2(911,620,635,139)): compact=true
+		_draw_details(_inv.items[focus],compact)
+	var row:=805 if compact else 766
+	_use=Rect2(919,row,178,54)
+	_close=Rect2(1363,row,173,54)
+	var op:=_verb(focus)
+	var action:=op!="" or _can_quick(focus)
+	var edge:=_close.position.x
 	for key in _layers:
 		if not _windows[key].open:
-			_tabs[key]=Rect2(1118+119*_tabs.size(),768,112,60)
-			_button(_tabs[key],"装备" if key=="gear" else NAMES[key],false)
+			edge-=129
+			_tabs[key]=Rect2(edge,row,129,54)
+	var left:=911. if action or _held!="" or focus!="" else edge-10
+	if not compact: T.carbon(self,Rect2(left,757,1546-left,72),.94)
+	if action:
+		var verb:="拿取" if _inv.items[focus].loc!="bag" else "移出"
+		if op=="light": verb="熄灯" if _session.lit() else "开灯"
+		elif op=="echo": verb="回声匣"
+		_button(_use,_action("E" if op!="" else "",verb),true)
+	if _keys and _held!="":
+		var tip:="R 旋转    F 镜像    "+("合并" if _merge!="" else ("X 交换" if _exchange!="" else "Esc 取消"))
+		_text(932,row+34,tip,18,PAPER,edge-936)
+	elif _keys and focus!="" and edge>1240:
+		_text(edge-148,row+34,"V  检视",18,FAINT,125,HORIZONTAL_ALIGNMENT_CENTER)
+	_button(_close,_action(KeyMap.label(KEY_TAB),"关闭"),false)
+	for key in _tabs:
+		var caption:String={"gear":"装备","store":"仓库","counterfeit":"样品柜","barter":"寄存柜","relay":"工具柜","vault":"酒柜"}.get(key,NAMES.get(key,""))
+		_button(_tabs[key],caption,false)
 	_draw_overlay()
 
 
@@ -978,9 +998,14 @@ func _button(area: Rect2, title: String, accent: bool, enabled: bool = true) -> 
 	var key_width:=_font.get_string_size(key,0,-1,T.px(18)).x+14 if key!="" else 0.0
 	var width:=_font.get_string_size(verb,0,-1,T.px(px)).x
 	var start:=area.get_center()-Vector2((width+key_width)*.5,0)
-	if hot: T.pointer(self,start-Vector2(13,0),VALID,4.3)
+	if hot:
+		draw_rect(area.grow(-4),Color(VALID,.04))
+		T.pointer(self,start-Vector2(12,0),VALID,3.8)
 	if key!="": _text(start.x,start.y+T.px(18)*.36,key,18,FAINT,key_width)
 	_text(start.x+key_width,start.y+T.px(px)*.36,verb,px,VALID if enabled and (hot or accent) else PAPER)
+	if accent:
+		var foot:=Vector2(start.x+key_width,start.y+T.px(px)*.64)
+		_rule(foot,foot+Vector2(minf(width,42.),0),Color(VALID,.67),2.)
 
 
 # Snap both sides of a stroke after applying the viewport stretch. Rectangles
@@ -998,66 +1023,176 @@ func _rule(a: Vector2, b: Vector2, tone: Color, weight := 1.0) -> void:
 	draw_rect(Rect2(start / _scale_px, extent / _scale_px), tone)
 
 
-func _meter(p: Vector2,count: int,step: int,tone: Color) -> void:
-	for i in 5:
-		var r := Rect2(p+Vector2(step*i,0),Vector2(step-3,6))
-		draw_rect(r.grow(1),Color("171719"))
-		draw_rect(r,tone if i<count else Color("474747"))
-
-
 func _draw_window(key:String) -> void:
 	var win:Dictionary=_windows[key]
 	var box:Rect2=win.rect
-	T.carbon(self,box,.98 if _dark else .93)
-	var name_text:String="装备" if key=="gear" else NAMES[key]
+	T.shade(self,box.grow(84),Vector2(.5,.5),.58)
+	T.carbon(self,box.grow(5),.98 if _dark else .90)
+	var title:String="个人装备" if key=="gear" else NAMES[key]
 	if _session and _session.flow.stage=="trading":
-		if key==Inventory.SALES_BIN: name_text=_inv.bin_name()
-		if key=="shelf": name_text="主陈列柜"
-	_text(box.position.x+20,box.position.y+41,name_text,22,PAPER,150)
+		if key==Inventory.SALES_BIN: title=_inv.bin_name()
+		if key=="shelf": title="主陈列柜"
+	if _large and key=="store" and _inv.store_pages>1: title="仓库"
+	var width:=box.size.x-130
+	var face:=T.face(title,width,T.px(23))
+	draw_string(face,box.position+Vector2(20,31+T.px(23)*.36),title,0,width,T.px(23),PAPER)
 	var pin:Vector2=win.pin_rect.get_center()
-	draw_circle(pin-Vector2(0,4),6,VALID if win.pin else FAINT,win.pin,2)
-	draw_line(pin+Vector2(0,2),pin+Vector2(0,11),FAINT,2)
+	var tone:=VALID if win.pin_rect.has_point(_pointer) or win.pin else FAINT
+	draw_set_transform(pin,0. if win.pin else .52)
+	draw_colored_polygon(PackedVector2Array([Vector2(-5,-8),Vector2(5,-8),Vector2(5,-2),Vector2(8,2),Vector2(-8,2),Vector2(-5,-2)]),tone if win.pin else Color(tone,.23))
+	for d in [-1,1]:
+		draw_polyline(PackedVector2Array([Vector2(d*5,-8),Vector2(d*5,-2),Vector2(d*8,2)]),tone,1.4,true)
+	draw_line(Vector2(-7,-8),Vector2(7,-8),tone,2,true)
+	draw_line(Vector2(-8,2),Vector2(8,2),tone,1.5,true)
+	draw_line(Vector2(0,2),Vector2(0,12),tone,1.6,true)
+	draw_set_transform(Vector2.ZERO,0)
 	var exit:Vector2=win.close.get_center()
 	for i in [-1,1]:
-		var vec:=Vector2(i*8,8)
-		draw_line(exit-vec,exit+vec,PAPER,2,true)
+		var vec:=Vector2(i*7,7)
+		draw_line(exit-vec,exit+vec,VALID if win.close.has_point(_pointer) else FAINT,2,true)
+	# The corner hit targets stay available. Expose the grip only at the pointer.
 	for x in [-1,1]:
 		for y in [-1,1]:
 			var corner:Vector2=box.get_center()+Vector2(x,y)*(box.size*.5-Vector2(3,3))
-			draw_line(corner,corner-Vector2(12*x,0),FAINT,1.6)
-			draw_line(corner,corner-Vector2(0,12*y),FAINT,1.6)
+			if corner.distance_to(_pointer)>24 and (_moving!=key or _resize!=Vector2(x,y)): continue
+			for k in [6,11]:
+				draw_line(corner-Vector2(k*x,0),corner-Vector2(0,k*y),FAINT,1,true)
 	if key=="bag":
 		var w:=_inv.weight()
 		var mass:="%.2f / %d kg" % [w/1000.,_inv.limit()/1000.]
-		_text(box.position.x+125,box.position.y+40,mass,18,ERROR if w>_inv.limit()*.9 else FAINT,box.size.x-240,HORIZONTAL_ALIGNMENT_RIGHT)
+		if w>_inv.limit(): mass="超出 %d 克"%(w-_inv.limit())
+		_text(box.position.x+128,box.position.y+31+T.px(18)*.36,mass,18,ERROR if w>_inv.limit()*.9 else FAINT,box.size.x-236,HORIZONTAL_ALIGNMENT_RIGHT)
 		win.sort=Rect2(box.position.x+7,box.end.y-65,112,58)
 		_button(win.sort,"整理",false)
-		if _held=="": _text(box.position.x+130,box.end.y-27,"右键  操作    Ctrl  框选",16,FAINT,box.size.x-152,HORIZONTAL_ALIGNMENT_RIGHT)
-	elif key=="gear":
-		_text(box.position.x+110,box.position.y+40,"老雷",18,FAINT,130)
+		if _keys and _held=="":
+			_text(box.position.x+124,box.end.y-29,"右键  操作    Ctrl  框选",16,FAINT,box.size.x-147,HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-func _profile() -> void:
+# Empty slots use chalk contours. Only equipped objects receive full colour.
+func _empty_slot(index:int,at:Vector2,side:float,hot:bool) -> void:
+	var tone:=Color(PAPER,.72 if hot else .39)
+	draw_set_transform(at,0.,Vector2.ONE*side/40.)
+	match index:
+		0:
+			draw_polyline(PackedVector2Array([Vector2(-14,3),Vector2(-12,-7),Vector2(-7,-11),Vector2(4,-12),Vector2(10,-8),Vector2(13,2),Vector2(17,6),Vector2(15,8),Vector2(-14,6),Vector2(-14,3),Vector2(13,2)]),tone,1.6,true)
+			draw_line(Vector2(-3,-10),Vector2(1,2),tone,1.2,true)
+		1:
+			draw_polyline(PackedVector2Array([Vector2(-5,-14),Vector2(-14,-10),Vector2(-17,8),Vector2(-12,10),Vector2(-8,-3),Vector2(-9,14),Vector2(9,14),Vector2(8,-3),Vector2(12,10),Vector2(17,8),Vector2(14,-10),Vector2(5,-14),Vector2(0,-6),Vector2(-5,-14)]),tone,1.6,true)
+			draw_line(Vector2(0,-6),Vector2(0,12),tone,1.3,true)
+		2:
+			draw_polyline(PackedVector2Array([Vector2(-8,14),Vector2(-8,6),Vector2(-13,-2),Vector2(-12,-6),Vector2(-9,-6),Vector2(-6,-2),Vector2(-6,-13),Vector2(-2,-15),Vector2(7,-15),Vector2(11,-11),Vector2(11,1),Vector2(7,7),Vector2(7,14),Vector2(-8,14)]),tone,1.6,true)
+			draw_line(Vector2(-8,8),Vector2(7,8),tone,1.2,true)
+		3:
+			draw_polyline(PackedVector2Array([Vector2(-12,-13),Vector2(2,-13),Vector2(4,1),Vector2(13,5),Vector2(15,8),Vector2(15,12),Vector2(-12,12),Vector2(-12,-13)]),tone,1.6,true)
+			draw_line(Vector2(-12,8),Vector2(14,8),tone,1.2,true)
+		4,5,6,7:
+			draw_circle(Vector2(0,-9),4,tone,false,1.6,true)
+			draw_polyline(PackedVector2Array([Vector2(0,-5),Vector2(9,3),Vector2(0,14),Vector2(-9,3),Vector2(0,-5)]),tone,1.6,true)
+		8:
+			draw_polyline(PackedVector2Array([Vector2(-11,-4),Vector2(-11,-9),Vector2(-8,-12),Vector2(9,-12),Vector2(12,-9),Vector2(12,8),Vector2(9,11),Vector2(2,11)]),tone,1.6,true)
+			draw_polyline(PackedVector2Array([Vector2(-7,15),Vector2(-7,10),Vector2(-14,4),Vector2(-14,0),Vector2(-11,-1),Vector2(-7,2),Vector2(-7,-6),Vector2(-4,-8),Vector2(-1,-6),Vector2(-1,-2),Vector2(5,0),Vector2(6,4),Vector2(2,10),Vector2(2,15)]),tone,1.6,true)
+	draw_set_transform(Vector2.ZERO,0.)
+
+
+func _draw_gear() -> void:
 	var box:Rect2=_windows.gear.rect
-	var extent:=(box.size-Vector2(32,80))/Vector2(2,5)
+	var area:=Rect2(box.position+Vector2(20,64),box.size-Vector2(40,84))
+	var extent:=area.size/Vector2(2,5)
+	draw_style_box(_surface,area)
+	for n in 3:
+		var a:=area.position+Vector2(extent.x*n,0)
+		_rule(a,a+Vector2(0,area.size.y),T.RULE)
+	for n in 6:
+		var a:=area.position+Vector2(0,extent.y*n)
+		_rule(a,a+Vector2(area.size.x,0),T.RULE)
 	_slot_rects.clear()
 	for index in Inventory.SLOTS.size():
 		var label:String=Inventory.SLOTS[index]
-		var rect:=Rect2(box.position+Vector2(16,64)+Vector2(index%2,floori(index*.5))*extent,extent).grow(-3)
+		var rect:=Rect2(area.position+Vector2(index%2,floori(index*.5))*extent,extent)
 		_slot_rects[label]=rect
-		var id:String=_inv.held if label=="武器" else _inv.equipped.get(label,"")
 		var hot:=rect.has_point(_pointer) and _window_at()=="gear"
-		draw_rect(rect,Color("515250" if hot else "191b1a"))
-		var title:="" if id=="" else str(_inv.info(_inv.items[id].kind).name)
-		var art:=Rect2(rect.position+Vector2(5,5),Vector2(minf(rect.size.x*.32,rect.size.y)-10,rect.size.y-10))
+		if hot:
+			draw_rect(rect.grow(-1),Color(VALID,.052))
+			draw_rect(rect.grow(-3),VALID,false,2.)
+		var id:String=_inv.held if label=="武器" else _inv.equipped.get(label,"")
+		var caption:String="手部" if label=="手套" else label
+		var side:=minf(extent.y-14,extent.x*.34)
+		var at:=Vector2(rect.position.x+extent.x*.215,rect.get_center().y)
 		if label=="背包":
-			title=Inventory.BAGS[_inv.bag_tier][0]
-			Icons.draw_item(self,"satchel",art)
+			var dims:=Vector2(1.13,1.)*side
+			draw_texture_rect_region(preload("res://art/wardrobe.png"),Rect2(at-dims*.5,dims),Rect2(628,628,626,626))
 		elif id!="":
-			Icons.draw_item(self,_inv.items[id].kind,art)
-		var x:=art.end.x+6
-		_text(x,rect.get_center().y+(6 if title.is_empty() else -4),label,16,FAINT,rect.end.x-x-3)
-		if not title.is_empty(): _text(x,rect.get_center().y+17,title,17,PAPER,rect.end.x-x-2)
+			Icons.draw_item(self,_inv.items[id].kind,Rect2(at-Vector2.ONE*side*.5,Vector2.ONE*side))
+		else:
+			_empty_slot(index,at,side*.83,hot)
+		var text_at:=rect.position.x+extent.x*.425
+		var tone:=PAPER if hot or id!="" or label=="背包" else FAINT
+		_text(text_at,at.y+T.px(19)*.35,caption,19,tone,rect.end.x-text_at-6)
+
+
+func _item_bounds(item:Dictionary) -> Rect2:
+	var grid:Dictionary=_grids[item.loc]
+	var start:Vector2=grid.area.position+Vector2(Vector2i(item.x,item.y)-_offset(item.loc))*grid.step
+	return Rect2(start,Vector2(Grid.bounds(_inv.info(item.kind).shape,Grid.orientation(item)))*grid.step)
+
+
+func _draw_details(item:Dictionary,compact:bool) -> void:
+	var info:=_inv.info(item.kind)
+	var count:=_inv.stack(item.id).size()
+	var title:String=info.name+("  × %d"%count if count>1 else "")
+	var mass:=ItemText.weight(_inv.grams_of(item)*count)
+	var quality:="品质 %d"%item.q
+	var notes:Array[String]=[]
+	if item.home!="": notes.append("待撤离")
+	if _session:
+		var order:Dictionary=_session.market.orders.get(item.get("order",""),{})
+		if not order.is_empty(): notes.append("第 %d 日交给%s"%[order.due,order.name])
+		elif item.get("order","")!="": notes.append("订单标记")
+		var familiar:String=_session.trade.held_for(item.id)
+		if familiar!="": notes.append("留给"+familiar)
+		var needed:String=_session.facilities.tracked_hint(_session,item.kind)
+		if needed!="": notes.append(needed)
+		if _session.day.shop=="open" and not _session.trade.current().is_empty():
+			notes.append("基价 %d G"%info.price)
+			var price:int=_session.trade.quote(_inv,item.id)
+			if price>0: notes.append("出价 %d G"%price)
+	if item.get("personal",false): notes.append("自留")
+	if item.get("marked",false): notes.append("已标记")
+	if item.get("lock",false): notes.append("固定位置")
+	if _inv.held==item.id: notes.append("手持")
+	var area:=Rect2(911,750,635,114) if compact else Rect2(911,622,635,127)
+	T.carbon(self,area,.955)
+	var top:=area.position.y+(31 if compact else 35)
+	if compact: mass=quality+"    "+mass
+	else: notes.push_front(quality)
+	var width:=588.-_font.get_string_size(mass,0,-1,T.px(20)).x-12
+	draw_string(T.face(title,width,T.px(24)),Vector2(934,top+T.px(24)*.35),title,0,width,T.px(24),VALID)
+	_text(934,top+T.px(20)*.35,mass,20,FAINT,588,HORIZONTAL_ALIGNMENT_RIGHT)
+	_rule(Vector2(934,top+25),Vector2(1290,top+25),T.RULE)
+	_rule(Vector2(1297,top+25),Vector2(1522,top+25),T.RULE)
+	# In a tall layout keep the last row free. Only extra commitments need
+	# a separate slip, on the side opposite the selected object.
+	var line:=""
+	var lines:Array[String]=[]
+	for note in notes:
+		var joined:=line+"　"+note if line!="" else note
+		if _font.get_string_size(joined,0,-1,T.px(20)).x>588:
+			lines.append(line)
+			line=note
+		else: line=joined
+	if line!="": lines.append(line)
+	if not compact: _text(934,top+55+T.px(20)*.35,lines.pop_front(),20,PAPER,588)
+	if lines.is_empty(): return
+	var bounds:=_item_bounds(item)
+	var step:=T.px(20)+12
+	var slip:=Rect2(0,0,0,32+lines.size()*step)
+	for extra in lines: slip.size.x=maxf(slip.size.x,_font.get_string_size(extra,0,-1,T.px(20)).x+46)
+	if bounds.get_center().x>800: slip.position.x=maxf(56,bounds.position.x-slip.size.x-14)
+	else: slip.position.x=minf(1544-slip.size.x,bounds.end.x+14)
+	slip.position.y=clampf(bounds.position.y,44.,741.-slip.size.y)
+	T.carbon(self,slip,.985)
+	for i in lines.size():
+		_text(slip.position.x+22,slip.position.y+14+step*(i+.79),lines[i],20,PAPER,588)
 
 
 func _draw_overlay() -> void:
@@ -1068,39 +1203,19 @@ func _draw_overlay() -> void:
 		return
 	if not _menu.is_empty():
 		var size_px:=Vector2(220,_menu.size()*48)
-		T.carbon(self,Rect2(_menu_origin,size_px).grow(6),1.)
+		if _inv.items.has(_target):
+			var bounds:=_item_bounds(_inv.items[_target])
+			if Rect2(_menu_origin,size_px).intersects(bounds):
+				_menu_origin.x=bounds.position.x-232 if bounds.position.x>=288 else bounds.end.x+12
+		T.carbon(self,Rect2(_menu_origin,size_px).grow(8),1.)
 		for i in _menu.size():
 			var row:=Rect2(_menu_origin+Vector2(0,i*48),Vector2(220,48))
-			if row.has_point(_pointer): draw_rect(row,Color(VALID,.18))
-			_text(row.position.x+17,row.position.y+32,_menu[i][1],19,ERROR if _menu[i][0]=="destroy" else PAPER,195)
-		return
-	if _held!="" or _moving!="" or _hover_time<.15 or not _inv.items.has(_hover_id) or _hover()!=_hover_id: return
-	var item:Dictionary=_inv.items[_hover_id]
-	var info:=_inv.info(item.kind)
-	var amount:=_inv.stack(item.id).size()
-	var lines:Array[String]=[" · ".join(info.tags),"%.2f kg    品质 %d    %s %d G" % [_inv.grams_of(item)*amount/1000.,item.q,"单价" if Inventory.STACKS.has(item.kind) else "基础价",info.price]]
-	var cost:=_inv.purchase_price(item.id)
-	if cost>=0: lines.append("购入价 %d G"%cost)
-	if item.get("order","")!="": lines.append("订单标记 · 仍可出售")
-	if _session:
-		var familiar:String=_session.trade.held_for(item.id)
-		if familiar!="": lines.append("留给"+familiar)
-		var needed:String=_session.facilities.tracked_hint(_session,item.kind)
-		if needed!="": lines.append(needed)
-		if _session.day.shop=="open" and not _session.trade.current().is_empty():
-			var price:int=_session.trade.quote(_inv,item.id)
-			if price>0: lines.append("顾客出价 %d G"%price)
-	if item.get("personal",false): lines.append("个人保留")
-	if item.get("marked",false): lines.append("已标记")
-	if _inv.held==item.id: lines.append("手持")
-	var spacing:=T.px(18)+14
-	var h:=110+spacing*(lines.size()+3)
-	var pos:=(_pointer+Vector2(22,16)).clamp(Vector2(16,16),Vector2(1115,890-h))
-	if _pointer.x>1100: pos.x=_pointer.x-488
-	T.carbon(self,Rect2(pos,Vector2(462,h)),.99)
-	_text(pos.x+20,pos.y+40,info.name+("  × %d"%amount if amount>1 else ""),23,PAPER,418)
-	for i in lines.size(): _text(pos.x+20,pos.y+78+i*spacing,lines[i],18,FAINT,422)
-	draw_multiline_string(_font,pos+Vector2(20,85+lines.size()*spacing),info.description,0,422,T.px(18),3,PAPER)
+			var hot:=row.has_point(_pointer)
+			var risk:bool=_menu[i][0] in ["discard","destroy"]
+			if hot:
+				draw_rect(row,Color(VALID,.04))
+				T.pointer(self,row.position+Vector2(10,24),ERROR if risk else VALID,3.8)
+			_text(row.position.x+22,row.position.y+24+T.px(19)*.35,_menu[i][1],19,ERROR if risk else (VALID if hot else PAPER),198)
 
 
 func _draw_grid(loc: String,focus: String) -> void:
@@ -1114,7 +1229,7 @@ func _draw_grid(loc: String,focus: String) -> void:
 	if loc!="bag" and _has_case(): _button(_inner,_action("C",_session.CASES[loc][1]),false)
 	if loc!="bag" and _other_hold()!="" and _held=="": _button(_manifest,NAMES[_other_hold()],true)
 	draw_style_box(_surface,area)
-	var grid_colour:=Color("a6afb355") if _dark else Color("b6bec32b")
+	var grid_colour:=Color(T.RULE,.25) if _dark else T.RULE
 	for col in dims.x+1:
 		var pos:=area.position+Vector2(col*step,0)
 		_rule(pos,pos+Vector2(0,area.size.y),grid_colour)
@@ -1145,21 +1260,21 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	var style:=_inv.info(item.kind)
 	var origin: Vector2=grid.area.position+Vector2(Vector2i(item.x,item.y)-_offset(item.loc))*step
 	var cells:=Grid.cells(style.shape,orientation)
-	var fill:=Color("393b3c") if active else Color("101113")
+	var fill:=Color("262829") if active else T.DEEP
 	for cell in cells:
 		var pos:=origin+Vector2(cell)*step
 		var block:=Rect2(pos,Vector2.ONE*step).grow(-1)
 		draw_rect(block,fill)
 		for side in [Vector2i.RIGHT,Vector2i.DOWN]:
 			if cells.has(cell+side): draw_rect(Rect2(block.position+Vector2(side)*step/2.0,block.size),fill)
-	if active: _outline(origin,cells,VALID,step,2.8)
+	if active: _outline(origin,cells,VALID,step,2.5)
 	if picked and _exchange!="":
 		var other: Dictionary=_inv.items[_exchange]
 		var shape: String=_inv.info(other.kind).shape
 		_outline(origin,Grid.cells(shape,Grid.orientation(other)),VALID,step,2.5)
 		Icons.draw_pack(self,other.kind,origin,shape,Grid.orientation(other),step,Color(1.,1.,1.,.78))
 		return
-	var light:=1.12 if active else (0.82 if focus!="" else 0.95)
+	var light:=1.08 if active else (0.83 if focus!="" else 0.95)
 	if _held!="": light=0.2 if active or picked else 0.4
 	Icons.draw_pack(self,item.kind,origin,style.shape,orientation,step,Color(light,light,light))
 	var quantity:=_inv.stack(item.id).size()
@@ -1250,6 +1365,22 @@ func _preview() -> String:
 
 func _footer(_focus:String,reason:String) -> void:
 	var note:=reason if reason!="" else _hint
+	if note=="" and _session and _loc=="bag" and _held=="":
+		var lines=_session.harbor.lines
+		var site:String=lines.near(_session,119.)
+		if site!="" and not lines.collected.has(site) and lines.cargo(_session,site).is_empty():
+			var tune:String=lines.Chords.words(lines.tune(site))
+			var pair:Dictionary=lines.Chords.strike(_inv,lines.direction)
+			note="檐铃  %s    让两件硬货左右相碰，避开软垫"%tune
+			if not pair.is_empty():
+				var a:String=_inv.info(_inv.items[pair.left].kind).name
+				var b:String=_inv.info(_inv.items[pair.right].kind).name
+				var sound:String=lines.Chords.words(pair.notes)
+				var weight:String=lines.load_name(_session,pair.power)
+				note="檐铃 %s    %s碰%s  %s    %s"%[tune,a,b,sound,weight]
+				if T.FONT.get_string_size(note,0,-1,T.px(20)).x>730:
+					note="檐铃 %s    包里 %s    %s"%[tune,sound,weight]
 	if note=="": return
-	T.carbon(self,Rect2(92,765,775,72),.96)
+	var width:=minf(775.,T.FONT.get_string_size(note,0,-1,T.px(20)).x+50)
+	T.carbon(self,Rect2(92,765,width,72),.96)
 	_text(114,810,note,20,ERROR if _warning or reason!="" else PAPER,738)

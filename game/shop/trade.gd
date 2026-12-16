@@ -465,6 +465,9 @@ static func purchase_price(kind: String,q: int) -> int:
 	return roundi(_catalog()[kind].price*_rate(q)*0.8)
 
 func accepts(guest: Dictionary,kind: String) -> bool:
+	if guest.id.begins_with("coast_"):
+		var ports:Dictionary=preload("res://shop/coastal.gd").PORTS
+		return kind in ports.get(guest.id.trim_prefix("coast_"),{}).get("needs",[])
 	if guest.get("concert",false) and guest.id=="bar": return kind in ["beer","wine","spirits"]
 	if guest.get("important",false) or guest.has("pickup"): return false
 	if guest.has("purpose"): return kind in NEEDS[guest.purpose].goods
@@ -543,7 +546,8 @@ func unit_offer(inv,id:String) -> int:
 	if g.id=="coffee_rush": return 180
 	if g.has("rate"):
 		var market:=1.25 if (scarce and i.kind=="water") or demand==i.kind else 1.
-		var preference:=1. if i.kind==g.kind or g.has("purpose") or g.get("regular",false) else .6
+		market*=1.+.01*float(g.get("street",{}).get(i.kind,0))
+		var preference:=1. if g.id.begins_with("coast_") or i.kind==g.kind or g.has("purpose") or g.get("regular",false) else .6
 		return maxi(1,roundi(inv.info(i.kind).price*_rate(i.q)*market*preference*int(g.rate)/100.))
 	var price:=suggested(inv,i)
 	if g.id in _guests().regulars:
@@ -761,6 +765,11 @@ func restore(data: Dictionary) -> bool:
 	for id in data.get("holds",{}):
 		if not id is String or not data.holds[id] is String or data.holds[id] not in _guests().regulars: return false
 	for guest in data.queue:
+		if not guest.get("street",{}) is Dictionary: return false
+		for k in guest.get("street",{}):
+			var v=guest.street[k]
+			if not _catalog().has(k) or not (v is int or v is float) or v!=int(v) or v< -50 or v>60: return false
+		if guest.has("keepsake") and (guest.keepsake not in ["foley","parcel","vitrine","case"] or not guest.get("ask") is String): return false
 		if guest.has("rate") and (not (guest.rate is int or guest.rate is float) or guest.rate!=int(guest.rate) or guest.rate<1 or guest.rate>300): return false
 		if guest.has("purpose"):
 			if guest.purpose not in NEEDS or guest.get("qty")!=1 or not guest.has("min_q"): return false

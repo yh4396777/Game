@@ -658,13 +658,28 @@ func unequip(key:String) -> String:
 	return reason
 
 
-func discard(id:String) -> String:
-	var item:Dictionary=items.get(id,{})
-	if item.get("loc")!="bag": return "只能丢弃随身物品"
-	if opening_kit and item.origin=="旧街 · 木箱": return "开店物资先留着。"
-	if item.kind in PROTECTED or "剧情" in _catalog[item.kind].tags or item.get("device",{}): return "重要物品不能丢弃"
-	remove(id)
+func discard_error(ids:Array) -> String:
+	if ids.is_empty(): return "请先选择随身物品"
+	var seen:={}
+	for id in ids:
+		var item:Dictionary=items.get(id,{})
+		if seen.has(id) or item.get("loc")!="bag": return "随身物品已变，请重新选择"
+		seen[id]=true
+		if opening_kit and item.origin=="旧街 · 木箱": return "开店物资先留着。"
+		if item.kind in PROTECTED or "剧情" in _catalog[item.kind].tags or item.get("device",{}): return "重要物品不能丢弃"
 	return ""
+
+
+func discard_batch(ids:Array) -> String:
+	# Recheck the entire selection after confirmation, before removing the first item.
+	var error:=discard_error(ids)
+	if error!="": return error
+	for id in ids: remove(id)
+	return ""
+
+
+func discard(id:String) -> String:
+	return discard_batch([id])
 
 
 func dump() -> Dictionary:

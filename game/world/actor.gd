@@ -50,20 +50,21 @@ var _power := 0.
 var _window_power := 0.
 var _window_offset := 0.
 var _window_weight := 0.
+var _transmission := 1.
 
 # 工作灯、窗光与脚下投影取同一楼层上的位置，门口和两灯中间平滑交接。
 func _lamp(x: float, floor_y: float, radius: float, hue: Color, power: float) -> void:
 	var gap := absf(position.y-floor_y)
 	if gap>96.: return
 	var dx := x-position.x
-	var intensity := (1.-smoothstep(8.,radius,absf(dx)))*(1.-smoothstep(1.,96.,gap))*power
+	var intensity := (1.-smoothstep(8.,radius,absf(dx)))*(1.-smoothstep(1.,96.,gap))*power*_transmission
 	_key += hue*intensity
 	_side += clampf(dx/59.,-1.,1.)*intensity
 	_power += intensity
 
 func _window(x: float, radius: float, strength: float) -> void:
 	var dx := x-position.x
-	var glow := (1.-smoothstep(radius*.23,radius,absf(dx)))*strength
+	var glow := (1.-smoothstep(radius*.23,radius,absf(dx)))*strength*_transmission
 	if glow<=0.: return
 	_window_power = maxf(_window_power,glow)
 	_window_weight += glow*glow
@@ -128,6 +129,10 @@ func _outside(m, dusk: float, rain: float) -> void:
 		for i in 3:
 			var strength:float = street.door_light(i)
 			_lamp(street.DOORS[i],615.,152.,street.HUES[i],.82*strength)
+		for site in m.s.harbor.lines.bells:
+			var lines=m.s.harbor.lines
+			if not lines.collected.has(site):
+				_lamp(lines.SITES[site].x+lines.REACH,615.,72.,Color("ffc078").lerp(Color("aff2d4"),lines.progress(m.s,site)),.51)
 		_lamp(231.,615.,87.,street.SIGNAL,.72)
 		if street._boat: _lamp(234.,465.,84.,street.SIGNAL,.65)
 		for x in [593.,1137.]: _lamp(x,465.,151.,Color("fdd69f"),.88)
@@ -173,7 +178,8 @@ func update_light(m) -> void:
 		var open:=preload("res://world/climate.gd").exposure(m.weather._where,position,m.weather.wind)
 		var runoff:=.53 if m.street.visible else (.15 if m.pier.visible else .045)
 		_film=_wetness*lerpf(runoff,1.,open)
-		if m.pier.visible and position.x>1060.: _film*=.64
+		if m.pier.visible: _film*=1.-.36*smoothstep(1040.,1080.,position.x)
+		elif backyard: _film*=smoothstep(1314.,1332.,position.x)
 	_mirror = _film>.012
 	_window_power = 0.
 	_window_offset = 0.
@@ -181,7 +187,18 @@ func update_light(m) -> void:
 	_key = Color(0.,0.,0.,0.)
 	_power = 0.
 	_side = 0.
-	if _exposed: _outside(m,dusk,rain)
+	# 身体穿门时跨越两侧的照明范围，脚点跨过门槛不再使整个人瞬间变色。
+	var boundary:bool=(not away or m.s.harbor.area=="apartment") and not m.lens.in_room
+	var outdoors:=smoothstep(1292.,1336.,position.x) if boundary else float(_exposed)
+	if outdoors>0. and outdoors<1.:
+		_transmission=1.-outdoors
+		_interior(m,away,dusk,rain)
+		var indoor_sky:=_sky
+		_transmission=outdoors
+		_outside(m,dusk,rain)
+		_sky=indoor_sky.lerp(_sky,outdoors)
+		_transmission=1.
+	elif _exposed: _outside(m,dusk,rain)
 	elif m.lens.in_room and not away: _bedroom(m,dusk,rain)
 	else: _interior(m,away,dusk,rain)
 	if depth>0.: _window(1178.,348.,depth*(.80-.34*dusk))
@@ -191,13 +208,13 @@ func update_light(m) -> void:
 	_side /= maxf(.07,_power)
 	_cast = -_side*minf(1.,_power)*44.-_window_offset*_window_power*17.
 	_window_power *= shade*(.81+.19*m.weather.visibility)
-	_air = (.032+.046*(1.-m.weather.visibility)) if _exposed else .022*depth
+	_air = lerpf(.022*depth,.032+.046*(1.-m.weather.visibility),outdoors)
 	if _role!="player": _air+=.011
 	# 入射光先照亮地板，再从下方返回人物。积水保留低角度高光，减少粗糙漫反射。
 	var albedo:=Color("927052")
-	if _exposed: albedo=Color("546977") if not m.pier.visible else Color("756953")
-	elif away: albedo=Color("6b7272") if m.s.harbor.area!="club" else Color("ac7256")
+	if away: albedo=Color("6b7272") if m.s.harbor.area!="club" else Color("ac7256")
 	elif position.y>655.: albedo=Color("545559")
+	albedo=albedo.lerp(Color("756953") if m.pier.visible else Color("546977"),outdoors)
 	var returned:=(_sky*.35+_key*.91+Color(.49,.67,.83)*_window_power*.41)*albedo
 	_bounce=Vector3(returned.r,returned.g,returned.b)*(.37-.18*_film)*shade
 

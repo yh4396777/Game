@@ -53,6 +53,7 @@ static func guide(s) -> String:
 static func draw(c:Node2D,m) -> void:
 	var s=m.s
 	if not s.flow.modern: return
+	if m.street.visible and s.flow.stage=="trading": preload("res://world/line_bells.gd").draw(c,m)
 	if m.places.has("board"):
 		c.draw_rect(Rect2(404,491,37,45),Color("45372c"))
 		for i in 3:
@@ -67,6 +68,13 @@ static func draw(c:Node2D,m) -> void:
 	if s.flow.stage=="walk":
 		_prop(c,Rect2(440,551,89,70),Rect2(36,120,560,449),Color("908986"))
 		_prop(c,Rect2(636,517,103,98),Rect2(644,15,604,578),Color("bbab91"))
+		# 挂在瓶架前沿，老雷走到摊前时手和肩都不会遮住价格。
+		c.draw_set_transform(Vector2(658,558),-.06,Vector2(.5,.5))
+		c.draw_rect(Rect2(-34,-14,71,35),Color("1a1110c4"))
+		c.draw_rect(Rect2(-36,-17,71,35),Color("bca377"))
+		c.draw_circle(Vector2(-30,-11),2.3,Color("6c472b"))
+		c.draw_string(preload("res://ui/theme.gd").FONT,Vector2(-30,10),"80 G",HORIZONTAL_ALIGNMENT_CENTER,62,24,Color("352619"))
+		c.draw_set_transform(Vector2.ZERO)
 		_prop(c,Rect2(829,565,75,50),Rect2(8,771,610,413),Color("948c81"))
 	if m.places.has("shades"):
 		for x in [641,656]: c.draw_circle(Vector2(x,571),7,Color("131516"))

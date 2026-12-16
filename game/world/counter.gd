@@ -66,6 +66,7 @@ var _receipts := 0
 var _seals := -1
 var _tins := -1
 var _keepsakes: Node2D
+var _steamer
 var _bench_display
 var _canteen := false
 var _reunion := false
@@ -165,6 +166,17 @@ func _floor() -> void:
 	floor_mesh.name = "WetThreshold"
 	set3.add_child(floor_mesh)
 
+var window_film:Node2D
+var window_layer:Sprite3D
+var last_window:=""
+func _film_image()->void:
+	if not _s: return
+	var window=_s.display
+	var area:=Rect2(0,0,480,248)
+	window_film.draw_rect(area,Color("ceac7b88") if _s.neighbours.flags.has("night") else Color("81725577"))
+	preload("res://shop/window_optics.gd").draw(window_film,area,window.placements,window.light,1.,Color("14191ced"))
+	window_film.draw_line(Vector2(0,245),Vector2(480,245),Color("080b0c"),5.)
+
 func _shopfront() -> void:
 	# Cut actual apertures in the back wall. Rain lives behind these panes.
 	_floor()
@@ -203,6 +215,10 @@ func _shopfront() -> void:
 	plate_mesh=_plane(tex,Rect2(242,275,96,72),13.81,4)
 	plate_mesh.rotation.z=.036
 	plate_mesh.hide()
+	window_film=Node2D.new()
+	var film:=_surface(Vector2i(480,248),window_film,_film_image,false)
+	window_layer=_plane(film,Rect2(10,409,330,143),14.17,2)
+	window_layer.hide()
 
 func _paint_plate() -> void:
 	var c:=window_plate
@@ -362,6 +378,9 @@ func _worktop(soft: Texture2D) -> void:
 	_bench_display=preload("res://world/bench_display.gd").new()
 	set3.add_child(_bench_display)
 	_bench_display.setup(soft)
+	_steamer=preload("res://world/coastal_model.gd").new()
+	set3.add_child(_steamer)
+	_steamer.setup(self,soft)
 
 func _foreground() -> void:
 	# Front rack, bottles and crates, at the near end of the aisle. They cross
@@ -659,6 +678,13 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	spray.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_shop = map
 	_s = map.s
+	window_layer.visible=not _s.display.placements.is_empty()
+	if window_layer.visible:
+		var signature:=str(hash(_s.display.placements))+str(_s.display.light)+str(_s.neighbours.flags.has("night"))
+		if last_window!=signature:
+			last_window=signature
+			window_film.get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
+			window_film.queue_redraw()
 	plate_mesh.visible=_s.flow.modern and map.places.has("sign")
 	if plate_mesh.visible:
 		var state:=0 if _s.flow.stage=="setup" else (2 if _s.day.shop=="open" else 1)
@@ -681,6 +707,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_keepsakes.get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 		_keepsakes.queue_redraw()
 	_bench_display.sync(self,delta)
+	_steamer.sync(_s.coast)
 	var tins: int = _s.inv.count_kind("meal")
 	var seals: int = _s.inv.count_kind("water")
 	var next := chosen if _s.trade.serving else ""

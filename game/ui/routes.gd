@@ -1,5 +1,5 @@
 extends RefCounted
-## 临街门旁的夜航板。选地只看信息，出发才消耗当晚机会。
+## 临街门旁的夜航板。选地只看信息，出发与求助共用当晚机会。
 const Harbor = preload("res://raid/harbor.gd")
 const T = preload("res://ui/theme.gd")
 
@@ -62,14 +62,16 @@ static func render(p) -> void:
 	primary.add_theme_font_size_override("font_size",T.px(26))
 	p.shortcuts[KEY_B] = "bag"
 	p.shortcuts[KEY_E] = command
+	var aid:bool=s.can_seek_aid()
+	var claim:bool=not s.harbor.rewards.is_empty()
 	if direct:
-		_button(p,"沿街步行",walk,Rect2(710,551,210,64),INK)
-	if s.day.pressure>=3:
-		_button(p,"求助","aid",Rect2(460,555,117,64),RED)
-	if not s.harbor.rewards.is_empty():
+		_button(p,"沿街步行",walk,Rect2(796 if aid and claim else 710,555,210,64),INK)
+	if aid:
+		_button(p,"求助领一餐一水，放弃夜探","aid",Rect2(366 if claim else 101,555,414,64),RED)
+	if claim:
 		var award: Dictionary = s.harbor.rewards.front()
 		var offer := "领%s　%d 分" % [s.inv.info(award.kind).name,award.q]
-		_button(p,offer,"claim",Rect2(45,555,400,64),RED)
+		_button(p,offer,"claim",Rect2(24,555,328,64) if aid else Rect2(45,555,400,64),RED)
 	var bag := _button(p,"","bag",Rect2(902,28,66,68),INK)
 	bag.accessibility_name = "背包"
 	var close := _button(p,"×","back",Rect2(981,28,68,68),INK)
@@ -105,12 +107,6 @@ static func _button(p, label: String, command: String, rect: Rect2, tone: Color)
 	return b
 
 static func _need(s, id: String) -> String:
-	if s.inv.count_kind("water")==0: return "缺水"
-	if s.inv.count_kind("meal")==0: return "缺餐"
-	var need: String = s.market.need_text(s)
-	if id=="depot" and not s.inv.list_at("freight").is_empty(): return "托运柜　·　已到港"
-	if need.begins_with("第"): return need
-	if need.begins_with("备货"): return need.trim_prefix("备货　")
 	match id:
 		"apartment":
 			if s.broadcast and not s.unlocked: return "送餐车　·　铁柜钥匙"
@@ -122,8 +118,15 @@ static func _need(s, id: String) -> String:
 			if s.harbor.visited.has("ferry") and not s.inv.list_at("cold").is_empty(): return "冷藏室　·　餐水"
 		"depot":
 			if s.harbor.driver_found and not s.harbor.registered: return "安置点　·　老梁"
-			if s.day.day>=3 and s.day.day%3==0: return "补给船到港"
+			if not s.inv.list_at("freight").is_empty(): return "托运柜　·　已到港"
+			if s.day.day-s.day.day%3>s.harbor.shipment: return "补给船到港"
 			if s.harbor.visited.has("depot") and not s.inv.list_at("unload").is_empty(): return "卸货区　·　建材"
+	var thirsty:bool=s.inv.count_kind("water")==0
+	if s.inv.count_kind("meal")==0 and s.inv.count_kind("beef")==0: return "缺餐缺水" if thirsty else "缺餐"
+	if thirsty: return "缺水"
+	var need: String = s.market.need_text(s)
+	if need.begins_with("第"): return need
+	if need.begins_with("备货"): return need.trim_prefix("备货　")
 	return ""
 
 static func _draw(c: Node2D, id: String, p) -> void:
@@ -139,7 +142,7 @@ static func _draw(c: Node2D, id: String, p) -> void:
 	c.draw_line(Vector2(935,59),Vector2(935,66),INK,3)
 	c.draw_string(T.story(),Vector2(624,151),route.name,0,-1,T.px(34),INK)
 	c.draw_string(label,Vector2(628,203),route.risk,0,-1,T.px(22),RED if route.risk=="高危" else SOFT)
-	c.draw_string(label,Vector2(736,203),("%s    今晚可出发"%s.weather_name()) if s.flow.modern else "%d 分钟" % (route.time/60),0,-1,T.px(20),SOFT)
+	c.draw_string(label,Vector2(736,203),("%s    每晚一趟"%s.weather_name()) if s.flow.modern else "%d 分钟" % (route.time/60),0,-1,T.px(20),SOFT)
 	var upper := Harbor.street_level(id)==2
 	var approach := ""
 	if upper:

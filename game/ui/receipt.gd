@@ -81,11 +81,11 @@ static func render(p) -> void:
 	if messages.is_empty() and (not p.expanded or item.has("device") or item.has("sewn")):
 		var summary:="%d 分"%item.q
 		if item.has("device"):
-			summary="%s　%d 分" % [item.id,item.q]
+			summary="品质 %d"%item.q
 			if guest.has("purpose") and item.device.tests.has("1"):
 				summary+="　"+str(item.device.tests["1"])
 		elif item.has("sewn"):
-			summary="%s　%d 分　线迹 %d　%s"%[item.id,item.q,item.sewn.seams,"带兜" if item.sewn.pocket else "无兜"]
+			summary="品质 %d　线迹 %d　%s"%[item.q,item.sewn.seams,"带兜" if item.sewn.pocket else "无兜"]
 			if item.sewn.crest: summary+="　旧绣"
 		if kind in ["water","meal"]:
 			summary="%s够 %d 晚"%["水" if kind=="water" else "饭",left] if left>0 else "今晚仍缺"+name

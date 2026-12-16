@@ -19,7 +19,8 @@ static func render(p) -> void:
 		"canteen": _canteen(p)
 		"pass": _handoff(p,key)
 		"books": _detail(p,"totals",0,0)
-		"gaps","goals","totals","margins","shortages","workdays","archive":
+		"gaps": preload("res://ui/stock_check.gd").render(p,maxi(0,int(key)),a.count(":")>=2 and a.get_slice(":",2)=="1")
+		"goals","totals","margins","shortages","workdays","archive":
 			_detail(p,section,maxi(0,int(key)),maxi(0,int(a.get_slice(":",2))) if a.count(":")>=2 else 0)
 		_: _counter(p,key)
 
@@ -34,8 +35,7 @@ static func _counter(p,key:String) -> void:
 	L.open(p,"柜台存根",978,686)
 	L.button(p,"寄修","desk/mail",244,23,98,false,52,20)
 	L.button(p,"电话","phone",356,23,98,false,52,20)
-	if m.partners.is_empty(): L.label(p,"声望 %d"%d.rep,494,26,145,48,20,T.SOFT)
-	else: L.button(p,"批购 %d"%m.partner_count(s),"market/buyers",471,23,145,false,52,20)
+	if m.partners: L.button(p,"批购 %d"%m.partner_count(s),"market/buyers",471,23,145,false,52,20)
 	L.right(p,"%d G"%d.cash,642,25,228,50,24,T.GOLD)
 	p.paint(3,Rect2(-26,77,201 if large else 174,132))
 	if m.debt or m.rent:
@@ -57,7 +57,7 @@ static func _counter(p,key:String) -> void:
 		var link:=L.button(p,links[id],"market/"+id,76,y,210,false,60 if large else 52)
 		link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		y+=67 if large else 56
-	var bill:Dictionary=m.balance(s)
+	var bill:Dictionary={} if s.flow.modern else m.balance(s)
 	if not s.flow.modern and (bill.income or bill.paid):
 		L.label(p,"今日收 %d G    付 %d G"%[bill.income,bill.paid],318,101,616,50,21,T.SOFT)
 	var orders:Array=m.orders.values()
@@ -69,13 +69,21 @@ static func _counter(p,key:String) -> void:
 		p.set_meta("order_row",key)
 		var pitch:=103 if large else 84
 		y=157
+		var shortages:={}
+		if s.flow.modern:
+			for o in orders:
+				if not shortages.has(o.kind):
+					shortages[o.kind]={}
+					for gap in m.order_short(s,o.kind): shortages[o.kind][gap.id]=gap.need
 		for o in orders:
 			var stock:int=m.locked(s,o).size()
 			var row:=L.button(p,"","market/counter:"+o.id,309,y,625,false,pitch-3)
 			L.mark(row,key==o.id,true)
 			var kind:String=s.inv.info(o.kind).name+_grade(o.min_q)
 			var when:="已备 %d / %d    第 %d 日交"%[stock,o.qty,o.due]
-			if s.flow.modern: when="现有 %d/%d    第 %d 日交"%[stock+m.options(s,o.kind,o.min_q).size(),o.qty,o.due]
+			if s.flow.modern:
+				stock=int(o.qty)-int(shortages[o.kind].get(o.id,0))
+				when="可配 %d/%d    第 %d 日交"%[stock,o.qty,o.due]
 			row.accessibility_name="%s  %s  %s  尾款 %d G"%[o.name,kind,when,o.total-o.deposit]
 			var h:=pitch>>1
 			L.icon(p,o.kind,328,y+h-25,50)
@@ -87,11 +95,11 @@ static func _counter(p,key:String) -> void:
 		_order_actions(p,m.orders[key],482 if large else 424)
 	var foot:=654 if large else 598
 	var note:String=m.need_text(s)
-	if not orders.is_empty() and not note.begins_with("今晚"): note="餐水还够 %d 天"%d.days_left(s.inv)
+	if not note.begins_with("今晚"): note=""
 	p._line(foot-17)
 	L.button(p,"返回","back",44,foot,144)
 	L.label(p,note,210,foot,518,56,22,T.RUST if note.begins_with("今晚") else T.SOFT)
-	L.button(p,"补货缺口","market/gaps",742,foot,192)
+	L.button(p,"备货","market/gaps",742,foot,192)
 
 static func _order_actions(p,o:Dictionary,y:int) -> void:
 	var s=p.s
@@ -104,8 +112,10 @@ static func _order_actions(p,o:Dictionary,y:int) -> void:
 		L.label(p,"已过交期",320,y,602,50,22,T.RUST)
 		return
 	if s.flow.modern:
-		L.label(p,"总价 %d G    已收 %d G    已标记 %d 份"%[o.total,o.deposit,stock],318,y,600,48,21)
-		if stock: L.button(p,"取消标记","deal/free:"+o.id,317,y+65,179)
+		var terms:="总价 %d G    已收 %d G"%[o.total,o.deposit]
+		if stock: terms+="    已标记 %d 份"%stock
+		L.label(p,terms,318,y,600,48,21)
+		if stock: L.button(p,"撤下一份","deal/free:"+o.id,317,y+65,179)
 		if needed>0 and not m.options(s,o.kind,o.min_q).is_empty(): L.button(p,"标记一份","deal/lock:"+o.id,691,y+65,240,true)
 		return
 	if stock: L.button(p,"撤回一份","deal/free:"+o.id,317,y+65,179)
@@ -120,9 +130,8 @@ static func _order_actions(p,o:Dictionary,y:int) -> void:
 				note="预留这瓶，今晚将缺水。" if o.kind=="water" else "预留这份，今晚将缺餐。"
 			L.button(p,"预留一份","deal/lock:"+o.id,691,y+65,240,true)
 		else:
-			var supply:Dictionary=m.supply(s,o.kind,o.min_q)
-			note="还缺 %d 份    "%needed+("最早第 %d 日"%supply.ready if supply.ready else supply.source)
-			risk=not supply.ready or supply.ready>o.due
+			note="还缺 %d 份"%needed
+			risk=true
 	if note!="": L.label(p,note,318,y,615,50,22,T.RUST if risk else T.SOFT)
 
 static func _buyers(p) -> void:
@@ -380,27 +389,15 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 	var m=s.market
 	var heading:=""
 	var rows:=[]
-	var incoming:=false
-	L.open(p,"经营明细" if section in BOOKS else ("备货缺口" if section=="gaps" else "手动备货"))
+	L.open(p,"经营明细" if section in BOOKS else "手动备货")
 	if section in BOOKS: L.tabs(p,BOOKS,section,"market/")
 	L.button(p,"柜台","market/counter",44,654,167)
 	match section:
-		"gaps":
-			rows=m.stock_plan(s)
-			rows.sort_custom(func(a,b):return a.need>b.need)
-			for row in rows:
-				row.supply=m.supply(s,row.kind,row.q)
-				if row.supply.incoming: incoming=true
-			L.button(p,"手动目标","market/goals",812,654,222)
-			if not rows.is_empty():
-				L.label(p,"货品",44,110,224,50,20,T.SOFT)
-				for col in [[314,"可用"],[434,"目标"],[554,"在制" if incoming else ""],[674,"仍缺"],[918,"最早可用"]]:
-					L.right(p,col[1],col[0]-68,110,182,50,20,T.SOFT)
 		"goals":
 			rows=["water","cloth","wood","screw"]
 			rows.append_array(s.industry.RECIPES.keys().filter(func(k):return k!="water"))
 			rows.append_array(s.skills.GOODS.filter(func(k):return k!="echo"))
-			L.button(p,"查看缺口","market/gaps",812,654,222)
+			L.button(p,"查看备货","market/"+str(p.get_meta("stock_return","gaps")),812,654,222)
 		"totals":
 			offset=mini(offset,m.accounts.size())
 			var report: Dictionary = m.balance(s) if offset==0 else m.accounts[offset-1]
@@ -455,27 +452,16 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 			L.right(p,col[1],col[0],174,187,52,20,T.SOFT)
 	if heading!="": L.label(p,heading,48,175,716 if section=="totals" else 985,52,21)
 	if rows.is_empty():
-		L.label(p,"还没人询过价" if section=="gaps" else "暂无记录",52,289,860,57,22,T.SOFT)
+		L.label(p,"暂无记录",52,289,860,57,22,T.SOFT)
 		return
 	var quota:=6 if section in BOOKS else 7
 	if section=="archive": quota=3 if p.large_type else 4
-	if section=="gaps": quota=4 if p.large_type else 5
-	var y:=235 if section in BOOKS else (168 if section=="gaps" else 110)
+	var y:=235 if section in BOOKS else 110
 	var step:=(629-y)/quota
 	var count:=ceili(rows.size()/float(quota))
 	page=mini(page,count-1)
 	for row in rows.slice(page*quota,page*quota+quota):
 		match section:
-			"gaps":
-				var supply:Dictionary=row.supply
-				var h:=step>>1
-				L.label(p,s.inv.info(row.kind).name+_grade(row.q),44,y,315,h)
-				L.right(p,str(row.usable),354,y,74,h)
-				L.right(p,str(row.target),474,y,74,h)
-				if incoming: L.right(p,str(supply.incoming),594,y,74,h)
-				L.right(p,str(row.need),714,y,74,h,24 if row.need else 22,T.RUST if row.need else T.SOFT)
-				L.right(p,"第 %d 日"%supply.ready if supply.ready else "—",855,y,177,h)
-				if row.need: L.label(p,supply.source,44,y+h,910,h,20,T.SOFT)
 			"goals":
 				L.icon(p,row,55,y+2,54)
 				L.label(p,s.inv.info(row).name,142,y,378,56)
@@ -483,15 +469,19 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 				if known: L.right(p,"按实际需求",735,y,234,56,20,T.SOFT)
 				else:
 					var value:int=m.targets.get(row,0)
-					L.button(p,"−","deal/target:"+row+":-1",714,y,68).disabled=value==0
+					var down:=L.button(p,"−","deal/target:"+row+":-1",714,y,68)
+					down.disabled=value==0
+					down.accessibility_name="减少"+s.inv.info(row).name+"的备货目标"
 					L.label(p,str(value),800,y,76,56).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-					L.button(p,"+","deal/target:"+row+":1",893,y,68).disabled=value==99
+					var up:=L.button(p,"+","deal/target:"+row+":1",893,y,68)
+					up.disabled=value==99
+					up.accessibility_name="增加"+s.inv.info(row).name+"的备货目标"
 			"totals":
 				L.label(p,"%02d:00   %s"%[row.hour,row.category],51,y,196,step,20,T.SOFT)
-				var label:String=row.name
-				if row.kind!="": label+="  "+str(s.inv.info(row.kind).name)
+				var label:String=preload("res://core/stock_text.gd").source(row.name)
+				if row.kind!="" and s.inv.info(row.kind).name not in label: label+="  "+str(s.inv.info(row.kind).name)
 				L.label(p,label,260,y,390,step,21)
-				L.right(p,"%+d G"%row.amount,658,y,176,step,22,T.PAPER if row.amount>0 else T.RUST)
+				L.right(p,T.money(row.amount,true),658,y,176,step,22,T.PAPER if row.amount>0 else T.RUST)
 				L.right(p,"%d G"%row.balance,846,y,186,step)
 			"shortages":
 				L.label(p,"第 %d 天  %s"%[row.day,row.name],51,y,295,step,20)
@@ -503,7 +493,7 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 				L.right(p,"%d G"%row.gross,467,y,187,step)
 				L.right(p,"%d G"%row.basis,654,y,187,step)
 				var profit:=int(row.gross-row.basis)
-				L.right(p,"%+d G"%profit,841,y,187,step,22,T.PAPER if profit>=0 else T.RUST)
+				L.right(p,T.money(profit,true),841,y,187,step,22,T.PAPER if profit>=0 else T.RUST)
 			"archive":
 				var lot:Dictionary=m.best[row]
 				L.label(p,"%s    %d 分"%[s.inv.info(row).name,lot.q],52,y,430,48)
@@ -511,7 +501,7 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 				L.right(p,lot.buyer,701,y,330,48)
 				var trace:String=lot.source
 				if lot.get("material","")!="": trace+="   ·   "+str(lot.material)
-				L.paragraph(p,trace,52,y+48,980,step-49,20,T.SOFT)
+				L.paragraph(p,preload("res://core/stock_text.gd").source(trace),52,y+48,980,step-49,20,T.SOFT)
 			"workdays":
 				L.label(p,row.label,50,y,474,step)
 				L.right(p,row.detail,520,y,511,step,20)

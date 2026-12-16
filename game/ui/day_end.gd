@@ -11,9 +11,7 @@ static func render(p) -> void:
 	var can:bool=meal==0 and s.inv.count_kind("beef")>0
 	var ate:bool=meal>0 or can and p.arg=="beef"
 	var drank:bool=s.inv.count_kind("water")+bill.released.get("water",0)>0
-	var change:int=-1 if ate and drank else int(not ate)+int(not drank)
-	var after:=clampi(maxi(0,d.pressure+change-s.industry.recovery(s.inv,ate and drank,false))+int(d.temperature<10),0,5)
-	if after==5 and s.industry.rescue(d.day,false): after=4
+	var after:int=d.night_pressure(s.inv,s.industry,ate,drank)
 	L.open(p,"第 %d 天夜结"%d.day,978,720,1312,760)
 	p.paint(8,Rect2(-16,97,322,330))
 	L.right(p,"到访 %d 人　成交 %d 笔"%[bill.arrived,bill.count],366,25,503,53,20,T.SOFT)
@@ -21,11 +19,11 @@ static func render(p) -> void:
 	for category in bill.rows:
 		var amount:=int(bill.rows[category])
 		L.label(p,category,338,y,270,43,21,T.SOFT)
-		L.right(p,"%+d G"%amount if amount else "0 G",654,y,276,43,22,T.PAPER if amount else T.SOFT)
+		L.right(p,T.money(amount,true),654,y,276,43,22,T.PAPER if amount else T.SOFT)
 		y+=44
 	var totals:=maxi(y+4,227)
 	L.label(p,"现金变化",338,totals,238,61,22)
-	L.right(p,"%+d G"%bill.change,605,totals,325,61,30,T.GOLD)
+	L.right(p,T.money(bill.change,true),605,totals,325,61,30,T.GOLD)
 	L.label(p,"结余",338,totals+62,272,47,22,T.SOFT)
 	L.right(p,"%d G"%bill.cash,605,totals+62,325,47,24)
 	var note:=PackedStringArray()

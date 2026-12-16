@@ -53,6 +53,9 @@ static func object_rect(s, id: String) -> Rect2:
 	if id=="sail": return Rect2(1117,369,209,246)
 	if id=="to_street" and s.harbor.area=="pier": return Rect2(501,441,148,174)
 	if id=="boat": return Rect2(s.harbor.LANDING-37,355,74,110)
+	if id.begins_with("rope_"):
+		var site:=id.trim_prefix("rope_")
+		return Rect2(s.harbor.lines.SITES[site].x+s.harbor.lines.REACH-33,479,66,114)
 	if id=="shore": return Rect2(s.harbor.FORESHORE-45,554,90,61)
 	if id=="to_street": return Rect2(s.harbor.BACK_DOORS[s.harbor.area]-32,512,64,103)
 	if id.begins_with("to_"):
@@ -76,9 +79,14 @@ static func get_map(s) -> Dictionary:
 				map = {"exit":[245,1,"回店"]}
 				for key: String in s.harbor.STREET_DOORS:
 					map["to_"+key] = [s.harbor.STREET_DOORS[key],s.harbor.street_level(key),s.harbor.ROUTES[key].name]
+				if s.flow.stage=="trading":
+					for site in s.harbor.lines.bells:
+						map["rope_"+site]=[s.harbor.lines.SITES[site].x,1,"吊篮"]
 				if s.harbor.boat(s.day.day): map.boat = [s.harbor.LANDING,2,"临时渡船　→　南堤仓库"]
 				if s.harbor.tide(s.day.day)=="low": map.shore = [s.harbor.FORESHORE,1,"潮滩货箱"]
-			"ferry": map = FERRY.duplicate(true)
+			"ferry":
+				map = FERRY.duplicate(true)
+				if s.neighbours.father_ready(s): map.listening=[794,1,"老梁 · 末班船"]
 			"depot":
 				map = DEPOT.duplicate(true)
 				if s.day.day<3 and s.inv.list_at("shipment").is_empty(): map.erase("shipment")

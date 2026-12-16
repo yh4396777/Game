@@ -72,10 +72,10 @@ static func exposure(area: String,p: Vector2,wind: float) -> float:
 	if area=="street":
 		if p.y<460. or p.y>648.: return 1.
 		var x := p.x-(p.y-460.)*wind
-		if x<193. or x>1551.: return 1.
 		# 透空栈桥下有缝隙，靠近三扇门的实心雨棚遮得更严。
 		var gap := minf(absf(x-362.),minf(absf(x-780.),absf(x-1400.)))
-		return smoothstep(47.,99.,gap)*(.37+.34*smoothstep(0.,1.,sin(x*.066)))
+		var canopy:=smoothstep(47.,99.,gap)*(.37+.34*smoothstep(0.,1.,sin(x*.066)))
+		return lerpf(1.,canopy,smoothstep(178.,208.,x)*(1.-smoothstep(1536.,1566.,x)))
 	if p.x<211. or p.y<157.: return 1.
 	if p.x<=1315.: return 0.
 	if area=="shop" and p.y>=405.:

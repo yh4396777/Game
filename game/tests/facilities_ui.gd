@@ -184,7 +184,8 @@ func run() -> void:
 	print("FACILITIES_UI checks=%d failures=%d"%[checks,errors])
 	g.queue_free()
 	await process_frame
-	await process_frame
+	# 图形模式下，节点退出后仍需等待混音线程释放最后一批 WAV 播放实例。
+	if DisplayServer.get_name()!="headless": await create_timer(.3).timeout
 	quit(1 if errors else 0)
 
 func roof() -> void:

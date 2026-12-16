@@ -91,7 +91,7 @@ func update_preview() -> void:
 			if shortfall>0: missing.append("%s × %d"%[game.s.inv.info(part).name,shortfall])
 		if not missing.is_empty(): warning.text="缺　"+"　".join(missing)
 	confirm.disabled=not warning.text.is_empty()
-	if new_build and not confirm.disabled and game.s.day.hour==11 and game.s.day.shop=="fresh":
+	if new_build and not confirm.disabled and game.s.day.misses_opening():
 		warning.text="完工将错过今天营业"
 	ghost.sync(game.world)
 	queue_redraw()

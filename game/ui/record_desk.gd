@@ -1,5 +1,6 @@
 extends Control
 const T=preload("res://ui/theme.gd")
+const Stock=preload("res://core/stock_text.gd")
 const Beat=preload("res://raid/record_beats.gd")
 const VIEW:=Rect2(38,126,986,576)
 var host
@@ -202,14 +203,14 @@ func _refresh() -> void:
 	if page not in ["port","broker"]:
 		for i in 3:
 			_btn(["唱机","旧物与来信","试演"][i],["deck","shop","trial"][i],655+i*194,49,175)
-	_btn("返回   Esc","close",1364,49,160)
+	_btn("返回   Esc" if T.hints else "返回","close",1364,49,160)
 	match page:
 		"broker": _broker()
 		"port": _port()
 		"shop": _shop()
 		"deck": _deck()
 		"trial": _trial()
-	_label(notes,82,774,1436,78,22,T.GOLD)
+	_label(Stock.source(notes),82,774,1436,78,22,T.GOLD)
 	if focus_btn: focus_btn.grab_focus()
 	queue_redraw()
 
@@ -217,30 +218,30 @@ func _broker() -> void:
 	var counter=r.counter
 	var rows:Array=counter.quotes(s)
 	if first_row>=rows.size(): first_row=0
-	_label("随身现货与旧货回条",85,143,540,51,25,T.GOLD)
+	_label("现货与回条",85,143,540,51,25,T.GOLD)
 	for i in range(first_row,mini(first_row+7,rows.size())):
 		var row:Dictionary=rows[i]
 		var title:String="卖出" if row.amount>0 else ("回购" if counter.lots.has(row.id) else "买入")
 		if row.id.begins_with("coffee-"): title="补货  ·  余 %d 袋"%counter.coffee_left(s)
 		if row.get("order","")!="": title+="  ·  订单"
-		_btn("%s   %s    %+d G"%( [title,s.inv.info(row.kind).name,row.amount]),"quote:"+str(i),85,219+(i-first_row)*62,690)
+		_btn("%s   %s   品质 %d    %+d G"%[title,s.inv.info(row.kind).name,row.q,row.amount],"quote:"+str(i),85,219+(i-first_row)*62,690)
 	if rows.size()>7: _btn("下一页","more",85,684,273)
 	if selected.is_empty():
 		_label("「"+counter.hint(s)+"」",800,220,620,86,26)
-		_label("第 %d 日换货。今天交出去的货，三天内凭回条取回。"%((counter.cycle(s)+1)*counter.SPAN+1),807,458,625,108,21,T.SOFT)
+		_label("第 %d 日换货。卖出后三天内可回购。"%((counter.cycle(s)+1)*counter.SPAN+1),807,458,625,108,21,T.SOFT)
 		return
 	var item:Dictionary=s.inv.info(selected.kind)
 	_label(item.name,810,180,530,55,28,T.GOLD)
-	_label("%s      %d 克     品质 %d"%[selected.id if selected.id.begins_with("P") else "未售",item.grams,selected.q],810,246,597,61,22)
-	_label(selected.origin+"。"+item.description,810,335,612,142,21,T.SOFT)
-	var terms:="交给旧货商，撤回不返还。" if selected.amount>0 else "放入随身包，撤回仍保留。"
-	if selected.get("order","")!="": terms+="将解除订单标记，原订单仍须交货。"
+	_label("%d 克     品质 %d"%[item.grams,selected.q],810,246,597,61,22)
+	_label(Stock.source(selected.origin)+"\n"+item.description,810,335,612,142,21,T.SOFT)
+	var terms:="撤回时不退货。" if selected.amount>0 else "放入背包，撤回仍保留。"
+	if selected.get("order","")!="": terms+="解除标记，订单仍须交货。"
 	if counter.lots.has(selected.id): terms+="回购截止第 %d 日。"%(counter.lots[selected.id].day+counter.SPAN)
 	_label(terms,810,488,599,96,21)
-	_btn("确认交割    %+d G"%selected.amount,"deal",810,622,540,true)
+	_btn("%s    %+d G"%["确认卖出" if selected.amount>0 else ("确认回购" if counter.lots.has(selected.id) else "确认买入"),selected.amount],"deal",810,622,540,true)
 
 func _port() -> void:
-	var line:String=r.intro(s)
+	var line:=Stock.source(r.intro(s))
 	if r.can_claim(s) and r.flags.has("hearing"): line="报幕人翻过唱片。「这声音是我的。原件由你保管。往后谁能放它？」"
 	_label(line,103,492,737,129,29)
 	if r.near(s,"ferry"):
@@ -320,7 +321,7 @@ func _deck() -> void:
 	for i in 3:
 		var track:String=Beat.TITLE.keys()[i]
 		if r.owns(s,track): _btn("《"+Beat.TITLE[track]+"》","track:"+track,75+i*191,697,182)
-	_label("右键环绕   ·   Q E W S",711,697,303,46,18,T.SOFT)
+	if T.hints: _label("右键环绕   ·   Q E W S",711,697,303,46,18,T.SOFT)
 	_btn("随身物   ·   "+s.inv.info(s.inv.items.get(gear,{}).get("kind","")).get("name","未选择"),"gear",1058,136,388)
 	if r.flags.has("trim"): _btn("换饰面","trim",1410,136,119)
 	_label("《%s》   %s 面"%[Beat.TITLE[key],"B" if model.flipped else "A"],1052,201,465,46,27,T.GOLD)
@@ -334,7 +335,7 @@ func _deck() -> void:
 		_btn("翻面","disc",1062,348,169)
 		_btn("叠上透明节拍片","grid",1238,348,286,true)
 		_btn("放回纸套","cover",1062,409)
-	elif model.aligned!=0: _btn("转动节拍片，对齐彩纹","grid",1062,349,457,true)
+	elif model.aligned!=0: _btn("对齐彩纹","grid",1062,349,457,true)
 	elif not model.locked: _btn("放上压片","weight",1062,349,447,true)
 	else:
 		_btn("试听","play",1062,338,164,true)
@@ -345,7 +346,7 @@ func _deck() -> void:
 	_btn("上次的排列","recall",1288,565,224)
 	_btn("确认装配","accept",1062,637,199)
 	_btn("撤销草案","cancel",1288,637,215)
-	_btn("卸下配置，回到基础拍点","basic",1062,692,460)
+	_btn("恢复基础拍点","basic",1062,692,460)
 
 func _names(pair:Array) -> String:
 	if pair.is_empty(): return "基础拍点"

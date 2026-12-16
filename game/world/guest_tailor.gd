@@ -59,11 +59,14 @@ static func fit(m,look:String) -> void:
 			tailored.append(_shape(part.get_meta("pattern"),part.name,CUTS[id],m.role))
 		fitted[key]=tailored
 	for i in parts.size(): parts[i].mesh=fitted[key][i]
+	preload("res://world/garment_layers.gd").fit(m,id,CUTS[id])
 
 static func _shape(pattern:ArrayMesh,piece:StringName,cut:Array,role:String) -> ArrayMesh:
 	var data:Array=pattern.get_meta("cutting_pattern").duplicate(true)
 	var xyz:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
 	var crown:float=cut[0]
+	var tone:PackedColorArray=data[Mesh.ARRAY_COLOR]
+	var paint:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
 	var back:float=cut[1]
 	var bulk:float=cut[2]
 	var waist:float=cut[3]
@@ -76,15 +79,21 @@ static func _shape(pattern:ArrayMesh,piece:StringName,cut:Array,role:String) -> 
 				var volume:=smoothstep(39.,66.,p.y)
 				var nape:=smoothstep(4.,33.,p.x)
 				p.x+=back*nape*(1.-.55*volume)
-				p.y+=volume*(crown-.12*p.x)+nape*minf(0.,p.y-23.)*back*.043
+				p.y+=volume*(crown*.52-.032*p.x)+nape*minf(0.,p.y-23.)*back*.043
 				p.z*=1.+.017*back*(1.-front)*smoothstep(4.,30.,p.y)
 				if cut[5] in ["curl","bob","silver","part"]:
-					p.y+=volume*(.94*sin(.34*p.z+.12*p.x)+.85*cos(.41*p.x-.13*p.z))
+					p.y+=volume*(.64*sin(.24*p.z+.12*p.x)+.53*cos(.25*p.x-.13*p.z))
 				elif cut[5] in ["cap","wool","wrap"]:
 					var band:=smoothstep(39.,47.,p.y)*(1.-smoothstep(52.,69.,p.y))
 					p.z*=1.+band*.13
 					p.x+=band*(nape*4.-front*3.)
-				if cut[5]=="beard": p.y-=front*9.*(1.-smoothstep(3.,16.,p.y))
+				if cut[5]=="beard": p.y-=front*6.*(1.-smoothstep(3.,16.,p.y))
+				if p.y>=61.:
+					# The forehead shader clamps at eye height + 30. Give tall
+					# crowns an uncompressed hair patch all the way to the top.
+					var atlas:Rect2=FACES[role]
+					paint[i].y=(atlas.position.y+atlas.size.y*(.121+.004*absf(p.z)-.013*(p.y-61.)))/887.
+					tone[i].a=.1
 			&"Coat":
 				var shoulder:=smoothstep(68.,114.,p.y)
 				var belly:=1.-smoothstep(12.,86.,p.y)
@@ -99,7 +108,10 @@ static func _shape(pattern:ArrayMesh,piece:StringName,cut:Array,role:String) -> 
 				p.y-=flare*(drop+sin(p.z*.086)*2.)
 		xyz[i]=p
 	data[Mesh.ARRAY_VERTEX]=xyz
-	if piece==&"Skull": _hair(data,role,cut[5])
+	if piece==&"Skull":
+		data[Mesh.ARRAY_COLOR]=tone
+		data[Mesh.ARRAY_TEX_UV]=paint
+		_hair(data,role,cut[5])
 	var result:=ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
 	return result
@@ -156,7 +168,7 @@ static func sample(id: String,node: String,p: Vector2,u: float,v: float,patch: R
 	if node=="Head":
 		if patch.has_area(): return Vector2(517.-u*250.,148.+41.*v)/Vector2(1774,887)
 		var face: Rect2=FACES[id]
-		var turn:=clampf(((p.x-191.)*.835+z*.55+30.)/60.,0.,1.)
+		var turn:=clampf(.495+((p.x-191.)*.759+z*.525)/62.,.025,.98)
 		# Preserve the cheek width as the mandible narrows. Compressing the
 		# texture a second time below the lip used to stretch the chin sideways.
 		var jaw:=smoothstep(67.,88.,p.y)

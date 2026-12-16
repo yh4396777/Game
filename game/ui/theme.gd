@@ -23,6 +23,14 @@ static var deep := false
 static var hints := true
 static var reduced := false
 
+static func money(value:int,sign:=false)->String:
+	var n:=str(absi(value))
+	var i:=n.length()-3
+	while i>0:
+		n=n.insert(i,",")
+		i-=3
+	return ("−" if value<0 else ("+" if sign and value>0 else ""))+n+" G"
+
 static func px(value: int) -> int:
 	return roundi(value * 1.5) if large else value
 

@@ -46,6 +46,8 @@ func frame(label:String) -> void:
 	check(root.get_texture().get_image().save_png(dir.path_join(file))==OK,label)
 
 func inspect(label:String) -> void:
+	var leak:=preload("res://tests/visible_copy.gd").leak(p)
+	check(leak.is_empty(),label+" 暴露内部编号 "+leak)
 	if shots:
 		for i in 4: await process_frame
 		await frame(label)

@@ -43,6 +43,8 @@ var rhythm := 1.
 var start_offset := 0.
 var previous_turn := 0.
 var stride_turn := 0.
+var yaw_speed := 0.
+var bag_speed := 0.
 var parcel: Node3D
 var station
 
@@ -165,11 +167,18 @@ func _turn(phase: String,dt: float) -> void:
 	if phase=="in": yaw=-1.05
 	if phase=="out": yaw=.99
 	facing_goal=PI-yaw if direction>0 else yaw
-	if not initialized:
+	if not initialized or dt>.18:
 		root.rotation.y=facing_goal
+		yaw_speed=0.
+		bag_speed=0.
 		initialized=true
-	# 转头领路，髋部和衣摆滞后。减速接近目标角，避免换向的一帧全身镜像。
-	root.rotation.y=lerp_angle(root.rotation.y,facing_goal,1.-exp(-dt*19.))
+	# 临界阻尼的解析解。保留角速度，反复换向时先收住上一拍，重包略迟。
+	var rate:=24.-2.2*burden
+	var delta_yaw:float=angle_difference(facing_goal,root.rotation.y)
+	var slope:=yaw_speed+rate*delta_yaw
+	var decay:=exp(-dt*rate)
+	root.rotation.y=facing_goal+(delta_yaw+dt*slope)*decay
+	yaw_speed=(yaw_speed-dt*rate*slope)*decay
 	stride_turn=clampf(angle_difference(root.rotation.y,facing_goal),-.8,.8)
 	if role!="":
 		var facing_texture:=1. if cos(root.rotation.y)>0. else -1.
@@ -190,7 +199,8 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	pace=lerpf(pace,float(walking),blend)
 	if walking: step_phase=stride
 	gait.sample(phase,step_phase,pace,dt,initialized and last_phase=="walk")
-	steps.transition(self,phase,step_phase,dt)
+	# 站定时演员已重置步相。只保留骨架最后的摆腿，不让下一次蹬地多走半步。
+	steps.transition(self,phase,stride,dt)
 	var keys:PackedFloat32Array=gait.frame
 	var capture:float=gait.weight*(1.-.42*creeping)
 	var near_side:=float(-facing)
@@ -208,7 +218,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	var lean:=0. if phase in ["evade","hurt","call","pulse"] else clampf(reach,0.,1.)
 	var study:=float(examining and not walking and lean<=0. and phase=="idle")
 	var incline:=.034+(.12 if role=="tao" else .0)+(.16 if phase=="up" else .058*pace)
-	incline+=capture*(keys[1]*.78-.04)+steps.brake*.07
+	incline+=capture*(keys[1]*.78-.04)+steps.brake*.07+steps.launch*.092
 	var load:=.125*burden+.065*fatigue+.056*chill+.18*creeping
 	var relaxed:=1.-pace
 	var lift:=sin(t)*pace
@@ -219,14 +229,24 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	hips.position.z=shift+3.1*lift
 	var dip:=16.*swing*swing+4.*pace
 	if stairs: dip=24.*pace
-	dip=lerpf(dip,5.-keys[0]*.72,capture)+steps.brake*10.
+	dip=lerpf(dip,5.-keys[0]*.72,capture)+steps.brake*10.+steps.launch*7.
 	var height:=238.-dip-duck*32.-recoil*17.-6.*burden-4.*fatigue-26.*creeping
 	hips.rotation.y=lerpf(-.094*swing,-keys[2],capture)
 	var twist:=lerpf(.15*swing,keys[2]-keys[3],capture)
 	chest_yaw=lerpf(chest_yaw,twist+near_side*(.20*relaxed+.075*pace-.28*lean-.43*pulse)+.14*stride_turn,blend)
 	spine.rotation.x=shift*.005-.027*lift-.042*burden
 	head.rotation.y=lerpf(head.rotation.y,near_side*((-.33 if role=="" else -.19)*relaxed+.15*lean)-swing*.1+.62*stride_turn,blend)
-	satchel.rotation.z=lerpf(satchel.rotation.z,swing*(.14-.078*burden)+.23*stride_turn,1.-exp(-dt*14.))
+	# 皮带的滞后随包重改变；人物刹住后包仍有一个幅度很小的回摆。
+	var bag_target:=swing*(.14-.078*burden)+.23*stride_turn+.072*steps.brake-.068*steps.launch
+	var spring:=21.-5.*burden
+	var drag:=.68*spring
+	var frequency:=sqrt(spring*spring-drag*drag)
+	var offset:=satchel.rotation.z-bag_target
+	var co:=cos(frequency*dt)
+	var si:=sin(frequency*dt)/frequency
+	var decay:=exp(-drag*dt)
+	satchel.rotation.z=bag_target+decay*(offset*co+(bag_speed+drag*offset)*si)
+	bag_speed=decay*(bag_speed*co-(spring*spring*offset+drag*bag_speed)*si)
 	satchel.scale=Vector3(1.+.12*burden,1.+.20*burden,1.+.26*burden)
 	_breathe(recoil)
 	steps.place(self,phase,step_phase,pace,height,burden)
@@ -283,7 +303,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		elbow-=.68*duck+.77*recoil
 		var shoulder: Node3D=joints["Arm"+tag]
 		var fore: Node3D=joints["Sleeve"+tag]
-		var limb:=1. if pulse or (walking and phase==last_phase) else blend
+		var limb:=1. if pulse else (1.-exp(-dt*47.) if walking and phase==last_phase else blend)
 		shoulder.rotation.x=lerpf(shoulder.rotation.x,(-.075+.25*study+.13*warm)*sign_id,blend)
 		shoulder.rotation.z=lerpf(shoulder.rotation.z,arm,limb)
 		fore.rotation.z=lerpf(fore.rotation.z,elbow,limb)

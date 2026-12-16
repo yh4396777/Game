@@ -112,7 +112,7 @@ func commit(s, target: String) -> String:
 	if not s.inv.restore(plan.after): return "无法确认库存"
 	s.day.post(-int(plan.cost),"定制","星潮 · "+str(TITLES[target]))
 	remember(s)
-	var line := "星潮 %s　·　%s" % [serial,TITLES[target]]
+	var line := "星潮 · "+str(TITLES[target])
 	if plan.cost>0: line += "　−%d G" % plan.cost
 	s.day.record(line)
 	return ""

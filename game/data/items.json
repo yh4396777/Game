@@ -1,4 +1,8 @@
 {
+  "watch": {"name":"旧手表","price":21,"grams":130,"shape":"1","tags":["旧物","收藏","配件"],"sources":["office"],"description":"镜面微凸。隔着玻璃看，屋檐下的东西都倒过来了。"},
+  "bird_neon": {"name":"红鸟霓虹灯","price":26,"grams":900,"shape":"11","tags":["旧物","照明","收藏"],"sources":["circuit"],"description":"旧戏院拆下的招牌，鸟喙上还有一点红漆。"},
+  "bottle": {"name":"空玻璃瓶","price":9,"grams":280,"shape":"1/1","tags":["日用品","餐具"],"sources":["galley"],"description":"厚底的绿玻璃。风掠过瓶口，像远处的汽笛。"},
+  "crate": {"name":"旧木箱","price":12,"grams":950,"shape":"11/11","tags":["旧物","建材"],"sources":["unload"],"description":"陆运七号。钉孔排了三行，早就分不清哪一面是底了。"},
   "beef": {
     "name": "罐装合成牛肉", "price": 80, "grams": 450, "shape": "11",
     "tags": ["食品", "肉类", "即食"], "sources": ["terminal", "vault"],

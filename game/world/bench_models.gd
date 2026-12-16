@@ -29,6 +29,7 @@ var _dial: ShaderMaterial
 var _scale_marks: Array[Label3D] = []
 var _lamp_state := -1
 var _needle: Node3D
+var revolutions:=0.
 var _spin: Node3D
 var _arm: Node3D
 var _speed := 0.
@@ -78,9 +79,14 @@ func _part(slot: String, at: Vector3) -> Node3D:
 	pieces[slot]=p
 	return p
 
-func _serial(slot: String) -> String:
-	var component: Dictionary=_parts.get(slot,{})
-	return str(component.get("serial",component.get("id","07"))).right(9).to_upper()
+func _punch(parent:Node3D,at:Vector3,r:float,slot:="") -> void:
+	# 同一台机器的铭牌和背盖留同一组冲点，换件保留原来的印记。
+	var stamp:=_case_serial if slot=="" else str(_parts.get(slot,{}).get("serial","")).get_slice("-",0)
+	if stamp=="": return
+	var pattern:=hash(stamp)
+	for i in 3:
+		var shift:=float((pattern>>(i*2))&3)-1.5
+		_disc(parent,at+Vector3((i-1)*r*3.5,r*shift,r*.12),r,r*.6,"805533",MATTE)
 
 func _original(slot: String) -> bool:
 	return _parts.get(slot,{}).get("variant","original")=="original"
@@ -128,6 +134,7 @@ func animate(delta: float, active: bool, mode: int, lit: bool) -> void:
 	if not _spin: return
 	var rate: float={"fan":11.+7.*mode,"record":3.49,"box":1.54}.get(_model,0.)
 	_speed=move_toward(_speed,rate if active else 0.,delta*(23. if _model=="fan" else 6.))
+	if active and _model=="record": revolutions+=_speed*delta/TAU
 	_angle=fposmod(_angle+_speed*delta,TAU)
 	match _model:
 		"fan":
@@ -149,13 +156,8 @@ func _pilot_lamp(at: Vector3) -> void:
 func _badge(at: Vector3, size: Vector2, title: String) -> void:
 	_block(_body,at,Vector3(size.x,size.y,.04),BRASS,.034,METAL)
 	_block(_body,at+Z*.021,Vector3(size.x-.046,size.y-.04,.009),WOOD_DARK,.012)
-	if _case_serial.is_empty():
-		_ink(_body,at+Z*.03,title,size.y*.44,CREAM)
-	else:
-		_ink(_body,at+Z*.03+Y*size.y*.154,title,size.y*.353,CREAM)
-		var lettering:="№   "+_case_serial
-		var px:=minf(size.y*.269,(size.x-.16)*1.47/lettering.length())
-		_ink(_body,at+Z*.03-Y*size.y*.198,lettering,px,CREAM)
+	_ink(_body,at+Z*.03+Y*size.y*.077,title,size.y*.388,CREAM)
+	_punch(_body,at+Z*.026-Y*size.y*.255,size.y*.043)
 	for s in [-1,1]: _disc(_body,at+Vector3(s*(size.x*.5-.056),0,.028),.018,.012,BRASS)
 	plate=at+Z*.039
 	plate_size=size
@@ -183,14 +185,16 @@ func _back(at: Vector3, w: float, h: float, tint: String, mark: String) -> void:
 	_block(cover,Z*.071,Vector3(w-.115,h-.115,.061),IRON,corner-.024,METAL,.047)
 	_block(cover,-Z*.058,Vector3(w*.47,h*.36,.022),BRONZE,.02,METAL)
 	_block(cover,-Z*.071,Vector3(w*.47-.048,h*.36-.041,.007),BAKELITE)
-	_ink(cover,Vector3(0,0,-.079),mark+"   /   "+_serial("cover"),minf(.13,w*.038),CREAM,true)
+	_ink(cover,Vector3(0,0,-.079),mark,minf(.14,w*.048),CREAM,true)
 	var paper:=_pivot(cover,Vector3(.065,0,.065))
 	paper.rotation.z=-.077
 	_block(paper,Vector3.ZERO,Vector3(w*.59,h*.48,.011),"cfad7f")
 	_ink(paper,Vector3(0,h*.077,.012),{
 		"record":"旧港码头   ·   纪念演出","fan":"南堤  /  检修",
 		"box":"旧港工房   ·   试听机","radio":"港务台   93.6"}[_model],w*.045,WOOD_DARK)
-	_ink(paper,Vector3(0,-h*.095,.012),"№   "+_serial("cover")+"    /    "+("沈" if _original("cover") else "修"),w*.034,WOOD_DARK)
+	var signoff:String={"record":"调音　沈","fan":"南楼维修班","box":"校音　沈","radio":"值班室留用"}[_model]
+	_ink(paper,Vector3(-w*.054,-h*.095,.012),signoff if _original("cover") else "补配新盖",w*.035,WOOD_DARK)
+	_punch(paper,Vector3(w*.132,-h*.093,.006),w*.009,"cover")
 	_block(paper,Vector3(0,h*.24,.012),Vector3(w*.22,.101,.008),"c38c50").rotation.z=.06
 	var x:=w*.5-.16
 	var screw:=_part("screw",Vector3(-x,at.y,at.z-.086))
@@ -296,7 +300,7 @@ func _audio_parts(scale_x: float, y: float, z: float, extra: bool) -> void:
 	_disc(speaker,-Z*.102,r*.55,.191,INK)
 	_disc(speaker,-Z*.197,r*.43,.038,BRONZE)
 	_disc(speaker,-Z*.218,r*.387,.013,"ba996a",MATTE)
-	_ink(speaker,Vector3(0,.02,-.228),_serial("speaker"),r*.116,INK,true)
+	_ink(speaker,Vector3(0,.02,-.228),"春城电声",r*.138,INK,true)
 	_disc(speaker,Z*.146,r*.79,.057,BAKELITE,MATTE)
 	_disc(speaker,Z*.183,r*.39,.073,IRON)
 	if _fault("speaker"):
@@ -323,7 +327,8 @@ func _audio_parts(scale_x: float, y: float, z: float, extra: bool) -> void:
 	for i in 7:
 		_block(board,Vector3(-.214+i*.071,h*.228,-.065),Vector3(.029,.297,.019),STEEL)
 	_block(board,Vector3(0,h*.228,-.089),Vector3(.496,.195,.06),INK)
-	_ink(board,Vector3(0,h*.228,-.126),_serial("board"),.068,CREAM,true)
+	var mark:String={"radio":"FM","record":"海燕","box":"旧港"}[_model]
+	_ink(board,Vector3(0,h*.228,-.126),mark if _original("board") else "春城",.08,CREAM,true)
 	_disc(board,Vector3(w*.364,-h*.329,-.058),.065,.035,BRASS)
 	if not extra:
 		for i in 3:
@@ -349,7 +354,7 @@ func _audio_parts(scale_x: float, y: float, z: float, extra: bool) -> void:
 		_block(tone,Vector3((i-3)*.082,-.367,0.),Vector3(.054,.127,.105),BRASS,.007,METAL)
 	_block(tone,Vector3(0,.168,-.075),Vector3(.558,.251,.082),BAKELITE,.034)
 	_ink(tone,Vector3(0,.168,-.125),"回潮" if is_old else "T 2",.104,CREAM,true)
-	_ink(tone,Vector3(0,-.161,-.055),_serial("tone"),.077,CREAM,true)
+	_ink(tone,Vector3(0,-.161,-.055),"合唱　沈" if is_old else "春城电声",.077,CREAM,true)
 	_block(tone,Z*.056,Vector3(.534,.51,.025),CREAM,.023)
 	_ink(tone,Z*.075,"旧港 · 合唱\n沈  手制" if is_old else "春城电声",.087,WOOD_DARK)
 
@@ -475,7 +480,7 @@ func _fan() -> void:
 		var p:=Vector3(cos(v),sin(v),0)
 		_disc(motor,p*.321-Z*.183,.089,.071,"a35834" if quiet else "754331")
 	_disc(motor,-Z*.197,.256,.085,SEA if quiet else BAKELITE,ENAMEL)
-	_ink(motor,Vector3(0,.042,-.246),_serial("board"),.067,CREAM,true)
+	_ink(motor,Vector3(0,.042,-.246),"南风 · 静" if quiet else "南风",.072,CREAM,true)
 	_plug(motor.position+Vector3(0,-.224,-.247))
 	var gear:=_part("swing",HUB+Vector3(.524,.05,-.873))
 	_disc(housing,gear.position+Z*.435,.067,.81,STEEL)

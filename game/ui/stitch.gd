@@ -775,13 +775,18 @@ func _staff_info() -> void:
 	elif _plan.error!="": _info(_plan.error,387,T.RUST)
 	else:
 		_info("%s    ·    明早取衣"%_plan.maker,366,T.MINT)
+		var total:=0
 		for i in _plan.rows.size():
 			var result: Dictionary=_plan.rows[i]
-			_info("雨衣 %d 分 料 %d G"%[result.q,result.cost],412+i*57)
-			_text(S._refs(result.inputs),1198,439+i*57,16,BRASS)
-		_info("定制台排到 %02d:00"%(s.day.hour+1),562)
-		if s.day.hour==11 and s.day.shop=="fresh": _info("会错过开门",592,T.RUST)
-		_button(TOOL,"交班    E",true)
+			total+=int(result.cost)
+			var y:int=411+i*43
+			_text("雨衣  %d 分"%result.q,1196,y,20,T.PAPER)
+			_text("%d G"%result.cost,1390,y,20,T.SOFT,144,HORIZONTAL_ALIGNMENT_RIGHT)
+		_line(Vector2(1196,520),Vector2(1534,520),T.RULE)
+		_text("用料合计",1196,556,20,T.PAPER)
+		_text("%d G"%total,1390,556,21,BRASS,144,HORIZONTAL_ALIGNMENT_RIGHT)
+		if s.day.misses_opening(): _info("会错过开门",592,T.RUST)
+		_button(TOOL,"交班  1 小时    E",true)
 	_button(BACK,"回裁桌    N")
 	if T.hints and message=="": _text("Tab 换项     ← → 调整",110,844,21)
 
@@ -810,11 +815,15 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 					if stock[kind].is_empty(): _text("缺料",1432,y,20,T.RUST)
 					else:
 						var item: Dictionary=stock[kind][selected[kind]]
-						_text("%d 分"%item.q,1352 if T.large else 1380,y,20,tint)
+						_text("%d 分"%item.q,1346,y,20,tint,92,HORIZONTAL_ALIGNMENT_RIGHT)
+						_text("%d G"%item.cost,1442,y,17,T.SOFT,86,HORIZONTAL_ALIGNMENT_RIGHT)
 						if stock[kind].size()>1:
-							_text(item.id,1422,y,18,T.SOFT,108,HORIZONTAL_ALIGNMENT_RIGHT)
 							_text("‹",1266,y,19,BRASS)
 							_text("›",1536,y,19,BRASS)
+							if row==i+1 and not armed:
+								var place:String=s.inv.items.get(item.id,{}).get("loc","")
+								var location:String={"bag":"背包","kitchen":"后厨","store":"仓库","shelf":"货架"}.get(place,"")
+								_text("%s   %d / %d"%[location,selected[kind]+1,stock[kind].size()],1276,y+27,16,T.SOFT,252)
 				_line(Vector2(1210,418),Vector2(1535,418),T.RULE)
 				if _inputs().size()<basis.size():
 					_info("雨巷公寓的衣柜里有旧料" if mode==0 else "从组装台备料",468)
@@ -822,8 +831,10 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 				else:
 					_info("布边   %d mm"%sheet.margin,465,T.RUST if sheet.margin<24 else T.MINT)
 					if s.day.hour<18:
-						_info("第一剪耗用整份材料",522)
-						_info("%02d:00→%02d:00%s"%[s.day.hour,s.day.hour+1," 错过营业" if s.day.hour==11 and s.day.shop=="fresh" else ""],561,T.RUST if s.day.hour==11 and s.day.shop=="fresh" else BRASS)
+						_info("开裁即耗用全部选料",522)
+						var when:=preload("res://ui/bench.gd").work_time(s.day)
+						if s.day.misses_opening(): when+=" 错过营业"
+						_info(when,561,T.RUST if s.day.misses_opening() else BRASS)
 					else: _info("明早再开裁",533,T.RUST)
 				if armed: _button(BACK,"重排纸样    Esc")
 				else:
@@ -852,8 +863,9 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 			hint="↑  翻面"
 		"ready":
 			var result: Dictionary=S.evaluate(desk.job.inputs,desk.job,desk.strength())
-			title="雨衣   %d 分"%result.q
+			title="品质   %d 分"%result.q
 			_info("线迹牢度    %d"%result.sewn.seams,239)
+			_info("口袋完好" if result.sewn.pocket else "口袋改作补丁",284,T.SOFT if result.sewn.pocket else T.RUST)
 			if sheet.scrap.has_area():
 				Icons.draw_item(self,"patch",Rect2(1213,380,73,70))
 				_text("布贴 × 1",1309,427,21,T.MINT)

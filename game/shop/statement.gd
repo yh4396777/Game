@@ -9,8 +9,8 @@ static func forecast(s) -> Dictionary:
 		var group: String
 		match row.category:
 			"零售","代售","招呼": group="商品销售"
-			"尾款","定金","工钱": group="订单收入"
-			"采购","托运": group="商品采购"
+			"尾款","定金","工钱","订单奖励": group="订单收入"
+			"采购","托运","货款": group="商品采购"
 			"扩建": group="店铺升级"
 			_: group="其他支出" if row.amount<0 else "其他收入"
 		if row.category in ["零售","代售","尾款","工钱"]: count+=1

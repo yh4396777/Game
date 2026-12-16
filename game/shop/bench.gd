@@ -114,11 +114,12 @@ func available(s) -> bool:
 func _work(s,d:Dictionary) -> String:
 	if not available(s) or not rack.has(d.id): return "先收市再动工"
 	if not d.work:
-		if s.day.hour>=18: return "明早再开工"
+		if s.day.hour>=18 and not s.flow.modern: return "明早再开工"
 		d.work=true
 		s.day.advance_hour()
 		d.was_broken=not D.state(d).runs
 	if playing==d.id: playing=""
+	if d.id==s.neighbours.theatre.uid: s.neighbours.theatre.background=false
 	return ""
 
 func clean(s,id:String,cell:int) -> String:
@@ -219,7 +220,7 @@ func _credit(s,d:Dictionary) -> void:
 	d.fixed=true
 	s.skills.practice("assembly")
 	if d.model=="radio": s.market.flags.radio_craft=true
-	_note(s,"修复了 "+d.id+"，重新工作了。")
+	_note(s,s.inv.info(D.actual_kind(d)).name+"又响了。")
 
 func pack(s,id:String) -> String:
 	if not available(s) or not rack.has(id) or rack[id].owner!="": return "仅限自有物"
@@ -230,6 +231,7 @@ func pack(s,id:String) -> String:
 	var entry:={"id":id,"kind":kind,"origin":d.origin,"home":"","loc":"shelf","q":int(d.q),
 		"rot":0,"cost":int(d.cost),"device":d}
 	if not s.inv.reclaim(entry): return "没有空位，仍留在工位"
+	if id==s.neighbours.theatre.uid: s.neighbours.theatre.background=false
 	_credit(s,d)
 	d.kind=kind
 	d.work=false
@@ -284,10 +286,10 @@ func part_deal(s,pid:String,buyback:bool) -> String:
 	if buyback:
 		if not sold.has(pid) or box.size()>=BOX: return "核对持有人与盒中空位"
 		var deal:Dictionary=sold[pid]
-		if not s.day.post(-int(deal.price)-7,"采购",deal.buyer+" · "+pid): return "现金不够"
+		if not s.day.post(-int(deal.price)-7,"采购",deal.buyer+" · "+D.label(deal.part.model,deal.part.slot)): return "现金不够"
 		box[pid]=deal.part
 		sold.erase(pid)
-		_note(s,"从"+deal.buyer+"购回 "+pid)
+		_note(s,"从"+deal.buyer+"购回"+D.label(deal.part.model,deal.part.slot))
 	else:
 		if not box.has(pid) or bid(box[pid])<=0: return "这件暂时没人要"
 		var p:Dictionary=box[pid]
@@ -295,15 +297,16 @@ func part_deal(s,pid:String,buyback:bool) -> String:
 		var who:="旧港乐队" if p.slot=="tone" else "城南回收行"
 		sold[pid]={"part":p,"buyer":who,"price":price}
 		box.erase(pid)
-		s.day.post(price,"零售",who+" · "+pid)
+		s.day.post(price,"零售",who+" · "+D.label(p.model,p.slot))
 		s.market.day_sales+=1
-		_note(s,pid+" 交给"+who)
+		_note(s,D.label(p.model,p.slot)+"交给"+who)
 	return ""
 
 func recycle(s,id:String) -> String:
 	if not available(s) or not box.has(id) or box[id].owner!="" or bid(box[id])!=0: return "先核对废件归属"
+	var label:=D.label(box[id].model,box[id].slot)
 	box.erase(id)
-	_note(s,"废件回收 · "+id)
+	_note(s,"废件回收 · "+label)
 	return ""
 
 func salvage_list(d:Dictionary) -> Array:
@@ -314,6 +317,7 @@ func salvage_list(d:Dictionary) -> Array:
 	return result
 
 func strip(s,id:String) -> String:
+	if id==s.neighbours.theatre.uid: return "戏院只留下这一台。可以拆修，或交给下一位主人。"
 	if not rack.has(id) or rack[id].owner!="" or not available(s): return "仅限自有物"
 	var d:Dictionary=rack[id]
 	if not d.tray.is_empty(): return "先核对托盘上的散件"
@@ -323,7 +327,7 @@ func strip(s,id:String) -> String:
 	for kind in salvage_list(d):
 		var ref:=""
 		for dest in ["shelf","bag","store","kitchen"]:
-			ref=s.inv.add(kind,dest,maxi(1,int(d.q)-8),"拆料 · "+id)
+			ref=s.inv.add(kind,dest,maxi(1,int(d.q)-8),"拆料 · "+s.inv.info(d.kind).name)
 			if ref!="": break
 		if ref=="":
 			s.inv.restore(before)
@@ -333,7 +337,7 @@ func strip(s,id:String) -> String:
 		s.inv.restore(before)
 		return err
 	rack.erase(id)
-	_note(s,id+" 已拆成散料")
+	_note(s,s.inv.info(d.kind).name+"已拆成散料")
 	return ""
 
 func request(day:int) -> Dictionary:
@@ -369,7 +373,7 @@ func accept(s,at_till:=false) -> String:
 	jobs[id]=j
 	last_intake=s.day.day
 	if j.client=="bar": announce(s)
-	_note(s,CLIENTS[j.client]+" · 寄存 "+id)
+	_note(s,CLIENTS[j.client]+" · 寄存海燕唱片机")
 	return ""
 
 func _claim_reason(j:Dictionary,d:Dictionary) -> String:
@@ -380,7 +384,7 @@ func _claim_reason(j:Dictionary,d:Dictionary) -> String:
 			if j.client=="bar" and not f.voice: return "轮到那段合唱，台下的人都站起来了。唱机却没出声。"
 			if j.client=="engineer" and d.parts.get("tone",{}).get("id","")!=j.required: return "我当年签名的那块板呢？"
 		"sample":
-			if j.seen.id!=d.id: return "底座的号和我试过的那台对不上。"
+			if j.seen.id!=d.id: return "我试过的那台，底座上的磨痕可不在这儿。"
 			if j.seen.quiet and not f.quiet or j.seen.swing and not f.swing: return "这台开起来和我试过的不一样。"
 		"spec":
 			if not f.quiet or not f.swing: return "住客说高档太响，或是风吹不到靠窗的床。"
@@ -401,7 +405,7 @@ func deliver(s,id:String) -> String:
 	_credit(s,d)
 	if not again:
 		var price:int=j.fee if s.day.day<=j.due else int(j.fee)/2
-		s.day.post(price,"工钱",CLIENTS[j.client]+" · "+id)
+		s.day.post(price,"工钱",CLIENTS[j.client]+" · "+s.inv.info(d.kind).name)
 		s.market.day_sales+=1
 		j.paid=price
 		j.seen={"id":id,"mode":0,"runs":true,"day":s.day.day,"checked":j.client=="engineer"}
@@ -412,7 +416,7 @@ func deliver(s,id:String) -> String:
 		trust[j.client]=maxi(0,int(trust.get(j.client,0)))
 	outside[id]=d
 	rack.erase(id)
-	_note(s,"交还 "+id+" · "+CLIENTS[j.client])
+	_note(s, "交还"+s.inv.info(d.kind).name+" · "+CLIENTS[j.client])
 	return ""
 
 func display(s,id:String) -> String:
@@ -424,13 +428,13 @@ func display(s,id:String) -> String:
 			if not d.tests.has("1"): return "先试一下高档"
 			var f:=D.state(d)
 			sample={"id":id,"quiet":f.quiet,"swing":f.swing,"when":s.day.day}
-			_note(s,"旅店掌柜试了 "+id+" 的高档")
+			_note(s,"旅店掌柜试了台扇的高档")
 		"radio":
 			if not D.tuned(d): return "先调到港务台"
 			playing="" if playing==id else id
 			_credit(s,d)
 			if playing!="": announce(s)
-			_note(s,"柜台停播" if playing=="" else "柜台广播 · "+id)
+			_note(s,"柜台停播" if playing=="" else "柜台广播 · 港务台")
 		_: return "没有空展位"
 	return ""
 
@@ -473,32 +477,36 @@ func sell(s,id:String) -> String:
 			d.owner=j.client
 			sample.clear()
 	_credit(s,d)
+	if id==s.neighbours.theatre.uid:
+		s.neighbours.theatre.buyer=who
+		s.neighbours.theatre.background=false
 	d.holder=who
 	outside[id]=d
 	rack.erase(id)
 	if playing==id: playing=""
-	s.day.post(price,"零售",who+" · "+id,D.actual_kind(d),1,d.cost,price)
+	s.day.post(price,"零售",who+" · "+s.inv.info(D.actual_kind(d)).name,D.actual_kind(d),1,d.cost,price)
 	s.market.day_sales+=1
 	if who=="退休工程师": s.market.introduce(s,"engineer","收音机")
-	_note(s,id+" 交给"+who)
+	_note(s,s.inv.info(D.actual_kind(d)).name+"交给"+who)
 	return ""
 
 func resolve(s,id:String,how:String) -> String:
 	if not available(s) or not jobs.has(id) or jobs[id].status!="claim": return "没有待处理的返件"
 	var j:Dictionary=jobs[id]
+	var title:String=s.inv.info(outside[id].kind).name
 	if how=="rework":
 		if rack.size()>=RACK: return "工位已满"
-		if j.type=="sample" and j.seen.id!=id: return "指定编号不同，修理无法解决"
+		if j.type=="sample" and j.seen.id!=id: return "不是客人试过的那台，无法返修"
 		rack[id]=outside[id]
 		rack[id].work=false
 		outside.erase(id)
 		j.status="rework"
 	elif how=="pay":
-		if not s.day.post(-50,"赔付",CLIENTS[j.client]+" · "+id): return "还差 %d G"%(50-s.day.cash)
+		if not s.day.post(-50,"赔付",CLIENTS[j.client]+" · "+title): return "还差 %d G"%(50-s.day.cash)
 		j.status="settled"
 		trust[j.client]=maxi(0,int(trust.get(j.client,0)))
 	else: return "查不到处理记录"
-	_note(s,("赔付 " if how=="pay" else "返工 ")+id)
+	_note(s,("赔付 " if how=="pay" else "返工 ")+title)
 	return ""
 
 func morning(s) -> void:
@@ -510,19 +518,20 @@ func morning(s) -> void:
 		trust[j.client]=-1 if why!="" else int(trust.get(j.client,0))+1
 		j.reason=why
 		if why=="": s.market.introduce(s,j.client,"海燕唱片机" if j.type=="clean" else "南风台扇")
-		_note(s,CLIENTS[j.client]+" · "+id+(" 留话了" if why!="" else " 用得顺手"))
+		var title:String=s.inv.info(outside[id].kind).name
+		_note(s,CLIENTS[j.client]+" · "+title+(" 留话了" if why!="" else " 用得顺手"))
 		# If the same customer already has a reason to come by, tell both stories.
 		var found:=false
 		for g in s.trade.queue:
 			if g.id!=j.client or g.story: continue
-			g.line=(why if why!="" else "上次的 "+id+"，用着挺好。")+"\n"+g.line
+			g.line=(why if why!="" else "上次的"+title+"，用着挺好。")+"\n"+g.line
 			found=true
 			break
 		if found: continue
 		var i:=_visit_slot(s,j.client)
 		if i>=0:
-			s.trade.queue[i]={"id":j.client,"name":CLIENTS[j.client],"line":why if why!="" else "上回那台 "+id+"，用着挺好。",
-				"more":"第 %d 天交的 %s。单子在柜台，打烊后再细说。"%[int(j.seen.get("day",j.due)),id],
+			s.trade.queue[i]={"id":j.client,"name":CLIENTS[j.client],"line":why if why!="" else "上回那台"+title+"，用着挺好。",
+				"more":"第 %d 天交的 %s。单子在柜台，打烊后再细说。"%[int(j.seen.get("day",j.due)),title],
 				"story":true,"priority":3,"seller":false,"offers":[],"budget":0,"kind":outside[id].kind,"bench_return":id}
 	_program(s)
 

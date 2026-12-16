@@ -1,6 +1,6 @@
 extends RefCounted
 ## 只保存不能由 Day、Trade 和真实库存还原的里程碑。金币始终由 Day 记账。
-const VERSION := "design-v0.16.0"
+const VERSION := "design-v0.17.0"
 const COST := [0,0,500,1500,5000,12000,30000,80000]
 const KIT := ["plank","plank","fitting","electronic","beef","water","cup","open_plate"]
 const AMOS := ["我以前也经常跟人谈生意。","只要他们肯付钱。","滚。"]
@@ -54,17 +54,24 @@ func can_leave(s) -> String:
 	if s.day.raid!="fresh": return "今天已经出过门了。"
 	return ""
 
+func objective_key()->int:
+	if stage=="intro":
+		if not flags.has("cabinet"): return KEY_E
+		if not flags.has("bag"): return KEY_TAB
+	if stage=="setup" and not flags.has("prints"): return KEY_P
+	return 0
+
 func objective(s) -> String:
 	match stage:
 		"intro":
-			if not flags.has("cabinet"): return "E  查看老旧储物柜"
-			return "Tab  查看随身包" if not flags.has("bag") else "下楼，从临街门去旧城"
+			if not flags.has("cabinet"): return "查看老旧储物柜"
+			return "查看随身包" if not flags.has("bag") else "下楼，从临街门去旧城"
 		"walk":
 			if not flags.has("lost"): return "跨过废井旁的路障"
 			if not flags.has("plan"): return "看看街边小店卖什么"
 			return "取齐开店物资，向左回家" if not complete(s) else "从街口回家"
 		"setup":
-			if not flags.has("prints"): return "P  手机 · 已订购，领取两张蓝图"
+			if not flags.has("prints"): return "手机 · 已订购，领取两张蓝图"
 			if not flags.has("till"): return "在一楼柜台位置装好收银台"
 			if not flags.has("shelf"): return "在柜台右侧架起薄柜"
 			if s.inv.list_at("shelf").is_empty(): return "把首批商品移入薄柜"
@@ -162,22 +169,25 @@ func before_sleep(s) -> void:
 	else:
 		d.hour=22
 
+const REPORT_KEYS:=["商品销售","订单收入","商品采购","店铺升级","其他收支"]
+
 func close(s) -> void:
 	var d=s.day
 	if not modern or stage!="trading" or d.shop!="closed" or not report.is_empty() or acknowledged>=d.day: return
 	# 名额不足的旧单也要在关店时结清，绝不拖到下一轮重复处理。
 	for order in s.market.orders.values():
 		if order.due<=d.day: s.market.resolve_due(s,order)
-	var rows:={"商品销售":0,"订单收入":0,"商品采购":0,"店铺升级":0,"其他收支":0}
+	var rows:={}
+	for label in REPORT_KEYS: rows[label]=0
 	var count:=0
 	for line in d.receipts:
 		var group:="其他收支"
 		match line.category:
 			"零售","代售": group="商品销售"
-			"尾款","定金","退款": group="订单收入"
-			"采购","进货","补货","货款": group="商品采购"
-			"build","建设","升级": group="店铺升级"
-		if line.category in ["零售","代售","尾款"]: count+=1
+			"尾款","定金","退款","订单奖励","工钱": group="订单收入"
+			"采购","进货","补货","货款","托运": group="商品采购"
+			"build","建设","升级","扩建": group="店铺升级"
+		if line.category in ["零售","代售","尾款","工钱"]: count+=1
 		rows[group]+=int(line.amount)
 	d.hour=18
 	report={"date":d.day,"arrived":s.trade.arrived,"count":count,"rows":rows,"net":d.cash-s.market.day_start,"cash":d.cash}
@@ -201,7 +211,8 @@ func dump() -> Dictionary:
 
 func restore(data:Dictionary,s) -> bool:
 	if data.is_empty(): return true
-	if data.get("design")!=VERSION or not data.has_all(dump().keys()): return false
+	# 0.16 的日期和报告结构沿用。可选的吊篮状态独立迁移，不改读入的存档。
+	if data.get("design") not in [VERSION,"design-v0.16.0"] or not data.has_all(dump().keys()): return false
 	if not data.modern is bool or not data.legacy is bool or not data.stage is String: return false
 	if not data.report is Dictionary or not data.flags is Dictionary or not data.deliveries is Array: return false
 	for val in [data.rank,data.ack,data.settled,data.serial]:
@@ -227,7 +238,7 @@ func restore(data:Dictionary,s) -> bool:
 	if acknowledged>s.day.day or settled>s.day.day: return false
 	if not report.is_empty():
 		if not report.has_all(["date","rows","net","cash","arrived","count"]) or not report.rows is Dictionary: return false
-		if report.rows.size()!=5 or not report.rows.has_all(["商品销售","订单收入","商品采购","店铺升级","其他收支"]): return false
+		if report.rows.size()!=REPORT_KEYS.size() or not report.rows.has_all(REPORT_KEYS): return false
 		for val in report.rows.values()+[report.date,report.net,report.cash,report.arrived,report.count]:
 			if not whole(val): return false
 		if report.cash!=s.day.cash or report.count<0 or report.arrived<0: return false

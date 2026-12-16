@@ -45,8 +45,10 @@ static func _page(p,tab:String,ix:int) -> void:
 			var u:Dictionary=f.units[key]
 			_model(p,u.plan,u.tier,63,y+8,.73)
 			p._label("%s · Lv.%d"%[u.name,u.tier],142,y,585,42,T.px(20))
-			var room:String=C.FLOORS[u.level]+"　" if u.level>=0 else ""
-			p._label(room+f.state(key),142,y+43,550,37,T.px(17),T.SOFT)
+			var detail:String=C.FLOORS[u.level]+"　"+f.state(key) if u.level>=0 else ""
+			if not u.name.begins_with(C.PLANS[u.plan][0]):
+				detail=C.PLANS[u.plan][0]+"　"+detail
+			if detail!="": p._label(detail,142,y+43,550,37,T.px(17),T.SOFT)
 			if u.level<0: _button(p,"重新摆放","place:"+key,689,y+12,221,true)
 			else: _button(p,"查看位置","locate:"+key,689,y+12,221)
 			continue
@@ -54,17 +56,17 @@ static func _page(p,tab:String,ix:int) -> void:
 		var row:Array=C.PLANS[key] if is_plan else C.EXTRA[key]
 		var owned:bool=f.known.has(key) if is_plan else f.expansions.has(key)
 		if is_plan: _model(p,key,1,66,y+12,.7)
-		else: p._label("%02d"%(1+n+ix*ROWS),65,y+10,72,58,T.px(21),T.GOLD)
-		p._label(row[0],143,y,530,42,T.px(21))
+		var col_x:=143 if is_plan else 63
+		p._label(row[0],col_x,y,530,42,T.px(21))
 		var detail:="Lv.%d　·　%d G"%[row[1],row[2]]
 		if owned: detail="可重复建造" if is_plan else "已开通"
 		elif not is_plan and row[3]!="": detail+="　·　需"+C.EXTRA[row[3]][0]
 		if is_plan and f.tracked==key: detail+="　·　追踪中"
-		p._label(detail,143,y+42,541,36,T.px(17),T.GOLD if owned else T.SOFT)
+		p._label(detail,col_x,y+42,541,36,T.px(17),T.GOLD if owned else T.SOFT)
 		if is_plan:
 			_button(p,"查看蓝图" if not owned else "前往建造","plan:"+key,688,y+11,221,owned)
 		elif not owned:
-			_button(p,"确认报价","quote:"+key,688,y+11,221,s.shop_level()>=row[1])
+			_button(p,"查看报价","quote:"+key,688,y+11,221,s.shop_level()>=row[1])
 	if count>1:
 		_button(p,"‹","go:"+tab+":"+str(ix-1),313,681,75).disabled=ix==0
 		p._label("%d / %d"%[ix+1,count],421,681,116,56,T.px(21)).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -101,7 +103,8 @@ static func _unit(p,id:String,action:String) -> void:
 	var entry:Array=C.PLANS[u.plan]
 	p._card(u.name,866,686)
 	_model(p,u.plan,u.tier,91,139,1.53)
-	p._label("%s　Lv.%d"%[entry[0],u.tier],261,130,544,52,T.px(21))
+	var type_label:String="" if u.name.begins_with(entry[0]) else entry[0]+"　"
+	p._label(type_label+"Lv.%d　·　%s"%[u.tier,C.FLOORS[u.level]],261,130,544,52,T.px(21))
 	p._label(f.state(id),261,189,550,49,T.px(20),T.MINT)
 	p._line(302)
 	if action=="manage":
@@ -127,9 +130,9 @@ static func _unit(p,id:String,action:String) -> void:
 		var spec:=C.recipe(u.batch.line,u.tier)
 		p._paragraph(C.list_text(p.s.inv,spec.out)+"　·　品质 %d"%spec.quality,56,347,756,78,T.px(22),T.PAPER)
 		var end:int=u.batch.last+u.batch.left
-		var eta:="第 %d 天完成"%end if not u.batch.left else "剩余 %d 天　·　预计第 %d 天完成"%[u.batch.left,end]
-		if u.batch.left and spec.weather: eta="等待下一个雨天或暴雨日，酸雨暂停收集"
-		p._paragraph(eta,56,438,755,83,T.px(20),T.SOFT)
+		if u.batch.left:
+			var eta:="雨天或暴雨日收集，酸雨暂停" if spec.weather else "预计第 %d 天完成"%end
+			p._paragraph(eta,56,438,755,83,T.px(20),T.SOFT)
 		if not u.batch.left: _button(p,"整批领取","claim:"+id,530,582,264,true)
 	else:
 		for i in entry[4].size():
@@ -142,7 +145,7 @@ static func _unit(p,id:String,action:String) -> void:
 static func _roof(p) -> void:
 	var f=p.s.facilities
 	p._card("屋顶引水台",876,676)
-	p._label("固定接口　·　可安装一台水处理设备",54,102,740,63,T.px(21),T.SOFT)
+	p._label("可装一台水处理设备",54,102,740,63,T.px(21),T.SOFT)
 	for i in C.ROOF_PLANS.size():
 		var plan:String=C.ROOF_PLANS[i]
 		var stored:=""
@@ -182,7 +185,7 @@ static func _draft(p,id:String,line:String,ids:Array,page:int) -> void:
 		p._paragraph("%s → %s　品质 %d → %d"%[old,fresh,spec.quality,improved.quality],335,166,505,104,T.px(18),T.PAPER)
 	else:
 		p._paragraph("产出　"+C.list_text(p.s.inv,spec.out),199,109,643,88,T.px(21),T.PAPER)
-		var eta:="需要一个雨天或暴雨日" if spec.weather else "%d 天　·　预计第 %d 天完成"%[spec.days,p.s.day.day+spec.days]
+		var eta:="下个雨天或暴雨日收集" if spec.weather else "预计第 %d 天完成"%(p.s.day.day+spec.days)
 		p._label(eta,199,204,661,53,T.px(20),T.SOFT)
 	p._line(272)
 	var n:=0
@@ -191,18 +194,31 @@ static func _draft(p,id:String,line:String,ids:Array,page:int) -> void:
 		for uid in ids:
 			if p.s.inv.items.get(uid,{}).get("kind")==kind: present.append(uid)
 		var label:="%s　%d / %d"%[p.s.inv.info(kind).name,present.size(),need[kind]]
-		if present: label+="　−"
+		if present: label+="　　 撤回一份"
 		var slot:=_button(p,label,"undo:"+kind,64,297+n*71,746,present.size()==need[kind])
-		slot.set_drag_forwarding(Callable(),_accept.bind(kind,ids,need[kind],present.size()),_drop.bind(p))
+		slot.set_drag_forwarding(Callable(),_accept.bind(p,kind,ids,need[kind],present.size()),_drop.bind(p))
 		n+=1
 	if need: Bag.new().setup(p,need,ids,page)
-	else: p._paragraph("打开屋檐引水管。晴天、浓雾和酸雨时保留批次。",54,349,751,155,T.px(21),T.SOFT)
+	else: p._paragraph("无雨或遇酸雨时自动暂停。",54,349,751,155,T.px(21),T.SOFT)
 	var error:String=f.check(p.s,need,ids)
-	if error!="": p._paragraph(error,52,589,801,72,T.px(18),T.GOLD)
+	var notice:=error
+	if error.begins_with("缺少"):
+		var missing:Dictionary=f.outstanding(p.s,need,f.available(p.s,need,true))
+		notice="可用材料还缺　"+C.list_text(p.s.inv,missing) if missing else "待选　"+C.list_text(p.s.inv,f.outstanding(p.s,need,ids))
+	elif error=="":
+		for uid in ids:
+			var item:Dictionary=p.s.inv.items[uid]
+			if item.get("order","")!="":
+				notice="将消耗订单预留品，请在交货前补齐"
+				break
+			if item.get("personal",false): notice="将消耗个人保留的材料"
+	if notice!="": p._paragraph(notice,52,589,801,72,T.px(18),T.RUST if error=="" else T.SOFT)
 	_button(p,"确认升级" if upgrade else "启动生产","commit:"+id,538,672,312,true).disabled=error!=""
 
-static func _accept(_pos:Vector2,data,kind:String,ids:Array,limit:int,count:int) -> bool:
-	return count<limit and data is Dictionary and data.get("kind")==kind and data.get("uid") not in ids
+static func _accept(_pos:Vector2,data,p,kind:String,ids:Array,limit:int,count:int) -> bool:
+	if count>=limit or not data is Dictionary or data.get("kind")!=kind or data.get("uid") in ids: return false
+	var item:Dictionary=p.s.inv.items.get(data.get("uid"),{})
+	return item.get("kind")==kind and p.s.facilities.material_error(item)==""
 
 static func _drop(_pos:Vector2,data,p) -> void:
 	p.command.emit("facility/slot:"+str(data.uid))
@@ -228,6 +244,8 @@ static func view(p,value:String) -> void:
 		var where:String=C.FLOORS[row[4]]+"安装区"
 		if id=="roof": where="二楼外梯、屋顶集雨槽和引水台"
 		elif id=="yard": where="后院安装区"
+		var service:String={"ground":"每日多送一次样","roof":"可等次日潮","base":"回程货品质 +12","yard":"前两港同日签收"}.get(id,"")
+		if service!="": where+="　·　"+service
 		p._choice(row[0],"开放"+where+"　·　需要店铺 Lv.%d"%row[1],"支付 %d G"%row[2],"facility/expand:"+id)
 	else: _page(p,"shop",0)
 
@@ -272,7 +290,7 @@ static func act(g,param:String) -> void:
 			target=param
 			var held:Dictionary=s.inv.items.get(s.inv.held,{})
 			var recipe:=param.get_slice(":",2)
-			if held and recipe!="upgrade" and C.LINES[recipe][0].has(held.kind) and not held.get("marked",false) and not held.get("personal",false) and not held.get("lock",false) and held.get("order","")=="":
+			if held and recipe!="upgrade" and C.LINES[recipe][0].has(held.kind) and f.material_error(held,false)=="":
 				target+=":"+held.id+":0"
 		"buy","expand":
 			error=f.buy(s,id,op=="expand")
@@ -311,10 +329,15 @@ static func act(g,param:String) -> void:
 			var req:Dictionary=C.upgrade_cost(u.plan,u.tier) if line=="upgrade" else C.recipe(line,u.tier).need
 			if op=="slot":
 				if id in ids: ids.erase(id)
-				elif f.outstanding(s,req,ids).has(s.inv.items.get(id,{}).get("kind")): ids.append(id)
-				else: error="材料槽已满或类型不符"
+				else:
+					var picked:Dictionary=s.inv.items.get(id,{})
+					error=f.material_error(picked)
+					if error=="":
+						if f.outstanding(s,req,ids).has(picked.kind): ids.append(id)
+						else: error="材料槽已满或类型不符"
 			elif op=="undo":
-				for uid in ids:
+				for i in range(ids.size()-1,-1,-1):
+					var uid:String=ids[i]
 					if s.inv.items.get(uid,{}).get("kind")==id:
 						ids.erase(uid)
 						break

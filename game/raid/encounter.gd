@@ -213,7 +213,7 @@ func interact(run) -> bool:
 				actor.delay=run.FADE
 				actor.live=false
 			_enter({})
-			s.day.record("雨巷公寓 · 把 "+it.id+" 留给原主。")
+			s.day.record("雨巷公寓 · 把"+s.inv.info(it.kind).name+"留给原主。")
 			break
 	else:
 		var goods:=freight(s)

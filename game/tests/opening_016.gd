@@ -7,6 +7,7 @@ var n:=0
 var fail:=0
 var store=Store.new("trial_016_"+str(Time.get_ticks_usec()))
 var snap:=false
+var bells:=false
 
 func _initialize() -> void:
 	play.call_deferred()
@@ -45,6 +46,7 @@ func shot(label:String) -> void:
 	root.get_texture().get_image().save_png(OS.get_environment("APPDATA")+"/"+label+".png")
 
 func play() -> void:
+	bells=OS.get_cmdline_user_args().has("--bells")
 	snap=DisplayServer.get_name()!="headless"
 	g=Game.new()
 	g.sandbox=true
@@ -56,6 +58,8 @@ func play() -> void:
 	ok(s.inv.owned().is_empty() and s.day.cash==0 and s.trade.total==0 and s.wearing_glasses(),"empty shop")
 	ok(s.enter()!="" and s.close_day()!="","intro gates")
 	savepoint("start")
+	for i in 90: g.step(1./60.)
+	ok(g.world._focus_id=="closet_home","local first hint")
 	await shot("first016")
 	travel("closet_home","pack")
 	key(KEY_ESCAPE)
@@ -90,7 +94,7 @@ func play() -> void:
 	g.command("lesson/shelf")
 	travel("shelf","pack")
 	for item in s.inv.list_at("bag"):
-		if item.kind in ["beef","water","cup"]: ok(s.inv.move(item.id,"shelf")=="","display "+item.kind)
+		if item.kind=="beef" or (not bells and item.kind in ["water","cup"]): ok(s.inv.move(item.id,"shelf")=="","display "+item.kind)
 	key(KEY_ESCAPE)
 	travel("sign")
 	ok(s.flow.stage=="ready","hang")
@@ -139,6 +143,9 @@ func play() -> void:
 	g.panel.sale_ids.assign([beef,beef])
 	g.command("sell_group")
 	g.command("sell_group")
+	if bells and s.day.shop=="open":
+		ok("雨巷口" in g.notice.text,"first clue")
+		await shot("first_clue")
 	ok(s.day.cash==205 and not s.inv.items.has(beef),"sale atom")
 	if s.day.shop=="open":
 		travel("till","dialog")
@@ -159,6 +166,17 @@ func play() -> void:
 	travel("door","night")
 	g.command("depart/street")
 	ok(s.away(),"depart")
+	if bells:
+		var lines=s.harbor.lines
+		ok(lines.bells.apartment.serial==beef,"first guest's actual tin")
+		ok(lines.Chords.strike(s.inv).get("notes")=="gm","starter items still touching")
+		travel("rope_apartment")
+		for i in 66: g.step(1./60.)
+		ok(not lines.cargo(s,"apartment").is_empty(),"first night delivery")
+		savepoint("suspended")
+		await shot("first_bell")
+		key(KEY_E)
+		ok(lines.collected.has("apartment"),"collect from actual opening")
 	key(KEY_TAB)
 	var before:float=s.run.elapsed_trip
 	var start:Vector2=s.feet
@@ -171,6 +189,7 @@ func play() -> void:
 	savepoint("field")
 	travel("exit")
 	ok(not s.away() and s.enter()!="","once")
+	if bells: ok(s.harbor.lines.requested.has("tools"),"resupply requested on safe return")
 	travel("bed","sleep")
 	g.command("settle")
 	ok(s.day.day==3 and s.day.pressure==1,"survival")

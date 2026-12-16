@@ -53,6 +53,7 @@ func run() -> void:
 	_restock(host)
 	await _sale(host,500)
 	await _sale(host,350)
+	await _warnings(host)
 	host.free()
 	await _keys()
 	print("PACK16 ",checks," checks ",failed," failures")
@@ -143,6 +144,25 @@ func _pack(host) -> void:
 	check(inv.move(raw,"bag")=="" and inv.hold(raw)=="" and inv.discard(raw)=="" and inv.held=="","discard soft mark")
 	var original_id:String=inv.add("open_plate","bag",22,"街边")
 	check(inv.discard(original_id)!="" and inv.items.has(original_id),"story original")
+	inv.hold(card)
+	pack._batch=[card,original_id]
+	pack._show_menu(card)
+	tap(pack,pack._menu_origin+Vector2(60,48*pack._menu.size()-24))
+	check(pack._hint.contains("不能丢弃") and pack._menu.is_empty() and inv.items.has(card) and inv.held==card,"no mixed discard confirmation")
+	check(inv.discard_batch([card,original_id])!="" and inv.items.has(card) and inv.items.has(original_id),"mixed discard is atomic")
+	pack._batch=[card,b]
+	pack._show_menu(card)
+	pack._menu_action("discard")
+	var select_all:=InputEventKey.new()
+	select_all.ctrl_pressed=true
+	select_all.keycode=KEY_A
+	select_all.pressed=true
+	pack._input(select_all)
+	check(pack._batch==[card,b],"select all cannot change confirmed quantity")
+	check(pack._menu[0][0]=="destroy" and inv.move(b,"kitchen")=="","move after confirmation opens")
+	pack._menu_action("destroy")
+	check(inv.items.has(card) and inv.items[b].loc=="kitchen" and inv.held==card,"recheck full selection at commit")
+	check(inv.move(b,"bag")=="" and inv.discard_batch([card,b])=="" and not inv.items.has(card) and not inv.items.has(b) and inv.held=="","discard both and release hand")
 	inv.remove(original_id)
 	for k in 4: check(inv.upgrade_bag()=="","upgrade")
 	check(inv.bag_offer()=={} and inv.dimensions("bag")==Vector2i(9,8),"max")
@@ -243,6 +263,42 @@ func _sale(host,budget:int) -> void:
 	host.command.disconnect(on_command)
 	grid.free()
 
+func _warnings(host) -> void:
+	var s:=Session.new()
+	host.s=s
+	s.new_game(23)
+	s.flow.stage="trading"
+	s.day.shop="open"
+	s.trade.patience=s.trade.WAIT
+	s.trade.queue=[{"id":"keeper","name":"旅店掌柜","kind":"meal","budget":500,"seller":false,"story":false,"line":"有吃的和水吗？"}]
+	check(s.trade.start_service()=="","serve food and water")
+	var meal:String=s.inv.add("meal","bag",50,"旧街")
+	var bottle:String=s.inv.add("water","shelf",50,"送货")
+	var spare:String=s.inv.add("water","kitchen",50,"备用")
+	s.inv.items[meal].personal=true
+	s.inv.items[bottle].order="water"
+	s.market.orders={
+		"water":{"id":"water","kind":"water","name":"陶叔","min_q":1,"qty":1,"due":4,"deposit":10,"total":40},
+		"meal":{"id":"meal","kind":"meal","name":"食堂","min_q":1,"qty":1,"due":3,"deposit":25,"total":75}}
+	host.sale_ids.clear()
+	var grid:=Sale.new()
+	grid.setup(host)
+	grid._select([bottle])
+	check(grid._quote.notice=="订单标记 1 件","spare covers the order")
+	grid._select([spare])
+	check(grid._quote.notice.contains("陶叔") and grid._quote.notice.contains("10 G") and grid._quote.notice.contains("今晚缺水"),"order shortage and tonight's water")
+	await shot("sale-one-risk")
+	grid._select([meal])
+	check(grid._quote.error=="" and grid._quote.notice.contains("2 笔") and grid._quote.notice.contains("35 G") and grid._quote.notice.contains("自留 1 件") and grid._quote.notice.contains("今晚缺餐缺水"),"all cabinets contribute to one warning")
+	await shot("sale-mixed-risk")
+	grid._select([spare],true)
+	check(not grid._quote.notice.contains("缺水") and grid._quote.notice.contains("25 G"),"deselect releases the risk")
+	var can:String=s.inv.add("beef","bag",50,"晚餐")
+	grid._requote()
+	check(can!="" and not grid._quote.notice.contains("缺餐"),"canned food can cover supper")
+	check(s.trade.sell_group(s,host.sale_ids)=="" and s.inv.items.has(spare) and s.market.orders.size()==2,"soft sale leaves both contracts open")
+	grid.free()
+
 func key(code:Key) -> void:
 	var k:=InputEventKey.new()
 	k.keycode=code
@@ -266,6 +322,7 @@ func _keys() -> void:
 	check(view._waiting==KEY_C and KeyMap.resolve(KEY_P)==KEY_P,"reserved key conflict")
 	key(KEY_G)
 	check(view._waiting==0 and KeyMap.resolve(KEY_G)==KEY_C and KeyMap.resolve(KEY_C)==0,"translated camera key")
+	check(KeyMap.hint(KEY_C,"切换镜头",true)=="G  切换镜头" and KeyMap.hint(KEY_C,"切换镜头",false)=="切换镜头","prompts follow bindings and hidden keys")
 	tap_view(view._buttons[KEY_A])
 	key(KEY_Z)
 	var ev:=InputEventKey.new()

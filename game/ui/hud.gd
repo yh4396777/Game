@@ -27,30 +27,30 @@ func setup(session, map) -> void:
 	interact.hide()
 	refresh(false)
 
+const Keys = preload("res://ui/keymap.gd")
+const Pocket = preload("res://ui/pocket_icons.gd")
+
 func _ready() -> void:
-	for data in [["P","手机","mobile"],["Tab","随身包","bag"]]:
-		var b:=T.button(self,data[0],Rect2(0,0,76,52),command.emit.bind(data[2]),false,22)
-		b.accessibility_name=data[1]
-		b.tooltip_text=data[1]+"  "+data[0]
-		b.mouse_entered.connect(func(): b.tooltip_text=data[1]+"  "+preload("res://ui/keymap.gd").label(KEY_P if b.name=="mobile" else KEY_TAB))
-		b.add_theme_stylebox_override("normal",T.box(Color("0e1419a8"),Color("dbd1b640"),1,6))
-		b.text=""
-		b.draw.connect(_app_icon.bind(b,data[2]))
-		b.name=data[2]
-		b.position=Vector2(712 if data[0]=="P" else 810,820)
+	for kind in ["mobile","bag"]:
+		var b:=T.button(self,"",Rect2(713 if kind=="mobile" else 807,796,80,64),command.emit.bind(kind))
+		b.name=kind
+		b.accessibility_name="手机" if kind=="mobile" else "随身包"
+		for state in ["hover","pressed","hover_pressed"]:
+			b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+		b.draw.connect(_app_icon.bind(b,kind))
 		b.hide()
 
 func _app_icon(b:Button,kind:String) -> void:
-	var ink:=T.GOLD if b.is_hovered() or b.has_focus() else T.PAPER
-	if kind=="mobile":
-		b.draw_rect(Rect2(28,10,20,32),ink,false,2)
-		b.draw_rect(Rect2(32,15,12,18),Color(ink,.62))
-		b.draw_circle(Vector2(38,37),1.5,ink)
-	else:
-		b.draw_arc(Vector2(38,17),6,PI,TAU,14,ink,2,true)
-		b.draw_rect(Rect2(24,17,28,24),ink,false,2)
-		b.draw_line(Vector2(24,26),Vector2(52,26),ink,2)
-		for x in [31,45]: b.draw_line(Vector2(x,23),Vector2(x,31),ink,2)
+	var hot:=b.is_hovered() or b.has_focus()
+	Pocket.draw(b,kind,hot)
+	if not hot: return
+	var key:=Keys.label(KEY_P if kind=="mobile" else KEY_TAB)
+	var label:=b.accessibility_name+("   "+key if T.hints else "")
+	var px:=T.px(T.CAPTION)
+	var w:=T.FONT.get_string_size(label,0,-1,px).x
+	var x:float=-w-7 if kind=="mobile" else b.size.x+7
+	T.shade(b,Rect2(x-38,0,w+76,64).grow(8),Vector2(.5,.5),.95)
+	T.text(b,label,x,32+px*.35,px,T.FOCUS)
 
 func _process(delta: float) -> void:
 	if _hint_left <= 0: return
@@ -64,22 +64,17 @@ func refresh(blocked: bool, active_page := "") -> void:
 	for key in ["mobile","bag"]:
 		var button=get_node_or_null(key)
 		if button: button.visible=s.flow.modern and not blocked and not world.closeup.departing()
-	if s.flow.modern and not blocked:
-		var status:=[s.day.day,s.day.hour,s.day.cash,s.day.pressure,s.flow.objective(s),s.run.health,s.day.shop]
-		if get_meta("today",[])!=status:
-			set_meta("today",status)
-			queue_redraw()
 	tip = ""
 	if not blocked and world.destination < 0 and not world.stair:
 		tip = world.nearby()
 		if tip == "" or (not s.flow.modern and tip=="bed" and s.day.hour<22): tip = world.guide()
 	var patience := ceili(s.trade.patience)
-	var waiting: bool = s.day.shop=="open" and not s.trade.serving and not s.trade.queue.is_empty() and world.can_process()
+	var waiting: bool = not s.flow.modern and s.day.shop=="open" and not s.trade.serving and not s.trade.queue.is_empty() and world.can_process()
 	var offscreen: bool = blocked or not world.closeup.visible
 	var warning: bool = waiting and patience<=15
 	var arrival: bool = waiting and (offscreen or captions) and patience>=59 and not world.closeup.departing()
 	var name_id := str(s.trade.current().get("name","")) if waiting else ""
-	var state := [blocked,_page,away,T.large,T.deep,ceili(s.run.remaining),s.run.health,world.quiet,
+	var state := [s.get_instance_id(),s.flow.modern,s.day.day,s.day.cash,T.hints,blocked,_page,away,T.large,T.deep,ceili(s.run.remaining),s.run.health,world.quiet,
 			snappedf(s.run.exit_time,0.1),warning,arrival,name_id,patience if warning else 0]
 	if state == _last: return
 	_last = state
@@ -91,13 +86,16 @@ func refresh(blocked: bool, active_page := "") -> void:
 		interact.position=Vector2(404,32) if _page=="pack" else Vector2(566,34)
 		if blocked and _page not in ["pack","inspect","lock","trunk","echo","radio"]:
 			interact.position=Vector2(59,14)
-	if not away:
+	if not away or (s.flow.modern and s.flow.stage!="trading"):
 		_hint_left = 0
 		_health = -1
 		_stealth = false
 	elif _health != s.run.health or _stealth != world.quiet:
-		_hint = "体力  %d / 3" % s.run.health if _health != s.run.health else ("静步" if world.quiet else "正常行走")
-		_hint_left = 0.0 if _health<0 and s.run.health==3 else 2.5
+		if _health >= 0 and s.run.health < _health:
+			_hint = "伤得不轻，再受伤就得撤回。" if s.run.health==1 else "擦伤了。"
+		else:
+			_hint = "静步" if world.quiet else "正常行走"
+		_hint_left = 0.0 if _health<0 and not world.quiet else 2.5
 		_health = s.run.health
 		_stealth = world.quiet
 	queue_redraw()
@@ -106,21 +104,14 @@ func _draw() -> void:
 	if interact.visible:
 		T.carbon(self,interact.get_rect().grow(3),.91)
 	if s.flow.modern:
-		if _blocked:
-			if s.away() and _page=="pack" and s.flow.stage=="trading" and _hint_left>0:
-				T.carbon(self,Rect2(672,14,256,48),.91)
-				T.text(self,_hint,684,47,T.px(20),T.PAPER,232,1)
-			return
-		var d=s.day
-		var hint:String=s.flow.objective(s)
-		if s.away() and s.flow.stage=="trading":
-			hint="体力  %d / 3   ·   %s"%[s.run.health,s.harbor.title()]
-		var text:="第 %d 日   %02d:00   %s   %d G"%[d.day,d.hour,s.weather_name(),d.cash]
-		if d.pressure>0: text+="   压力 %d/5"%d.pressure
-		var zone:=Rect2(37,36,436 if not T.large else 536,89)
-		T.shade(self,zone.grow(31),Vector2(.5,.5),.93)
-		T.text(self,text,52,66,T.px(20),T.PAPER,zone.size.x-12)
-		T.text(self,hint,52,105,T.px(20),T.SOFT,zone.size.x-12)
+		if not _blocked:
+			_day_line()
+		if _hint_left>0 and (_page=="" or _page=="pack"):
+			var px:=T.px(T.BODY)
+			var width:=T.FONT.get_string_size(_hint,0,-1,px).x+54
+			var bounds:=Rect2(800-width*.5,14 if _blocked else 35,width,px+29)
+			T.carbon(self,bounds,.93)
+			T.text(self,_hint,bounds.position.x,bounds.get_center().y+px*.35,px,T.PAPER,width,HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	if not s.away() or (_blocked and _page not in ["pack","inspect","echo","lock","trunk","radio"]): return
 	var remaining := ceili(s.run.remaining)
@@ -161,8 +152,20 @@ func _watch(seconds: int, caption: String) -> void:
 	draw_line(hand*36,hand*46,type,2.8,true)
 	for n in caption.length():
 		draw_string(T.FONT,Vector2(-35+n*14,8),caption[n],HORIZONTAL_ALIGNMENT_CENTER,14,22,type)
-	if s.run.health<=1 or _hint_left>0:
-		for n in 3:
-			var start:=PI*.5+(1-n)*.27
-			draw_arc(Vector2.ZERO,32,start-.088,start+.088,9,(T.RUST if s.run.health<=1 else T.MINT) if n<s.run.health else Color("554e47"),3.2,true)
 	draw_set_transform(Vector2.ZERO,0)
+
+func _day_line() -> void:
+	var px:=T.px(20)
+	var words:=["第 %d 日" % s.day.day,s.weather_name(),"%d G" % s.day.cash]
+	var x:=T.SAFE.position.x
+	var y:=T.SAFE.position.y+px*.82
+	var span:=T.FONT.get_string_size("".join(words),0,-1,px).x+px*2.8
+	var area:=Rect2(x-22,y-px-10,span+44,px+28)
+	T.shade(self,area.grow(47),Vector2(.44,.49),.82)
+	if T.deep: T.carbon(self,area,.95)
+	for i in words.size():
+		if i:
+			draw_line(Vector2(x+px*.7,y-px*.65),Vector2(x+px*.7,y),Color(T.SOFT,.46),1.3,true)
+			x+=px*1.4
+		T.text(self,words[i],x,y,px,T.SOFT if i==1 else T.PAPER)
+		x+=T.FONT.get_string_size(words[i],0,-1,px).x

@@ -48,12 +48,19 @@ static func apply(model,m,feet: Vector2,depth := 0.0) -> void:
 				key=m.building.point(at.x,at.y,7)
 	if colour==Vector3.ZERO and m.s.lit() and not m.stair and floor_id==m.s.level and not m.closeup.visible and m.building.keeper.emitter().visible:
 		var x: float=(feet.x-m.player.position.x)*m.facing
-		if x>=-5 and x<295:
+		if x>=-18 and x<295:
 			key=m.building.keeper.emitter_tip()
 			var pitch: float=m.get_meta(&"beam_pitch",.09)
 			var overlap:=1.-smoothstep(42.,67.+x*.12,absf(feet.y-m.player.position.y-x*pitch))
-			colour=Vector3(.58,.77,.93)*(.19 if x<28 else .78*overlap*(1.-smoothstep(72,295,x)))
+			var power:=lerpf(.19,.78*overlap,smoothstep(8.,49.,x))
+			colour=Vector3(.58,.77,.93)*power*smoothstep(-18.,0.,x)*(1.-smoothstep(72.,295.,x))
 	var damp: float = 1.-smoothstep(.04,.8,depth)
+	# 单位高度由实际演员缩放恢复，允许后排、特写与不同身材共用同一片光。
+	var origin:Vector3=model.global_position
+	var frame:=Vector4(origin.x,origin.y,origin.z,1./maxf(.1,model.global_basis.y.length()*1.7))
+	for mat in [model.surface,model.complexion,model.finish]:
+		mat.set_shader_parameter("body_frame",frame)
+		mat.set_shader_parameter("grounded",damp)
 	var tint := colour*damp
 	var value := Vector4(tint.x,tint.y,tint.z,1.0 if m.s.away() and feet.y>=613 and (m.street.visible or m.pier.visible or feet.x>1314) else 0.0)
 	if model.get_meta(&"glow",Vector4(-1,0,0,0))==value and tint==Vector3.ZERO: return

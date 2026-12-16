@@ -11,7 +11,7 @@ static var eyewear:ArrayMesh
 
 static func _lens(a:float,side:float,radius:float) -> Vector3:
 	var t:=cos(a)*radius
-	return Vector3(-33.+3.8*t+1.4*t*t,35.1+7.8*sin(a)*radius+.45*t,(13.45+10.6*t)*side)
+	return Vector3(-32.+3.5*t+1.6*t*t,35.6+6.9*sin(a)*radius+.56*t,(13.1+10.5*t)*side)
 
 # A pair of curved lenses is necessary when the profile drawing is seen
 # frontally. The bridge sits in front of the nose with arms at ear height.
@@ -44,8 +44,8 @@ static func _glasses(m) -> void:
 			for v:Vector3 in [p,q,r,r,q,s]:
 				mesh.set_normal(Vector3(-.6,sin(a),side*cos(a)).normalized())
 				mesh.add_vertex(v)
-		for segment in [[Vector3(-36,37,0),Vector3(-35,37,side*4.)],
-				[Vector3(-29,38,side*24.),Vector3(4,40,side*28.)]]:
+		for segment in [[Vector3(-35,37,0),Vector3(-34,37,side*4.)],
+				[Vector3(-27,38,side*23.),Vector3(4,40,side*28.)]]:
 			var d:=Vector3.UP*.72
 			var p:Vector3=segment[0]
 			var q:Vector3=segment[1]
@@ -88,6 +88,8 @@ static func _piece(parent: Node3D, m, parts: Array) -> void:
 
 static func attach(m) -> void:
 	_glasses(m)
+	_finish_vic(m)
+	preload("res://world/garment_layers.gd").fit(m,"vic")
 	var arm := [
 		[Vector3(0,0,17),AXLE,5,14,DARK],
 		[Vector3(0,0,20),AXLE,3,11,STEEL],
@@ -121,3 +123,58 @@ static func attach(m) -> void:
 		lighter.append([Vector3(-24+x*2,-1,42),ROD,17,2.4,WORN if x<4 else STEEL])
 		lighter.append([Vector3(-24+x*2,2,42),ROD,1,2.6,DARK])
 	_piece(m.hips,m,lighter)
+
+# The waistband rides the pelvis while the jacket rolls with the shoulders.
+static var waistband:ArrayMesh
+static var fringe:ArrayMesh
+static func _finish_vic(m) -> void:
+	var belt:=MeshInstance3D.new()
+	belt.name="Waistband"
+	belt.material_override=m.finish
+	m.hips.add_child(belt)
+	var hair:=MeshInstance3D.new()
+	hair.name="Fringe"
+	hair.material_override=m.complexion
+	m.head.add_child(hair)
+	if not waistband:
+		var layers:=preload("res://world/garment_layers.gd")
+		var st:=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for band in [[8.,21.,Color(.48,.36,.28)],[18.,20.,Color(.73,.59,.43)]]:
+			var pairs:=[]
+			for i in 37:
+				var a:=TAU*i/36.
+				var r:float=1. if band[0]>10. else 0.
+				var p:=Vector3(-5.-(43.+r)*cos(a),1.5*sin(a), (49.+r)*sin(a))
+				pairs.append([p+Vector3.UP*band[0],p+Vector3.UP*band[1]])
+			layers._strip(st,pairs,band[2])
+		for side in [-1.,1.]:
+			layers._strip(st,[[Vector3(-51,10,8.*side),Vector3(-51,10,6.*side)],
+				[Vector3(-51,19,8.*side),Vector3(-51,19,6.*side)]],WORN,true)
+			layers._strip(st,[[Vector3(-51,10,0),Vector3(-51,19,0)],
+				[Vector3(-51,10,6.*side),Vector3(-51,19,6.*side)]],DARK,true)
+		st.index()
+		waistband=st.commit()
+		st=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for points in [
+			[Vector3(13,66,1),Vector3(-8,69,3),Vector3(-25,61,5),Vector3(-34,50,6),Vector3(-35,41,5)],
+			[Vector3(8,65,8),Vector3(-9,66,11),Vector3(-23,57,17),Vector3(-30,48,15),Vector3(-29,40,15)],
+			[Vector3(-5,63,9),Vector3(-15,61,16),Vector3(-17,55,22),Vector3(-12,47,25),Vector3(-7,37,29)],
+			[Vector3(-17,57,16),Vector3(-9,57,20),Vector3(3,54,27),Vector3(21,50,24),Vector3(33,43,18)],
+			[Vector3(9,61,17),Vector3(23,58,16),Vector3(32,48,17),Vector3(37,37,8),Vector3(36,24,6)]]:
+			for i in range(1,points.size()):
+				for j in [0,1,2,2,1,3]:
+					var k:int=i-1+j/2
+					var p:Vector3=points[k]
+					var w:=3.5*(1.-k/4.)
+					var n:=Vector3(p.x,p.y-37.,p.z).normalized()
+					var axis:Vector3=(points[i]-points[i-1]).normalized().cross(n)
+					st.set_normal(n)
+					st.set_color(Color(.72,.74,.77,0))
+					st.set_uv(Vector2(.28+.115*k,.067+.064*(j%2)))
+					st.add_vertex(p+axis*w*(-1. if j%2 else 1.))
+		st.index()
+		fringe=st.commit()
+	belt.mesh=waistband
+	hair.mesh=fringe

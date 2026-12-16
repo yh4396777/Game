@@ -6,6 +6,12 @@ const Workshop = preload("res://shop/workshop.gd")
 const Inventory = preload("res://pack/inventory.gd")
 const Run = preload("res://raid/run.gd")
 
+var local_trade=preload("res://shop/street_trade.gd").new()
+var coast=preload("res://shop/coastal.gd").new()
+var neighbours=preload("res://shop/neighbourhood.gd").new()
+var foley=preload("res://shop/foley.gd").new()
+var parcel=preload("res://shop/parcel.gd").new()
+var display=preload("res://shop/window_display.gd").new()
 var flow=preload("res://core/day_flow.gd").new()
 var facilities=preload("res://shop/facilities.gd").new()
 var records=preload("res://raid/record_story.gd").new()
@@ -114,25 +120,28 @@ func finish(success: bool) -> String:
 	feet = Vector2(305,615)
 	level = 1
 	var result := "撤离成功" if success else "撤离失败 · 本趟新物已退回"
+	if flow.modern and not success and run.health<=0: result="伤重撤回 · 本趟未消耗的新物已退回"
 	day.record(result)
 	return result
 
-func close_day(use_can := false) -> String:
+func close_day(use_can := false,supper_cost:=0) -> String:
 	if use_can and (inv.count_kind("beef")==0 or inv.count_kind("meal")>0): return "库存已变，请重新选择晚餐"
 	if inv.extra_slots>0: return "先把临时格的物品卸下"
+	if supper_cost and (not flow.modern or supper_cost<1 or local_trade.supper(self,use_can)!=supper_cost): return "今晚的餐水情况有变。"
 	var tutorial:bool=flow.stage=="ready"
 	var weather:=weather_name()
 	if flow.modern:
 		var why:String=flow.sleep_error(self)
 		if why!="": return why
 		if day.pressure>=5: return "店主已经撤离。"
+		if supper_cost and not day.post(-supper_cost,"餐费","轮渡食堂"): return "餐费不够。"
 		flow.before_sleep(self)
 	if not tutorial and (day.hour!=22 or day.shop=="open" or away() or day.pressure>=5): return "请在 22:00 回店后结算。"
 	var err:=""
 	if not tutorial:
 		market.settle(self)
 		industry.before_night(self)
-		err=day.settle(inv,industry,use_can)
+		err=day.settle(inv,industry,use_can,supper_cost>0)
 	if err == "" and day.pressure < 5:
 		if not tutorial:
 			industry.after_night(self)
@@ -146,11 +155,16 @@ func close_day(use_can := false) -> String:
 		if flow.modern:
 			market.flags.shop_rank=flow.rank
 			market.flags.private_disc=records.flags.has("private")
-			market.flags.familiar=flow.flags.has("bought_glasses")
+			market.flags.familiar=flow.flags.has("bought_glasses") and wearing_glasses()
 		market.morning(self)
 		trade.prune(inv)
 		trade.generate(day, draw_seed, market.flags, market.orders)
 		bench.morning(self)
+		if flow.modern:
+			display.prune(self)
+			parcel.morning(self)
+			neighbours.morning(self)
+			coast.morning(self)
 		if tutorial: trade.teach()
 		if flow.modern and not flow.legacy:
 			feet=Vector2(284,465)
@@ -192,6 +206,7 @@ func use_echo() -> bool:
 	return true
 
 func changed() -> void:
+	display.prune(self)
 	records.changed(self)
 	trade.prune(inv)
 	if not lit(): torch = ""
@@ -265,7 +280,7 @@ func shortage() -> void:
 		industry.shortage(self,guest)
 
 func dump() -> Dictionary:
-	return {"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
+	return {"local_trade":local_trade.dump(),"coast":coast.dump(),"neighbours":neighbours.dump(),"foley":foley.dump(),"display":display.dump(),"parcel":parcel.dump(),"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
 		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
 			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
 
@@ -288,6 +303,10 @@ func restore(data: Dictionary) -> bool:
 	trade.event_driven=flow.modern
 	day.event_driven=flow.modern
 	if not facilities.restore(data.get("facilities",{})) or not records.restore(data.get("records",{}),self): return false
+	for field in ["foley","display","parcel"]:
+		if not data.get(field,{}) is Dictionary or not get(field).restore(data.get(field,{})): return false
+	if not data.get("neighbours",{}) is Dictionary or not neighbours.restore(data.get("neighbours",{}),self): return false
+	display.prune(self)
 	var w: Dictionary = data.world
 	level = clampi(int(w.floor),0,3)
 	feet = Vector2(float(w.x),765-level*150)
@@ -295,6 +314,9 @@ func restore(data: Dictionary) -> bool:
 	note = w.note
 	relief = w.relief
 	draw_seed = int(w.seed)
+	harbor.lines.reconcile(self)
+	if not data.get("local_trade",{}) is Dictionary or not local_trade.restore(data.get("local_trade",{}),self): return false
+	if not data.get("coast",{}) is Dictionary or not coast.restore(data.get("coast",{}),self): return false
 	torch = w.get("torch","")
 	if not lit(): torch=""
 	broadcast = w.get("broadcast",false)
@@ -339,9 +361,13 @@ func key_in_bag() -> bool:
 		if item.kind=="brass" and item.get("order","")=="": return true
 	return false
 
-func seek_aid() -> String:
+func can_seek_aid() -> bool:
 	if day.pressure<3 or day.pressure>=5 or day.raid!="fresh" or day.hour<18 or day.hour>=22 or day.shop=="open":
-		return "今晚不能求助"
+		return false
+	return not flow.modern or (flow.stage=="trading" and flow.can_leave(self)=="")
+
+func seek_aid() -> String:
+	if not can_seek_aid(): return "今晚不能求助"
 	var original: Dictionary = inv.dump()
 	for kind in ["meal","water"]:
 		var added := ""
@@ -351,7 +377,9 @@ func seek_aid() -> String:
 		if added=="":
 			inv.restore(original)
 			return "腾出放一餐一水的地方"
-	day.wait_until(22)
+	# 求助占用当晚外出。事件制时钟不能等待，按夜探归来的时间落账。
+	if day.event_driven: day.hour = 22
+	else: day.wait_until(22)
 	day.raid = "returned"
 	day.record("小满把自己的那份饭和水塞给了我。")
 	market.flags.aid = true

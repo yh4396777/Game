@@ -42,11 +42,18 @@ func buy(s, key:String, expansion:=false) -> String:
 	s.day.record("购入"+title)
 	return ""
 
-func available(s, need:Dictionary) -> Array:
+static func material_error(item:Dictionary,manual:=true) -> String:
+	if item.get("loc")!="bag" or item.get("home","")!="": return "背包内容已变化，请重新选择"
+	if item.get("lock",false): return "先在背包中取消「固定位置」"
+	if not manual and (item.get("marked",false) or item.get("personal",false) or item.get("order","")!=""):
+		return "预留或标记的物品不会自动消耗"
+	return ""
+
+func available(s, need:Dictionary,manual:=false) -> Array:
 	var result:=[]
 	var left:=need.duplicate()
 	for item in s.inv.list_at("bag"):
-		if item.home!="" or item.get("order","")!="" or item.get("lock",false) or item.get("personal",false) or item.get("marked",false) or left.get(item.kind,0)<=0: continue
+		if left.get(item.kind,0)<=0 or material_error(item,manual)!="": continue
 		result.append(item.id)
 		left[item.kind]-=1
 	return result
@@ -56,7 +63,7 @@ func outstanding(s, need:Dictionary, ids:Array) -> Dictionary:
 	var seen:={}
 	for id in ids:
 		var item:Dictionary=s.inv.items.get(id,{})
-		if seen.has(id) or item.get("loc")!="bag" or item.home!="": continue
+		if seen.has(id) or material_error(item)!="": continue
 		seen[id]=true
 		if left.has(item.kind):
 			left[item.kind]-=1
@@ -64,19 +71,19 @@ func outstanding(s, need:Dictionary, ids:Array) -> Dictionary:
 	return left
 
 func tracked_hint(s, kind:String) -> String:
-	if not known.has(tracked): return ""
+	if not known.has(tracked): return s.local_trade.demand_hint(s,kind)
 	var need:Dictionary=PLANS[tracked][3]
 	var count:int=outstanding(s,need,available(s,need)).get(kind,0)
-	return "%s　尚缺 %d 件"%[PLANS[tracked][0],count] if count else ""
+	return "%s　尚缺 %d 件"%[PLANS[tracked][0],count] if count else s.local_trade.demand_hint(s,kind)
 
 func check(s, need:Dictionary, ids:Array, manual:=true) -> String:
 	var left:=need.duplicate()
 	var seen:={}
 	for id in ids:
 		var item:Dictionary=s.inv.items.get(id,{})
-		if seen.has(id) or item.get("loc")!="bag" or item.home!="" or item.id!=id: return "背包内容已变化，请重新选择"
-		if item.get("lock",false): return "请先解除物品预留"
-		if not manual and (item.get("marked",false) or item.get("personal",false)): return "已标记物品不会自动消耗"
+		if seen.has(id) or item.get("id")!=id: return "背包内容已变化，请重新选择"
+		var blocked:=material_error(item,manual)
+		if blocked!="": return blocked
 		if left.get(item.kind,0)<=0: return "材料与配方不符"
 		seen[id]=true
 		left[item.kind]-=1

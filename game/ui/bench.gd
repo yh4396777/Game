@@ -3,6 +3,7 @@ extends RefCounted
 const T = preload("res://ui/theme.gd")
 const L = preload("res://ui/ledger.gd")
 const S = preload("res://shop/skills.gd")
+const StockText = preload("res://core/stock_text.gd")
 const TABS := {"parts":"零件","shop":"日用","trip":"出行","case":"收藏","strip":"拆解","fit":"安装"}
 const LISTS := {"parts": S.PARTS, "shop":["repair","receiver","lamp","flask","chime","echo"],
 	"trip":["flashlight","satchel","raincoat","lantern","compass","travel_set"], "case":["musicbox","sailboat","glass_ship"]}
@@ -25,6 +26,11 @@ static func _names(s,tab: String) -> Array:
 
 static func choice(b:Button,selected:bool,row:=false) -> void:
 	L.mark(b,selected,row)
+
+static func work_time(day) -> String:
+	var end:int=day.hour_after_work()
+	if end==day.hour: return "不影响开门" if day.shop=="fresh" else "不影响外出"
+	return "%02d:00  →  %02d:00"%[day.hour,end]
 
 static func render(p) -> void:
 	var s = p.s
@@ -98,8 +104,8 @@ static func render(p) -> void:
 	if not can_work:
 		L.label(p,"白天歇业时可用",689,655,334,54,21,T.SOFT)
 		return
-	var when := "%02d:00  →  %02d:00" % [s.day.hour,s.day.hour+1]
-	var warning: bool = s.day.hour==11 and s.day.shop=="fresh"
+	var when:=work_time(s.day)
+	var warning:bool=s.day.misses_opening()
 	if warning: when += "   错过营业"
 	L.label(p,when,409,655,380,56,21,T.RUST if warning else T.SOFT)
 	L.button(p,action.label,"skill/"+action.cmd,813,651,218,true)
@@ -153,8 +159,8 @@ static func _strip(p,id: String) -> Dictionary:
 	var s = p.s
 	var item: Dictionary = s.inv.items[id]
 	var product: String = s.inv.info(item.kind).name
-	_heading(p,item.kind,product,"%d 分    %s" % [item.q,item.origin])
-	L.label(p,"拆解后只收回",449,303,580,42,22,T.RUST)
+	_heading(p,item.kind,product,_details(item))
+	L.label(p,"拆解后仅回收",449,303,580,42,22,T.RUST)
 	var y := 376
 	for good in s.skills.returns(s,id):
 		L.icon(p,good.kind,453,y,60)
@@ -162,6 +168,13 @@ static func _strip(p,id: String) -> Dictionary:
 		L.label(p,"%d 分" % good.q,841,y+5,157,48,22,T.PAPER)
 		y+=85
 	return {"label":"拆解","cmd":"strip:"+id}
+
+static func _details(item:Dictionary)->String:
+	var source:=StockText.source(item.origin)
+	var detail:="%d 分"%item.q
+	if item.get("cost",0): detail+="　%d G"%item.cost
+	if not source.is_empty(): detail+="　"+source
+	return detail
 
 static func _fit(p,kind: String) -> Dictionary:
 	var s = p.s
@@ -177,5 +190,6 @@ static func _fit(p,kind: String) -> Dictionary:
 		L.button(p,"制作"+s.inv.info(kind).name,_target(kind),464,393,314,true)
 		return {}
 	var item: Dictionary = goods[0]
-	L.paragraph(p,"%s    %d 分\n安装后不可取回" % [item.origin,item.q],446,359,569,199,22,T.RUST)
+	L.label(p,_details(item),446,359,569,55,21,T.PAPER)
+	L.label(p,"安装后不可取回",446,423,569,55,22,T.RUST)
 	return {"label":"安装","cmd":"fit:"+item.id}

@@ -38,6 +38,7 @@ var stair_depth := 0.0
 var facing := 1
 var reach := 0.0
 var markers := true
+const Keys=preload("res://ui/keymap.gd")
 var show_keys := true
 var large_type := false
 var deep_ink := false
@@ -422,6 +423,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	if T.reduced and _placing!=placing: _elapsed=1.0
 	_placing = placing
 	lens.track(self,delta,accepts_input)
+	if street.visible and not s.harbor.lines.bells.is_empty(): details.queue_redraw()
 	if pier.visible: pier.frame(self,delta)
 	if _ferry.visible:
 		var pan := stage.to_local(CENTER)-CENTER
@@ -448,7 +450,9 @@ func _update_focus(delta: float) -> void:
 	var target := ""
 	if active and markers and not closeup.visible and not _placing:
 		target = _hover_id if _hover_id!="" else goal
-		if target=="" and destination<0 and _label_time>0: target=here
+		if target=="" and destination<0:
+			var teaching:bool=s.flow.modern and s.flow.stage!="trading" and here!="" and here==guide()
+			if _label_time>0 or teaching: target=here
 		if not _objects.has(target) or not _on_screen(pin(target)): target=""
 	if _focus_id!=target:
 		_focus_rect=Rect2()
@@ -528,7 +532,7 @@ func _symbols() -> void:
 	if street.visible and id=="" and s.level==1 and not stair and destination<0:
 		var tide: Vector2 = s.harbor.flood(s.day.day)
 		if player.position.x in [tide.x,tide.y]:
-			_caption(player.position-Vector2(0,64),"W　上栈桥" if show_keys else "上栈桥",CHALK)
+			_caption(player.position-Vector2(0,64),Keys.hint(KEY_W,"上栈桥",show_keys),CHALK)
 			return
 	if id=="" or not places.has(id): return
 	if s.market.flags.get("prologue",false) and id in ["book","till","stairs_down","bed"]: return
@@ -552,7 +556,7 @@ func _symbols() -> void:
 	var label := _verb(id,locked,empty)
 	if label!="":
 		var actionable := close_by or id==_hover_id or id==goal
-		_caption(pos,label,tint,actionable,0,"E" if show_keys and close_by and id!="exit" else "")
+		_caption(pos,label,tint,actionable,0,Keys.label(KEY_E) if show_keys and close_by and (id!="exit" or s.flow.modern) else "")
 
 func _offer() -> void:
 	var rows: PackedStringArray = s.harbor.city.preview.split("\n")
@@ -562,7 +566,7 @@ func _offer() -> void:
 	for row in rows: width=maxf(width,T.FONT.get_string_size(row,0,-1,px).x+82)
 	var panel := Rect2(800-width*.5,843-height,width,height)
 	var verb := "买下" if s.harbor.area=="subway" else "接单"
-	if show_keys: verb="E   "+verb
+	verb=Keys.hint(KEY_E,verb,show_keys)
 	_focus_rect=Rect2(panel.end.x-270,panel.end.y-76,246,62)
 	_focus_id="district_event"
 	marks.draw_set_transform(stage.to_local(panel.position),0,Vector2.ONE/stage.scale.x)
@@ -576,8 +580,11 @@ func _offer() -> void:
 	marks.draw_set_transform(Vector2.ZERO,0)
 
 func _verb(id: String, locked: bool, empty: bool) -> String:
+	if id.begins_with("rope_"): return s.harbor.lines.sign(s,id.trim_prefix("rope_"))
 	if s.flow.modern:
 		match id:
+			"closet_home":
+				if s.flow.stage=="intro": return "查看旧柜"
 			"door": return "出门"
 			"sign": return "挂上" if s.flow.stage=="setup" else ("翻牌" if s.day.shop!="closed" else "已打烊")
 			"till","shelf":
@@ -645,14 +652,14 @@ func _encounter() -> bool:
 			marks.draw_circle(Vector2(0,6),1.5,tint)
 			marks.draw_set_transform(Vector2.ZERO,0)
 		if not markers or run.slip>0: return false
-		var warn := "Shift　静步" if show_keys else "静步"
+		var warn := Keys.hint(KEY_SHIFT,"静步",show_keys)
 		if early and not warning: warn = "前方有脚步"
-		elif warning and run.rest<=0: warn = "空格　侧闪" if show_keys else "侧闪"
+		elif warning and run.rest<=0: warn = Keys.hint(KEY_SPACE,"侧闪",show_keys)
 		if distance<=125 and run.grace<=0:
-			if s.can_echo(): warn = ("Q " if show_keys else "")+"回声匣 ×%d" % s.echo_left()
-			elif run.health>1: warn = "Q 喝止" if show_keys else "喝止"
+			if s.can_echo(): warn = Keys.hint(KEY_Q,"回声匣 ×%d"%s.echo_left(),show_keys)
+			elif run.health>1: warn = Keys.hint(KEY_Q,"喝止",show_keys)
 			if run.health>1:
-				warn += ("　J 脉冲" if show_keys else "　脉冲")+"　体力 −1"
+				warn += "　"+Keys.hint(KEY_K,"脉冲",show_keys)+"　体力 −1"
 		if warn!="": _caption(foot-Vector2(0,59),warn,tint,false,-1 if actor.x>foot.x else 1)
 		return warn!=""
 	return false

@@ -292,7 +292,7 @@ func _scene() -> void:
 	var point:=Vector2(targets[id][0]+pan,targets[id][1]-42)
 	if hall=="garden" and id>0 and id<=s.industry.fields.size(): point.y=308.
 	elif absf(targets[id][0]-place)<110: point.x+=159 if place<800 else -159
-	var label: String=("E   " if id==proximity and controller.panel.show_keys else "")+targets[id][2]
+	var label: String=preload("res://ui/keymap.gd").hint(KEY_E,targets[id][2],id==proximity and controller.panel.show_keys)
 	var px:=30 if controller.panel.large_type else 21
 	var width:=T.FONT.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+36.
 	point.x=clampf(point.x,22+width*.5,1578-width*.5)

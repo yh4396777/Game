@@ -36,7 +36,11 @@ class PlayTests(unittest.TestCase):
         expected = [("--import",)]
         for suite in ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening",
                       "visits", "visitor_input", "visitor_stage", "cast_review", "decor", "motion", "station", "stage_matrix", "districts", "climate", "cinematic",
-                      "bench_models", "hands", "stitch", "commerce", "counter_reading", "business_ui", "field_ui", "ink_ui"):
+                      "bench_models", "hands", "stitch", "commerce", "counter_reading", "business_ui", "field_ui", "ink_ui",
+                      "opening_016", "phone_016", "settlement_016", "pack16", "facilities", "facilities_ui",
+                      "record_story", "record_live", "record_encounter", "night_resupply_016", "aid", "report_recovery",
+                      "ui_contract", "foley", "parcel", "window_display", "neighbourhood", "first_week",
+                      "coastal_workshop", "coastal", "motion_study", "light_study", "portrait_study"):
             expected.append(("--script", f"res://tests/{suite}.gd"))
         expected.append(("--quit-after", "60", "--", "--test"))
         self.assertEqual(self.run_tool(), expected)

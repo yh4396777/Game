@@ -8,6 +8,14 @@ var band:=Rect2()
 var sweep:=0.
 var film:=0.
 var strength:=0.
+var soles:=PackedVector4Array()
+
+func _sole(b,boot:Node3D,x:float,floor_y:float,base:Vector2,pixel:float,size:float)->Vector4:
+	var pt:=boot.to_global(Vector3(x,-20.,0.))
+	var lift:=maxf(0.,(pt.y-floor_y)/(.01*size))
+	pt.y=floor_y
+	var uv:Vector2=b.camera.unproject_position(pt)*pixel-base
+	return Vector4(uv.x,uv.y,1.-smoothstep(1.,9.,lift),0.)
 
 func _init() -> void:
 	ink.shader=preload("res://world/ground_light.gdshader")
@@ -18,7 +26,7 @@ func sync(m,actor,k,depth:float) -> void:
 	if not visible: return
 	var b=m.building
 	var image=b._image
-	var size:float=1.55 if m.lens.in_room else 1.
+	var size:float=k.global_basis.y.length()*1.7/1.08
 	var alpha:float=actor.modulate.a*(1.-smoothstep(0.,.65,depth))
 	var spill:Vector4=k.get_meta(&"glow",Vector4.ZERO)
 	var flare:=minf(1.,Vector3(spill.x,spill.y,spill.z).length())
@@ -28,15 +36,21 @@ func sync(m,actor,k,depth:float) -> void:
 	strength=alpha*clampf(actor._power*.34+actor._window_power*.16+flare*.45,0.,.61)
 	# 栈道上层为镂空钢格。候船室、栈桥雨棚和后院不会凭空积出与露天地面等深的水。
 	film=actor._film if actor._mirror else 0.
-	visible=film>.012 or strength>.018
-	if not visible: return
+	if strength<=.018: strength=0.
 	var base:Vector2=actor.position
 	var pixel:float=image.scale.x
 	var viewport_size:=Vector2(b.view.size)
 	var top_left:Vector2=image.position-viewport_size*.5*pixel
 	var points:={}
 	var lines:=PackedVector4Array()
-	var plane:=.163 if film>0. else (.109 if m.lens.in_room else .059)
+	# 脚跟离地的瞬间鞋尖仍承重。按两端高度独立衰减，而非整只靴子一起消隐。
+	soles.clear()
+	for tag in ["Boot-1","Boot1"]:
+		for x in [-37.,10.]:
+			soles.append(_sole(b,k.joints[tag],x,k.global_position.y-.007,base-top_left,pixel,size))
+	ink.set_shader_parameter("soles",soles)
+	ink.set_shader_parameter("weight",alpha)
+	var plane:=lerpf(.109 if m.lens.in_room else .059,.163,smoothstep(.01,.65,film))
 	for pair in SEGMENTS:
 		for tag in pair:
 			if points.has(tag): continue
@@ -53,17 +67,19 @@ func sync(m,actor,k,depth:float) -> void:
 	var extent:=48.*size+absf(sweep)
 	var surface:=1 if m.pier.visible else (2 if m.street.visible else 0)
 	var length:=47. if surface==2 else (25. if surface==1 else 13.)
-	if film<=.012: length=10.*size
+	var shadow_length:=(108.*plane+5.)*size
+	if film<=.012: length=0.
 	position=base
-	var bounds:=Rect2(-extent,-4.*size,extent*2.,length+4.*size)
+	var bounds:=Rect2(-extent,-7.*size,extent*2.,maxf(shadow_length,length)+7.*size)
 	if bounds!=band:
 		band=bounds
 		queue_redraw()
 	ink.set_shader_parameter("bones",lines)
-	ink.set_shader_parameter("shade",Vector4(size,plane,strength,length))
+	ink.set_shader_parameter("shade",Vector4(size,plane,strength,shadow_length))
 	ink.set_shader_parameter("surface",surface)
 	ink.set_shader_parameter("film",film*alpha)
 	if film>.012:
+		ink.set_shader_parameter("reach",length)
 		ink.set_shader_parameter("people",b.view.get_texture())
 		ink.set_shader_parameter("origin",base)
 		ink.set_shader_parameter("sample_uv",Vector4(base.x-top_left.x,base.y-top_left.y,1./(viewport_size.x*pixel),1./(viewport_size.y*pixel)))

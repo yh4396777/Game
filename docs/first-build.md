@@ -1,8 +1,12 @@
 # 雾港杂货铺 · 试玩指南
 
-## 双击开店
+## Windows 试玩版 v0.5.0
 
-登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.4.0-win64/FogHarbor.exe)。Windows x64 版已内嵌资源，双击即可开始。存档保存在 `%APPDATA%\FogHarborGrocer`。本版未签名，可用同一发布页的 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.4.0-win64/SHA256SUMS.txt) 核对文件。
+登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.5.0-win64/FogHarbor.exe)。Windows x64 版已内嵌资源，双击即可开始。存档保存在 `%APPDATA%\FogHarborGrocer`。本版未签名，可用同一发布页的 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.5.0-win64/SHA256SUMS.txt) 核对文件。
+
+选「开始游戏」。先查看旧柜和随身包，再到旧城收集物资。回店后安装收银台和薄柜、上架挂牌，睡一晚后开张。A / D 移动，E 互动，Tab 打开背包，P 打开手机，J 查看日志。
+
+打烊后确认报告，选择夜探或上床休息。每晚可出发一次，换区沿用本次行程，无倒计时。店铺成长见[街坊生意与沿海货运](coastal.md)。旧档使用原存档目录，升级前建议备份。
 
 ## 从源码运行
 
@@ -17,7 +21,11 @@
 
 导出需要安装 [Godot 4.8 stable 的官方导出模板](https://github.com/godotengine/godot-builds/releases/tag/4.8-stable)。脚本从标准安装路径读取所需模板，也可以直接把对应的 `windows_release_x86_64.exe` 或 `web_release.zip` 放进 `build/templates/`。脚本校验模板后生成 `dist/FogHarbor.exe` 与 `dist/SHA256SUMS.txt`，或导出网页。网页服务默认只监听[本机 8765 端口](http://127.0.0.1:8765/)，按 Ctrl+C 结束。
 
-## 从卧室到柜台
+## 旧版试玩记录
+
+以下保留 v0.4.0 的流程和键位供旧版对照。新版开局、按键与夜探规则见本文开头。
+
+### 从卧室到柜台
 
 选「开始游戏」，清晨的敲门声会带你进入第一天。用 A / D 走到三楼窗边的书桌，按 E 翻账本，按 B 认一认包里的手电。按 S 下两层，到柜台翻开门牌，再接待陶叔。你也可以点击画面中的物件或字幕下的动作。「略过序章」只收起引导，当天的时间、库存和客人保持原样。
 

@@ -82,6 +82,29 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 	var scale := minf(size.x/nominal.x,size.y/nominal.y)
 	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
 	match k:
+		"watch":
+			c.draw_rect(Rect2(-12,-49,24,98),Color("764732")*tint)
+			for i in [-9,9]: c.draw_line(Vector2(i,-46),Vector2(i,46),GOLD*tint,1.5)
+			c.draw_circle(Vector2.ZERO,32,INK*tint)
+			c.draw_circle(Vector2.ZERO,28,GOLD*tint)
+			c.draw_circle(Vector2.ZERO,24,PAPER*tint)
+			for i in 12: c.draw_line(Vector2.from_angle(i*PI/6)*20,Vector2.from_angle(i*PI/6)*24,INK*tint,1.8)
+			c.draw_polyline(PackedVector2Array([Vector2(-14,-10),Vector2.ZERO,Vector2(16,-8)]),INK*tint,3,true)
+			c.draw_arc(Vector2.ZERO,26,PI,PI*1.52,12,Color.WHITE*tint,2,true)
+		"bird_neon":
+			bird(c,Vector2.ZERO,1.,tint)
+		"bottle":
+			c.draw_colored_polygon(PackedVector2Array([Vector2(-7,-47),Vector2(7,-47),Vector2(7,-19),Vector2(19,-7),Vector2(19,42),Vector2(14,47),Vector2(-14,47),Vector2(-19,42),Vector2(-19,-7),Vector2(-7,-19)]),Color("57857b")*tint)
+			c.draw_rect(Rect2(-18,5,36,24),PAPER*tint)
+			c.draw_rect(Rect2(-9,-47,18,6),GOLD*tint)
+			c.draw_line(Vector2(-14,-5),Vector2(-14,39),Color("c4eee1")*tint,3,true)
+		"crate":
+			c.draw_rect(Rect2(-46,-37,92,74),INK*tint)
+			for j in 4: c.draw_rect(Rect2(-44,-35+18*j,88,16),Color("916440")*tint)
+			c.draw_line(Vector2(-39,30),Vector2(39,-30),GOLD*tint,9)
+			for i in [-38,38]:
+				c.draw_line(Vector2(i,-34),Vector2(i,34),PAPER*tint,8)
+				for j in [-28,28]: c.draw_circle(Vector2(i,j),2.5,INK*tint)
 		"brass": c.draw_texture_rect(BRASS,Rect2(-50,-25,100,50),false,tint)
 		"receiver": _radio(c,tint)
 		"port_tone":
@@ -489,3 +512,10 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			_poly(c,[-35,6,36,6,23,20,-21,20],red)
 			_poly(c,[-6,-21,-6,3,-29,3],ivory)
 			_poly(c,[-2,-21,24,3,-2,3],brass)
+
+static func bird(c:CanvasItem,center:Vector2,factor:float,tint:=Color.WHITE)->void:
+	var line:=PackedVector2Array()
+	for v in [Vector2(-44,15),Vector2(-14,5),Vector2(-31,-24),Vector2(-2,-12),Vector2(7,0),Vector2(21,-8),Vector2(43,-4),Vector2(24,0),Vector2(12,13),Vector2(-9,17),Vector2(-41,23)]:
+		line.append(center+v*factor)
+	c.draw_polyline(line,Color("a5393388")*tint,absf(factor)*12,true)
+	c.draw_polyline(line,Color("ff7561")*tint,absf(factor)*4,true)

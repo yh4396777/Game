@@ -141,7 +141,8 @@ func pulse(x: float,level: int) -> String:
 
 func begin(pressure: int) -> void:
 	prepare(int(DURATION), [EXIT_X,1], [1], [])
-	health = 2 if pressure >= 2 else 3
+	# 无时限夜探只在真实碰撞时记伤。旧版限时路线保留原结算。
+	health = 2 if not untimed and pressure >= 2 else 3
 	grace = 0.0
 	exit_time = 0.0
 	escaped = false

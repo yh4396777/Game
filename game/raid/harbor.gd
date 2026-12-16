@@ -32,6 +32,7 @@ const DISTRICTS := {
 }
 const City = preload("res://raid/districts.gd")
 var city := City.new()
+var lines := preload("res://raid/line_bells.gd").new()
 # 由两侧的门共同定义连接，保持鼠标命中、键盘距离和存档落脚点一致。
 const STREET_DOORS := {"apartment":362,"ferry":780,"depot":1400,
 	"factory":409,"office":672,"subway":837,"scrapyard":1052,"fringe":1260,"club":1442}
@@ -274,13 +275,18 @@ func _resupply(s,seen:bool) -> void:
 	var stamp:="supply:"+area
 	var day:int=s.day.day
 	if day<int(searched.get(stamp,-SUPPLY_DAYS))+SUPPLY_DAYS: return
-	# 首访使用原始货池。即使当晚没有位置，也不因折返重抽一轮。
+	# 雨巷工具箱开局已在。若之前从街上实际接过货，进楼也算再次接触该货源。
+	var supplied_before:=searched.has(stamp)
 	searched[stamp]=day
-	if not seen: return
+	if not seen and not supplied_before: return
 	for row:Array in SUPPLIES[area]:
 		var room:String=row[0]
 		var rng:=_rng(s,"日常补货/%s/%d"%[room,day])
 		var index:=rng.randi_range(1,row.size()-1)
+		# 捎回的那种货占用本轮既有名额。放不下仍尝试原池中的其他货。
+		if lines.requested.has(room):
+			index=row.find(lines.requested[room])
+			lines.requested.erase(room)
 		for offset in row.size()-1:
 			var kind:String=row[1+posmod(index-1+offset,row.size()-1)]
 			var info:Dictionary=s.inv.info(kind)
@@ -422,6 +428,7 @@ func read_ledger(s, id: String) -> void:
 	_record(s,"食堂值班簿 · 周五那格底下，压着周四的笔迹。")
 
 func changed(s) -> void:
+	lines.reconcile(s)
 	if not s.away() or s.note: return
 	for item in s.inv.list_at("bag"):
 		if item.kind=="clue" and item.home=="locker":
@@ -429,6 +436,7 @@ func changed(s) -> void:
 			break
 
 func finish(s, success: bool) -> void:
+	lines.finish(s,success)
 	if s.run.untimed: s.run.encounter.cancel()
 	patrols[area] = s.run.patrols.duplicate(true)
 	if success: s.gear.remember(s)
@@ -471,7 +479,7 @@ func claim(s) -> String:
 	return result
 
 func dump() -> Dictionary:
-	return {"area":area,"visited":visited.duplicate(true),"searched":searched.duplicate(true),
+	return {"lines":lines.dump(),"area":area,"visited":visited.duplicate(true),"searched":searched.duplicate(true),
 		"marked":marked,
 		"shortcuts":shortcuts.duplicate(),"boat_day":boat_day,"shore_day":shore_day,
 		"patrols":patrols.duplicate(true),"shipment":shipment,"ledger_read":ledger_read,
@@ -481,6 +489,7 @@ func dump() -> Dictionary:
 		"last":last_return.duplicate(true),"new_clue":_new_clue}
 
 func restore(data: Dictionary) -> void:
+	lines.restore(data.get("lines",{}),self)
 	_repair = ""
 	city.cancel()
 	shortcuts.clear()

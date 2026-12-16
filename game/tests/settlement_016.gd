@@ -18,6 +18,7 @@ func reload_game(s):
 
 func _initialize() -> void:
 	for path in ["keep","replace","refund","debt"]: coffee(path)
+	held_pickup()
 	weather()
 	visits()
 	print("Settlement ",checks," checks, ",failed," failed")
@@ -81,6 +82,37 @@ func coffee(path:String) -> void:
 		s.market.settle(s)
 		s.market.settle(s)
 		check(s.market.debt==0 and s.day.cash==35,"pay pending once")
+
+func held_pickup() -> void:
+	var s=Session.new()
+	s.new_game(24)
+	s.flow.stage="trading"
+	s.flow.rank=1
+	s.day.day=5
+	var o:={"id":"water","name":"码头","kind":"water","due":5,"total":62,"deposit":15,"qty":2,"min_q":40}
+	s.market.orders.water=o
+	var guest:String=s.inv.add("water","bag",41,"旧街")
+	var personal:String=s.inv.add("water","shelf",42,"自用")
+	check(s.trade.hold(s.inv,guest,"bar")=="" and s.market.pickup_notice(s,o)=="含给酒吧老板留的 1 件","only regular stock available")
+	s.inv.set_mark([personal],"personal",true)
+	var weak:String=s.inv.add("water","kitchen",32,"低品质")
+	var better:String=s.inv.add("water","kitchen",82,"好货")
+	var ordinary:String=s.inv.add("water","shelf",75,"现货")
+	s=reload_game(s)
+	check(s.market.pickup_ready(s,o) and s.market.pickup_notice(s,o)=="","ordinary stock first even at higher quality")
+	check(s.market.execute(s,"lock:water")=="" and s.inv.items[ordinary].order=="water","manual order mark prefers unheld stock")
+	var branch=reload_game(s)
+	check(s.market.resolve_due(s,o) and s.inv.items.has(guest) and s.inv.items.has(personal) and s.inv.items.has(weak) and not s.inv.items.has(better),"fulfil without consuming holds")
+	branch.inv.remove(better)
+	branch.inv.remove(ordinary)
+	var note:String=branch.market.pickup_notice(branch,o)
+	check(note.contains("酒吧老板") and note.contains("自留") and branch.market.locked(branch,o).is_empty(),"preview combined holds without moving stock")
+	var missing=reload_game(branch)
+	missing.inv.remove(personal)
+	check(not missing.market.pickup_ready(missing,o) and missing.market.pickup_notice(missing,o)=="","no hold warning for a refund")
+	check(not missing.market.resolve_due(missing,o) and missing.trade.held_for(guest)!="" and missing.inv.items.has(guest),"refund preserves held unit")
+	check(branch.market.resolve_due(branch,o) and not branch.inv.items.has(guest) and not branch.inv.items.has(personal) and branch.trade.held_for(guest)=="","soft holds fulfil a contract when necessary")
+	reload_game(branch)
 
 func weather() -> void:
 	var s=Session.new()

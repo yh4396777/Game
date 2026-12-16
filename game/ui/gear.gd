@@ -26,7 +26,7 @@ static func render(p) -> void:
 	if current=="":
 		p._label(plan.error,split,278,w-split-54,64,T.px(24),T.PAPER)
 		return
-	p._label("%d 分   ·   %d / 3" % [item.q,g.history.size()],182,30,287,45,T.px(20),T.SOFT)
+	p._label("品质 %d　收藏 %d / 3" % [item.q,g.history.size()],182,30,split-190,45,T.px(20),T.SOFT)
 	var tab_width:=(split-57)/3
 	for i in 3:
 		var edition: String = Gear.MODES[i]
@@ -40,9 +40,10 @@ static func render(p) -> void:
 		p.shortcuts[KEY_1+i] = "gear/"+edition
 	var first:=split+112
 	var second:=w-217
-	p._label(Gear.TITLES[current],first,105,150,51,px,T.SOFT)
-	p._label("→",(first+second)/2+50,105,42,51,px,T.SOFT)
-	p._label(Gear.TITLES[choice],second,105,160,51,px,T.PAPER)
+	p._label(Gear.TITLES[current],first,105,150,51,px,T.PAPER if current==choice else T.SOFT)
+	if current!=choice:
+		p._label("→",(first+second)/2+50,105,42,51,px,T.SOFT)
+		p._label(Gear.TITLES[choice],second,105,160,51,px,T.PAPER)
 	var left: Array = g.ratings(current)
 	var right: Array = g.ratings(choice)
 	left.append("有" if current=="night" else "无")
@@ -52,7 +53,8 @@ static func render(p) -> void:
 		var y := 175+i*step
 		var name: String = ["辨调","静音","耐久","共鸣","预警"][i]
 		p._label(name,split,y,99,step,px,T.SOFT)
-		p._label(str(left[i]),first,y,95,step,px,T.SOFT)
+		p._label(str(left[i]),first,y,95,step,px,T.PAPER if current==choice else T.SOFT)
+		if current==choice: continue
 		var loss: bool = (right[i]<left[i]) if i<4 else current=="night" and choice!="night"
 		var value:=str(right[i])
 		if loss and i<4: value+="  −%d" % (left[i]-right[i])

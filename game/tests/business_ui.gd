@@ -37,6 +37,8 @@ func view(path:String,snap:="") -> void:
 	game.show_page(path.get_slice("/",0),path.get_slice("/",1))
 	var p=game.panel
 	views+=1
+	var leak:=preload("res://tests/visible_copy.gd").leak(p)
+	check(leak.is_empty(),path+" 暴露内部编号 "+leak)
 	var buttons:=[]
 	var labels:=[]
 	for node in p.card.get_children():
@@ -70,6 +72,84 @@ func view(path:String,snap:="") -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var suffix:="-150" if p.large_type else "-100"
 	check(root.get_texture().get_image().save_png(dir.path_join(snap+suffix+".png"))==OK,snap)
+
+func stock_review(s)->void:
+	var p=game.panel
+	var m=s.market
+	var history:Array=m.history
+	var targets:Dictionary=m.targets
+	m.history=[]
+	m.targets={}
+	await view("market/gaps","gaps-none")
+	hit("market/goals")
+	check(p.arg=="goals","empty stock check leads to targets")
+	var shipments:Array=s.flow.deliveries
+	s.flow.deliveries=[{"kind":"cloth","eta":s.day.day+1},{"kind":"cloth","eta":s.day.day}]
+	m.history=[{"cloth:60":1,"cloth:45":1,"cloth:1":1,"raw:1":1,"lamp:1":1,"metal:1":2,"wire:1":2,"tin:1":2,"watch:1":1}]
+	var rows:Array=m.stock_plan(s,true)
+	var cloth:=rows.filter(func(r):return r.kind=="cloth")
+	check(cloth[0].arrivals.is_empty() and cloth[1].arrivals.size()==2 and cloth[2].arrivals.is_empty(),"incoming stock allocated once to eligible grades")
+	check(cloth[1].need==2,"uncollected items are not usable")
+	for large in [false,true]:
+		p.large_type=large
+		await view("market/gaps","gaps-live")
+		for node in p.card.get_children():
+			if node is Label:
+				for source in m.SOURCES.values():
+					check(source not in node.text,"gaps must not expose scavenging locations")
+		hit("market/gaps:1:0")
+		check(p.arg=="gaps:1:0","shortage pages")
+		await view("market/gaps:1:0","gaps-pending")
+		var pending:=false
+		for node in p.card.get_children():
+			if node is Label and node.text=="待入库": pending=true
+		check(pending,"pending is not counted as ready")
+		hit("market/goals")
+		key(KEY_ESCAPE)
+		check(p.arg=="gaps:1:0","return to the same shortage page")
+		hit("market/gaps:0:1")
+		check(p.arg=="gaps:0:1","reveal covered targets")
+		await view("market/gaps:0:1","gaps-ready")
+		hit("market/goals")
+		hit("market/gaps:0:1")
+		check(p.arg=="gaps:0:1","return to the same ready tab")
+		hit("market/gaps:0:0")
+		hit("market/goals")
+		key(KEY_ESCAPE)
+		check(p.arg=="gaps","return to stock check")
+	s.flow.deliveries=shipments
+	m.history=history
+	m.targets=targets
+
+func shared_orders(s)->void:
+	var saved:Dictionary=s.market.orders
+	var modern:bool=s.flow.modern
+	var was_large:bool=game.panel.large_type
+	s.flow.modern=true
+	s.market.orders={}
+	for k in ["a","b"]:
+		s.market.orders[k]={"id":k,"name":"街坊" if k=="a" else "邮局","kind":"cloth","min_q":60,"qty":2,"deposit":12,"total":72,"due":s.day.day+int(k=="b")}
+	var lot:=[]
+	for n in 3: lot.append(s.inv.add("cloth","shelf",82,"一批"))
+	for large in [false,true]:
+		game.panel.large_type=large
+		await view("market/counter:a","order-split")
+		var allocation:={}
+		for b in game.panel._choices:
+			var cmd:String=b.get_meta("intent","")
+			if cmd.begins_with("market/counter:"): allocation[cmd]=b.accessibility_name
+		check("可配 2/2" in allocation.get("market/counter:a","") and "可配 1/2" in allocation.get("market/counter:b",""),"one lot cannot satisfy two orders twice")
+		hit("market/counter:b")
+		hit("deal/lock:b")
+		hit("deal/lock:b")
+		check(s.market.locked(s,s.market.orders.b).size()==2,"explicit marks can change the allocation")
+		hit("deal/free:b")
+		check(s.market.locked(s,s.market.orders.b).size()==1,"undo one mark at a time")
+		hit("deal/free:b")
+	for uid in lot: s.inv.remove(uid)
+	s.market.orders=saved
+	s.flow.modern=modern
+	game.panel.large_type=was_large
 
 func hit_staff(worker:String) -> void:
 	var a=game.s.industry
@@ -115,6 +195,8 @@ func run() -> void:
 		var o:Dictionary=m.partner_offer(s,buyer)
 		check(m.execute(s,"accept:"+o.id)=="","order fixture")
 		if buyer=="bar": await view("market/counter","counter-one")
+	await stock_review(s)
+	await shared_orders(s)
 	var first:String=m.orders.keys()[0]
 	for large in [false,true]:
 		p.large_type=large

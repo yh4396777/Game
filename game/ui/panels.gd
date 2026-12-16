@@ -197,7 +197,7 @@ func clear(switching:=false) -> void:
 
 func _draw() -> void:
 	match page:
-		"pack","night","routes","echo","inspect","radio","lock","trunk","skills","phone","hands","sew":
+		"pack","night","routes","echo","inspect","radio","lock","trunk","skills","phone","hands","sew","foley","parcel","vitrine":
 			return
 		"first_note":
 			T.shade(self,Rect2(0,0,1230,900),Vector2(.21,.5),.78)
@@ -257,6 +257,10 @@ func _input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.pressed: _last_hit=Vector2.INF
 	if not visible: return
 	if _reading_input(ev):
+		get_viewport().set_input_as_handled()
+		return
+	# A skip key must not fall through to Godot's default focused button.
+	if ev is InputEventKey and ev.keycode==KEY_SPACE and page in ["dialog","more"] and s.flow.modern and _visitor.has("pickup"):
 		get_viewport().set_input_as_handled()
 		return
 	if page in ["hands","sew"]:
@@ -359,6 +363,18 @@ func _render(id: String, value: String) -> void:
 		handset.setup(self)
 		return
 	set_meta("handset_shown",false)
+	if id in ["foley","parcel","vitrine"]:
+		var script_path:String={"foley":"res://ui/foley.gd","parcel":"res://ui/parcel.gd","vitrine":"res://ui/window_display.gd"}[id]
+		var workspace=load(script_path).new()
+		add_child(workspace)
+		workspace.setup(self)
+		return
+	if id=="coast":
+		preload("res://ui/coastal.gd").render(self)
+		return
+	if id in ["neighbours","listening"]:
+		preload("res://ui/neighbourhood.gd").render(self)
+		return
 	if id=="retail":
 		preload("res://ui/sale_grid.gd").new().setup(self)
 		return
@@ -577,7 +593,7 @@ func conversation_allows(id: String) -> bool:
 	if page=="booking" and id=="booking": return true
 	if page in ["bid","reserve"] and id=="goods": return true
 	var op:=id.get_slice("/",0)
-	if op not in ["reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
+	if op not in ["keep_accept","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
 		if id=="dialog" and page=="more": _returning=true
 		return true
 	if page not in ["dialog","more","talk"] or not s.trade.serving: return false
@@ -655,7 +671,7 @@ func _dialog() -> void:
 	_returning=false
 	var choices:=_responses_data(g)
 	_active_answers=choices
-	_spoken=g.more if page=="more" else g.line
+	_spoken=preload("res://core/stock_text.gd").source(g.more if page=="more" else g.line)
 	if page=="more" and g.id=="tao":
 		# The question belongs to the next turn. Don't require a second reading.
 		_told="星期四是老梁的字。他说回来吃饭的。" if s.lid_read() else g.more.get_slice("\n",0)
@@ -667,13 +683,13 @@ func _dialog() -> void:
 			current=_said
 		_answers(current,choices.lines,choices.actions,past)
 		return
-	if page=="more" and s.bench.visiting(s):
+	if page=="more" and not g.has("keepsake") and s.bench.visiting(s):
 		_spoken+="\n我还带了台唱机。"+s.bench.request(s.day.day).terms
 	if not g.get("important",false):
 		# Ordinary visitors retain their existing direct action shortcuts.
 		if not g.has("pickup") and not g.has("bench_return"):
 			_bind_actions(choices.actions)
-		shortcuts[KEY_SPACE]="dismiss"
+		if not (s.flow.modern and g.has("pickup")): shortcuts[KEY_SPACE]="dismiss"
 	if restore:
 		_responses_view()
 		return
@@ -751,7 +767,10 @@ func _responses_data(g: Dictionary) -> Dictionary:
 	if not g.seller and not g.story and not s.market.offer_booking(s,g).is_empty():
 		lines[2]="替你订货。"
 		actions[2]="booking"
-	if g.id=="first":
+	if g.has("keepsake"):
+		lines=[g.ask,"改天再来。"] if page=="dialog" else ["我接了。","这回先不接。"]
+		actions=["more","dismiss"] if page=="dialog" else ["keep_accept","dismiss"]
+	elif g.id=="first":
 		lines=["有钱吗？看看货。","今天没合适的。"]
 		actions=["goods","dismiss"]
 	elif g.id=="dockworker":
@@ -763,8 +782,13 @@ func _responses_data(g: Dictionary) -> Dictionary:
 		lines=["交货　收 %d G"%g.budget if ready else "还没备齐。","今晚送到交货箱。"]
 		actions=["collect_order" if ready else "more","dismiss"]
 		if s.flow.modern:
-			ready=not o.is_empty() and s.market.locked(s,o).size()+s.market.options(s,o.kind,o.min_q).size()>=o.qty
-			lines=["交货  收 %d G"%g.budget if ready else "缺货，退定金 %d G"%int(o.get("deposit",0))]
+			ready=not o.is_empty() and s.market.pickup_ready(s,o)
+			var deposit:=int(o.get("deposit",0))
+			var caption:="交货    +%d G"%g.budget if ready else ("缺货，退定金 %d G"%deposit if deposit else "缺货，取消订单")
+			var held:String=s.market.pickup_notice(s,o) if ready else ""
+			if held!="": caption+="　"+held
+			if not ready and deposit>s.day.cash: caption+="　欠退 %d G"%(deposit-s.day.cash)
+			lines=[caption]
 			actions=["collect_order"]
 	elif g.get("important",false):
 		lines=["听他说下去。" if page=="dialog" else "记下了。"]
@@ -809,7 +833,7 @@ func _answers(last: String, lines: Array, actions: Array, past:=[]) -> void:
 	if page!="talk":
 		var g: Dictionary=s.trade.current()
 		if not g.get("important",false):
-			shortcuts[KEY_SPACE]="dismiss"
+			if "dismiss" in actions: shortcuts[KEY_SPACE]="dismiss"
 			_close_shop(column)
 	queue_redraw()
 

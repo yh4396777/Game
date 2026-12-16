@@ -64,7 +64,7 @@ func _collect(s) -> void:
 	var lines: PackedStringArray = []
 	var date := ""
 	for index in range(s.day.log.size()-1,-1,-1):
-		var line: String = s.day.log[index]
+		var line:String=preload("res://core/stock_text.gd").source(s.day.log[index])
 		var split := line.find(" · ")
 		if split!=-1 and line.begins_with("第") and line.left(split).ends_with("日"):
 			if line.left(split)!=date:

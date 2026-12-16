@@ -22,6 +22,7 @@ const NOTES := {
 
 # 触碰时刻、共振频率、振幅、衰减秒数、摩擦力度。纸张的几次脆响没有金属泛音。
 const CONTACTS := {
+	"timber":[[0,138,.142,.05,.22],[.015,327,.056,.024,.035]],
 	"rub":[[0,124,.021,.021,.084],[.023,0,0.,.036,.083],[.059,0,0.,.03,.072],[.095,0,0.,.026,.036]],
 	"fold":[[0,0,0.,.016,.053],[.023,0,0.,.017,.046]],
 	"tick":[[0,325,.008,.006,.039]],
@@ -458,6 +459,35 @@ func _contact(key: String) -> AudioStreamWAV:
 			friction *= decay if paper else decay*decay
 	return _pcm(samples,false)
 
+
+# 将两个已有接触样本叠成一段。音符间隔由采样位置决定，即使同音也不被 cue 去重。
+func bell_sample(notes:String) -> AudioStreamWAV:
+	var key:="chord:"+notes
+	if not _cache.has(key):
+		var voices:=preload("res://pack/chords.gd").SAMPLE
+		var a:=_contact(voices[notes[0]])
+		var b:=_contact(voices[notes[1]])
+		var src:=b.data
+		var out:=a.data
+		var offset:=roundi(RATE*.22)*2
+		out.resize(maxi(out.size(),offset+src.size()))
+		for i in range(0,src.size(),2):
+			out.encode_s16(offset+i,clampi(out.decode_s16(offset+i)+src.decode_s16(i),-32768,32767))
+		a.data=out
+		_cache[key]=a
+	return _cache[key]
+
+func chord(notes:String,volume_db:=0.) -> void:
+	if _headless or _paused or _title or levels[4]<=0: return
+	if not _players.has("chord"):
+		var voice:=AudioStreamPlayer.new()
+		voice.bus=BUSES[4]
+		add_child(voice)
+		_players.chord=voice
+	var player:AudioStreamPlayer=_players.chord
+	player.volume_db=volume_db
+	player.stream=bell_sample(notes)
+	player.play()
 
 func footfall(stairs: bool, quiet: bool) -> void:
 	if _paused or _title or levels[4] == 0 or _headless: return

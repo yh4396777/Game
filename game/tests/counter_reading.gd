@@ -44,6 +44,8 @@ func has_line(fragment: String) -> bool:
 	return false
 
 func shot(name: String):
+	var leak:=preload("res://tests/visible_copy.gd").leak(p)
+	check(leak.is_empty(),name+" 暴露内部编号 "+leak)
 	if DisplayServer.get_name()=="headless" or "--shots" not in OS.get_cmdline_user_args(): return
 	for i in 5: await process_frame
 	await RenderingServer.frame_post_draw

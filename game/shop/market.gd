@@ -235,6 +235,7 @@ func morning(s) -> void:
 func opened(s) -> void:
 	if opened_day==s.day.day: return
 	opened_day=s.day.day
+	if s.flow.modern: s.neighbours.opened(s)
 
 func _observed(s) -> Array:
 	var recent := history.duplicate()
@@ -242,7 +243,33 @@ func _observed(s) -> Array:
 		recent.append(s.trade.requested.duplicate())
 	return recent.slice(-3)
 
-func stock_plan(s) -> Array:
+# Present only confirmed quantities. A possible recipe or known vendor is not a shipment.
+func _scheduled(s)->Array:
+	var incoming:=[]
+	for row in s.flow.deliveries:
+		incoming.append({"kind":row.kind,"q":50,"date":int(row.eta),"count":1})
+	for jobs in s.industry.jobs.values():
+		for job in jobs:
+			incoming.append({"kind":job.kind,"q":int(job.q),"date":int(job.due),"count":1})
+	for field in s.industry.fields:
+		for crop in field.get("ready",[]):
+			incoming.append({"kind":crop.kind,"q":int(crop.q),"date":s.day.day,"count":1})
+	for unit in s.facilities.units.values():
+		var b:Dictionary=unit.batch
+		if not b or (b.line=="catch" and b.left>0): continue
+		var spec:=preload("res://shop/facility_catalog.gd").recipe(b.line,unit.tier)
+		for kind in spec.out:
+			incoming.append({"kind":kind,"q":spec.quality,"date":s.day.day+int(b.left),"count":spec.out[kind]})
+	if inbound:
+		var goods:Dictionary=FREIGHT.get(inbound.id,inbound.get("cargo",{}))
+		for kind in goods:
+			incoming.append({"kind":kind,"q":int(inbound.q),"date":int(inbound.arrival),"count":goods[kind]})
+	for item in s.inv.list_at("freight"):
+		incoming.append({"kind":item.kind,"q":item.q,"date":s.day.day,"count":1})
+	incoming.sort_custom(func(a,b):return a.date<b.date if a.date!=b.date else a.q<b.q)
+	return incoming
+
+func stock_plan(s,with_arrivals:=false) -> Array:
 	var totals := {}
 	var recent := _observed(s)
 	for batch in recent:
@@ -255,23 +282,72 @@ func stock_plan(s) -> Array:
 		if not totals.has(kind+":1") and targets[kind]>0:
 			rows.append({"kind":kind,"q":1,"target":int(targets[kind]),"requests":0})
 	rows.sort_custom(func(a,b): return a.q>b.q if a.q!=b.q else a.kind<b.kind)
-	# Allocate the least expensive qualifying grade first. Each physical ID
-	# can cover exactly one of life, a contract or a retail requirement.
-	var stock: Array = s.inv.owned().filter(func(i): return _unreserved(i))
-	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
-	var life := reserve.duplicate()
-	for i in stock.duplicate():
-		if life.get(i.kind,0)>0:
-			life[i.kind]-=1
-			stock.erase(i)
+	# Forecast retail only after allowing for contracts and the kitchen. A forecast
+	# never locks a UID or changes what the player may choose to sell.
+	var groups:={}
 	for row in rows:
-		row.usable = 0
-		for i in stock.duplicate():
-			if i.kind!=row.kind or i.q<row.q: continue
-			row.usable+=1
-			if row.usable<=row.target: stock.erase(i)
-		row.need=maxi(0,row.target-row.usable)
+		if not groups.has(row.kind): groups[row.kind]=[]
+		groups[row.kind].append(row)
+		row.arrivals={}
+	var stock:={}
+	for kind in groups: stock[kind]=[]
+	for item in s.inv.owned():
+		if stock.has(item.kind) and _unreserved(item):
+			stock[item.kind].append({"q":item.q,"count":1,"date":0})
+	var due:=_scheduled(s) if with_arrivals else []
+	for kind in groups:
+		var contracts:=[]
+		for order in _orders_for(kind):
+			var left:=int(order.qty)-locked(s,order).size()
+			if left>0: contracts.append({"q":order.min_q,"count":left,"date":order.due})
+		_allocate(groups[kind],stock[kind],contracts,reserve.get(kind,0),0)
+		# Rebalance at each delivery. Lower-grade water can free better bottles
+		# for the counter without making the incoming water usable today.
+		var date:=0
+		for batch in due:
+			if batch.kind!=kind: continue
+			var day:=maxi(s.day.day,batch.date)
+			if date and day!=date: _allocate(groups[kind],stock[kind],contracts,reserve.get(kind,0),date)
+			date=day
+			stock[kind].append(batch)
+		if date: _allocate(groups[kind],stock[kind],contracts,reserve.get(kind,0),date)
 	return rows
+
+static func _take_grade(pool:Array,minimum:int,count:int,deadline:=0)->int:
+	var taken:=0
+	for batch in pool:
+		if taken==count: break
+		if batch.q<minimum or (deadline and batch.date>deadline): continue
+		var n:=mini(batch.count,count-taken)
+		taken+=n
+		batch.count-=n
+	return taken
+
+static func _allocate(rows:Array,stock:Array,contracts:Array,life:int,date:int)->void:
+	var pool:=stock.duplicate(true)
+	pool.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.date<b.date)
+	for contract in contracts:
+		_take_grade(pool,contract.q,contract.count,contract.date)
+	_take_grade(pool,0,life)
+	for row in rows:
+		var fill:=_take_grade(pool,row.q,row.target)
+		if date==0:
+			row.usable=fill
+			row.need=row.target-fill
+			row.uncovered=row.need
+		else:
+			var gain:=fill-int(row.target)+int(row.uncovered)
+			if gain>0:
+				row.arrivals[date]=gain
+				row.uncovered-=gain
+
+func _orders_for(kind:String)->Array:
+	var sorted:=orders.values().filter(func(o):return o.kind==kind)
+	sorted.sort_custom(func(a,b):
+		if a.min_q!=b.min_q: return a.min_q>b.min_q
+		if a.due!=b.due: return a.due<b.due
+		return a.id<b.id)
+	return sorted
 
 func gap(s) -> Array:
 	return stock_plan(s).filter(func(r):return r.need>0)
@@ -279,12 +355,7 @@ func gap(s) -> Array:
 func order_short(s,kind: String,omit := []) -> Array:
 	var result := []
 	var eligible := options(s,kind).filter(func(i): return i.id not in omit)
-	var sorted := orders.values().filter(func(o): return o.kind==kind)
-	sorted.sort_custom(func(a,b):
-		if a.min_q!=b.min_q: return a.min_q>b.min_q
-		if a.due!=b.due: return a.due<b.due
-		return a.id<b.id)
-	for o in sorted:
+	for o in _orders_for(kind):
 		var need := int(o.qty)-locked(s,o).filter(func(i):return i.id not in omit).size()
 		for item in eligible.duplicate():
 			if not need: break
@@ -294,15 +365,29 @@ func order_short(s,kind: String,omit := []) -> Array:
 		if need: result.append({"q":o.min_q,"need":need,"due":o.due,"name":o.name,"id":o.id})
 	return result
 
-func risks(s,items: Array) -> Array:
-	if items.is_empty(): return []
+func risks(s,items: Array,with_terms:=false) -> Array:
 	var changes := []
-	var kind: String=items[0].kind
-	var before := {}
-	for row in order_short(s,kind): before[row.id]=row.need
-	for row in order_short(s,kind,items.map(func(i): return i.id)):
-		var prev := int(before.get(row.id,0))
-		if row.need>prev: changes.append({"name":row.name,"due":row.due,"before":prev,"after":row.need})
+	if items.is_empty() or orders.is_empty(): return changes
+	var omitted:={}
+	for i in items:
+		if not omitted.has(i.kind): omitted[i.kind]=[]
+		omitted[i.kind].append(i.id)
+	var checked:={}
+	for o in orders.values():
+		var kind:String=o.kind
+		if checked.has(kind) or not omitted.has(kind): continue
+		checked[kind]=true
+		var before := {}
+		for row in order_short(s,kind): before[row.id]=row.need
+		for row in order_short(s,kind,omitted[kind]):
+			var prev := int(before.get(row.id,0))
+			if row.need<=prev: continue
+			var risk:={"name":row.name,"due":row.due,"before":prev,"after":row.need}
+			if with_terms:
+				risk.kind=kind
+				risk.deposit=orders[row.id].deposit
+			changes.append(risk)
+	changes.sort_custom(func(a,b): return a.due<b.due)
 	return changes
 
 func supply(s,kind: String,q: int) -> Dictionary:
@@ -410,8 +495,43 @@ func _unreserved(i: Dictionary) -> bool:
 
 func options(s,kind: String,minimum := 1) -> Array:
 	var stock: Array = s.inv.owned().filter(func(i):return i.kind==kind and i.q>=minimum and _unreserved(i))
-	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
+	# A hold is a preference, not a ban on fulfilling a contract.
+	var retained:={}
+	for item in stock:
+		if item.get("personal",false) or s.trade.held_for(item.id)!="": retained[item.id]=true
+	stock.sort_custom(func(a,b):
+		if retained.has(a.id)!=retained.has(b.id): return not retained.has(a.id)
+		return a.q<b.q if a.q!=b.q else a.id<b.id)
 	return stock
+
+func _pickup_items(s,o:Dictionary) -> Array:
+	var units:=locked(s,o)
+	var need:=int(o.qty)-units.size()
+	if need>0:
+		var spare:=options(s,o.kind,o.min_q)
+		if spare.size()<need: return []
+		units.append_array(spare.slice(0,need))
+	return units
+
+func pickup_ready(s,o:Dictionary) -> bool:
+	return not o.is_empty() and _pickup_items(s,o).size()==o.qty
+
+func pickup_notice(s,o:Dictionary) -> String:
+	if o.is_empty() or not orders.has(o.id): return ""
+	var people:={}
+	var held:=0
+	var personal:=0
+	for item in _pickup_items(s,o):
+		var guest:String=s.trade.held_for(item.id)
+		if guest!="":
+			people[guest]=true
+			held+=1
+		elif item.get("personal",false): personal+=1
+	var notes:=PackedStringArray()
+	if held:
+		notes.append("给%s留的 %d 件"%[people.keys()[0],held] if people.size()==1 else "熟客留货 %d 件"%held)
+	if personal: notes.append("自留 %d 件"%personal)
+	return "含"+"、".join(notes) if notes.size() else ""
 
 func _complete(s,o: Dictionary,success: bool) -> void:
 	var d = s.day
@@ -420,9 +540,11 @@ func _complete(s,o: Dictionary,success: bool) -> void:
 		if success:
 			basis+=int(i.get("cost",0))
 			_trace(i,o.name,d.day)
+			s.local_trade.notice(s,i)
 			s.inv.remove(i.id)
 		else: s.inv.items[i.id].erase("order")
 	if success:
+		s.trade.prune(s.inv)
 		d.post(int(o.total-o.deposit),"尾款",o.name,o.kind,int(o.qty),basis,int(o.total))
 		kept+=1
 		d.record("%s收货，尾款 +%d G" % [o.name,o.total-o.deposit])
@@ -442,11 +564,10 @@ func _complete(s,o: Dictionary,success: bool) -> void:
 
 func resolve_due(s,o:Dictionary) -> bool:
 	if o.is_empty() or not orders.has(o.id) or o.due>s.day.day: return false
-	var held:=locked(s,o)
-	var spare:=options(s,o.kind,o.min_q)
-	var ok:bool=held.size()+spare.size()>=o.qty
+	var units:=_pickup_items(s,o)
+	var ok:bool=units.size()==o.qty
 	if ok:
-		for n in range(int(o.qty)-held.size()): s.inv.items[spare[n].id].order=o.id
+		for item in units: s.inv.items[item.id].order=o.id
 	_complete(s,o,ok)
 	if o.id=="coffee":
 		flags.coffee_result="kept" if ok else "broken"
@@ -489,16 +610,29 @@ func _trace(i: Dictionary,buyer: String,date: int) -> void:
 
 func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
 	day_sales+=1
-	for i in items: _trace(i,guest.name,s.day.day)
-	if items[0].kind in PARTNERS.get(guest.id,{}).get("goods",[]):
-		introduce(s,guest.id,s.inv.info(items[0].kind).name)
-	if items[0].kind!=guest.kind and not guest.has("purpose"):
+	s.harbor.lines.sold(s,guest,items)
+	var supplied:=0
+	var matches:=[]
+	for i in items:
+		_trace(i,guest.name,s.day.day)
+		s.local_trade.notice(s,i)
+		s.neighbours.casebook.sold(s,i,guest.name)
+		if i.id==s.neighbours.theatre.uid:
+			s.neighbours.theatre.buyer=guest.name
+			s.neighbours.theatre.background=false
+		if i.kind==guest.kind: supplied+=1
+		if i.kind in PARTNERS.get(guest.id,{}).get("goods",[]): matches.append(i.kind)
+	if not matches.is_empty():
+		matches.sort()
+		introduce(s,guest.id,s.inv.info(matches[0]).name)
+	if supplied<int(guest.get("qty",1)) and not guest.has("purpose"):
 		_miss(s,guest,0,items[0].kind)
 		if not guest.story and options(s,guest.kind,int(guest.get("min_q",1))).size()<int(guest.get("qty",1)):
 			s.industry.shortage(s,guest)
 	if first_trade=="":
 		first_trade = "第 %d 天，%s用 %d G买走了%s。" % [s.day.day,guest.name,price,s.inv.info(items[0].kind).name]
 	if not guest.story: s.industry.record_sale(s,delegated)
+	s.display.prune(s)
 
 func execute(s,action: String) -> String:
 	if s.away() or s.day.pressure>=5: return "当前无法办理"

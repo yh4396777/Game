@@ -28,6 +28,9 @@ static func label(default_key:int) -> String:
 	var actual:=key(default_key)
 	return LABELS.get(actual,OS.get_keycode_string(actual))
 
+static func hint(action:int,verb:String,enabled:bool)->String:
+	return label(action)+"  "+verb if enabled and action!=0 else verb
+
 static func dump() -> Dictionary:
 	var result:={}
 	for original in _binding: result[str(original)]=_binding[original]

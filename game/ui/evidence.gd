@@ -576,13 +576,8 @@ func _details() -> void:
 	elif kind=="echo":
 		T.text(self,"余量　%d / 5" % item.get("loops",5),x,y,px,T.SOFT,width)
 		y+=leading
-	var detail:String=info.description
-	if item.has("sewn"):
-		detail="针脚 %d 分　%s　%s"%[item.sewn.seams,"保留旧绣" if item.sewn.crest else "素面",
-			"带口袋" if item.sewn.pocket else "补过破口"]
-	elif item.has("device"):
-		detail=item.id+"　"+("铭牌清晰" if preload("res://shop/device.gd").state(item.device).clean else "铭牌积灰")
-	var source: String=item.get("origin","")
+	var detail:String=data.detail(info,item)
+	var source:String=data.source(item.get("origin",""))
 	if source!="" and source!=info.name:
 		T.text(self,source,x,y,T.px(20),T.SOFT,width)
 		y+=leading

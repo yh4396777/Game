@@ -82,7 +82,36 @@ func capture(name:String):
 	var path:=out.path_join(name+".png")
 	check(root.get_texture().get_image().save_png(path)==OK,name)
 
+func required_pickup(refund:bool)->void:
+	setup(4)
+	var s=game.s
+	s.flow.modern=true
+	s.flow.stage="trading"
+	s.flow.rank=1
+	if refund:
+		var row:Dictionary=s.market.locked(s,s.market.orders.test)[0]
+		s.inv.remove(row.id)
+	var cash:int=s.day.cash
+	var has:int=s.inv.count_kind("cloth")
+	key(KEY_E)
+	game.step(.44)
+	key(KEY_SPACE)
+	options()
+	check(not game.panel.shortcuts.has(KEY_SPACE),"pickup is not skippable")
+	key(KEY_SPACE)
+	game.command("dismiss")
+	game.command("reject")
+	check(s.market.orders.has("test") and s.day.cash==cash and s.inv.count_kind("cloth")==has,"skip cannot commit pickup or refund")
+	await capture("refund-required" if refund else "pickup-required")
+	key(KEY_1)
+	game.command("collect_order")
+	check(not s.market.orders.has("test") and s.day.cash==cash+(-3 if refund else 11),"only deliberate resolution pays once")
+	game.queue_free()
+	await process_frame
+
 func run():
+	await required_pickup(false)
+	await required_pickup(true)
 	setup(1,0.)
 	key(KEY_E)
 	speaker("zero wait")

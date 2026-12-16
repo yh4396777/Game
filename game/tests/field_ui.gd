@@ -34,6 +34,8 @@ func click(point: Vector2) -> void:
 		root.push_input(event,true)
 
 func frame(label:String) -> void:
+	var leak:=preload("res://tests/visible_copy.gd").leak(game.panel)
+	check(leak.is_empty(),label+" 暴露内部编号 "+leak)
 	if not shots: return
 	for i in 3: await process_frame
 	await RenderingServer.frame_post_draw

@@ -46,7 +46,10 @@ var _inspected := ""
 var _bag_source := {}
 var _echo_source := {}
 
+var keepsake_audio:=preload("res://world/keepsake_audio.gd").new()
+
 func _ready() -> void:
+	add_child(keepsake_audio)
 	sandbox = sandbox or (OS.is_debug_build() and OS.get_cmdline_user_args().has("--test"))
 	for key in KEYS:
 		var name_id: String = "harbor_"+KEYS[key]
@@ -180,11 +183,21 @@ func _lesson(id: String) -> void:
 
 func _footfall() -> void:
 	audio.footfall(world.stair != 0, world.quiet)
+	if world.street.visible and not world.stair: s.harbor.lines.listen(self,true)
 
 func _save_failure(reason: String) -> void:
 	_auto_failure=true
 	_freeze(true)
 	show_page("save_error","请检查保存位置能否写入。" if reason in ["",saves.RETRY] else reason)
+
+func _leave_save_failure() -> void:
+	_auto_failure=false
+	# 打烊报告会拦下暂停菜单，不能靠退出暂停菜单来恢复场景。
+	if s.flow.modern and not s.flow.report.is_empty():
+		_freeze(false)
+		show_page("report")
+	else:
+		show_page("pause")
 
 func checkpoint() -> void:
 	if sandbox or not _loaded or opening.visible or saves.auto_blocked() or _auto_failure: return
@@ -213,7 +226,7 @@ func _background(lost: bool) -> void:
 		if paused or panel.page=="end": return
 		# Keep the actual container and its selected item on the stack. Losing
 		# focus cancels a drag, never the player's independent pause reason.
-		if panel.page in preload("res://ui/handset.gd").PAGES or panel.page in ["report","pack","inspect","echo","lock","radio","trunk","hold","desk","hands","sew"]:
+		if panel.page in preload("res://ui/handset.gd").PAGES or panel.page in ["report","pack","inspect","echo","lock","radio","trunk","hold","desk","hands","sew","foley","parcel","vitrine","neighbours","coast","listening"]:
 			_holding_surface=true
 			panel.process_mode=Node.PROCESS_MODE_DISABLED
 			audio.suspend(true)
@@ -273,6 +286,7 @@ func step(delta: float, axis := 0) -> void:
 		countdown -= delta
 		if countdown <= 0: notice.hide()
 	if opening.visible or paused or focus_lost or s.day.pressure >= 5: return
+	keepsake_audio.advance(self,delta)
 	if record_desk.visible: return
 	if not s.flow.modern: prologue.sync(self,delta)
 	if s.run.carrying(): axis=0
@@ -287,6 +301,7 @@ func step(delta: float, axis := 0) -> void:
 		halls.tick(delta,axis,panel.visible)
 	elif not panel.visible and not layout.visible:
 		world.navigate(delta,axis,world.quiet)
+		if world.street.visible: s.harbor.lines.listen(self,false)
 		if s.away():
 			var line:String=s.records.pass_by(s)
 			if line!="": toast(line)
@@ -344,7 +359,7 @@ func step(delta: float, axis := 0) -> void:
 	audio.sync(s,world,panel.page)
 	if _arrival_bell and not world.closeup.departing():
 		_arrival_bell = false
-		if s.day.shop=="open": audio.cue("bell")
+		if s.day.shop=="open": _door_bell()
 	hud.refresh(panel.visible or layout.visible,panel.page)
 
 func _input(ev: InputEvent) -> void:
@@ -516,7 +531,9 @@ func interact(id: String) -> void:
 		_: show_page("pack",id)
 
 func show_page(id: String, param := "") -> void:
-	if s.flow.modern and not s.flow.report.is_empty() and id not in ["report","save_error","slot_read","slot_write","load_menu","reset","settings"] and not opening.visible: id="report"
+	if s.flow.modern and not s.flow.report.is_empty() and not opening.visible:
+		var recovering:=_auto_failure and id in ["slots","slot_write","slot_read"]
+		if not recovering and id not in ["report","save_error","load_menu","reset","settings"]: id="report"
 	if id=="open" and s.flow.modern: id="counter_stock"
 	if id=="pack" and s.flow.stage=="intro": s.flow.flags.bag=true
 	if id not in ["bid","reserve"]: panel.direct_sale=false
@@ -549,12 +566,17 @@ func show_page(id: String, param := "") -> void:
 	world.active = false
 	world.marks.queue_redraw()
 
+func _door_bell() -> void:
+	audio.cue("bell")
+	if s.flow.modern and panel.captions and not notice.visible and not panel.visible:
+		toast("门铃响了。")
+
 func _next_guest() -> void:
 	_arrival_bell = false
 	if s.day.shop=="open":
 		# Ring on entry, after the previous customer's receipt and walk back to the door.
 		_arrival_bell = world.closeup.visible
-		if not _arrival_bell: audio.cue("bell")
+		if not _arrival_bell: _door_bell()
 	else:
 		if s.flow.modern:
 			s.flow.close(s)
@@ -651,8 +673,7 @@ func _back() -> void:
 			show_page("settle" if s.day.hour==22 else "build")
 			return
 		"save_error":
-			_auto_failure=false
-			show_page("pause")
+			_leave_save_failure()
 			return
 		"end": return
 		"pause":
@@ -676,6 +697,9 @@ func _back() -> void:
 			show_page("slots")
 			return
 		"help","keymap","license","sound","reset","journal","slots","access":
+			if panel.page=="slots" and _auto_failure:
+				_leave_save_failure()
+				return
 			if panel.page=="help" and panel.arg=="direct":
 				_freeze(false)
 				panel.clear()
@@ -743,7 +767,10 @@ func command(id: String) -> void:
 				var resume:="rack:0:"+str(panel.arg) if panel.page=="hands" else "rack"
 				s.changed()
 				_sync()
-				show_page("desk",resume)
+				if panel.get_meta("theatre_return",false) and panel.arg==s.neighbours.theatre.uid:
+					panel.set_meta("theatre_return",false)
+					show_page("neighbours","theatre")
+				else: show_page("desk",resume)
 				checkpoint()
 				return
 			if not s.bench.available(s):
@@ -855,7 +882,6 @@ func command(id: String) -> void:
 				checkpoint()
 			return
 		"gear","market","slots","slot_write","slot_read","access":
-			if panel.page=="save_error": _auto_failure=false
 			show_page(op,param)
 			return
 		"option":
@@ -868,14 +894,16 @@ func command(id: String) -> void:
 			return
 		"retry":
 			if panel.page!="save_error" or saves.auto_blocked(): return
-			_auto_failure=false
-			show_page("pause")
+			_leave_save_failure()
 			checkpoint()
 			return
 		"write","load":
 			if sandbox: return
 			if op=="write" and panel.page=="slot_write":
 				var ok: bool = saves.manual_save(int(param),_snapshot())
+				if ok and _auto_failure and not s.flow.report.is_empty():
+					_leave_save_failure()
+					return
 				show_page("slots")
 				if ok: _auto_failure=false
 				else: toast(saves.warning)
@@ -1156,7 +1184,8 @@ func command(id: String) -> void:
 			if s.flow.modern:
 				if panel.page!="sleep" or world.nearby()!="bed": return
 			elif d.hour!=22 or panel.page not in ["settle",""]: return
-			err = s.close_day(panel.arg=="beef")
+			if param!="" and (not param.is_valid_int() or int(param)<1): return
+			err = s.close_day(panel.arg=="beef",int(param))
 		"place":
 			layout.begin(param)
 			return

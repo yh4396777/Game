@@ -13,6 +13,8 @@ const FLIP:=Rect2(839,26,164,57)
 const EXPLODE:=Rect2(653,26,166,57)
 const POWER:=Rect2(828,783,197,63)
 const MODE:=Rect2(609,783,211,63)
+const PROGRAM:=Rect2(1102,744,391,54)
+const TIPS:=Rect2(1097,804,326,55)
 const INSPECT:=Vector2(1321,604)
 var s
 var b
@@ -41,6 +43,8 @@ var grip:=Vector3.ZERO
 var prev_angle:=0.
 var latch:=""
 var slots:={}
+var cue:=AudioStreamPlayer.new()
+var next_turn:=4.
 var disc_out:=false
 var travel:=0.
 
@@ -54,6 +58,11 @@ func setup(panel) -> void:
 	stage.setup(s,d)
 	stage.mode=int(d.get("mode",0))
 	add_child(player)
+	if d.id==s.neighbours.theatre.uid:
+		add_child(cue)
+		cue.stream=preload("res://art/foley/cue.wav")
+		cue.bus=&"HarborEvents"
+	else: cue.free()
 	add_child(ink)
 	ink.size=size
 	ink.mouse_filter=MOUSE_FILTER_IGNORE
@@ -82,16 +91,39 @@ func _button(r:Rect2,txt:String,selected:=false) -> void:
 	var count:=r==TRAY or r==BOX
 	T.tool(ink,r,txt if count else parts[0],"" if count or parts.size()<2 else parts[1],selected,r.has_point(pointer))
 
+func _part_name(part:Dictionary) -> String:
+	var name:=D.label(d.model,part.slot)
+	if part.slot=="tone": name=("原版" if part.variant=="original" else "普通")+name
+	var owner:String=b.CLIENTS.get(part.owner,"")
+	if owner!="": name+=" · "+owner
+	elif d.original.get(part.slot,"")==part.id: name+=" · 原装"
+	if part.tested: name+=" · "+("断续" if part.broken else "平稳")
+	return name
+
+# 节目单、检视和焊接共用右侧托盘，隐藏的操作不能截获鼠标。
+func _tray_free()->bool:
+	return stage.held=="" and not disc_out and not stage.exploded and not (tool==3 and chosen!="")
+
+func _program_action()->String:
+	if d.id!=s.neighbours.theatre.uid or not _tray_free(): return ""
+	if not d.parts.has("cover"):
+		return "重读节目单  H" if s.neighbours.theatre.studied else "查看节目单  H"
+	if s.neighbours.theatre.heard and not s.foley.archive_click and not s.neighbours.theatre.aligned and s.neighbours.theatre.playable(s):
+		return "录下换幕声  H"
+	return ""
+
 func _paint() -> void:
 	var now:=0. if T.reduced else Time.get_ticks_msec()*.001
 	T.shade(ink,Rect2(-720,-119,3150,277),Vector2(.5,.42),.9)
 	_text(s.inv.info(D.actual_kind(d) if D.closed(d) else d.kind).name,Vector2(55,66),31)
-	if help: _text(d.id,Vector2(440,64),21,T.SOFT)
-	_button(EXPLODE,"分解图  X",stage.exploded)
-	_button(FLIP,"转面  F")
+	if d.owner in b.CLIENTS: _text(b.CLIENTS[d.owner]+"寄存",Vector2(390,64),20,T.SOFT,256)
+	if not disc_out:
+		_button(EXPLODE,"分解图  X",stage.exploded)
+		_button(FLIP,"转面  F")
 	_button(EXIT,"收工  Esc")
-	_button(TRAY,"托盘  "+str(d.tray.size()),not box)
-	_button(BOX,"零件盒  "+str(b.box.size()),box)
+	if not disc_out and not stage.exploded:
+		_button(TRAY,"托盘  "+str(d.tray.size()),not box)
+		_button(BOX,"零件盒  "+str(b.box.size()),box)
 	for pid in slots:
 		var r:Rect2=slots[pid]
 		var p:Dictionary=b.locate(d,pid)
@@ -103,7 +135,7 @@ func _paint() -> void:
 	if stage.held!="":
 		var p:Dictionary=b.locate(d,stage.held)
 		if not p.is_empty():
-			_text(stage.held+"　"+D.label(d.model,p.slot),Vector2(1110,750),21)
+			_text(_part_name(p),Vector2(1102,750),19,T.PAPER,436)
 			_button(Rect2(1103,768,178,55),"翻面  R")
 			_button(Rect2(1295,768,234,55),"放回  Esc")
 			if not d.parts.has(p.slot) and stage.face(p.slot) and D.blocked(d,p.slot,true)=="":
@@ -111,22 +143,27 @@ func _paint() -> void:
 				ink.draw_arc(at,23,0,TAU,48,T.MINT,2,true)
 				if stage.held_at.distance_to(at)<60: ink.draw_circle(at,13,Color("f1e5bc67"))
 	elif chosen!="" and slots.has(chosen) and tool!=3:
-		_text(chosen,Vector2(1110,660),21)
-	if stage.held=="" and not (tool==3 and chosen!=""):
-		var time:="已计工时" if d.work else ("次日开工" if s.day.hour>=18 else "首次动工 → %02d:00"%(s.day.hour+1))
-		if not d.work and s.day.shop=="fresh" and s.day.hour==11: time="开工将错过营业"
-		_text(time,Vector2(1113,708),22,T.RUST if "错过" in time else T.SOFT)
+		_text(_part_name(b.locate(d,chosen)),Vector2(1102,660),19,T.PAPER,436)
+	if _tray_free():
+		var time:="" if d.work else preload("res://ui/work_orders.gd").work_time(s,d)
+		var program:=_program_action()
+		if program!="": _button(PROGRAM,program)
+		if time!="": _text(time,Vector2(1113,708),20,T.RUST if "错过" in time else T.SOFT)
 		if d.model=="radio":
 			_text("%05.1f   MHz"%(d.freq*.1),Vector2(1113,757),25)
 			var x:float=1113+384.*(d.freq-880)/200.
 			ink.draw_line(Vector2(1113,778),Vector2(1497,778),T.RULE,3)
 			ink.draw_line(Vector2(x,770),Vector2(x,786),T.GOLD,3)
-		_button(Rect2(1097,804,326,55),"操作提示  F1",help)
-	T.carbon(ink,FOOT,.96)
-	for i in 4:
-		_button(_tool_rect(i),TOOLS[i]+"  "+str(i+1),tool==i)
-	_button(MODE,D.MODES[d.model][stage.mode]+"  M")
-	_button(POWER,"停止  空格" if running else "试机  空格",running)
+		_button(TIPS,"操作提示  F1",help)
+	if disc_out:
+		T.carbon(ink,MODE.grow(16),.96)
+		_button(MODE,"唱片归位  M",true)
+	elif not stage.exploded and stage.held=="":
+		T.carbon(ink,FOOT,.96)
+		for i in 4:
+			_button(_tool_rect(i),TOOLS[i]+"  "+str(i+1),tool==i)
+		_button(MODE,D.MODES[d.model][stage.mode]+"  M")
+		_button(POWER,"停止  空格" if running else ("试机" if tool==1 else "试机  空格"),running)
 	if focus!="" and d.parts.has(focus) and drag!="lift" and stage.held=="":
 		var at:=stage.project(focus)
 		ink.draw_arc(at,25,0,TAU,50,T.PAPER,1.6,true)
@@ -154,8 +191,8 @@ func _paint() -> void:
 	var line:=status if status!="" else reading
 	if status=="" and not running:
 		if stage.exploded: line=""
-		elif stage.held!="": line="B  换盒" if T.hints else ""
-		elif disc_out: line="M  就位" if T.hints else ""
+		elif stage.held!="": line=("B  放入托盘" if box else "B  放入零件盒") if T.hints else ""
+		elif disc_out: line=""
 		elif drag=="disc": line="向右移出盘片"
 		elif tool==3 and chosen=="": line="修理包 × 1"
 		elif tool==0 and d.model=="record" and _over_disc(pointer) and T.hints: line="M  换片"
@@ -185,6 +222,12 @@ func _process(dt:float) -> void:
 	if running or effect>0:
 		effect-=dt
 		ink.queue_redraw()
+	if running and stage.playing and d.id==s.neighbours.theatre.uid and not s.neighbours.theatre.aligned:
+		if stage.model.revolutions>=next_turn:
+			next_turn+=4.
+			cue.play()
+			s.neighbours.theatre.heard=true
+			reading="第四圈，轻轻一响。背盖下露出一角节目单。"
 	if running and not player.playing and stage.playing and d.model!="fan":
 		stage.playing=false
 
@@ -210,6 +253,10 @@ func _play() -> void:
 	running=true
 	reading=result.text
 	player.play_test(result.sound)
+	if d.id==s.neighbours.theatre.uid and result.active:
+		next_turn=stage.model.revolutions+4.
+		preload("res://world/keepsake_audio.gd").loop_track(player)
+		reading="唱针很稳。再听一会儿……" if not s.neighbours.theatre.aligned else "换幕销归位，舞厅今晚可以开场了。"
 	if result.sound=="radio":
 		b._credit(s,d)
 		b.announce(s)
@@ -377,6 +424,12 @@ func _key(ev:InputEventKey) -> void:
 	if help or k==KEY_F1:
 		help=not help
 		return
+	if k==KEY_H and _program_action()!="":
+		if not d.parts.has("cover") and s.neighbours.theatre.studied:
+			status="「第四圈落幕」 · 退休放映员愿收原机"
+		else:
+			status=s.neighbours.theatre.study(s) if not d.parts.has("cover") else s.neighbours.theatre.record(s)
+		return
 	if k==KEY_ESCAPE:
 		if stage.exploded: stage.exploded=false; stage.pose()
 		elif drag!="" or chosen!="" or stage.held!="" or disc_out: _cancel()
@@ -445,7 +498,7 @@ func _key(ev:InputEventKey) -> void:
 			d.mode=stage.mode
 			audio.cue("dial")
 		KEY_SPACE:
-			if tool==1: _wipe(stage.dust_point(wipe_point),stage.dust_point(wipe_point))
+			if tool==1 and not running: _wipe(stage.dust_point(wipe_point),stage.dust_point(wipe_point))
 			else: _play()
 		KEY_ENTER,KEY_KP_ENTER:
 			if stage.held!="": _fit()
@@ -471,6 +524,7 @@ func _press(pos:Vector2,double:bool) -> void:
 	last=pos
 	status=""
 	if help: help=false; return
+	if PROGRAM.has_point(pos) and _program_action()!="": _simulate(KEY_H); return
 	if EXIT.has_point(pos): _cancel(); leave.emit(); return
 	if disc_out:
 		if MODE.has_point(pos): _simulate(KEY_M)
@@ -505,7 +559,7 @@ func _press(pos:Vector2,double:bool) -> void:
 		seam=0
 		_solder()
 		return
-	if Rect2(1097,804,326,55).has_point(pos): help=true; return
+	if TIPS.has_point(pos) and _tray_free(): help=true; return
 	if pos.x>1075: return
 	if double:
 		var v:Array=d.view

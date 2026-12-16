@@ -115,7 +115,8 @@ func deal(s,id:String,amount:int) -> String:
 	s.changed()
 	s.day.record("旧货商 · %s   %+d G"%[label,amount])
 	if id.begins_with("coffee-"): return "咖啡已入包，摊上还剩 %d 袋。"%coffee_left(s)
-	return "你那件我认得。号码还是 %s。"%id if amount<0 and id!="buy" else ("已装进背包。撤回时保留。" if amount<0 else "回条 %s，最迟第 %d 日取回。"%[id,s.day.day+SPAN])
+	if amount>0: return "%s，最迟第 %d 日取回。"%[label,s.day.day+SPAN]
+	return "你那件我认得，给你留着呢。" if id!="buy" else "已装进背包。撤回时保留。"
 
 func daily(s) -> void:
 	for id in lots.keys():

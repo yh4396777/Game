@@ -64,12 +64,23 @@ func advance_hour() -> void:
 	_set_hour(hour + 1)
 
 
+func hour_after_work() -> int:
+	return _clock(hour + 1)
+
+
+func misses_opening() -> bool:
+	return not event_driven and shop == "fresh" and hour_after_work() >= 12
+
+
+func _clock(target: int) -> int:
+	# 开业前最多推进到 11 点。未离店时预留晚间外出的时段。
+	if event_driven: return mini(target,11 if shop=="fresh" else (21 if raid=="fresh" else 22))
+	return target
+
+
 func _set_hour(target: int) -> void:
-	if event_driven:
-		# 开业前最多推进到 11 点。未离店时预留晚间外出的时段。
-		hour=mini(target,11 if shop=="fresh" else (21 if raid=="fresh" else 22))
-		return
-	hour = target
+	hour = _clock(target)
+	if event_driven: return
 	if hour >= 12 and shop == "fresh":
 		shop = "missed"
 	if hour >= 22 and raid == "fresh":
@@ -104,23 +115,30 @@ func _consume(inv, kind: String) -> bool:
 	return true
 
 
-func settle(inv, industry=null,use_can := false) -> String:
+# Shared with both sleep screens. Preview never spends medicine or the weekly rescue.
+func night_pressure(inv,industry,ate:bool,drank:bool,commit:=false)->int:
+	var missing:=int(not ate)+int(not drank)
+	var value:=maxi(0,pressure-1) if not missing else pressure+missing
+	if industry: value=maxi(0,value-industry.recovery(inv,ate and drank,commit))
+	value=mini(5,value+int(temperature<10))
+	if value==5 and industry and industry.rescue(day,commit):
+		if commit: record("林岚赶来值夜，争取到一晚喘息。")
+		return 4
+	return value
+
+
+func settle(inv, industry=null,use_can := false, shared_supper:=false) -> String:
 	if pressure >= 5:
 		return "店主已经撤离。"
 	if hour != 22 or shop == "open" or raid == "away":
 		return "请在 22:00 回店后结算。"
 	var ate := _consume(inv, "beef" if use_can else "meal")
 	var drank := _consume(inv, "water")
-	var missing := int(not ate) + int(not drank)
+	if shared_supper:
+		ate=true
+		drank=true
 	var previous := pressure
-	pressure = maxi(0, pressure - 1) if missing == 0 else pressure + missing
-	if industry: pressure = maxi(0,pressure-industry.recovery(inv,ate and drank))
-	if temperature < 10:
-		pressure += 1
-	pressure = mini(pressure, 5)
-	if pressure==5 and industry and industry.rescue(day):
-		pressure = 4
-		record("林岚赶来值夜，争取到一晚喘息。")
+	pressure = night_pressure(inv,industry,ate,drank,true)
 	record("夜结 · %s，%s%s · 压力 %d → %d" % [
 		"用餐" if ate else "缺餐", "饮水" if drank else "缺水",
 		"，室温过低" if temperature < 10 else "", previous, pressure

@@ -4,6 +4,7 @@ extends Control
 const T=preload("res://ui/theme.gd")
 const Grid=preload("res://pack/grid.gd")
 const Icons=preload("res://ui/icons.gd")
+const ItemText=preload("res://ui/item_text.gd")
 const LOCATIONS:=["bag","shelf","kitchen"]
 const TITLES:={"bag":"背包","shelf":"主陈列柜","kitchen":"副柜"}
 const EXCLUDED:=["open_plate","shades","disc_seat"]
@@ -134,7 +135,40 @@ func _redraw() -> void:
 
 func _requote() -> void:
 	_quote=s.trade.selection(s.inv,p.sale_ids)
+	_quote.notice=_sale_notice(_quote.items) if _quote.error=="" else ""
 	_redraw()
+
+func _sale_notice(items:Array) -> String:
+	var notes:=PackedStringArray()
+	var counts:={"water":0,"meal":0,"beef":0}
+	var personal:=0
+	var tagged:=0
+	for item in items:
+		if item.get("personal",false): personal+=1
+		if item.get("order","")!="": tagged+=1
+		elif counts.has(item.kind): counts[item.kind]+=1
+	# Match the evening settlement, including the fallback to canned food.
+	var food:int=counts.meal+counts.beef
+	var hungry:bool=food>0 and food==s.inv.count_kind("meal")+s.inv.count_kind("beef")
+	var thirsty:bool=counts.water>0 and counts.water==s.inv.count_kind("water")
+	if hungry or thirsty:
+		notes.append("今晚缺餐缺水" if hungry and thirsty else ("今晚缺餐" if hungry else "今晚缺水"))
+	if personal: notes.append("自留 %d 件"%personal)
+	var risks:Array=s.market.risks(s,items,true)
+	if risks.is_empty():
+		if tagged: notes.append("订单标记 %d 件"%tagged)
+		return "　·　".join(notes)
+	var first:Dictionary=risks.front()
+	var refund:=0
+	for risk in risks: refund+=int(risk.deposit)
+	var terms:="　逾期退 %d G"%refund if refund else ""
+	var order:String="第 %d 日　%s缺 %d 份"%[first.due,first.name,first.after]
+	if risks.size()>1: order="第 %d 日起　%d 笔订单缺货"%[first.due,risks.size()]
+	else:
+		var goods:String=s.inv.info(first.kind).name
+		if T.FONT.get_string_size(order+goods+terms,0,-1,T.px(22)).x<=854: order+=goods
+	order+=terms
+	return order+("\n"+"　·　".join(notes) if notes.size() else "")
 
 func _eligible(id:String) -> bool:
 	return _prices.get(id,0)>0
@@ -387,28 +421,29 @@ func _text(c:CanvasItem,at:Vector2,text:String,px:int,tone:Color,width:float,ali
 func _button(r:Rect2,text:String,enabled:=true,accent:=false) -> void:
 	var hot:=r.has_point(_point) and enabled
 	if (hot or accent) and enabled:
-		draw_rect(r,Color(T.FOCUS,.15 if hot else .075))
-		draw_line(Vector2(r.position.x,r.end.y),r.end,T.PAPER,1)
+		var w:=T.FONT.get_string_size(text,0,-1,T.px(20)).x
+		T.pointer(self,r.get_center()-Vector2(w*.5+12,0),T.FOCUS if hot else T.SOFT,4.)
 	_text(self,r.get_center()+Vector2(-r.size.x*.5,T.px(20)*.36),text,20,T.PAPER if enabled else T.DISABLED,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw() -> void:
 	if not p: return
 	T.carbon(self,_window,.95 if T.deep else .91)
-	_text(self,_window.position+Vector2(25,43),"我方库存",23,T.PAPER,207)
+	_text(self,_window.position+Vector2(25,43),"库存",23,T.PAPER,207)
 	_button(_filter_rect,"只看匹配" if not _filter else "显示全部")
 	_button(_clear_rect,"清空选择",not p.sale_ids.is_empty())
-	_text(self,Vector2(_window.position.x+20,_window.end.y-28),"右键减选   ·   滚轮翻看" if p.show_keys else "已选 %d 件"%p.sale_ids.size(),17,T.SOFT,_window.size.x-167)
-	for side in [Vector2.ONE,Vector2(-1,-1),Vector2(-1,1),Vector2(1,-1)]:
-		var edge:Vector2=_window.get_center()+side*(_window.size*.5-Vector2.ONE*3)
-		draw_line(edge,edge-Vector2(side.x*12,0),T.SOFT,2)
-		draw_line(edge,edge-Vector2(0,side.y*12),T.SOFT,2)
+	if p.show_keys: _text(self,Vector2(_window.position.x+20,_window.end.y-28),"右键减选",17,T.SOFT,_window.size.x-167)
 	T.carbon(self,TOTAL,.96)
-	var speech:String=_guest.get("line","")
-	if _quote.error!="" and not p.sale_ids.is_empty(): speech=_quote.error
-	draw_multiline_string(T.story(),Vector2(661,677),speech,0,854,T.px(20),2,T.PAPER)
+	var blocked:bool=_quote.error!="" and not p.sale_ids.is_empty()
+	var notice:String=_quote.error if blocked else _quote.notice
+	if notice!="":
+		draw_multiline_string(T.FONT,Vector2(661,677),notice,0,854,T.px(22),2,T.RUST)
+	else:
+		draw_multiline_string(T.story(),Vector2(661,677),ItemText.source(_guest.get("line","")),0,854,T.px(20),2,T.PAPER)
 	var left:int=int(_guest.get("budget",0))-_quote.price
-	var entries:=["预算 %d G"%_guest.get("budget",0),"已选 %d 件"%p.sale_ids.size(),"成交 %d G"%_quote.price,"余款 %d G"%left]
-	for i in 4: _text(self,Vector2(660+221*i,766),entries[i],18,T.PAPER,217)
+	_text(self,Vector2(660,766),"预算 %d G"%_guest.get("budget",0),18,T.SOFT,220)
+	if left>=0 and _quote.price>0: _text(self,Vector2(888,766),"剩 %d G"%left,18,T.SOFT,207)
+	_text(self,Vector2(1102,766),"已选 %d 件"%p.sale_ids.size(),18,T.PAPER,182)
+	_text(self,Vector2(1286,766),"%d G"%_quote.price,24,T.RUST if left<0 else T.GOLD,230,HORIZONTAL_ALIGNMENT_RIGHT)
 	draw_line(Vector2(655,778),Vector2(1520,778),T.RULE,1)
 	_button(BACK,"返回")
 	if left<0 or not _undo.is_empty(): _button(TRIM,"撤销减选" if not _undo.is_empty() else "移除超额")
@@ -485,20 +520,26 @@ func _draw_overlay() -> void:
 	var info:Dictionary=s.inv.info(item.kind)
 	var amount:int=s.inv.stack(_hover).size()
 	var cost:int=s.inv.purchase_price(_hover)
-	var lines:=PackedStringArray([" · ".join(info.tags),"%.2f kg　品质 %d"%[s.inv.grams_of(item)*amount/1000.,item.q]])
+	var lines:=PackedStringArray([" · ".join(info.tags),"%s　品质 %d"%[ItemText.weight(s.inv.grams_of(item)*amount),item.q]])
 	if cost>=0: lines.append("购入价 %d G"%cost)
 	if item.get("order","")!="": lines.append("订单标记 · 仍可出售")
-	if item.get("personal",false): lines.append("个人保留")
+	if item.get("personal",false): lines.append("自留")
+	if _eligible(_hover):
+		var bell:Dictionary=s.harbor.lines.preview(_guest,[item])
+		if not bell.is_empty(): lines.append("可挂上"+s.harbor.lines.SITES[bell.site].name+"的夜班吊绳")
 	var hint:String=s.facilities.tracked_hint(s,item.kind)
 	if hint!="": lines.append(hint)
-	lines.append("基础价 %d G　 "%info.price+("顾客出价 %d G"%_prices[_hover] if _eligible(_hover) else "不符合需求"))
+	lines.append("基价 %d G　 "%info.price+("出价 %d G"%_prices[_hover] if _eligible(_hover) else "不符合需求"))
 	var pos:=Vector2(_window.position.x+17,_point.y+21)
 	if _cursor!="": pos=_window.end-Vector2(490,330)
 	var stride:=float(T.px(19)+10)
 	var height:=84+stride*(lines.size()+3)
 	if pos.y+height>875 and _cursor=="": pos.y=_point.y-height-18
 	pos=pos.clamp(Vector2(28,24),Vector2(1096,875-height))
+	if Rect2(pos,Vector2(470,height)).intersects(TOTAL): pos.y=TOTAL.position.y-height-12
 	T.carbon(_over,Rect2(pos,Vector2(470,height)),1.)
 	_text(_over,pos+Vector2(20,41),info.name+(" × %d"%amount if amount>1 else ""),21,T.PAPER,429)
-	for i in lines.size(): _text(_over,pos+Vector2(20,81+i*stride),lines[i],18,T.PAPER,430)
-	_over.draw_multiline_string(T.FONT,pos+Vector2(20,81+lines.size()*stride),info.description,0,428,T.px(17),3,T.SOFT)
+	for i in lines.size():
+		var tone:=T.GOLD if i==lines.size()-1 and _eligible(_hover) else T.PAPER
+		_text(_over,pos+Vector2(20,81+i*stride),lines[i],18,tone,430)
+	_over.draw_multiline_string(T.FONT,pos+Vector2(20,81+lines.size()*stride),ItemText.detail(info,item),0,428,T.px(17),3,T.SOFT)

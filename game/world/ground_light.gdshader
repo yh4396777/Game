@@ -2,6 +2,9 @@ shader_type canvas_item;
 render_mode unshaded;
 
 uniform vec4 bones[11];
+uniform vec4 soles[4];
+uniform float weight;
+uniform float reach;
 uniform vec4 shade;
 uniform int surface;
 uniform float film;
@@ -28,6 +31,20 @@ float grain(vec2 p){
 		mix(hash(a+vec2(0,1)),hash(a+vec2(1,1)),b.x),b.y);
 }
 
+float sole_contact(vec2 p){
+	float coverage=0.;
+	for(int i=0;i<4;i+=2){
+		vec2 scale=vec2(1.,.37)*shade.x;
+		vec2 a=(p-soles[i].xy)/scale;
+		vec2 b=(soles[i+1].xy-soles[i].xy)/scale;
+		float t=clamp(dot(a,b)/max(dot(b,b),.001),0.,1.);
+		float pressure=mix(soles[i].z,soles[i+1].z,t);
+		float cover=1.-smoothstep(.65,6.-2.25*pressure,length(a-b*t));
+		coverage=max(coverage,pressure*cover);
+	}
+	return .55*weight*coverage;
+}
+
 float shadow(vec2 p){
 	// 骨段在地面的投影，鞋尖较实，肩颈和手臂的半影扩散。
 	vec2 stretch=vec2(1.,.24);
@@ -48,7 +65,7 @@ float shadow(vec2 p){
 
 vec4 reflection(vec2 p){
 	vec2 q=p+origin;
-	float height=p.y/shade.w;
+	float height=p.y/reach;
 	float rain=weather.z;
 	// 石缝不随角色一起滑动。木栈道的纹理沿木纹延伸，灯下的水膜破碎程度随雨量变化。
 	float cracks=grain(q*vec2(.048,surface==1?.78:.28));
@@ -62,15 +79,18 @@ vec4 reflection(vec2 p){
 	vec2 dx=vec2((.42+3.8*height)*rough*sample_uv.z,0.);
 	vec4 c=texture(people,uv)*.50+.25*(texture(people,uv-dx)+texture(people,uv+dx));
 	float inside=step(.001,uv.x)*step(uv.x,.999)*step(.001,uv.y);
-	float coverage=wet*(.27+.42*cracks)*(1.-smoothstep(.22,1.,height))*inside;
+	float coverage=wet*(.34+.42*cracks)*(1.-smoothstep(.36,1.,height))*inside;
 	coverage*=1.-smoothstep(31.,46.,abs(p.x));
-	return vec4(c.rgb*vec3(.66,.78,.84),c.a*coverage);
+	return vec4(c.rgb*vec3(.74,.86,.92),c.a*coverage);
 }
 
 void fragment(){
-	float a=shadow(plane)*(1.-smoothstep(.72,1.,plane.y/shade.w));
+	float a=sole_contact(plane);
+	if(shade.z>0. && plane.y<shade.w){
+		a+=(1.-a)*shadow(plane)*(1.-smoothstep(.72,1.,plane.y/shade.w));
+	}
 	vec4 c=vec4(0.);
-	if(film>.012 && plane.y>0.) c=reflection(plane);
+	if(film>.012 && plane.y>0. && plane.y<reach) c=reflection(plane);
 	float opacity=a+c.a*(1.-a);
 	COLOR=vec4(mix(vec3(.012,.025,.038),c.rgb,c.a*(1.-a)/max(.0001,opacity)),opacity);
 }

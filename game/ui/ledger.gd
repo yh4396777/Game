@@ -22,7 +22,8 @@ static func back(game) -> bool:
 		game.show_page("industry",target)
 		return true
 	if p.page=="market":
-		if tab=="partner": game.show_page("market","buyers")
+		if tab=="goals": game.show_page("market",p.get_meta("stock_return","gaps"))
+		elif tab=="partner": game.show_page("market","buyers")
 		elif tab=="pass": game.show_page("market","canteen")
 		elif arg.begins_with("freight:") and key!="" and p.s.market.inbound.is_empty(): game.show_page("market","freight")
 		elif tab=="counter" and key!="":

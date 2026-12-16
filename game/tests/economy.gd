@@ -5,6 +5,7 @@ const Session = preload("res://core/session.gd")
 const Store = preload("res://core/save_store.gd")
 const Panels = preload("res://ui/panels.gd")
 const Workshop = preload("res://shop/workshop.gd")
+const Supplies = preload("res://shop/supplies.gd")
 var passed := 0
 var failed := 0
 
@@ -18,7 +19,7 @@ func _check(value: bool,what: String) -> void:
 		push_error("Economy: "+what)
 
 func _run() -> void:
-	for case in [_orders,_cash,_forecast,_draws,_plans,_lines,_automation,_clerks,_contracts,_margins,_freight,_screens,_runs]:
+	for case in [_orders,_cash,_forecast,_draws,_plans,_stock_projection,_lines,_automation,_clerks,_contracts,_margins,_freight,_screens,_runs]:
 		if case.call()!=true: _check(false,"Interrupted "+case.get_method())
 	await process_frame
 	print("Economy: %d passed, %d failed" % [passed,failed])
@@ -149,6 +150,69 @@ func _plans() -> bool:
 	s.shortage()
 	s.shortage()
 	_check(m.misses.size()==2,"shortage idempotence")
+	return true
+
+func _stock_session() -> Session:
+	var s:=Session.new()
+	s.new_game(23)
+	s.flow.stage="trading"
+	s.flow.rank=2
+	s.day.day=5
+	s.market.reserve={"meal":0,"water":0}
+	for i in s.inv.owned(): s.inv.remove(i.id)
+	return s
+
+func _stock_projection() -> bool:
+	var s:=_stock_session()
+	s.market.history=[{"cloth:80":1,"cloth:1":1}]
+	for n in 3: _check(s.inv.add("cloth","shelf",90,"同批")!="","stock graded cloth")
+	var rows:Array=s.market.stock_plan(s,true)
+	_check(rows.size()==2 and rows[0].q==80 and rows[0].usable==2 and rows[0].need==0 and rows[1].usable==1 and rows[1].need==1,"surplus premium unit appears only in the lower grade")
+
+	s=_stock_session()
+	s.market.targets={"cloth":2}
+	var due:int=s.day.day+1
+	s.market.orders.test={"id":"test","name":"码头","kind":"cloth","min_q":45,"qty":2,"deposit":10,"total":50,"due":due}
+	for eta in [due-1,due,due+1]:
+		s.flow.supply_serial+=1
+		s.flow.deliveries.append({"uid":s.flow.supply_serial,"kind":"cloth","eta":eta,"cost":4})
+	var row:Dictionary=s.market.stock_plan(s,true).front()
+	_check(row.usable==0 and row.need==2 and row.arrivals.size()==1 and row.arrivals.get(due+1)==1,"only shipments on or before the deadline cover the contract")
+	s.flow.deliveries.clear()
+	for n in 2: _check(s.inv.add("cloth","shelf",50,"合格现货")!="","stock contract cloth")
+	row=s.market.stock_plan(s,true).front()
+	_check(row.usable==0 and row.need==2 and row.arrivals.is_empty(),"unmarked contract precedes retail")
+	_check(s.market.locked(s,s.market.orders.test).is_empty() and s.inv.count_kind("cloth")==2,"forecast never marks or consumes stock")
+	_check(s.market.execute(s,"lock:test")=="" and s.inv.add("cloth","bag",50,"余货")!="","mark one unit explicitly")
+	row=s.market.stock_plan(s,true).front()
+	_check(row.usable==1 and row.need==1 and s.market.locked(s,s.market.orders.test).size()==1,"an existing mark covers one unit exactly once")
+
+	s=_stock_session()
+	s.market.targets={"grain":3}
+	_check(s.industry._plant(s,0,s.inv.add("grain_seed","bag",60,"种子"))=="","plant grain")
+	_check(s.industry._irrigate(s,0,s.inv.add("raw","bag",60,"灌溉"),false)=="","water the plot")
+	row=s.market.stock_plan(s,true).front()
+	_check(row.arrivals.is_empty(),"unharvested field is not a confirmed delivery")
+	s.industry._grow(s)
+	row=s.market.stock_plan(s,true).front()
+	_check(row.usable==0 and row.need==3 and row.arrivals.get(s.day.day)==3,"mature crop awaits collection")
+	_check(s.industry._collect(s)==3,"collect ripe crop")
+	row=s.market.stock_plan(s,true).front()
+	_check(row.usable==3 and row.need==0 and row.arrivals.is_empty(),"collected harvest leaves the pending list")
+
+	s=_stock_session()
+	s.market.reserve.water=2
+	s.market.history=[{"water:80":1}]
+	s.level=1
+	s.feet=Vector2(977,615)
+	for uid in [1,2]:
+		_check(s.inv.add("water","shelf",80,"优质水")!="","stock premium water")
+		s.flow.deliveries.append({"uid":uid,"kind":"water","eta":s.day.day,"cost":14})
+	s.flow.supply_serial=2
+	for taken in 3:
+		row=s.market.stock_plan(s,true).front()
+		_check(row.usable==taken and row.need==2-taken and row.arrivals.get(s.day.day,0)==2-taken,"standard delivery frees premium reserve, collected %d"%taken)
+		if taken<2: _check(Supplies.collect(s,taken+1)=="","claim one bottle")
 	return true
 
 func _draws() -> bool:

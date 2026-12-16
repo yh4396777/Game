@@ -74,3 +74,13 @@
 - 实机复查使用 Godot 4.8 的 `--path game --resolution 1280x720 --script res://tests/scene_review.gd`。可换成 `interior_review.gd` 并加 `-- --detail` 复查 1080p 大字。角色和动作使用 `cast_review.gd`、`visitor_input.gd`、`visitor_stage.gd` 和 `motion.gd`，追加 `-- --shots`。连续实机使用 `--path game --resolution 1280x720 --max-fps 30 --disable-vsync --script res://tests/walkthrough.gd -- --frames`，输出从 0000 开始的帧。
 - 仍需专门制作的内容包括街坊独立衣摆和发型剪影、搬箱扳阀和采摘时逐件的手指触点、急停转向全过程足锁、更多独立建筑梁柱和多层远景。部分玻璃、水痕仍在原画内，局部灯光采用空间采样和近似阴影，未覆盖任意遮挡物、全部材质的反射或完整间接光模拟。
 - UI 复核涵盖键鼠、取消、恢复与模拟失焦。实际系统强退、不同显卡、网页发布、多小时压力和所有任务分支与天气的组合未测。参考图、拍摄素材和自动检查都不能替代玩家对整体美感的判断。
+
+## 2026-12-16　经营、库存与高风险操作
+
+本轮复盘见[界面逻辑复查](ui-review.md)。以下为本机 Godot 4.8，Intel UHD Graphics，1280 × 720 的运行画面。链接指向本地测试输出，换机或清理构建目录后需重跑。界面测试用构造的库存和进度加载正式面板，不代表一条从第 1 天连续录到满级的实况。
+
+- [备货常规](../build/business-ui/gaps-100.png)、[大字第二页](../build/business-ui/gaps-pending-150.png)、[同款多单](../build/business-ui/order-split-150.png)。核对缺数、品质、高低档分配、补给在途与实物入库。鼠标翻页、进入目标页，分别用 Esc 和页面按钮回到原页签。
+- [购物清单](../build/keepsakes/cart016.png)、[差 1 G](../build/keepsakes/cart-short.png)、[发船确认](../build/keepsakes/manifest.png)。核对最后一件移除、调整数量、差额、运费、回款和改配。确认前原件仍在，重复提交不再收款或扣货。
+- [跨柜出售](../build/cast-qa/sale-mixed-risk.png)使用独立测试宿主加载正式销售面板。[退款](../build/visitor-stage/refund-required.png)、[求助](../build/portrait-study/aid_large.png)、[睡前风险](../build/keepsakes/sleep-risk.png)、[报告恢复](../build/keepsakes/report_restored.png)覆盖空格、鼠标、取消、模拟失焦、保存失败、另存和读档。确认报告以前不能绕过它。
+- 本次默认集合共 52 个 Godot 测试脚本及一次启动检查。经营面板覆盖 119 次界面状态检查，文字与结算回归 88 项，首周读档 224 次。[完整测试输出](../build/keepsakes/econ-run.log)及[Windows 独立包启动](../build/keepsakes/coastal-launch.log)。Python 工具测试 20 项。
+- 已知边界包括非控件绘字、纹理内文字、读屏软件的实际语音顺序、其他显卡与窗口比例。人物仍有共用骨架，接触、间接光和反射有近似。未遍历每个角色、天气和剧情组合，也未完成真人转描级逐帧验收。

@@ -41,7 +41,7 @@ var _image := Sprite2D.new()
 var _structure := MultiMeshInstance3D.new()
 var _motion := Node2D.new()
 var _actors: Array[Dictionary] = []
-var _residents := [Motion.new(),Motion.new(),Motion.new()]
+var _residents := [Motion.new(),Motion.new(),Motion.new(),Motion.new()]
 var _walls: Array[Sprite3D] = []
 var _apartment := -1
 var _parts: Array[Transform3D] = []
@@ -98,6 +98,7 @@ func _residents_at(m) -> void:
 				ids.append("liang")
 				if m.s.flow.modern and m.s.records.flags.has("rack"): ids.append("xiaoman")
 			"ferry":
+				if m.s.neighbours.father_ready(m.s): ids.append("liang")
 				if not harbor.boarded:
 					ids.append("lan")
 					if harbor.informed: ids.append("family")
@@ -114,6 +115,9 @@ func _residents_at(m) -> void:
 			resident._guest_id = ids[i]
 		resident.position = spec[1]
 		resident.pose(spec[2],false)
+		if ids[i]=="liang" and harbor.area=="ferry":
+			resident.position=Vector2(832,615)
+			resident.pose(-1,false)
 		if ids[i]=="xiaoman":
 			if harbor.area=="depot": resident.position=Vector2(551,465)
 			elif m.s.run.carrying(): resident.travel("reach",0)
@@ -148,6 +152,7 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
 		look="announcer"
 	model.as_guest(actor._character(),actor._guest_id,look)
+	model.examining=actor._guest_id=="liang" and m.s.harbor.area=="ferry"
 	var feet := actor.position
 	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
 	var depth := -30.

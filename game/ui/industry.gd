@@ -3,6 +3,7 @@ extends RefCounted
 const T = preload("res://ui/theme.gd")
 const I = preload("res://shop/industry.gd")
 const L = preload("res://ui/ledger.gd")
+const Bench = preload("res://ui/bench.gd")
 const TABS := {"queue":"排产","automation":"流水线","sites":"扩建","fields":"农田","staff":"排班","hire":"招聘"}
 const NAMES := {"kitchen":"后厨","bag":"背包","store":"地下仓库","shelf":"货架"}
 const HINTS := {"耐心":"满餐再减 1 压力","精耕":"首块收获多 1 份","统筹":"两台可扩批",
@@ -123,8 +124,8 @@ static func _recipe(p, kind: String, page: int) -> void:
 	page = mini(page,pages-1)
 	if items.is_empty():
 		p.paint(6,Rect2(-10,276,331,303))
-		var source := "公寓水箱" if recipe.source=="raw" else ("后院农田" if recipe.source in I.GROWTH else "码头、商贩")
-		L.label(p,"缺%s     ·     %s"%[s.inv.info(recipe.source).name,source],379,375,643,60,22,T.PAPER)
+		L.icon(p,recipe.source,379,369,68)
+		L.label(p,"缺"+s.inv.info(recipe.source).name,468,375,540,60,24,T.RUST)
 	else:
 		if items.size()>1 and a.capacity(s,bench)>0:
 			_btn(p,"最高品质","work/auto:"+kind+":best",42,253,165)
@@ -174,11 +175,11 @@ static func _review(p) -> void:
 		_btn(p,"返回排产","industry/queue",44,653,196)
 		return
 	var err: String = a.validate(s)
-	var text := "开工  %02d:00 → %02d:00" % [s.day.hour,s.day.hour+1]
+	var text := "开工  "+Bench.work_time(s.day)
 	if not a.loan.is_empty() and not a.loan.used:
 		text += "   %s借给%s一批位" % [I.STATIONS[a.loan.donor],I.STATIONS[a.loan.target]]
-	if s.day.hour == 11 and s.day.shop == "fresh" and err=="": L.label(p,"将错过营业",439,651,285,58,22,T.RUST)
-	_summary(p,text if err == "" else err,184,T.RUST if err != "" or s.day.hour==11 else T.PAPER)
+	if s.day.misses_opening() and err=="": L.label(p,"将错过营业",439,651,285,58,22,T.RUST)
+	_summary(p,text if err == "" else err,184,T.RUST if err != "" or s.day.misses_opening() else T.PAPER)
 	var y:=254
 	if a.plans.size()<=2: p.paint(6,Rect2(-22,385,265,226))
 	for bench in a.plans:
@@ -244,15 +245,15 @@ static func _site(p,key: String) -> void:
 		var stock := "× %d" % need if have>=need else "缺 %d" % (need-have)
 		L.label(p,"%s    %s" % [s.inv.info(part).name,stock],x+86,315,210,42,23,T.PAPER if have>=need else T.RUST)
 		n += 1
-	var when := "%02d:00  →  %02d:00" % [s.day.hour,s.day.hour+1]
-	if s.day.hour == 11 and s.day.shop == "fresh": when += "      将错过营业"
+	var when:=Bench.work_time(s.day)
+	if s.day.misses_opening(): when += "      将错过营业"
 	var blocked := ""
 	if lv>=2: blocked = "已升至二级"
 	elif s.day.shop=="open": blocked = "歇业后施工"
 	elif s.day.hour>=18: blocked = "明早可施工"
 	elif key=="field" and a.fields.size()-int(a.extra_plot>=0)>=6: blocked = "已有六块地"
 	elif a.jobs.has(key) or a.plans.has(key): blocked="请先结清这一台的批次"
-	_summary(p,blocked if blocked!="" else when,491,T.RUST if blocked!="" or s.day.hour==11 else T.PAPER)
+	_summary(p,blocked if blocked!="" else when,491,T.RUST if blocked!="" or s.day.misses_opening() else T.PAPER)
 	_btn(p,"返回","back",42,637,174)
 	if blocked!="": return
 	if missing:
@@ -392,7 +393,7 @@ static func _story(p,tab:String) -> void:
 		if s.day.hour>=18: L.label(p,"明早再来复电。",376,516,646,52,22,T.RUST)
 		elif missing: L.label(p,"缺"+"、".join(missing),376,516,646,52,22,T.RUST)
 		else:
-			if s.day.hour==11 and s.day.shop=="fresh": L.label(p,"复电后将错过今天的营业时间。",376,516,646,52,22,T.RUST)
+			if s.day.misses_opening(): L.label(p,"复电后将错过今天的营业时间。",376,516,646,52,22,T.RUST)
 			_btn(p,"查值班记录并复电","work/story:records",340,654,331)
 			_btn(p,"请见证人并复电","work/story:witness",696,654,329,true)
 		return
@@ -440,7 +441,7 @@ static func _accounts(p) -> void:
 		L.label(p,lines[i] if read else lines[i].get_slice("·",0)+"    ·    折起的一角",51,y,806,55,20,T.PAPER if read else T.SOFT)
 		if not read: _btn(p,"翻开核对","work/check:"+str(i),853,y,175,false)
 	if int(book.checked)==7:
-		if d.hour==11 and d.shop=="fresh": _summary(p,"当面核对将错过营业",561,T.RUST)
+		if d.misses_opening(): _summary(p,"当面核对将错过营业",561,T.RUST)
 		if d.hour<18: _btn(p,"当面核对  ·  1 小时","work/resolve:meeting",278,652,340)
 		_btn(p,"明早带回执","work/resolve:copies",742,652,273,true)
 
@@ -526,7 +527,7 @@ static func _automation(p) -> void:
 	_btn(p,"常设排班","industry/rota",43,653,190)
 	_btn(p,"补货缺口","market/gaps",285,653,190)
 	if not a.automation.is_empty() and s.day.hour<18:
-		if s.day.hour==11 and s.day.shop=="fresh": L.label(p,"将错过营业",525,654,167,47,22,T.RUST)
+		if s.day.misses_opening(): L.label(p,"将错过营业",525,654,167,47,22,T.RUST)
 		_btn(p,"立即开工   1 小时","work/cycle",712,653,304,true)
 
 static func _repair(p) -> void:
@@ -552,9 +553,12 @@ static func _repair(p) -> void:
 	else:
 		var y:=388
 		for row in plan.rows:
-			_summary(p,"%s　　%s + %s　　　%d 分　　　用料 %d G" % [row.maker,row.id,row.kit,row.q,row.cost],y,T.PAPER)
+			L.label(p,row.maker,50,y,188,46,21,T.PAPER)
+			L.label(p,"旧机 %d 分"%row.q,244,y,226,46,20,T.PAPER)
+			L.label(p,"修理包 %d 分"%s.inv.items[row.kit].q,478,y,280,46,20,T.SOFT)
+			L.right(p,"用料 %d G"%row.cost,758,y,268,46,21,T.GOLD)
 			y+=49
-	_summary(p,"已登记、已预留及珍品不拆。",507)
+		_summary(p,"不拆预留品和珍品",510)
 	if rule.note!="": _summary(p,rule.note,565,T.MINT)
 	p._line(632)
 	_btn(p,"排班","industry/staff",282,653,163)

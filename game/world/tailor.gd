@@ -38,6 +38,7 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 	var guest: bool = m.role!=""
 	var key := str(m.role)+str(node.name)+str(node.get_child_count())
 	var face := node.name==&"Head"
+	var neck:=torso and light>0.
 	var belt:=node.name==&"Pelvis"
 	var bag:=node.name==&"Satchel"
 	var leg:=String(node.name).begins_with("Leg") or String(node.name).begins_with("Thigh")
@@ -51,8 +52,8 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 		elif torso and light==0.: part.name="Coat"
 	if fabric:
 		part.material_override=m.finish
-	if face: part.material_override=m.complexion
-	if guest and fabric:
+	if face or neck: part.material_override=m.complexion
+	if guest and fabric and not neck:
 		var pattern: String = "long" if belt and m.role in ["vendor","tao"] else "street"
 		key=pattern+"/"+String(node.name)+"/"+str(node.get_child_count())
 	if meshes.has(key):
@@ -85,21 +86,32 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 			if face and cos(a)<0:
 				# A narrow nasal bridge, not a ridge circling the face.
 				var bridge:=smoothstep(54.,63.,y)*(1.-smoothstep(66.,73.,y))
-				x+=maxf(0.,164-r[1])*smoothstep(.0,.36,absf(sin(a)))*(-cos(a))*bridge
+				x+=maxf(0.,(159. if guest else 164.)-r[1])*smoothstep(.0,.36,absf(sin(a)))*(-cos(a))*bridge
 				var jaw:=smoothstep(66.,81.,y)*(1.-smoothstep(85.,90.,y))
-				x+=jaw*(-cos(a))*(4. if guest else 1.5)
+				x+=jaw*(-cos(a))*(4. if guest else 2.)
 			if face and guest:
 				# Taper the lower jaw towards the ear, rather than extruding
 				# a horizontal ring beneath the mouth. Keep the lips in front.
 				var mandible:=smoothstep(70.,87.,y)
-				z*=1.-.26*mandible
+				z*=1.-.29*mandible
+				x+=(1.6*smoothstep(55.,72.,y)+1.9*mandible)*(-cos(a))
+				x+=.35*smoothstep(44.,56.,y)*(1.-smoothstep(56.,61.,y))*(-cos(a))
+				x-=1.65*smoothstep(56.,65.,y)*(1.-smoothstep(65.,70.,y))*(1.-smoothstep(0.,7.5,absf(z)))
 				x+=smoothstep(79.,89.,y)*(1.-smoothstep(89.,95.,y))*3.2*maxf(0.,-cos(a))
 			var edge := .95 if height>18. else .82
 			var u := Vector2(center+(x-center)*edge,y)
 			if patch.has_area():
 				u=patch.position+patch.size*Vector2(.5+.48*cos(a),fraction)
 			var turn:=.5+.488*cos(a)
-			if guest and not fabric:
+			if neck:
+				# Bare skin under a turned collar. Sample the shaded cheek on the same
+				# atlas tile as the face; a neck must never inherit a zipped jacket.
+				if guest:
+					var area:Rect2=Guests.FACES[m.role]
+					uv.append((area.position+area.size*Vector2(.59-.09*turn,.67+.10*fraction))/Vector2(1774,887))
+				else:
+					uv.append(Vector2(.47+.17*turn,.681+.070*fraction))
+			elif guest and not fabric:
 				uv.append(Guests.sample(m.role,String(node.name),u,turn,fraction,patch,z))
 			elif guest and (torso or belt or sleeve or upper):
 				# Keep trousers, boots and leather bags in the base atlas.
@@ -132,7 +144,8 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 			else: uv.append(u/Vector2(1536,1024))
 			var shade_local := shade*(.87+.13*absf(sin(a)))
 			var tint:=Color(shade_local,shade_local,shade_local,light)
-			if guest: tint*=Color(1.52,1.17,.89) if face and m.role!="patrol" else Color(1.03,1.10,1.19)
+			if neck: tint=Color(.73,.67,.60,.0)
+			elif guest: tint*=Color(1.52,1.17,.89) if face and m.role!="patrol" else Color(1.03,1.10,1.19)
 			elif prosthetic: tint*=Color(.82,1.15,1.4)
 			elif upper or sleeve or torso: tint*=Color(1.67,.54,.63)
 			colors.append(tint)
@@ -149,7 +162,7 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 		var normal := tangent.cross(xyz[next]-xyz[prev]).normalized()
 		if face:
 			var point := xyz[i]
-			normal=normal.lerp(Vector3(point.x*.7,(point.y-34.)*.7,point.z).normalized(),.87).normalized()
+			normal=normal.lerp(Vector3(point.x*.7,(point.y-34.)*.7,point.z).normalized(),.77).normalized()
 		normals.append(normal)
 	for j in range(1,segments-1):
 		var end := xyz.size()-segments
@@ -174,9 +187,10 @@ static func dress(m) -> void:
 	m.hips=m.joint(m.root,"Pelvis",193,247,0)
 	m.spine=m.joint(m.hips,"Spine",192,218,0)
 	m.head=m.joint(m.spine,"Head",191,91,0)
+	m.head.position.y+=1.
 	m.satchel=m.joint(m.hips,"Satchel",222,213,38)
-	sew(m,m.spine,[[90,177,205,18],[98,168,222,39],[108,156,231,50],[119,151,233,56],[137,148,231,54],[153,148,229,50],[164,148,226,48],[184,150,225,45],[201,150,223,45],[220,147,228,48],[230,149,226,47],[237,153,224,46]],1.23)
-	sew(m,m.spine,[[76,186,204,14],[83,175,213,20],[94,173,215,24],[101,166,209,27],[111,165,191,20],[118,163,174,7]],1.06,Rect2(),0,.52)
+	sew(m,m.spine,[[96,177,205,18],[103,168,222,41],[111,156,231,52],[119,151,233,56],[137,148,231,54],[153,148,229,50],[164,148,226,48],[184,150,225,45],[201,150,223,45],[220,147,228,48],[230,149,226,47],[237,153,224,46]],1.23)
+	sew(m,m.spine,[[74,183,205,14],[81,176,210,19],[90,175,213,20],[98,173,211,21],[104,170,208,21],[112,168,193,13]],1.06,Rect2(),0,.52)
 	sew(m,m.head,[
 		[24,190,194,2],[25,183,201,8],[28,175,207,15],[34,166,214,22],[41,164,219,26],
 		[47,161,224,28],[52,159,225,28],[55,160,226,27],[57,161,227,27],
@@ -188,7 +202,7 @@ static func dress(m) -> void:
 	if m.role in ["vendor","tao"]:
 		sew(m,m.hips,[[212,157,218,39],[230,149,225,44],[251,148,230,49],[278,145,232,51],[289,147,234,53]],.94)
 	else:
-		sew(m,m.hips,[[212,155,216,40],[226,151,221,44],[238,149,226,46],[245,148,226,48],[255,153,223,48],[268,161,220,45],[277,169,211,40]],.72)
+		sew(m,m.hips,[[210,150,224,43],[226,149,223,45],[238,149,226,46],[245,148,226,48],[255,153,223,48],[268,161,220,45],[277,169,211,40]],.72)
 	sew(m,m.satchel,[[210,213,234,6],[215,203,245,12],[225,203,250,18],[249,211,254,16],[261,217,249,13],[267,224,243,9]],1.,Rect2(218,216,29,42),39)
 	if m.role in ["","vendor"]:
 		sew(m,m.spine,[[106,169,177,3],[128,157,167,5],[146,163,173,5],[170,181,192,5],[203,210,219,5],[221,216,223,4]],.67,Rect2(224,225,8,24),41)
@@ -206,7 +220,7 @@ static func dress(m) -> void:
 		var arm: Node3D=m.joint(m.spine,"Arm"+id,195,119,z)
 		var fore: Node3D=m.joint(arm,"Sleeve"+id,195,196,z)
 		var hand: Node3D=m.joint(fore,"Hand"+id,193,266,z)
-		sew(m,arm,[[104,189,202,7],[108,182,210,14],[119,178,216,18],[134,176,216,20],[175,178,211,17],[186,176,216,18],[191,178,214,18],[199,180,210,15],[206,184,206,11]],tint,Rect2(186,112,24,79),z)
+		sew(m,arm,[[101,189,202,8],[107,182,210,15],[119,178,216,19],[134,176,216,20],[175,178,211,17],[186,176,216,18],[191,178,214,18],[199,180,210,15],[206,184,206,11]],tint,Rect2(186,112,24,79),z)
 		if side==1 and m.role=="":
 			sew(m,fore,[[185,181,209,11],[194,176,212,18],[205,179,210,15],[210,176,212,17],[227,179,207,13],[246,181,206,12],[254,179,207,14],[266,184,202,9]],tint,Rect2(),z)
 		else:
@@ -250,7 +264,7 @@ static func _shirt(m) -> void:
 			var x:float=row[1]+.008*z*z
 			var line:float=clampf((row[0]-97.)/56.,0.,1.)
 			var uv:=Vector2(.253+.21*t,.878+.114*line)
-			if row[0]>153.: uv=Vector2(.343+.067*t,.906-.011*sin((row[0]-153.)*.15))
+			uv=uv.lerp(Vector2(.343+.067*t,.906-.011*sin((row[0]-153.)*.15)),smoothstep(145.,172.,row[0]))
 			var shade:=1.-.4*smoothstep(153.,229.,row[0])
 			mesh.set_color(Color(shade,shade,shade,0))
 			mesh.set_normal(Vector3(-1.,0.,z*.017).normalized())
