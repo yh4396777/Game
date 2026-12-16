@@ -1,6 +1,7 @@
 extends RefCounted
 ## Read-only rendering of the active offer. Never create a second item or commit from focus.
 const T = preload("res://ui/theme.gd")
+const Reading = preload("res://ui/reading.gd")
 
 static func render(p) -> void:
 	var s = p.s
@@ -59,48 +60,26 @@ static func render(p) -> void:
 		for risk in risks:
 			warnings.append("第 %d 日　%s还差 %d 份%s。"%[risk.due,risk.name,risk.after,name])
 		if tagged and risks.is_empty(): warnings.append("这批货已预订，卖出后要另选交货。")
-		elif protected and confirm and warnings.is_empty(): warnings.append("这份留在后厨。仍要卖出吗？")
+		elif protected and confirm and warnings.is_empty():
+			if bundle.any(func(i):return i.loc=="kitchen"):
+				warnings.append("这份留在后厨。仍要卖出吗？")
+			else:
+				warnings.append("卖出后只剩 %d 份，低于留用的 %d 份。"%[left,s.market.reserve[kind]])
 	var large: bool=p.large_type
-	var px := 34 if large else 24
-	var sub := 27 if large else 21
-	var rows: Array=[]
-	if p.expanded:
-		rows.append("余额　%d → %d G"%[s.day.cash,s.day.cash+price+bonus])
-		rows.append("%s　%d → %d"%[name,stock,left])
-		if kind in ["water","meal"]: rows.append("储备　%d 天 → %d 天"%[before,after])
-		if suggested!=abs(price): rows.append("参考价　%d G"%suggested)
-		if bonus: rows.append("前台加收　%d G"%bonus)
-		if cost: rows.append("材料成本　%d G"%cost)
-	var width := 1000 if large else 817
-	var w := width-90
-	var ystep := 48 if large else 38
-	var extra := ceili(rows.size()/2.0)*ystep
-	var info: Dictionary=s.inv.info(kind)
-	var info_height:=ystep*3 if p.expanded else 0
-	var h := info_height+144+maxi(1,warnings.size())*ystep+extra
-	p._slip=Rect2(296 if large else 354,mini(613,856-h),width,h)
-	p._area(p._slip.position.x+45,p._slip.position.y+15,w,h-32)
-	var title := "付 %d G"%-price if buying else "收 %d G"%(price+bonus)
-	if price==0: title=name
-	elif buying or bundle.size()>1 or kind!=guest.kind or kind!="water":
-		title+= "　　　"+name+(" × %d"%bundle.size() if bundle.size()>1 else "")
-	p._label(title,0,0,w,49,px,T.GOLD if price!=0 else T.PAPER)
-	var y := 52
+	var compact: bool=large and p.expanded and blocked==""
+	var px:=36 if large else 24
+	var sub:=33 if large else 22
+	var line:=51 if large else 34
+	var panel_width:=1096 if large else 820
+	var w:=panel_width-88
+	var heading_height:=60 if compact else (68 if large else 48)
+	var action_height:=72 if large else 56
+	var messages: Array[String]=[]
 	if blocked!="": warnings.assign([blocked])
-	if not warnings.is_empty():
-		var mark := ColorRect.new()
-		p.card.add_child(mark)
-		mark.position=Vector2(-13,y+7)
-		mark.size=Vector2(3,ystep*warnings.size()-13)
-		mark.color=T.RUST
-		mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		for line in warnings:
-			var font_size := px
-			while T.FONT.get_string_size(line,0,-1,font_size).x>w and font_size>18: font_size-=1
-			p._label(line,0,y,w,ystep,font_size,T.RUST)
-			y+=ystep
-	else:
-		var summary := "%s　%d 分"%[name,item.q]
+	for warning in warnings:
+		messages.append_array(Reading.rows(warning,w,sub,T.FONT))
+	if messages.is_empty() and (not p.expanded or item.has("device") or item.has("sewn")):
+		var summary:="%d 分"%item.q
 		if item.has("device"):
 			summary="%s　%d 分" % [item.id,item.q]
 			if guest.has("purpose") and item.device.tests.has("1"):
@@ -110,24 +89,86 @@ static func render(p) -> void:
 			if item.sewn.crest: summary+="　旧绣"
 		if kind in ["water","meal"]:
 			summary="%s够 %d 晚"%["水" if kind=="water" else "饭",left] if left>0 else "今晚仍缺"+name
-		p._label(summary,0,y,w,ystep,px)
-		y+=ystep
+		messages=Reading.rows(summary,w,sub,T.FONT)
+	var gap:=10 if compact else 22
+	var base:=heading_height+messages.size()*line+action_height+42+gap
+	var extra:=0
+	var details: Control
+	if p.expanded and blocked=="":
+		var rows:=["余额　%d → %d G"%[s.day.cash,s.day.cash+price+bonus],"%s　%d → %d"%[name,stock,left]]
+		if kind in ["water","meal"]: rows.append("储备　%d 晚 → %d 晚"%[before,after])
+		if suggested!=abs(price): rows.append("参考价　%d G"%suggested)
+		if bonus: rows.append("前台加收　%d G"%bonus)
+		if cost: rows.append("材料成本　%d G"%cost)
+		if buying:
+			rows.append(preload("res://ui/item_text.gd").properties(s.inv.info(kind),item))
+		details=_details(rows,w,sub,line,large)
+		extra=mini(788-base,int(details.custom_minimum_size.y)+18)
+	var h:=base+extra
+	p._slip=Rect2(252 if large else 354,mini(610,852-h),panel_width,h)
+	p._area(p._slip.position.x+44,p._slip.position.y+18,w,h-36)
+	var title:=name+(" × %d"%bundle.size() if bundle.size()>1 else "")
+	var value: String="付 %d G"%-price if buying else "收 %d G"%(price+bonus)
+	p._label(title,0,0,w-300,heading_height,px).add_theme_font_override("font",T.story())
+	if details and not buying and not item.has("device") and not item.has("sewn") and bundle.size()==1:
+		var start:=ceili(T.story().get_string_size(title,0,-1,px).x)+(32 if large else 20)
+		p._label("%d 分"%item.q,start,0,180,heading_height,T.px(20),T.SOFT)
+	if price!=0: T.label(p.card,value,Rect2(w-300,0,300,heading_height),45 if large else 30,T.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+	var y:=heading_height+6
+	if not warnings.is_empty():
+		var mark:=ColorRect.new()
+		p.card.add_child(mark)
+		mark.position=Vector2(-13,y+5)
+		mark.size=Vector2(3,line*messages.size()-10)
+		mark.color=T.RUST
+		mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for msg in messages:
+		p._label(msg,0,y,w,line,sub,T.SOFT if warnings.is_empty() else T.RUST)
+		y+=line
+	if details:
+		var scroll:=ScrollContainer.new()
+		p.card.add_child(scroll)
+		scroll.position=Vector2(0,y+10)
+		scroll.size=Vector2(w,extra-18)
+		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.add_child(details)
+		if details.custom_minimum_size.y>scroll.size.y:
+			scroll.get_v_scroll_bar().add_theme_stylebox_override("scroll",T.box(Color.TRANSPARENT))
+			var handle:=T.box(T.RULE)
+			handle.content_margin_left=5
+			scroll.get_v_scroll_bar().add_theme_stylebox_override("grabber",handle)
+			p._receipt_scroll=scroll
+		y+=extra
+	y+=gap
+	var keep: Button=p._btn("返回" if buying or blocked!="" else "留着","back",0,y,156,false,action_height,sub)
+	if blocked!="":
+		keep.grab_focus()
+		return
+	if p.direct_sale: p._btn("换一件","goods",172,y,186,false,action_height,sub)
+	p._btn("收起" if p.expanded else "核对","breakdown",w-390,y,138,false,action_height,sub)
+	var op:="buy/" if buying else ("reserve/" if protected and not confirm else "sell/")
+	var label:="买入" if buying else ("确认卖出" if confirm else "卖出")
+	var action: Button=p._btn(label,op+id,w-220,y,220,true,action_height,px)
+	if not warnings.is_empty() or confirm: keep.grab_focus()
+	else: action.grab_focus()
+
+static func _details(rows: Array, w: int, px: int, line: int, large: bool) -> Control:
+	var body:=Control.new()
+	var width:=w-20
+	var col:=(width-28)>>1
+	var split:=not large
+	for row in rows:
+		if T.FONT.get_string_size(row,0,-1,px).x>col: split=false
+	var step:=line-3 if large else line+4
 	for n in rows.size():
-		p._label(rows[n],(n%2)*(w>>1),y+(n>>1)*ystep,w>>1,ystep,sub,T.SOFT)
-	y+=extra+12
-	if p.expanded:
-		var tags: String=" / ".join(info.tags)
-		p._label(tags+"　　　基础价值 %d G"%info.price,0,y,w,ystep,sub)
-		p._label(preload("res://ui/item_text.gd").properties(info,item),0,y+ystep,w,ystep,sub)
-		var body_px:=sub
-		while T.story().get_string_size(info.description,0,-1,body_px).x>w and body_px>16: body_px-=1
-		p._label(info.description,0,y+ystep*2,w,ystep,body_px,T.SOFT).add_theme_font_override("font",T.story())
-		y+=info_height
-	var keep: Button = p._btn("返回" if buying or blocked!="" else "留着","back",0,y,156,false,58,px)
-	if not warnings.is_empty(): keep.grab_focus()
-	if blocked!="": return
-	if p.direct_sale: p._btn("换一件","goods",166,y,150,false,58,sub)
-	p._btn("收起" if p.expanded else "核对","breakdown",w-390,y,138,false,58,sub)
-	var op := "buy/" if buying else ("reserve/" if protected and not confirm else "sell/")
-	var label := "买入" if buying else ("确认卖出" if confirm else "卖出")
-	p._btn(label,op+id,w-220,y,220,warnings.is_empty(),58,px)
+		var x:=((n%2)*(col+28)) if split else 0
+		var top:=((n>>1) if split else n)*step
+		var row: String=rows[n]
+		if large and row.get_slice_count("　")==2:
+			T.label(body,row.get_slice("　",0),Rect2(0,top,col,step),px,T.SOFT)
+			T.label(body,row.get_slice("　",1),Rect2(col,top,w-col-16,step),px,T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
+		else:
+			T.label(body,row,Rect2(x,top,col if split else width,step),px,T.SOFT)
+	var y:=step*(((rows.size()+1)>>1) if split else rows.size())
+	body.custom_minimum_size=Vector2(width,y)
+	return body

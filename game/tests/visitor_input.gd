@@ -100,8 +100,11 @@ func run():
 	var id: String=game.s.inv.owned().filter(func(i):return i.kind=="water")[0].id
 	game.command("bid/"+id)
 	game.command("reserve/"+id)
+	var chimes:=[0]
+	shop.paid.connect(func(): chimes[0]+=1)
 	game.command("sell/"+id)
 	for i in 14: game.step(1./60.)
+	check(chimes[0]==0,"no receipt before handover")
 	check(shop._exchange>0 and shop.held_kind=="water" and game.s.day.cash==68,"water handover")
 	for pair in [[shop.caster,"Hand1"],[shop.visitor,"Hand-1"]]:
 		var hand: Node3D=pair[0].joints[pair[1]]
@@ -111,6 +114,7 @@ func run():
 		check(end.distance_to(goods)<19. and (end.x>goods.x)==(pair[0]==shop.caster),"water grip")
 	await capture("exchange")
 	for i in 32: game.step(1./60.)
+	check(chimes[0]==1,"one receipt after handover")
 	var finger: Node3D=shop.caster.joints["Hand-1"]
 	var tip: Vector2=shop.projected(finger.to_global(Vector3(0,-38,0)))
 	var target: Vector2=shop.projected(shop._point(shop.FIRST_KEY.x,shop.FIRST_KEY.y,shop.REGISTER_Z))

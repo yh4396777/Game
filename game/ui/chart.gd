@@ -5,7 +5,7 @@ signal chosen(id: String)
 
 const T = preload("res://ui/theme.gd")
 const SHEET := Vector2(1100,660)
-const BLUE := Color("1b2c34")
+const BLUE := T.PEN
 const FAINT := Color("20364283")
 const RED := Color("862421")
 const BASE := 552.0
@@ -98,12 +98,13 @@ func _process(delta: float) -> void:
 	if not visible: return
 	_elapsed += delta
 	if _elapsed <= 0.26 + delta:
-		var lift := pow(1.0-minf(1.0,_elapsed/0.26),3)
+		var lift := 0. if T.reduced else pow(1.0-minf(1.0,_elapsed/0.20),3)
 		_sheet.rotation = -0.025 + lift*0.039
-		_sheet.position = size*0.5 - (SHEET*0.5).rotated(_sheet.rotation) + Vector2(24,124)*lift
+		_sheet.position = size*0.5 - (SHEET*0.5).rotated(_sheet.rotation) + Vector2(7,28)*lift
 		_sheet.modulate.a = 1.0-0.62*lift
-	_stroke = minf(1.0,_stroke+delta*4.9)
-	_pencil.queue_redraw()
+	if _stroke<1.:
+		_stroke = 1. if T.reduced else minf(1.0,_stroke+delta*4.9)
+		_pencil.queue_redraw()
 
 func _x(world_x: float) -> float:
 	return 149.0+(world_x-245.0)*0.695
@@ -120,6 +121,8 @@ func _caption(id: String) -> String:
 	if id=="to_street": return "港湾街"
 	if id=="exit": return "撤离"
 	if id=="clock": return "墙钟"
+	if id=="till": return "收银台"
+	if id=="shelter": return "安置点"
 	var title: String = game.world.places[id][2]
 	# 供水台也可移入地下室，只有与后院共用落脚点时才使用这个简称。
 	return "供水台" if id=="yard" and "供水台" in title else title
@@ -137,10 +140,20 @@ func _arrange() -> void:
 	for id: String in ids:
 		var place: Array = places[id]
 		var level: int = place[1]
-		var width := maxf(76,T.story().get_string_size(_caption(id),HORIZONTAL_ALIGNMENT_LEFT,-1,23).x+32)
+		var width := maxf(76,T.story().get_string_size(_caption(id),0,-1,T.px(21)).x+22)
 		var x := maxf(ends[level],_x(place[0])-width/2)
 		ends[level] = x+width+4
 		_labels[id] = Rect2(x,_floor(level)-83,width,53)
+	# A packed row also has a right margin. Move the colliding run left,
+	# not the pins, so the printed leader still points at the actual object.
+	ends=[1052.,1052.,1052.,1052.]
+	ids.reverse()
+	for id: String in ids:
+		var level:int=places[id][1]
+		var r:Rect2=_labels[id]
+		r.position.x=minf(ends[level]-r.size.x,r.position.x)
+		ends[level]=r.position.x-5.
+		_labels[id]=r
 
 func _nearest(level: int, x: float) -> String:
 	var result := ""
@@ -208,7 +221,8 @@ func _draw() -> void:
 			PackedColorArray([dark,clear,clear,dark]))
 
 func _text(label: String, p: Vector2, px: int, tint := BLUE) -> void:
-	_ink.draw_string(T.story(),p+Vector2(-155,px*0.33),label,HORIZONTAL_ALIGNMENT_CENTER,310,px,tint)
+	var size_px:=T.px(px)
+	_ink.draw_string(T.story(),p+Vector2(-276,size_px*0.33),label,HORIZONTAL_ALIGNMENT_CENTER,552,size_px,tint)
 
 func _line(x: float,y: float,u: float,v: float,w := 1.0,c := BLUE) -> void:
 	_ink.draw_line(Vector2(x,y),Vector2(u,v),c,w,true)
@@ -217,10 +231,10 @@ func _print_chart() -> void:
 	var s = game.s
 	var away: bool = s.away()
 	var nameplate: String = s.harbor.title() if away else "雾 港 杂 货 铺"
-	_text(nameplate,Vector2(170,76),33)
+	_text(nameplate,Vector2(219,76),26)
 	_line(64,111,1037,111,2)
 	_line(64,116,1037,116,1,FAINT)
-	_text("消 防 疏 散 图",Vector2(935,80),24)
+	_text("消 防 疏 散 图",Vector2(885,80),20)
 	# 右上角卷折，下方透出一小片图纸背面。
 	_ink.draw_colored_polygon(PackedVector2Array([Vector2(1059,4),Vector2(1096,41),Vector2(1056,47)]),Color("3429144b"))
 	_ink.draw_colored_polygon(PackedVector2Array([Vector2(1060,4),Vector2(1096,40),Vector2(1059,42)]),Color("ded0ae"))
@@ -231,7 +245,7 @@ func _print_chart() -> void:
 		var locked: bool = (id=="trunk" and not s.market.flags.get("trunk",false)) or (id=="locker" and not s.unlocked)
 		var empty: bool = not locked and s.inv.dimensions(id)!=Vector2i.ZERO and s.inv.list_at(id).is_empty()
 		var tint := Color(BLUE,0.63) if empty else BLUE
-		_text(_caption(id),p,23,tint)
+		_text(_caption(id),p,21,tint)
 		var foot := _pin(id)
 		_ink.draw_line(p+Vector2(0,18),foot-Vector2(0,7 if empty else 0),tint,1.15,true)
 		if empty:
@@ -272,7 +286,7 @@ func _structure(away: bool) -> void:
 	for level in 4:
 		var y := _floor(level)
 		var here: bool = game.s.level==level
-		_text(["B1","1F","2F","3F"][level],Vector2(91,y-54),26,RED if here else FAINT)
+		_text(["B1","1F","2F","3F"][level],Vector2(91,y-54),20,RED if here else BLUE)
 		if here: _line(68,y-32,111,y-37,2.4,RED)
 		_line(136,y,left if level>0 else 893.0,y,4)
 		_line(right,y,893,y,4)
@@ -313,7 +327,7 @@ func _structure(away: bool) -> void:
 
 func _margins() -> void:
 	var s = game.s
-	_ink.draw_set_transform(Vector2(66,613),-0.025)
+	_ink.draw_set_transform(Vector2(162,613),-0.025)
 	if s.harbor.registered:
 		_text("车上六个，算上老梁，七个。",Vector2(132,0),21,RED)
 	elif s.harbor.ledger_read:
@@ -321,22 +335,22 @@ func _margins() -> void:
 	elif s.lid_read():
 		_text("「靠窗那一份先别收。」",Vector2(132,0),22,RED)
 	elif s.tao:
-		_text("雨巷公寓二楼　食堂值班员",Vector2(132,0),21,RED)
+		_text("第二份饭，留给老梁。",Vector2(132,0),21,RED)
 	if s.broadcast:
 		_text("港务台　93.6",Vector2(509,13),21,RED)
 	_ink.draw_set_transform(Vector2.ZERO,0.0)
 
 func _mark() -> void:
 	var p := _player()
-	_pencil.draw_circle(p,11,Color(RED,0.22))
-	_pencil.draw_circle(p,8,Color("e1d8bf"))
-	_pencil.draw_circle(p,6.5,RED)
+	_pencil.draw_circle(p,12,Color("e1d8bf"))
+	_pencil.draw_colored_polygon(PackedVector2Array([p+Vector2(-9,8),p+Vector2(0,-12),
+		p+Vector2(9,8),p+Vector2(0,5)]),RED)
 	if _selected.is_empty(): return
 	var r: Rect2 = _labels[_selected]
 	var ring := PackedVector2Array()
 	for i in range(1+ceili(_stroke*64)):
 		var angle := 1.29+i*0.106
-		var v := Vector2((r.size.x*0.5+1.7*sin(angle*3))*cos(angle),22*sin(angle)+sin(angle*4))
+		var v := Vector2((r.size.x*0.5+1.7*sin(angle*3))*cos(angle),(27 if T.large else 22)*sin(angle)+sin(angle*4))
 		ring.append(r.get_center()+v.rotated(-0.086)+Vector2(i*0.077-2,0))
 	if ring.size()>1:
 		_pencil.draw_polyline(ring,Color(RED,0.95),2.65,true)

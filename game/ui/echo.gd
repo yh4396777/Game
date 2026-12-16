@@ -21,13 +21,22 @@ func setup(p) -> void:
 	position_on_dial=notch*STOP
 	queue_redraw()
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		dragging=false
+		latched=false
+		direction=0
+		position_on_dial=notch*STOP
+		moving=0.
+		queue_redraw()
+
 func _scrub(delta: float) -> void:
 	position_on_dial=clampf(position_on_dial+delta,0.,4.*STOP)
 	var n:=roundi(position_on_dial/STOP)
 	if n!=notch:
 		notch=n
 		host.sound.cue("dial")
-		moving=.25
+		if not T.reduced: moving=.25
 	queue_redraw()
 
 func _process(dt: float) -> void:
@@ -35,7 +44,7 @@ func _process(dt: float) -> void:
 	elif not dragging:
 		var rest:=notch*STOP
 		if position_on_dial!=rest:
-			position_on_dial=move_toward(position_on_dial,rest,dt*2.9)
+			position_on_dial=rest if T.reduced else move_toward(position_on_dial,rest,dt*2.9)
 			queue_redraw()
 	if moving>0.:
 		moving=maxf(0,moving-dt)
@@ -56,8 +65,14 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if dragging or latched: draw_arc(HUB,195,r-1.2-PI*.5,r+1.2-PI*.5,86,Color("dfbd7691"),2,true)
 	var label: String="录音 %d　　%s　　%d / 5" % [notch+1,"有声" if notch>=5-left else "空白",left]
-	T.carbon(self,Rect2(581,781,438,72),.88)
-	draw_string(T.story(),Vector2(596,825),label,HORIZONTAL_ALIGNMENT_CENTER,408,27,T.PAPER)
+	var px:=T.px(24)
+	var width:=T.FONT.get_string_size(label,0,-1,px).x+80
+	T.carbon(self,Rect2(800-width*.5,778,width,74),.91)
+	T.text(self,label,800-width*.5,814+px*.36,px,T.PAPER,width,HORIZONTAL_ALIGNMENT_CENTER)
+	if host.show_keys and not dragging:
+		var hint:="E + ← / →"
+		T.shade(self,Rect2(845,659,268,94),Vector2(.5,.5),.9)
+		T.text(self,hint,871,713,T.px(18),T.SOFT,216,HORIZONTAL_ALIGNMENT_CENTER)
 	if moving>0. and notch>=5-left:
 		for n in 21:
 			var h:=2.+absf(sin(n*.73+moving*34.))*12.
@@ -66,11 +81,14 @@ func _draw() -> void:
 func _input(ev: InputEvent) -> void:
 	if not is_visible_in_tree() or not ev is InputEventKey or ev.echo: return
 	match ev.keycode:
-		KEY_E,KEY_ENTER: latched=ev.pressed
+		KEY_E,KEY_ENTER,KEY_KP_ENTER: latched=ev.pressed
 		KEY_LEFT,KEY_A: direction=-1 if ev.pressed else 0
 		KEY_RIGHT,KEY_D: direction=1 if ev.pressed else 0
 		KEY_R:
-			if ev.pressed: host.command.emit("back")
+			if ev.pressed:
+				get_viewport().set_input_as_handled()
+				host.command.emit("back")
+				return
 		_: return
 	queue_redraw()
 	get_viewport().set_input_as_handled()

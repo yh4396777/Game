@@ -1,44 +1,53 @@
 extends RefCounted
 const T=preload("res://ui/theme.gd")
+const L=preload("res://ui/ledger.gd")
 const Statement=preload("res://shop/statement.gd")
 
 static func render(p) -> void:
 	var s=p.s
 	var d=s.day
 	var bill:=Statement.forecast(s)
-	var px:=29 if p.large_type else 23
-	var can: bool=s.inv.count_kind("meal")==0 and s.inv.count_kind("beef")>0
-	var ate: bool=s.inv.count_kind("meal")>0 or can and p.arg=="beef"
-	var drank: bool=s.inv.count_kind("water")>0
-	var change: int=-1 if ate and drank else int(not ate)+int(not drank)
+	var meal:int=s.inv.count_kind("meal")+bill.released.get("meal",0)
+	var can:bool=meal==0 and s.inv.count_kind("beef")>0
+	var ate:bool=meal>0 or can and p.arg=="beef"
+	var drank:bool=s.inv.count_kind("water")+bill.released.get("water",0)>0
+	var change:int=-1 if ate and drank else int(not ate)+int(not drank)
 	var after:=clampi(maxi(0,d.pressure+change-s.industry.recovery(s.inv,ate and drank,false))+int(d.temperature<10),0,5)
 	if after==5 and s.industry.rescue(d.day,false): after=4
-	p._card("第 %d 天结束"%d.day,807,801)
-	p._label("当日顾客　%d 人"%bill.arrived,48,106,314,53,px)
-	p._label("完成交易　%d 笔"%bill.count,435,106,315,53,px)
-	var y:=181
+	L.open(p,"第 %d 天夜结"%d.day,978,720,1312,760)
+	p.paint(8,Rect2(-16,97,322,330))
+	L.right(p,"到访 %d 人　成交 %d 笔"%[bill.arrived,bill.count],366,25,503,53,20,T.SOFT)
+	var y:=96
 	for category in bill.rows:
 		var amount:=int(bill.rows[category])
-		p._label(category,49,y,321,46,px,T.SOFT)
-		T.label(p.card,"%+d G"%amount if amount else "0 G",Rect2(410,y,345,46),px,T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
-		y+=47
-	p._line(y+8)
-	p._label("现金变化　%+d G"%bill.change,47,y+22,363,55,px)
-	T.label(p.card,"结余　%d G"%bill.cash,Rect2(413,y+22,342,55),px+3,T.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
-	var note: Array[String]=[]
+		L.label(p,category,338,y,270,43,21,T.SOFT)
+		L.right(p,"%+d G"%amount if amount else "0 G",654,y,276,43,22,T.PAPER if amount else T.SOFT)
+		y+=44
+	var totals:=maxi(y+4,227)
+	L.label(p,"现金变化",338,totals,238,61,22)
+	L.right(p,"%+d G"%bill.change,605,totals,325,61,30,T.GOLD)
+	L.label(p,"结余",338,totals+62,272,47,22,T.SOFT)
+	L.right(p,"%d G"%bill.cash,605,totals+62,325,47,24)
+	var note:=PackedStringArray()
 	if bill.due: note.append("含付租及退款 %d G"%bill.due)
 	if bill.unpaid: note.append("仍欠 %d G"%bill.unpaid)
-	if bill.late: note.append("%d 单违约，声望 −%d"%[bill.late,mini(d.rep,bill.late*6)])
-	if note: p._label("　".join(note),48,y+68,712,43,21,T.RUST)
-	if can: p._btn("留着罐头" if ate else "用罐头顶一餐","supper_can",37,559,269,false,49,22)
-	var food := ("牛肉 −1" if can else "口粮 −1") if ate else "缺餐"
-	var drink := "饮用水 −1" if drank else "缺水"
-	var pressure: String="压力 %d → %d"%[d.pressure,after]
-	if after==5: pressure+="　店主撤离"
-	if d.temperature<10: pressure+="　%d°C"%d.temperature
-	p._label("　".join([food,drink,pressure]),48,609,710,58,px-2,T.RUST if after>d.pressure else T.PAPER)
-	p._line(684)
-	p._btn("卸货","back",35,710,129,false,56,px)
-	p._btn("交货箱","market/counter",168,710,156,false,56,px)
-	p._btn("浇灌","industry/fields",328,710,120,false,56,px)
-	p._btn("进入下一天" if after<5 else "确认夜结","settle",501,710,261,true,56,px)
+	if bill.late: note.append("%d 单违约，声望 %d → %d"%[bill.late,d.rep,bill.rep])
+	if note: L.label(p,"　".join(note),42,477,893,50,20,T.RUST)
+	var y2:=544 if not p.large_type else 558
+	if can: L.button(p,"留着罐头" if ate else "用罐头顶一餐","supper_can",42,403,257,false,54,22)
+	for n in 2:
+		var have:=ate if n==0 else drank
+		var kind:="water" if n else ("beef" if can else "meal")
+		L.icon(p,kind,45+208*n,y2,52)
+		var food:=("牛肉 −1" if can else "口粮 −1") if ate else "缺餐"
+		L.label(p,food if n==0 else ("饮用水 −1" if drank else "缺水"),101+208*n,y2,156,54,24,T.PAPER if have else T.RUST)
+	var pressure:="压力 %d → %d"%[d.pressure,after]+("　店主撤离" if after==5 else "")
+	if d.temperature<10: L.label(p,"%d°C 低温"%d.temperature,461,y2,142,54,20,T.RUST)
+	L.right(p,pressure,605,y2,325,54,26,T.RUST if after>d.pressure else T.PAPER)
+	var foot:=int(p.card.size.y)-89
+	p._line(foot-18)
+	var back:=L.button(p,"卸货","back",42,foot,121)
+	L.button(p,"交货箱","market/counter",181,foot,152)
+	L.button(p,"浇灌","industry/fields",363,foot,117)
+	L.button(p,"确认夜结" if after==5 else "进入下一天","settle",663,foot,267,true)
+	if after==5 or bill.late: back.grab_focus()

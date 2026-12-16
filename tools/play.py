@@ -23,7 +23,7 @@ WIN_TEMPLATE = TEMPLATE.with_name("windows_release_x86_64.exe")
 WIN_DIGEST = "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"
 DIST = ROOT / "dist"
 LOCAL_SUITES = (ROOT / "game/tests/rules.gd").is_file()
-SUITES = ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening", "visits", "visitor_input", "visitor_stage", "decor", "motion", "districts", "climate", "cinematic", "bench_models", "hands", "stitch", "commerce", "boot")
+SUITES = ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening", "visits", "visitor_input", "visitor_stage", "decor", "motion", "districts", "climate", "cinematic", "bench_models", "hands", "stitch", "commerce", "counter_reading", "business_ui", "field_ui", "ink_ui", "boot")
 
 
 def find_engine():

@@ -403,7 +403,9 @@ func update_view(delta: float, accepts_input: bool) -> void:
 		_from_center = stage.to_local(CENTER)
 		_from_scale = stage.scale.x
 		_elapsed = 0.0
-	_placing = machines.picking!=""
+	var placing:bool=machines.picking!=""
+	if T.reduced and _placing!=placing: _elapsed=1.0
+	_placing = placing
 	lens.track(self,delta,accepts_input)
 	if pier.visible: pier.frame(self,delta)
 	if _ferry.visible:
@@ -435,13 +437,13 @@ func _update_focus(delta: float) -> void:
 		if not _objects.has(target) or not _on_screen(pin(target)): target=""
 	if _focus_id!=target:
 		_focus_rect=Rect2()
-		if target=="" and active and markers and _objects.has(_focus_id) and _on_screen(pin(_focus_id)):
+		if not T.reduced and target=="" and active and markers and _objects.has(_focus_id) and _on_screen(pin(_focus_id)):
 			_focus_opacity=maxf(0.0,_focus_opacity-delta*10.0)
 			if _focus_opacity>0: return
 		_focus_id=target
 		_focus_opacity=0.0
 		_focus_side=-1 if target!="" and pin(target).x<player.position.x else 1
-	if target!="": _focus_opacity=minf(1.0,_focus_opacity+delta*10.0)
+	if target!="": _focus_opacity=1.0 if T.reduced else minf(1.0,_focus_opacity+delta*10.0)
 
 func _on_screen(point: Vector2) -> bool:
 	return Rect2(10,10,1580,880).has_point(stage.to_global(point))
@@ -521,7 +523,7 @@ func _symbols() -> void:
 	var empty: bool = s.away() and not locked and not s.case_available(id) and s.inv.dimensions(id)!=Vector2i.ZERO and s.inv.list_at(id).is_empty()
 	if id=="shipment" and not s.inv.list_at("freight").is_empty(): empty=false
 	var close_by := id==here and destination<0
-	var tint := Color(Color("b3b5b0") if empty else CHALK,_focus_opacity)
+	var tint := Color(T.SOFT if empty else T.FOCUS,_focus_opacity)
 	var face := stage.to_global(player.position-Vector2(0,92))
 	var screen := stage.to_global(pos)
 	if screen.distance_to(face)<46.0:
@@ -533,27 +535,29 @@ func _symbols() -> void:
 	marks.draw_set_transform(Vector2.ZERO,0)
 	if not close_by and not id.begins_with("to_") and id not in ["exit","boat","sail"]: return
 	var label := _verb(id,locked,empty)
-	if show_keys and close_by and id!="exit": label="E" if label=="" else "E   "+label
 	if label!="":
 		var actionable := close_by or id==_hover_id or id==goal
-		_caption(pos,label,tint,actionable)
+		_caption(pos,label,tint,actionable,0,"E" if show_keys and close_by and id!="exit" else "")
 
 func _offer() -> void:
 	var rows: PackedStringArray = s.harbor.city.preview.split("\n")
-	var px := 32 if large_type else 25
-	var height := float((rows.size()+1)*(px+11)+41)
-	var width := float(19*px+80)
+	var px := T.px(T.BODY)
+	var height := float(rows.size()*(px+14)+106)
+	var width := 456.
+	for row in rows: width=maxf(width,T.FONT.get_string_size(row,0,-1,px).x+82)
 	var panel := Rect2(800-width*.5,843-height,width,height)
 	var verb := "买下" if s.harbor.area=="subway" else "接单"
 	if show_keys: verb="E   "+verb
-	_focus_rect=Rect2(panel.position.x+25,panel.end.y-px-38,panel.size.x-50,px+32)
+	_focus_rect=Rect2(panel.end.x-270,panel.end.y-76,246,62)
 	_focus_id="district_event"
 	marks.draw_set_transform(stage.to_local(panel.position),0,Vector2.ONE/stage.scale.x)
 	T.carbon(marks,Rect2(Vector2.ZERO,panel.size),0.98 if deep_ink else 0.92)
 	for n in rows.size():
-		T.text(marks,rows[n],36,px+19+n*(px+11),px,Color("c9bca8") if n==0 else CHALK)
-	marks.draw_line(Vector2(24,height-22-px),Vector2(24,height-21),GOLD,3)
-	T.text(marks,verb,38,height-24,px,GOLD)
+		T.text(marks,rows[n],36,px+19+n*(px+14),px,T.SOFT if n==0 else CHALK)
+	var action:=T.px(T.ACTION)
+	var act_width:=T.FONT.get_string_size(verb,0,-1,action).x
+	T.pointer(marks,Vector2(width-51-act_width,height-45),T.FOCUS,4.2)
+	T.text(marks,verb,width-40-act_width,height-45+action*.35,action,T.FOCUS)
 	marks.draw_set_transform(Vector2.ZERO,0)
 
 func _verb(id: String, locked: bool, empty: bool) -> String:
@@ -575,7 +579,11 @@ func _verb(id: String, locked: bool, empty: bool) -> String:
 	if id=="sail": return "登船"
 	if id=="to_street": return "港湾街"
 	if id=="stairs_down": return "下楼"
-	if id in ["fridge","closet","locker","trunk","tools","cold"] and show_keys: return ""
+	if id in ["fridge","closet","locker","trunk","tools","cold","galley","office","relief","tank","sealed","manifest","unload"]: return "搜寻"
+	if id in ["shelf","closet_home","kitchen"]: return "整理"
+	if id=="store": return "入仓" if s.inv.built else "建仓"
+	if id=="build": return "开工"
+	if id=="phone": return "拨号"
 	return places[id][2]
 
 func _encounter() -> bool:
@@ -614,9 +622,9 @@ func _encounter() -> bool:
 			marks.draw_circle(Vector2(0,6),1.5,tint)
 			marks.draw_set_transform(Vector2.ZERO,0)
 		if not markers or run.slip>0: return false
-		var warn := "Shift　静步" if show_keys else ""
+		var warn := "Shift　静步" if show_keys else "静步"
 		if early and not warning: warn = "前方有脚步"
-		elif warning and run.rest<=0: warn = "空格　侧闪" if show_keys else ""
+		elif warning and run.rest<=0: warn = "空格　侧闪" if show_keys else "侧闪"
 		if distance<=125 and run.grace<=0:
 			if s.can_echo(): warn = ("Q " if show_keys else "")+"回声匣 ×%d" % s.echo_left()
 			elif run.health>1: warn = "Q 喝止" if show_keys else "喝止"
@@ -626,10 +634,12 @@ func _encounter() -> bool:
 		return warn!=""
 	return false
 
-func _caption(at: Vector2, label: String, tint: Color, hit := false, side_hint := 0) -> void:
+func _caption(at: Vector2, label: String, tint: Color, hit := false, side_hint := 0, key := "") -> void:
 	if not _on_screen(at): return
-	var px := 30 if large_type else 21
-	var size := Vector2(T.FONT.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+26,px+19)
+	var px := T.px(21)
+	var key_px:=T.px(T.CAPTION)
+	var inset:=T.FONT.get_string_size(key,0,-1,key_px).x+13 if key!="" else 0.
+	var size := Vector2(T.FONT.get_string_size(label,0,-1,px).x+32+inset,maxf(48,px+20))
 	var screen := stage.to_global(at)
 	var side := _focus_side if hit else (1 if screen.x<800 else -1)
 	if side_hint!=0: side=side_hint
@@ -637,21 +647,22 @@ func _caption(at: Vector2, label: String, tint: Color, hit := false, side_hint :
 	var face := stage.to_global(player.position-Vector2(0,90))
 	var point := Vector2(screen.x+(gap if side>0 else -size.x-gap),screen.y-size.y*.5)
 	var panel := Rect2(point,size)
-	var body := Rect2(face-Vector2(22,25),Vector2(44,72))
-	if not Rect2(16,12,1568,876).encloses(panel) or panel.intersects(body):
+	var body := Rect2(face-Vector2(24,25)*stage.scale.x,Vector2(48,72)*stage.scale.x)
+	if not T.SAFE.encloses(panel) or panel.intersects(body):
 		var other := Rect2(Vector2(screen.x+(-size.x-gap if side>0 else gap),point.y),size)
-		if not side_hint and Rect2(16,12,1568,876).encloses(other) and not other.intersects(body):
+		if not side_hint and T.SAFE.encloses(other) and not other.intersects(body):
 			panel = other
 			if hit: _focus_side=-side
 		else:
-			if side_hint: panel.position.y = minf(stage.to_global(player.position).y+25.,874.-size.y)
-			else: panel.position.y+=size.y+16
-			panel.position.x=clampf(panel.position.x,16,1584-size.x)
-	if not Rect2(0,0,1600,900).encloses(panel): return
+			var under:=maxf(body.end.y+12,screen.y+23)
+			panel.position.y=under if under+size.y<=T.SAFE.end.y else minf(body.position.y,screen.y)-size.y-18
+			panel.position=panel.position.clamp(T.SAFE.position,T.SAFE.end-size)
 	if hit: _focus_rect=panel.grow(5)
 	var b := panel.position-screen
 	marks.draw_set_transform(at,0,Vector2.ONE/stage.scale.x)
 	if deep_ink: T.carbon(marks,Rect2(b,size),tint.a*0.98)
 	else: T.shade(marks,Rect2(b,size).grow(18),Vector2(.5,.5),tint.a*0.92)
-	marks.draw_string(T.FONT,b+Vector2(13,px+5),label,0,-1,px,tint)
+	if key!="":
+		marks.draw_string(T.FONT,b+Vector2(16,size.y*.5+key_px*.36),key,0,-1,key_px,Color(T.SOFT,tint.a))
+	marks.draw_string(T.FONT,b+Vector2(16+inset,size.y*.5+px*.36),label,0,-1,px,tint)
 	marks.draw_set_transform(Vector2.ZERO,0)

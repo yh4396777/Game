@@ -181,7 +181,7 @@ func _text(body: String,x: float,y: float,w: float,px: int,color: Color,center :
 	draw_string(T.story(),Vector2(x,y),body,HORIZONTAL_ALIGNMENT_CENTER if center else HORIZONTAL_ALIGNMENT_LEFT,w,px,color)
 
 func _subtitle(body: String) -> void:
-	var px := 34 if host.large_type else 26
+	var px := T.px(24)
 	var width := minf(1490,T.story().get_string_size(body,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+104)
 	T.carbon(self,Rect2(800-width*0.5,780,width,77),0.9)
 	_text(body,815-width*0.5,828,width-30,px,T.PAPER)
@@ -231,7 +231,7 @@ func _hint(mouse: String, chord: String) -> void:
 	elif kind=="clue": at=CLIP+Vector2(0,227)
 	var label := mouse
 	if not drag and _show_keys and chord!="" and (not _hot or _grip): label += "    "+chord
-	var px := 31 if host.large_type else 22
+	var px := T.px(T.BODY)
 	var width := T.FONT.get_string_size(label,0,-1,px).x+66
 	var b := Rect2(at-Vector2(width*0.5,30),Vector2(width,61))
 	T.shade(self,b.grow_individual(48,22,48,22),Vector2(.5,.5),0.98)
@@ -241,8 +241,8 @@ func _hint(mouse: String, chord: String) -> void:
 func _option(rect: Rect2, id: String, label: String, selected := false, available := true) -> void:
 	if available: _options[id]=rect
 	var mark := selected or (available and rect.has_point(_mouse))
-	var face := T.PAPER if mark else (T.SOFT if available else Color("989793"))
-	var px := 30 if host.large_type else 22
+	var face := T.FOCUS if mark else (T.PAPER if available else T.DISABLED)
+	var px := T.px(T.BODY)
 	T.text(self,label,rect.position.x,rect.get_center().y+.34*px,px,face,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	if mark:
 		var start := Vector2(rect.get_center().x,rect.end.y-4)
@@ -291,7 +291,7 @@ func _radio() -> void:
 	if _flash>0:
 		for i in 5: draw_circle(Vector2(916,245),10+i*5,Color("ffcb64",_flash*0.08))
 	draw_circle(Vector2(916,245),7,Color("521804").lerp(Color("fef4bc"),signal_level))
-	_text("FM    %.1f" % (f/10.0),928,256,220,32,dark)
+	_text("FM    %.1f" % (f/10.0),932,256,258,T.px(26),dark)
 	# 白色刻线与旋钮整个金属盘共转，外圈的固定光斑留在原处。
 	var angle := (f-980)*RADIO_STEP
 	var circle := PackedVector2Array()
@@ -318,8 +318,8 @@ func _locker() -> void:
 	draw_texture_rect(LOCK,Rect2(0,0,1600,900),false,{"office":Color("abc2bd"),"sealed":Color("c19e81"),"shore":Color("adc0da")}.get(host.arg,Color("d4d9dc")))
 	if not _allowed():
 		T.shade(self,Rect2(892,595,652,255),Vector2(.5,.5))
-		T.text(self,"内匣锁着。" if _inner else "缺铜钥匙",1028,716,33 if host.large_type else 26,T.PAPER)
-		T.text(self,"工坊可学撬锁",1028,765,29 if host.large_type else 22,T.SOFT)
+		T.text(self,"内匣锁着。" if _inner else "缺铜钥匙",1028,716,T.px(26),T.PAPER)
+		T.text(self,"工坊可学撬锁",1028,765,T.px(22),T.SOFT)
 		return
 	if _either() and stage==0:
 		T.shade(self,Rect2(966,63,634,271),Vector2(.6,.5))
@@ -413,9 +413,14 @@ func _trunk() -> void:
 		draw_polyline(lid,Color("1e2527"),8,true)
 		draw_texture_rect_region(TRUNK,Rect2(154,493,1272,158),Rect2(210,344,413,305),Color("363939"))
 		draw_texture_rect_region(TRUNK,Rect2(164,650,1252,119),Rect2(199,681,1268,88),Color("535051"))
-		for i in 4:
-			var item := Rect2(369+i*197,635 if i==2 else 613,218,134)
-			preload("res://ui/icons.gd").draw_item(self,["cloth","raw","brass","screw"][i],item,Color("878075"))
+		# Same five objects revealed when the tailgate latches. The contact
+		# shadows stay on the bed of the car while the lid pivots above them.
+		for i in 5:
+			var item := Rect2(281+i*208,628 if i==2 else 608,196,135)
+			draw_set_transform(item.get_center()+Vector2(4,39),-.03,Vector2(1,.24))
+			draw_circle(Vector2.ZERO,85,Color("07090c81"),true,-1,true)
+			draw_set_transform(Vector2.ZERO)
+			preload("res://ui/icons.gd").draw_item(self,["cloth","raw","brass","screw","grain_seed"][i],item,Color("c1bbac"))
 		draw_texture_rect_region(TRUNK,Rect2(165,746,1252,31),Rect2(199,794,1268,33),Color("787f83"))
 		var shadow := 776*k.y+offset.y
 		var edge := minf(777,shadow+80)
@@ -458,10 +463,10 @@ func _trunk() -> void:
 		var tip := Vector2(1140,570-lift*164)
 		draw_line(tip,tip+Vector2(0,-76),T.GOLD,2.1,true)
 		for i in [-1,1]: draw_line(tip+Vector2(0,-76),tip+Vector2(i*9,-62),T.GOLD,2.7,true)
-		_hint("上提","E + ↑")
+		if lift<.42: _hint("上提","E + ↑")
 
 func _letter() -> void:
-	draw_rect(Rect2(0,0,1600,900),Color("06090bce"))
+	T.shade(self,Rect2(-160,-158,1920,1216),Vector2(.5,.51),.94)
 	if not _reading():
 		draw_texture_rect_region(LUNCH,Rect2(460,245,680,389),Rect2(0,0,765,437),Color("d2d4d0"))
 		var lift := Vector2(0,phase*74)
@@ -477,8 +482,11 @@ func _letter() -> void:
 		var box := Rect2(171,184,783,601) if not _zoom else Rect2(90,198,676,518)
 		draw_texture_rect_region(LUNCH,box,Rect2(0,437,765,587),Color("9da1a1") if not _zoom else Color("545756"))
 	var sheet := Rect2(824,112,464,650) if kind=="clue" else Rect2(568,112,464,650)
+	if host.large_type:
+		sheet=Rect2(790 if kind=="clue" else 526,92,548,680)
 	if _zoom: sheet=Rect2(438,89,724,687)
 	var lines := PAPER_LINES if kind=="clue" else LOG_LINES
+	draw_rect(Rect2(sheet.position+Vector2(8,10),sheet.size),Color(T.DEEP,.45))
 	if _transcript:
 		T.carbon(self,sheet.grow(19),0.99)
 	elif _zoom:
@@ -486,7 +494,7 @@ func _letter() -> void:
 	else:
 		draw_texture_rect_region(LUNCH,sheet,Rect2(797,42,665,942),Color("d1d1c9"))
 	var height := 68 if _zoom else 62
-	var font_px := 45 if _zoom else (36 if host.large_type else 29)
+	var font_px := T.px(32) if _zoom else T.px(24)
 	var origin := sheet.position+Vector2(72 if _zoom else 47,118 if _zoom else 123)
 	for i in lines.size():
 		if lines[i]=="": continue
@@ -499,16 +507,15 @@ func _letter() -> void:
 		var skew := (-0.033 if pencil else 0.012) if handwriting else 0.0
 		draw_set_transform(pt,skew)
 		var px := font_px if not pencil else font_px-3
-		while face.get_string_size(lines[i],0,-1,px).x>sheet.size.x-84: px-=1
 		draw_string(face,Vector2.ZERO,lines[i],0,-1,px,ink)
 		if handwriting and i==1:
 			draw_line(Vector2(-6,13),Vector2(px*3.2,8),Color(ink,.49),1.4,true)
 		draw_set_transform(Vector2.ZERO)
 	var cx := sheet.get_center().x
 	T.shade(self,Rect2(cx-415,752,830,145),Vector2(.5,.55))
-	_option(Rect2(cx-306,798,192,64),"zoom",("Z　" if _show_keys else "")+("缩小" if _zoom else "放大"))
-	_option(Rect2(cx-95,798,190,64),"text",("V　" if _show_keys else "")+("笔迹" if _transcript else "转录"))
-	_option(Rect2(cx+106,798,205,64),"back",("Esc　" if _show_keys else "")+"放回")
+	_option(Rect2(cx-306,790,192,64),"zoom",("Z　" if _show_keys else "")+("缩小" if _zoom else "放大"))
+	_option(Rect2(cx-95,790,190,64),"text",("V　" if _show_keys else "")+("笔迹" if _transcript else "转录"))
+	_option(Rect2(cx+106,790,205,64),"back",("Esc　" if _show_keys else "")+"放回")
 	_options.sheet=sheet
 
 func _can_hold() -> bool:
@@ -519,38 +526,77 @@ func _can_hold() -> bool:
 	if t.held_for(host.arg)!="": return true
 	return item.get("order","")=="" and t.regulars().keys().any(func(key): return t.can_hold(item,key))
 
+func _carry_reason(item: Dictionary) -> String:
+	if kind not in ["flashlight","echo"]: return ""
+	if item.get("order","")!="": return "已预留"
+	return "" if item.get("loc")=="bag" else "先放入包"
+
 func _details() -> void:
 	var item: Dictionary = host.s.inv.items[host.arg]
 	var info: Dictionary = host.s.inv.info(item.kind)
-	T.shade(self,Rect2(40,45,1550,831),Vector2(.51,.51),.89)
-	preload("res://ui/icons.gd").draw_item(self,item.kind,Rect2(244,219,482,482))
-	var px := 30 if host.large_type else 24
-	var area := Rect2(781,174,715,566)
-	T.carbon(self,area,.983 if host.deep_ink else .865)
-	draw_string(T.story(),Vector2(838,255),info.name,0,571,px+10,T.PAPER)
-	T.text(self,"  /  ".join(info.tags),838,304,px,T.SOFT,592)
-	draw_line(Vector2(840,331),Vector2(1424,331),T.RULE,1.7)
+	var px := T.px(T.BODY)
+	var area := Rect2(816,220,728,470)
+	if host.large_type: area=Rect2(770,164,774,576)
+	var x:=area.position.x+44
+	var width:=area.size.x-88
+	var y:=area.position.y+76
+	var leading:=T.px(36)
+	T.shade(self,Rect2(-129,-80,1870,1060),Vector2(.46,.48),.93)
+	var plate:=Rect2(63,113,area.position.x-99,668)
+	var center:=plate.get_center()
+	# Preserve the silhouette of the original. The small cast shadow is
+	# painted in its own coordinates, well away from the item description.
+	draw_set_transform(center+Vector2(14,207),-.035,Vector2(1.0,.15))
+	for n in 6: draw_circle(Vector2.ZERO,213-n*21,Color(T.DEEP,.16),true,-1,true)
+	draw_set_transform(Vector2.ZERO)
+	preload("res://ui/icons.gd").draw_item(self,item.kind,plate)
+	T.carbon(self,area,.92)
+	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(28),T.PAPER)
+	y+=leading+14
 	var data := preload("res://ui/item_text.gd")
-	T.text(self,data.properties(info,item),838,385,px,T.PAPER,604)
-	T.text(self,"基础价值　%d G"%info.price,838,437,px,T.PAPER)
+	T.text(self,data.properties(info,item),x,y,px,T.SOFT,width)
+	y+=leading
+	# Pricing belongs to a live customer. Keep a prior commitment legible
+	# even when an item is currently unavailable to the buyer.
 	var note: String=host.s.trade.held_for(item.id)
 	if note!="": note="留给"+note
+	if item.get("order","")!="":
+		var order: Dictionary=host.s.market.orders.get(item.order,{})
+		note="已预留" if order.is_empty() else "%s　第 %d 日交" % [order.name,order.due]
+	elif item.home!="": note="待撤离"
+	if note!="":
+		T.text(self,note,x,y,px,T.PAPER,width)
+		y+=leading
 	elif host.s.trade.serving:
+		T.text(self,"基价　%d G"%info.price,x,y,px,T.SOFT,width)
 		var amount: int=host.s.trade.quote(host.s.inv,item.id)
-		if amount>0: note="出价 %d G"%amount
-	T.text(self,note,1134,437,px,T.GOLD,294,HORIZONTAL_ALIGNMENT_RIGHT)
+		if amount>0:
+			T.text(self,"出价 %d G"%amount,x,y,T.px(26),T.GOLD,width,HORIZONTAL_ALIGNMENT_RIGHT)
+		y+=leading
+	elif kind=="echo":
+		T.text(self,"余量　%d / 5" % item.get("loops",5),x,y,px,T.SOFT,width)
+		y+=leading
 	var detail:String=info.description
 	if item.has("sewn"):
-		detail="针脚 %d 分　%s　%s\n%s"%[item.sewn.seams,"保留旧绣" if item.sewn.crest else "素面",
-			"带口袋" if item.sewn.pocket else "补过破口",item.origin]
+		detail="针脚 %d 分　%s　%s"%[item.sewn.seams,"保留旧绣" if item.sewn.crest else "素面",
+			"带口袋" if item.sewn.pocket else "补过破口"]
 	elif item.has("device"):
-		detail=item.id+"　"+item.origin+"\n"+("铭牌清晰" if preload("res://shop/device.gd").state(item.device).clean else "铭牌积灰")
-	draw_multiline_string(T.story(),Vector2(838,514),detail,0,588,px,3,T.PAPER)
+		detail=item.id+"　"+("铭牌清晰" if preload("res://shop/device.gd").state(item.device).clean else "铭牌积灰")
+	var source: String=item.get("origin","")
+	if source!="" and source!=info.name:
+		T.text(self,source,x,y,T.px(20),T.SOFT,width)
+		y+=leading
+	draw_multiline_string(T.story(),Vector2(x,y+19),detail,0,width,px,-1,T.PAPER)
 	var action: String = {"receiver":"调频","flashlight":"关灯" if host.s.lit() else "开灯","echo":"检视"}.get(kind,"")
-	if action!="": _option(Rect2(817,644,203,68),"use",("E　" if _show_keys else "")+action)
+	var footer:=area.end.y-103
+	if action!="":
+		var reason:=_carry_reason(item)
+		if reason.is_empty(): _option(Rect2(x,footer,187,68),"use",("E　" if _show_keys else "")+action)
+		else: T.text(self,reason,x,footer+45,T.px(20),T.SOFT,194)
 	if _can_hold():
-		_option(Rect2(1017 if action!="" else 817,644,192,68),"hold",("R　" if _show_keys else "")+"留货")
-	_option(Rect2(1210,644,218,68),"back",("Esc　" if _show_keys else "")+"放回")
+		var hold:="改留货" if host.s.trade.held_for(item.id)!="" else "留货"
+		_option(Rect2(x+201 if action!="" else x,footer,196,68),"hold",("R　" if _show_keys else "")+hold)
+	_option(Rect2(area.end.x-256,footer,218,68),"back",("Esc　" if _show_keys else "")+"放回")
 
 func _tune(value: int) -> void:
 	var f := clampi(value,880,1080)
@@ -633,8 +679,8 @@ func _use() -> void:
 		host.command.emit("read/"+host.arg)
 		queue_redraw()
 	elif kind in ["flashlight","echo"]:
-		if host.s.inv.items[host.arg].loc=="bag": host.command.emit("light" if kind=="flashlight" else "echo")
-		else: host.toast("先放进背包")
+		if _carry_reason(host.s.inv.items.get(host.arg,{})).is_empty():
+			host.command.emit("light" if kind=="flashlight" else "echo")
 	elif kind=="receiver": host.command.emit("listen/"+host.arg)
 	else: host.command.emit("back")
 

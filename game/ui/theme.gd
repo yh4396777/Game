@@ -1,40 +1,79 @@
 extends RefCounted
 const FONT = preload("res://fonts/HarborSC.ttf")
-const INK := Color("101115")
-const DEEP := Color("050608")
-const RULE := Color("afb6b731")
-const PAPER := Color("e4dfd4")
-const SOFT := Color("b3b5b0")
-const MINT := Color("b1c7bb")
-const GOLD := Color("d5b477")
-const RUST := Color("ff9b88")
-const RED := Color("af5242")
+const INK := Color("101216")
+const DEEP := Color("07090c")
+const RULE := Color("b5b8b534")
+const PAPER := Color("e5e0d6")
+const FOCUS := Color("f3efe5")
+const SOFT := Color("b9b9b2")
+const DISABLED := Color("828683")
+const MINT := Color("b5c2b8")
+const GOLD := Color("d5b985")
+const RUST := Color("f0a18e")
+const RED := Color("a24539")
+const SHEET := Color("c6bfb0")
+const PEN := Color("272926")
+const SAFE := Rect2(56,44,1488,812)
+const TITLE := 30
+const BODY := 22
+const ACTION := 24
+const CAPTION := 18
+static var large := false
+static var deep := false
+static var hints := true
+static var reduced := false
+
+static func px(value: int) -> int:
+	return roundi(value * 1.5) if large else value
+
+# Native Controls inherit the same palette as the hand-painted surfaces.
+# Explicit sizes in custom layouts are final pixel sizes, never scaled twice.
+static var _themes := {}
+static func controls() -> Theme:
+	if _themes.has(large): return _themes[large]
+	var style:=Theme.new()
+	style.default_font=FONT
+	style.default_font_size=px(BODY)
+	for type in ["Label","Button","CheckButton","OptionButton","LineEdit","TextEdit","RichTextLabel"]:
+		style.set_color("font_color",type,PAPER)
+		style.set_color("font_disabled_color",type,DISABLED)
+		for state in ["font_hover_color","font_focus_color","font_pressed_color"]:
+			style.set_color(state,type,FOCUS)
+	for type in ["Button","CheckButton","OptionButton"]:
+		for state in ["normal","disabled"]: style.set_stylebox(state,type,StyleBoxEmpty.new())
+		style.set_stylebox("hover",type,box(Color(PAPER,.038)))
+		style.set_stylebox("pressed",type,box(Color(PAPER,.085)))
+		var mark:=StyleBoxLine.new()
+		mark.color=FOCUS
+		mark.thickness=2
+		mark.vertical=true
+		mark.grow_begin=-13
+		mark.grow_end=-13
+		style.set_stylebox("focus",type,mark)
+	_themes[large]=style
+	return style
+
+# Project-wide fallback also covers new CanvasLayers, subwindows and popups.
+static func apply_defaults() -> void:
+	var project:=ThemeDB.get_project_theme()
+	if project:
+		project.merge_with(controls())
+
 static var _vignettes := {}
 static var _rubbing: Texture2D
 static var _story: Font
 
-## Use a local book face for dialogue where available. Web and systems without
-## a Chinese serif have the same bundled CJK fallback and fixed line budget.
+## Fixed book face and metrics in desktop and web builds.
 static func story() -> Font:
 	if not _story:
 		var face := FontVariation.new()
-		face.base_font = FONT
-		if not OS.has_feature("web"):
-			var fonts := OS.get_system_fonts()
-			for family in ["FangSong","仿宋","STFangsong","华文仿宋","SimSun","宋体","Noto Serif CJK SC","Songti SC"]:
-				if family in fonts:
-					var system := SystemFont.new()
-					system.font_names = PackedStringArray([family])
-					system.font_weight = 400
-					system.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-					system.fallbacks = [FONT]
-					face.base_font = system
-					break
-		face.spacing_glyph = 2
+		face.base_font = preload("res://fonts/HarborSerifSC.ttf")
+		face.fallbacks = [FONT]
+		face.spacing_glyph = 1
 		_story = face
 	return _story
 
-## Resolve the installed face and build the brush once, before the first
+## Resolve the book face and build the brush once, before the first
 ## counter transition. No theme I/O or texture generation on a dialogue click.
 static func prepare() -> void:
 	if not _story:
@@ -65,6 +104,7 @@ static func carbon(c: CanvasItem, area: Rect2, opacity := 0.89) -> void:
 	var src := [Vector2.ZERO,Vector2(16,10),Vector2(308,102),Vector2(324,112)]
 	var dst := [area.position,area.position+inset,area.end-inset,area.end]
 	var texture := _brush()
+	if deep and opacity >= .7: opacity = maxf(opacity,.988)
 	for i in 3:
 		for j in 3:
 			var uv := Rect2(src[i].x,src[j].y,src[i+1].x-src[i].x,src[j+1].y-src[j].y)
@@ -94,7 +134,7 @@ static func _distance(value: float, center: float) -> float:
 	var extent := center if value<center else 1.0-center
 	return absf(value-center)/maxf(0.0001,extent)
 
-static func box(fill: Color, line := Color.TRANSPARENT, width := 0, radius := 4) -> StyleBoxFlat:
+static func box(fill: Color, line := Color.TRANSPARENT, width := 0, radius := 0) -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
 	b.bg_color = fill
 	b.set_corner_radius_all(radius)
@@ -102,18 +142,18 @@ static func box(fill: Color, line := Color.TRANSPARENT, width := 0, radius := 4)
 	b.set_border_width_all(width)
 	return b
 
-# Keep the book face in dialogue, ledger and commands. Measurements use the
-# actual font so short columns can fall back to the narrower bundled digits.
+# Measure both bundled fonts before choosing the face of a narrative paragraph.
 static func face(value: String, width: float, px: int) -> Font:
 	var book:=story()
 	if width>0. and book.get_string_size(value,0,-1,px).x>width: return FONT
 	return book
 
-static func label(parent: Node, value: String, rect: Rect2, sz := 24, tint := PAPER, align := 0) -> Label:
+static func label(parent: Node, value: String, rect: Rect2, sz := 0, tint := PAPER, align := 0) -> Label:
+	if sz==0: sz=px(BODY)
 	var l := Label.new()
 	parent.add_child(l)
 	l.text = value
-	l.add_theme_font_override("font",face(value,rect.size.x,sz))
+	l.add_theme_font_override("font",FONT)
 	l.add_theme_font_size_override("font_size",sz)
 	l.add_theme_color_override("font_color",tint)
 	l.add_theme_color_override("font_shadow_color", Color("030506dc"))
@@ -125,40 +165,61 @@ static func label(parent: Node, value: String, rect: Rect2, sz := 24, tint := PA
 	l.size = rect.size
 	return l
 
-static func button(parent: Node, title: String, rect: Rect2, call: Callable, accent := false, sz := 22) -> Button:
+static func button(parent: Node, title: String, rect: Rect2, call: Callable, accent := false, sz := 0) -> Button:
+	if sz==0: sz=px(ACTION if accent else BODY)
 	var b := Button.new()
 	parent.add_child(b)
 	b.text = title
-	b.add_theme_font_override("font",face(title,rect.size.x-8.,sz))
+	b.add_theme_font_override("font",FONT)
 	b.add_theme_font_size_override("font_size",sz)
-	b.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	b.add_theme_stylebox_override("hover",box(Color("e4e5e212"),Color.TRANSPARENT,0,0))
-	b.add_theme_stylebox_override("pressed",box(Color("ffffff29"),Color.TRANSPARENT,0,0))
-	var focus := box(Color("bcbbaf18"),Color.TRANSPARENT,0,0)
-	focus.border_color = PAPER
-	focus.border_width_left = 3
-	b.add_theme_stylebox_override("focus",focus)
-	b.add_theme_color_override("font_color",PAPER)
-	b.add_theme_color_override("font_hover_color",Color.WHITE)
-	b.add_theme_color_override("font_pressed_color",RUST)
-	b.add_theme_color_override("font_focus_color",Color.WHITE)
-	b.add_theme_color_override("font_outline_color",Color("05070877"))
-	b.add_theme_constant_override("outline_size",0)
-	if accent:
-		b.add_theme_color_override("font_color",PAPER)
-		b.draw.connect(func():
-			var width := b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
-			var start := (b.size.x-width)*0.5
-			if start>=22.0: pointer(b,Vector2(start-13,b.size.y*0.51),PAPER if b.has_focus() else SOFT))
+	for state in ["normal","disabled","focus"]:
+		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("hover",box(Color(PAPER,.038)))
+	b.add_theme_stylebox_override("pressed",box(Color(PAPER,.085)))
+	b.add_theme_color_override("font_color",FOCUS if accent else PAPER)
+	b.add_theme_color_override("font_disabled_color",DISABLED)
+	for state in ["font_hover_color","font_focus_color","font_pressed_color"]:
+		b.add_theme_color_override(state,FOCUS)
+	b.set_meta("primary",accent)
+	b.draw.connect(func():
+		if b.disabled or b.get_meta("custom_focus",false): return
+		var width := b.get_theme_font("font").get_string_size(b.text,0,-1,b.get_theme_font_size("font_size")).x
+		var left := (b.size.x-width)*.5 if b.text!="" and b.alignment==HORIZONTAL_ALIGNMENT_CENTER else 10.
+		if b.has_focus():
+			pointer(b,Vector2(maxf(-5,left-13),b.size.y*.5),FOCUS,4.1)
+		elif accent and b.text!="" and not b.get_viewport().gui_get_focus_owner():
+			pointer(b,Vector2(maxf(-5,left-13),b.size.y*.5),SOFT,3.6))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.position = rect.position
 	b.size = rect.size
-	b.pressed.connect(call)
+	b.pressed.connect(func():
+		if b.is_visible_in_tree() and not b.disabled and call.is_valid(): call.call())
 	return b
 
 static func text(c: CanvasItem, value: String, x: float, y: float, sz: int, tint := PAPER, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 	c.draw_string(FONT,Vector2(x+1,y+2),value,align,width,sz,Color("030405cc"))
 	c.draw_string(FONT,Vector2(x,y),value,align,width,sz,tint)
+
+## Draw a physical control at its hit rectangle. Keep the verb and shortcut
+## separate so hiding keys recovers the whole width for the verb.
+static func tool(c:CanvasItem,r:Rect2,caption:String,key:String,selected:bool,hover:bool) -> void:
+	var hint:=key if hints else ""
+	var size_px:=px(20)
+	var key_px:=px(CAPTION)
+	var name_w:=FONT.get_string_size(caption,0,-1,size_px).x
+	var hint_w:=FONT.get_string_size(hint,0,-1,key_px).x
+	var space:=11. if hint!="" else 0.
+	if name_w+space+hint_w>r.size.x-5:
+		hint=""
+		space=0.
+		hint_w=0.
+	var at:=r.get_center()-Vector2((name_w+space+hint_w)*.5,0)
+	if hover: c.draw_rect(r,Color(PAPER,.04))
+	text(c,caption,at.x,at.y+size_px*.36,size_px,FOCUS if hover or selected else PAPER)
+	if hint!="": text(c,hint,at.x+name_w+space,at.y+key_px*.36,key_px,SOFT)
+	if selected:
+		var x:=r.get_center().x
+		c.draw_line(Vector2(x-20,r.end.y-4),Vector2(x+20,r.end.y-4),PAPER,2.5,true)
 
 static func stamp(c: CanvasItem, kind: String, p: Vector2, tint := GOLD, radius := 16.0, hour := 0) -> void:
 	c.draw_set_transform(p,0,Vector2.ONE*radius/16)

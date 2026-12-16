@@ -5,9 +5,9 @@ extends Node
 # Keep the three original indices stable for existing settings.
 const BUSES := [&"HarborAmbience", &"HarborEvents", &"HarborUI", &"HarborMusic", &"HarborMotion", &"HarborDialogue"]
 const LABELS := ["环境","关键事件","界面","音乐","动作","对白"]
-const ROUTE := {"air":0,"rain":0,"click":2,"sole":4,"insert":4,"paper":4,"tune":4,
+const ROUTE := {"rub":2,"fold":2,"tick":2,"clip":2,"hawser":2,"ceramic":2,"tray":2,"leaf":2,"air":0,"rain":0,"click":2,"sole":4,"insert":4,"paper":4,"tune":4,
 	"latch":4,"dial":4,"static":4,"beacon":5,"pipe":0,"plate":0,"rope":0,"wire":0,
-	"drip":0,"ratchet":0,"bottle":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
+	"drip":0,"ratchet":0,"bottle":4,"coin":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
 const RATE := 12000
 # Delay, main frequency, decay time and strike level.
 const NOTES := {
@@ -22,6 +22,14 @@ const NOTES := {
 
 # 触碰时刻、共振频率、振幅、衰减秒数、摩擦力度。纸张的几次脆响没有金属泛音。
 const CONTACTS := {
+	"rub":[[0,124,.021,.021,.084],[.023,0,0.,.036,.083],[.059,0,0.,.03,.072],[.095,0,0.,.026,.036]],
+	"fold":[[0,0,0.,.016,.053],[.023,0,0.,.017,.046]],
+	"tick":[[0,325,.008,.006,.039]],
+	"clip":[[.107,620,.012,.013,.04],[.122,313,.014,.019,.034]],
+	"hawser":[[.128,127,.017,.078,.023],[.187,107,.014,.073,.031],[.262,89,.012,.062,.014]],
+	"ceramic":[[.091,803,.009,.053,.016],[.096,1254,.006,.052,.015]],
+	"tray":[[.115,334,.012,.032,.025],[.123,621,.009,.054,.015]],
+	"leaf":[[.124,774,.009,.014,.016],[.135,1136,.009,.029,.01]],
 	"knock":[[.09,138,.125,.068,.23],[.32,131,.114,.058,.23],[.68,145,.138,.082,.26]],
 	"bottle":[[0,217,.087,.054,.17],[.009,853,.03,.092,.03],[.091,158,.042,.047,.025]],
 	"lid":[[0,641,.04,.062,.14],[.053,1126,.047,.066,.084],[.104,461,.062,.054,.045]],
@@ -61,6 +69,9 @@ var score := preload("res://world/score.gd").new()
 var _players := {}
 var _cache := {}
 var _last := {}
+var _last_turn := -1000
+var _last_focus := -1000
+var _tail := ""
 var _place := ""
 var _paused := false
 var _opening := 0.0
@@ -130,8 +141,9 @@ func suspend(value: bool) -> void:
 	_paused = value
 	_program.stream_paused=value
 	score.suspend(value)
-	for player in _players.values():
-		player.stream_paused = value
+	for key in _players:
+		if ROUTE.get(key,1)!=2: _players[key].stream_paused = value
+	if value: _cut_paper()
 	_hold_signals(score.held or value)
 
 func _hold_signals(value: bool) -> void:
@@ -309,12 +321,43 @@ func _process(delta: float) -> void:
 	_players.air.volume_linear = 1.0 - 0.55 * _opening
 
 
+# UI taps stay available in pause/settings. The environmental bus and the
+# counter's physical contacts never participate in a menu transition.
+func _cut_paper() -> void:
+	if _headless: return
+	for key in ["rub","fold","tick",_tail]:
+		if key!="": _players[key].stop()
+	_tail=""
+
+func _paper(key:String) -> void:
+	var player: AudioStreamPlayer=_players[key]
+	if not player.stream: player.stream=_contact(key)
+	player.pitch_scale=.98+float(Time.get_ticks_msec()%5)*.01
+	player.play()
+
+func page_turn(scene: int, closing:=false) -> void:
+	_cut_paper()
+	if _headless or levels[2]<=0. or score._duck.has("bell"): return
+	var now:=Time.get_ticks_msec()
+	if now-_last_turn<85: return
+	_last_turn=now
+	_paper("fold" if closing else "rub")
+	_tail={0:"hawser",1:"hawser",2:"hawser",3:"clip",4:"ceramic",5:"clip",6:"tray",7:"leaf",8:"ceramic"}.get(scene,"")
+	if _tail!="": _paper(_tail)
+
+func focus_tick() -> void:
+	var now:=Time.get_ticks_msec()
+	if _headless or levels[2]<=0. or now-maxi(_last_turn,_last_focus)<85 or score._duck.has("bell"): return
+	_last_focus=now
+	_paper("tick")
+
 func cue(key: String) -> void:
 	if _paused or _title or levels[ROUTE.get(key,1)] == 0:
 		return
 	if not NOTES.has(key) and not CONTACTS.has(key):
 		return
 	if key in ["build","paper"] and score._duck.has("bell"): return
+	if key in ["bell","warn","limit","patience"]: _cut_paper()
 	if key=="bell":
 		for id in ["ready","paper","build"]: _players[id].stop()
 	var now := Time.get_ticks_msec()

@@ -5,10 +5,10 @@ const T = preload("res://ui/theme.gd")
 const ROWS := Rect2(992,146,469,550)
 const BACK := Rect2(980,734,148,62)
 const PICK := Rect2(1236,734,233,62)
-const CONFIRM := Rect2(1234,800,254,65)
-const LEAVE := Rect2(1039,800,149,65)
-const FLIP := Rect2(704,800,141,65)
-const STOW := Rect2(859,800,152,65)
+const CONFIRM := Rect2(1234,791,278,64)
+const LEAVE := Rect2(1039,791,149,64)
+const FLIP := Rect2(687,791,165,64)
+const STOW := Rect2(859,791,162,64)
 var layout
 var game
 var ghost
@@ -100,7 +100,7 @@ func _act(op: String) -> void:
 				layout.end()
 				game.show_page("build")
 		"stow","place":
-			if not edit: return
+			if not edit or (op=="place" and error!=""): return
 			error=Items.stow(game.s,key) if op=="stow" else Items.place(game.s,key,ghost.at.x,ghost.at.y,ghost.facing)
 			if error=="":
 				game.audio.cue("build")
@@ -167,37 +167,36 @@ func _gui_input(ev: InputEvent) -> void:
 			_update()
 
 func _action(caption: String,area: Rect2,op: String,main:=false) -> void:
-	var px:=29 if game.panel.large_type else 23
+	var px:=T.px(24 if main else 22)
 	var width:=T.FONT.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x
-	if hover==op: draw_rect(area,Color(T.PAPER,.07))
-	if main and error=="": T.pointer(self,area.get_center()-Vector2(width*.5+13,0),T.PAPER)
+	if hover==op: draw_rect(area,Color(T.PAPER,.04))
+	if (hover==op or main and hover=="") and (not main or error==""): T.pointer(self,area.get_center()-Vector2(width*.5+13,0),T.FOCUS,4.1)
 	var tint:=T.SOFT if main and error!="" else T.PAPER
 	T.text(self,caption,area.position.x,area.get_center().y+px*.36,px,tint,area.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw() -> void:
 	if not visible: return
-	var large: bool=game.panel.large_type
-	var px:=29 if large else 23
+	var px:=T.px(22)
 	var active: Array=Items.ITEMS[key]
 	var ink:=.99 if game.panel.deep_ink else .91
 	if edit:
-		T.carbon(self,Rect2(70,785,1460,94),ink)
-		T.text(self,active[0],118,841,px+2)
-		T.text(self,Items.LEVELS[ghost.at.y],411,841,px,T.SOFT)
-		if game.panel.show_keys: T.text(self,"WASD",535,841,px,T.SOFT)
+		T.carbon(self,Rect2(70,774,1460,99),ink)
+		T.text(self,active[0],114,835,T.px(23))
+		T.text(self,Items.LEVELS[ghost.at.y],389,835,px,T.SOFT)
+		if game.panel.show_keys: T.text(self,"WASD",534,835,T.px(18),T.SOFT)
 		_action("R  转向" if game.panel.show_keys else "转向",FLIP,"flip")
 		if _placed(): _action("F  收起" if game.panel.show_keys else "收起",STOW,"stow")
 		_action("返回",LEAVE,"back")
-		_action("摆放" if _owned().has(key) else "买下  %d G" % active[1],CONFIRM,"place",true)
+		_action(("移到这里" if _placed() else "放在这里") if _owned().has(key) else "买下  %d G" % active[1],CONFIRM,"place",true)
 		if error!="":
-			T.carbon(self,Rect2(1055,715,470,63),ink)
-			T.text(self,error,1070,754,px,T.RUST,420,HORIZONTAL_ALIGNMENT_RIGHT)
+			T.carbon(self,Rect2(759,705,770,69),ink)
+			T.text(self,error,783,749,px,T.RUST,708,HORIZONTAL_ALIGNMENT_RIGHT)
 		return
 	T.shade(self,Rect2(304,10,1250,882),Vector2(.72,.48),.68)
 	T.carbon(self,Rect2(928,59,590,762),ink)
-	T.text(self,"旧物收藏",998,114,px+5)
-	T.text(self,"%d / %d" % [_owned().size(),ids.size()],1178,113,px-2,T.SOFT)
-	T.text(self,"%d G" % game.s.day.cash,1305,113,px,T.GOLD,155,HORIZONTAL_ALIGNMENT_RIGHT)
+	T.text(self,"旧物收藏",990,114,T.px(27))
+	T.text(self,"%d / %d" % [_owned().size(),ids.size()],1174,113,T.px(20),T.SOFT)
+	T.text(self,"%d G" % game.s.day.cash,1280,113,px,T.GOLD,184,HORIZONTAL_ALIGNMENT_RIGHT)
 	draw_line(Vector2(992,135),Vector2(1462,135),T.RULE,1.)
 	for i in ids.size():
 		var row: Array=Items.ITEMS[ids[i]]
@@ -209,11 +208,11 @@ func _draw() -> void:
 			draw_line(Vector2(984,y-23),Vector2(984,y+6),T.PAPER,3.)
 			draw_rect(Rect2(987,y-33,483,49),Color(T.PAPER,.06))
 		T.text(self,row[0],1004,y,px,T.PAPER if i==index else T.SOFT)
-		T.text(self,state,1305,y,px-1,T.GOLD if owned.is_empty() else T.SOFT,152,HORIZONTAL_ALIGNMENT_RIGHT)
+		T.text(self,state,1305,y,px-1,T.GOLD if index==i and owned.is_empty() else T.SOFT,152,HORIZONTAL_ALIGNMENT_RIGHT)
 	var dims:=Vector2(active[2],active[3])
 	var span:=dims*minf(5.,298./maxf(dims.x,dims.y))
 	T.shade(self,Rect2(422,169,630,592),Vector2(.5,.5),ink)
 	Drawings.paint(self,key,Rect2(Vector2(725,450)-span*.5,span),0.)
-	if error!="": T.text(self,error,996,726,px-1,T.RUST)
+	if error!="": T.text(self,error,965,725,T.px(20),T.RUST,530)
 	_action("返回",BACK,"back")
 	_action("移位" if _placed() else "选位置",PICK,"choose",true)

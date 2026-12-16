@@ -27,8 +27,15 @@ var _return_goods := ""
 var expanded := false
 var direct_sale:=false
 var _responses := false
-var large_type := false
-var show_keys := true
+var large_type := false:
+	set(value):
+		large_type = value
+		T.large = value
+		theme=T.controls()
+var show_keys := true:
+	set(value):
+		show_keys = value
+		T.hints = value
 var auto_zoom := true
 const OPTIONS := {
 	"large":["large_type","文字大小",false,"150%","100%"],
@@ -42,24 +49,131 @@ const OPTIONS := {
 }
 var instant := false
 var speaker := false
-var quiet_motion := false
+var quiet_motion := false:
+	set(value):
+		quiet_motion = value
+		T.reduced = value
 var captions := false
-var deep_ink := false
+var deep_ink := false:
+	set(value):
+		deep_ink = value
+		T.deep = value
 var _size := 28
 var _phrases: Array[String] = []
 var _reveal: Tween
 var _fade: Tween
 var _choices: Array[Button] = []
+const InkPage = preload("res://ui/ink_page.gd")
+var _wash: InkPage
+var _outgoing: InkPage
+var _focus_memory := {}
+var _opened := {}
+var _subject := -1
+var _window := Rect2()
+var _last_hit := Vector2.INF
+var entry_point:=Vector2(800,540)
+var _building := false
+
+func paint(index: int, area: Rect2) -> void:
+	_subject=index
+	_window=area
+
+func _category(id: String, value: String) -> String:
+	if id in ["dialog","more","talk","goods","bid","reserve","purchase"]: return "guest"
+	if id in ["market","industry","desk","skills"]: return id+"/"+value.get_slice(":",0)
+	return id
+
+func _focus_scope() -> String:
+	# A bill and its list share one wash but have different keyboard positions.
+	if page=="market" and arg.begins_with("freight:"): return "market/waybill"
+	return _category(page,arg)
+
+func _remember() -> void:
+	var current:=get_viewport().gui_get_focus_owner()
+	if current and is_ancestor_of(current) and current.has_meta("intent"):
+		_focus_memory[_focus_scope()]=current.get_meta("intent")
+
+func _restore_focus(key: String) -> void:
+	if get_viewport().gui_get_focus_owner() or key=="guest": return
+	var remembered: String=_focus_memory.get(key,"")
+	for b in _choices:
+		if remembered!="" and b.get_meta("intent","")==remembered and b.is_visible_in_tree() and not b.disabled:
+			b.grab_focus()
+			return
+
+func _present(from: String, origin: Vector2) -> void:
+	var key:=_category(page,arg)
+	var first:=not _opened.has(key)
+	_opened[key]=true
+	var fresh:=from!=key
+	var wet:=page in ["build","market","desk","industry","settle","skills","booking","journal","review","supper"]
+	var duration:=.37 if first and wet else .17
+	if not fresh: duration=0.
+	elif page in ["market","industry","skills"] and from.begins_with(page+"/") and not first: duration=.095
+	var area:=Rect2()
+	if page in ["talk","more"] and _slip.size.y>=750:
+		area=_slip
+	elif card and page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]:
+		area=card.get_rect()
+	if area.has_area():
+		_wash=InkPage.new()
+		add_child(_wash)
+		move_child(_wash,0)
+		_wash.lay(area,origin,_subject,_window,duration)
+		if _subject==4:
+			_wash.material.set_shader_parameter("water",s.inv.count_kind("water")>0)
+			_wash.material.set_shader_parameter("meal",s.inv.count_kind("meal")>0)
+		if _subject==0 and s.market.flags.get("landed",false):
+			_wash.material.set_shader_parameter("collected",true)
+	if duration>0. and not quiet_motion and card:
+		card.modulate.a=.44
+		_fade=create_tween()
+		_fade.tween_property(card,"modulate:a",1.,minf(.105,duration)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if sound and fresh and page not in ["phone","radio","trunk","hands","sew","echo","inspect","lock"]:
+		sound.page_turn(_subject if first and wet and not quiet_motion else -1)
+	if page=="pause" and from=="": _focus_memory.erase("pause")
+	_restore_focus(_focus_scope())
+	if not get_viewport().gui_get_focus_owner():
+		for b in _choices:
+			if b.get_meta("entry",false) and not b.disabled:
+				b.grab_focus()
+				return
+		if page in ["access","pause","settings","slots","load_menu","time","open"]:
+			for b in _choices:
+				if not b.disabled and (page!="open" or b.get_meta("intent","")=="open"):
+					b.grab_focus()
+					break
+
 
 func setup(session, audio) -> void:
 	T.prepare()
+	T.large=large_type
+	T.deep=deep_ink
+	T.hints=show_keys
+	T.reduced=quiet_motion
+	theme=T.controls()
 	s = session
 	sound = audio
 	size = Vector2(1600,900)
 	mouse_filter = MOUSE_FILTER_STOP
 	hide()
 
-func clear() -> void:
+func clear(switching:=false) -> void:
+	_remember()
+	_release_reading()
+	if is_instance_valid(_outgoing):
+		_outgoing.hide()
+		_outgoing.queue_free()
+		_outgoing=null
+	if not switching and is_instance_valid(_wash) and not quiet_motion and visible:
+		_outgoing=_wash
+		_outgoing.reparent(get_parent(),false)
+		get_parent().move_child(_outgoing,get_index())
+		_outgoing.retire()
+	if not switching and visible and sound: sound.page_turn(-1,true)
+	_wash=null
+	_subject=-1
+	_window=Rect2()
 	if page=="radio": sound.radio(-1)
 	if _reveal: _reveal.kill()
 	if _fade: _fade.kill()
@@ -78,6 +192,7 @@ func clear() -> void:
 		c.queue_free()
 	shortcuts.clear()
 	pack = null
+	card = null
 	page = ""
 	hide()
 
@@ -98,21 +213,16 @@ func _draw() -> void:
 		"dialog","more","talk","bid","reserve","purchase":
 			if _slip.has_area():
 				T.shade(self,_slip.grow(96),Vector2(.48,.56),.42)
-				T.carbon(self,_slip,.988 if deep_ink else .875)
-				if _responses and page in ["dialog","more"]:
-					var short: bool=s.trade.current().get("important",false)
-					T.carbon(self,Rect2(1186,766 if short else 709,324,89 if short else 146),.98 if deep_ink else .84)
+				if not _wash: T.carbon(self,_slip,.988 if deep_ink else .88)
 		_:
 			if is_instance_valid(card):
-				# Keep the far side of the room visible even with a ledger open.
-				var body:=Rect2(card.position,card.size).grow(16)
-				T.shade(self,body.grow(108),Vector2(.48,.56),.42)
-				T.carbon(self,body,.988 if deep_ink else .875)
+				T.shade(self,card.get_rect().grow(124),Vector2(.48,.56),.48)
 
-func _label(body: String, x: int, y: int, w: int, h := 44, sz := 22, color := T.PAPER) -> Label:
+func _label(body: String, x: int, y: int, w: int, h := 44, sz := 0, color := T.PAPER) -> Label:
 	return T.label(card,body,Rect2(x,y,w,h),sz,color)
 
-func _paragraph(body: String, x: int, y: int, w: int, h: int, sz := 23, color := T.PAPER) -> Label:
+func _paragraph(body: String, x: int, y: int, w: int, h: int, sz := 0, color := T.PAPER) -> Label:
+	if sz==0: sz=T.px(T.BODY)
 	var p := _label("",x,y,w,h,sz,color)
 	p.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	p.add_theme_font_override("font",T.face(body,w,sz))
@@ -127,14 +237,29 @@ func _line(y: int) -> void:
 	rule.position = Vector2(40,y)
 	rule.size = Vector2(card.size.x-80,1)
 	rule.color = T.RULE
+	rule.mouse_filter=MOUSE_FILTER_IGNORE
 
-func _btn(title: String, id: String, x: int, y: int, w: int, accent := false, h := 56, sz := 22) -> Button:
+func _btn(title: String, id: String, x: int, y: int, w: int, accent := false, h := 56, sz := 0) -> Button:
 	var b := T.button(card,title,Rect2(x,y,w,h),command.emit.bind(id),accent,sz)
+	b.set_meta("intent",id)
+	b.focus_entered.connect(_focus_tick)
+	b.mouse_entered.connect(_hover.bind(b))
 	if title!="×": _choices.append(b)
 	return b
 
+func _hover(b: Button) -> void:
+	if not _building and not b.disabled and b.is_visible_in_tree(): b.grab_focus()
+
+func _focus_tick() -> void:
+	if not _building and sound: sound.focus_tick()
+
 func _input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index==MOUSE_BUTTON_LEFT: _last_hit=ev.position
+	if ev is InputEventKey and ev.pressed: _last_hit=Vector2.INF
 	if not visible: return
+	if _reading_input(ev):
+		get_viewport().set_input_as_handled()
+		return
 	if page in ["hands","sew"]:
 		get_viewport().set_input_as_handled()
 		get_child(0).handle(ev)
@@ -155,11 +280,20 @@ func _input(ev: InputEvent) -> void:
 		KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT:
 			var direction := -1 if ev.keycode in [KEY_UP,KEY_LEFT] else 1
 			var start := 0 if direction==1 else _choices.size()-1
-			_choices[start if idx<0 else wrapi(idx+direction,0,_choices.size())].grab_focus()
+			for offset in _choices.size():
+				var i:=wrapi((start if idx<0 else idx+direction)+direction*offset,0,_choices.size())
+				var target:=_choices[i]
+				if not target.disabled and target.is_visible_in_tree() and target.focus_mode!=FOCUS_NONE:
+					target.grab_focus()
+					break
 		KEY_ENTER,KEY_KP_ENTER:
 			if idx>=0 or owner_control: return # Let the focused button accept the key.
 			if _speech: advance_line()
-			else: _choices[0].grab_focus()
+			else:
+				for target in _choices:
+					if not target.disabled and target.is_visible_in_tree():
+						target.grab_focus()
+						break
 		_: return
 	get_viewport().set_input_as_handled()
 
@@ -177,33 +311,44 @@ func _area(x: float, y: float, w: float, h: float) -> void:
 	card.mouse_filter = MOUSE_FILTER_IGNORE
 
 func _card(title: String, w: int, h: int, with_close := true) -> void:
-	var anchored:=page in ["booking","hold","skip","time"] or (page=="market" and arg.begins_with("counter"))
-	_area((1600-w)*.5 if anchored else 1544-w,835-h if anchored else minf(465-h*.5,856-h),w,h)
-	_label(title,42,24,w-140,56,32).add_theme_font_override("font",T.story())
+	_area(1544-w,450-h*.5,w,h)
+	_label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",T.story())
 	if with_close:
-		_btn("×","back",w-90,28,50,false,48,27)
-	_line(100)
+		var close:=_btn("×","back",w-90,24,50,false,52,T.px(26))
+		close.accessibility_name="返回"
 
 func _right(body: String, y: int, sz := 24, tone := T.PAPER) -> Label:
 	return T.label(card,body,Rect2(0,y,card.size.x-12,44),sz,tone,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _choice(title: String, body: String, confirm: String, id: String) -> void:
-	_card(title,704,341)
-	_paragraph(body,44,130,611,100,24)
-	_btn("返回","back",44,241,166)
-	_btn(confirm,id,367,241,292,true)
+	var w:=940 if large_type else 704
+	var px:=T.px(T.BODY)
+	var height:=ceili(T.story().get_multiline_string_size(body,0,w-96,px).y)+32
+	var h:=maxi(342,211+height)
+	_card(title,w,h,false)
+	_paragraph(body,44,110,w-88,h-218,px,T.RUST if id=="new" or id.begins_with("confirm/") else T.PAPER)
+	var cancel:=_btn("返回","back",40,h-94,170,false,56,px)
+	if id!="back": _btn(confirm,id,w-380,h-94,340,true,56,T.px(T.ACTION))
+	cancel.grab_focus()
 
 func view(id: String, value := "") -> void:
+	var from:=_category(page,arg)
+	var owner_control:=get_viewport().gui_get_focus_owner()
+	var origin:=_last_hit
+	if not origin.is_finite():
+		origin=owner_control.get_global_rect().get_center() if owner_control else entry_point
+	_building=true
+	_render(id,value)
+	_present(from,origin)
+	_last_hit=Vector2.INF
+	_building=false
+
+func _render(id: String, value: String) -> void:
 	_return_goods = arg if page in ["bid","purchase"] and id=="goods" else ""
 	if page!=id or arg!=value: expanded=false
-	clear()
+	clear(true)
 	page = id
 	arg = value
-	# Short enough to keep repeat purchases and keyboard use responsive.
-	if not quiet_motion and id not in ["more","bid","reserve","access","talk"]:
-		modulate.a = 0.62
-		_fade = create_tween()
-		_fade.tween_property(self,"modulate:a",1.0,0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	show()
 	queue_redraw()
 	var d = s.day
@@ -232,34 +377,36 @@ func view(id: String, value := "") -> void:
 		"hold":
 			_reserve_guest()
 		"open":
-			_area(397,611,778,196)
-			var px:=33 if large_type else 27
-			_label("Lv.%d　%s"%[t.level,t.level_name()],19,8,417,52,px)
-			_right("今日 %d 人"%t.total,11,px)
-			_label("%02d:00 收市"%(d.hour+1),20,60,355,47,px-3,T.SOFT)
-			_btn("存根","market/counter",6,121,158,false,62,px)
-			_btn("电话","phone",177,121,164,false,62,px)
-			_btn("寄修","desk/mail",349,121,164,false,62,px)
-			_btn("开门","open",555,121,200,true,62,px)
+			var w:=624 if large_type else 494
+			var h:=203 if large_type else 172
+			_area(1544-w,840-h,w,h)
+			_label("今日 %d 位"%t.total,32,18,w-64,58,T.px(26)).add_theme_font_override("font",T.story())
+			T.label(card,"%02d:00 收市"%(d.hour+1),Rect2(170,18,w-202,58),T.px(20),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+			var step:=int((w-193)/3.)
+			_btn("存根","market/counter",13,h-84,step,false,60,T.px(22))
+			_btn("电话","phone",13+step,h-84,step,false,60,T.px(22))
+			_btn("寄修","desk/mail",13+step*2,h-84,step,false,60,T.px(22))
+			_btn("开门","open",w-164,h-84,152,true,60,T.px(24))
 		"dialog","more":
 			_dialog()
 		"goods": _goods()
-		"save_error":
-			_card("这次没存上。",670,316,false)
-			_paragraph(arg,43,118,580,76,22,T.SOFT)
-			_btn("返回","back",48,220,143)
-			_btn("另存","slots",245,220,163)
-			if not store.auto_blocked(): _btn("重试","retry",450,220,153,true)
+		"save_error","pause","access","settings","slots","load_menu","sound","license","help":
+			preload("res://ui/system_pages.gd").render(self)
 		"bid","reserve","purchase": _receipt()
 		"time":
 			var options := []
 			for hour in [12,18,22]:
 				if hour > d.hour: options.append(hour)
-			_card("第 %d 日　%02d:00　%d°C" % [d.day,d.hour,d.temperature],616,158+options.size()*78)
+			var w:=862 if large_type else 704
+			_card("第 %d 日　%02d:00　%d°C" % [d.day,d.hour,d.temperature],w,158+options.size()*78)
 			for n in options.size():
 				var target: int = options[n]
 				var desc: String = {12:"午后",18:"入夜",22:"收工"}[target]
-				_btn("%02d:00       %s" % [target,desc],"wait/%d" % target,42,128+78*n,532,target==18)
+				var y:=106+78*n
+				var row:=_btn("","wait/%d"%target,42,y,w-84,false,62)
+				row.accessibility_name="%02d:00 %s"%[target,desc]
+				_label("%02d:00"%target,64,y,262,62,T.px(24))
+				T.label(card,desc,Rect2(w-262,y,202,62),T.px(22),T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
 		"skip":
 			_choice("等到 %02d:00" % int(arg),"将错过" + ("今天营业" if d.shop=="fresh" else "") + ("和" if d.shop=="fresh" and arg=="22" else "") + ("今晚外出" if arg=="22" else "") + "。","确认等待","confirm/"+arg)
 		"night","routes": preload("res://ui/routes.gd").render(self)
@@ -270,24 +417,32 @@ func view(id: String, value := "") -> void:
 			if deal.is_empty(): _choice("预订","今天已留过单。","返回","back")
 			else:
 				var timing:String=s.market.arrival_warning(s,deal)
-				_choice(deal.name+"的预订","%s × %d　≥ %d 分　　第 %d 日到期\n定金 %d G　尾款 %d G" % [inv.info(deal.kind).name,deal.qty,deal.min_q,deal.due,deal.deposit,deal.total-deal.deposit]+("\n"+timing if timing!="" else ""),"收下预订","booking")
-		"talk":
-			_area(0,0,1600,900)
-			var answers := ["照常开。","今晚得出去一趟。"]
-			var actions := ["reply/open","reply/night"]
-			if not s.market.offer(s,true).is_empty():
-				answers.append("替你留一瓶。")
-				actions.append("market/tao")
-			_answers("你这儿明天开吗？",answers,actions)
+				var w:=1032 if large_type else 792
+				var x:=318 if large_type else 278
+				var px:=T.px(22)
+				_card(deal.name+"的预订",w,556 if large_type else 520,false)
+				_icon(deal.kind,55,139,181)
+				_label("%s × %d"%[inv.info(deal.kind).name,deal.qty],x,104,w-x-40,64,T.px(26))
+				_label("至少 %d 分　　第 %d 日到期"%[deal.min_q,deal.due],x,173,w-x-40,58,px,T.SOFT)
+				_label("定金 %d G　 尾款 %d G"%[deal.deposit,deal.total-deal.deposit],x,240,w-x-40,58,T.px(24),T.GOLD)
+				_paragraph(timing,x,316,w-x-44,138,px,T.RUST)
+				_btn("返回","back",36,int(card.size.y)-102,154,false,64,px).grab_focus()
+				_btn("收下预订","booking",w-312,int(card.size.y)-102,268,true,64,T.px(24))
+		"talk": _talk()
+
 		"review":
-			_card("第三十夜",828,472)
-			_paragraph(s.market.review,46,129,728,213,24)
-			_btn("收支","market/margins",43,362,194)
-			_btn("开门迎客","back",541,362,225,true)
+			var w:=1100 if large_type else 902
+			_card("第三十夜",w,610)
+			paint(8,Rect2(0,113,290,355))
+			_paragraph(s.market.review,310,127,w-350,350,T.px(23))
+			_btn("收支","market/margins",43,508,194,false,60,T.px(22))
+			_btn("开门迎客","back",w-286,508,238,true,60,T.px(24))
 		"supper":
-			_card("靠窗的位子",720,410)
-			_paragraph("小满把饭盒递过去。老梁没接，先往窗边添了一把椅子。\n「都坐。今天一起吃。」",49,143,628,144,25)
-			_btn("坐下","back",427,295,232,true)
+			var w:=1024 if large_type else 792
+			_card("靠窗的位子",w,520)
+			paint(8,Rect2(0,100,260,323))
+			_paragraph("小满把饭盒递过去。老梁没接，先往窗边添了一把椅子。\n「都坐。今天一起吃。」",278,133,w-323,246,T.px(24))
+			_btn("坐下","back",w-274,409,232,true,62,T.px(24))
 		"industry": preload("res://ui/industry.gd").render(self)
 		"skills": preload("res://ui/skills.gd").render(self)
 		"echo":
@@ -302,40 +457,18 @@ func view(id: String, value := "") -> void:
 		"build": _plans()
 		"make": _make()
 		"project":
-			var cost := "木板 × 2     螺丝 × 2" + ("" if arg == "sign" else "     金属板 × 1")
+			var costs:=PackedStringArray()
+			for kind in Workshop.COSTS[arg]:
+				costs.append("%s × %d"%[inv.info(kind).name,Workshop.COSTS[arg][kind]])
+			var cost:="     ".join(costs)
 			var when := "\n%02d:00   →   %02d:00" % [d.hour,d.hour+1]
 			if d.hour==11 and d.shop=="fresh": when="\n完工时已过开门时间，今天开不了店。"
 			_choice(Workshop.NAMES[arg],cost+when,"选址","place/"+arg)
 		"journal": _journal()
-		"pause":
-			_card("雾港杂货铺",560,538,false)
-			_btn("继续","back",42,133,476,true)
-			_btn("操作","help",42,202,232)
-			_btn("声音","sound",286,202,232)
-			_btn("日志","journal",42,271,232)
-			_btn("存档","slots",286,271,232)
-			_btn("显示与辅助","access",42,340,232)
-			_btn("制作与许可","license",286,340,232)
-			_line(426)
-			_btn("重新开始","reset",42,449,476,false,50,20)
-		"access":
-			_card("显示与辅助",636,716)
-			var index := 0
-			for key in OPTIONS:
-				var opt: Array = OPTIONS[key]
-				var enabled := bool(get(opt[0]))
-				var y := 122+69*index+(18 if index>=6 else 0)
-				var b := _btn("","option/"+key,38,y,560,false,62)
-				var value_text: String = ("开" if enabled else "关") if opt.size()==3 else opt[3 if enabled else 4]
-				_label(opt[1],64,y,294,62,27 if large_type else 22)
-				T.label(card,value_text,Rect2(360,y,216,62),27 if large_type else 22,T.PAPER if enabled else T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
-				b.accessibility_name = opt[1]+"　"+value_text
-				if key==arg: b.grab_focus()
-				index+=1
 		"first_note":
-			_area(239,164,460,580)
-			var note_px:=33 if large_type else 27
-			_note("封航前夜",0,0,33)
+			_area(239,164,466,580)
+			var note_px:=T.px(24)
+			_note("封航前夜",0,0,T.px(30))
 			_note("后厨",0,66,note_px)
 			_note("水　%d 瓶" % inv.count_kind("water"),123,66,note_px)
 			_note("饭　%d 份" % inv.count_kind("meal"),298,66,note_px)
@@ -343,27 +476,11 @@ func view(id: String, value := "") -> void:
 			_note("他问，明早还开门吗？",0,237,note_px)
 			_note("我在门上贴了四个字。",0,351,note_px)
 			_note("照 常 营 业",110,408,note_px+4,Color("803f29"))
-			var shut:=_btn("合上","back",270,506,169,false,57,31 if large_type else 25)
+			var shut:=_btn("合上","back",270,506,169,false,57,T.px(24))
 			for tint in ["font_color","font_pressed_color","font_hover_color","font_focus_color"]:
 				shut.add_theme_color_override(tint,Color("30291f") if tint=="font_color" else Color("7d3224"))
 			shortcuts[KEY_E]="back"
 			shortcuts[KEY_ENTER]="back"
-		"settings":
-			_card("设置",530,424)
-			card.position=Vector2(75,244)
-			_btn("显示与辅助","access",46,118,427)
-			_btn("声音","sound",46,188,427)
-			_btn("操作","help",46,258,427)
-			_btn("制作与许可","license",46,328,427)
-			_choices[0].grab_focus()
-		"slots","load_menu":
-			_card("读取存档" if id=="load_menu" else "存档",836,462)
-			for n in range(1,4):
-				var y:=127+92*(n-1)
-				var title: String = store.slot_info(n)
-				_label("%02d　%s" % [n,title],44,y,382,53,21)
-				_btn("读取","slot_read/"+str(n),465,y,145).disabled = title in ["空档","损坏或版本不兼容"]
-				if id=="slots": _btn("写入","slot_write/"+str(n),630,y,150).disabled = d.pressure>=5
 		"slot_write","slot_read":
 			var write := id=="slot_write"
 			_choice("写入存档" if write else "读取存档",store.slot_info(int(arg))+"\n"+("替换这个位置的记录？" if write else "将离开当前进度。"),"确认写入" if write else "确认读取",("write/" if write else "load/")+arg)
@@ -371,138 +488,260 @@ func view(id: String, value := "") -> void:
 			_choice("新的故事" if arg=="title" else "重新开始","自动存档会从第一天重写。手动存档仍会保留。","从第一天开始","new")
 			_choices.front().grab_focus()
 		"end":
-			_card("离港",624,318,false)
-			_label("第 %d 天，店主离开了雾港。" % d.day,43,122,540,60,25)
-			_btn("账本","journal",43,219,142)
-			_btn("读档","slots",185,219,132)
-			_btn("重新开始","reset",334,219,246,true)
-		"sound":
-			_card("声音",620,677)
-			for n in sound.LABELS.size():
-				_label(sound.LABELS[n],48,130+n*87,105)
-				var slide := HSlider.new()
-				card.add_child(slide)
-				slide.position = Vector2(160,130+n*87)
-				slide.size = Vector2(410,48)
-				slide.max_value = 1
-				slide.step = 0.01
-				slide.value = sound.levels[n]
-				slide.value_changed.connect(func(v): sound.volume(n,v))
-		"help":
-			_card("操作",900,787)
-			var keys := [
-				["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","前往并互动"],
-				["B","背包"],["右键物品","快速转移"],["R","旋转"],["F","全部拿取"],
-				["H","交互提示"],["Tab  /  滚轮","视角 / 缩放"],["Shift","静步开关"],["T","等待 / 夜结"],
-				["1 — 4","对话选项"],["空格","送客"],["Esc","返回 / 暂停"],["F1","操作"],
-				["方向键  /  回车","选择 / 确认"],["点对白","补全 / 下一句"],
-				["V","查看物品"],["Shift + 左键","快速转移"],
-				["F  /  L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],
-				["J","脉冲　体力 −1"],["C","提前打烊"]
-			]
-			for n in keys.size():
-				var x := 48 + n%2*414
-				var y := 109 + (n>>1)*50
-				_label(keys[n][0],x,y,175,44,22,T.GOLD)
-				_label(keys[n][1],x+168,y,230)
-		"license":
-			_card("制作与许可",1050,665)
-			var text := TextEdit.new()
-			card.add_child(text)
-			text.position = Vector2(44,126)
-			text.size = Vector2(962,490)
-			text.editable = false
-			text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-			text.add_theme_font_override("font",T.FONT)
-			text.add_theme_font_size_override("font_size",18)
-			text.text = "雾港杂货铺  /  Godot Engine\n\n"+Engine.get_license_text()+"\n\n"+FileAccess.get_file_as_string("res://fonts/OFL.txt")
-			var licenses := Engine.get_license_info()
-			for k in licenses:
-				text.text += "\n\n"+str(k)+"\n"+str(licenses[k])
-			for entry in Engine.get_copyright_info():
-				text.text += "\n"+str(entry)
+			var w:=870 if large_type else 704
+			_card("离港",w,342,false)
+			_label("第 %d 天，店主离开了雾港。" % d.day,43,122,w-86,60,T.px(24))
+			_btn("账本","journal",43,234,142,false,61,T.px(22))
+			_btn("读档","slots",205,234,132,false,61,T.px(22))
+			_btn("重新开始","reset",w-292,234,246,true,61,T.px(24))
 
 func _note(body: String,x: int,y: int,px: int,tint:=Color("2f2922")) -> void:
 	var l:=_label(body,x,y,466-x,48,px,tint)
 	l.add_theme_font_override("font",T.story())
 	l.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 
+const Reading = preload("res://ui/reading.gd")
+var _flow: Reading
+var _visitor: Dictionary
+var _active_answers := {}
+var _remembered := {}
+var _preferred := {}
+var _origin := "dialog"
+var _returning := false
+var _paused_view := {}
+var _history := []
+var _spoken := ""
+var _said := ""
+var _told := ""
+var _resume_quote := false
+var _receipt_scroll: ScrollContainer
+
+func _release_reading() -> void:
+	_receipt_scroll=null
+	if _flow and page in ["dialog","more","talk"]:
+		_remembered[page]=_flow.bookmark()
+	_flow=null
+	_active_answers={}
+
+# The trade queue owns each visit. A save restore replaces its dictionaries,
+# even for the same customer on the same day. Never infer a previous reply.
+func _visit() -> void:
+	if s.trade.queue.is_empty(): return
+	var guest: Dictionary=s.trade.queue.front()
+	if is_same(guest,_visitor): return
+	_visitor=guest
+	_remembered.clear()
+	_preferred.clear()
+	_paused_view={}
+	_origin="dialog"
+	_returning=false
+	_history.clear()
+	_said=""
+	_told=""
+
+func _reading_input(ev: InputEvent) -> bool:
+	if _receipt_scroll and ev is InputEventKey and ev.pressed and ev.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		_receipt_scroll.scroll_vertical+=roundi(_receipt_scroll.size.y*.75)*(-1 if ev.keycode==KEY_PAGEUP else 1)
+		return true
+	if not _flow: return false
+	if _flow.handle(ev): return true
+	if ev is InputEventKey and ev.pressed and not ev.echo and shortcuts.has(ev.keycode):
+		command.emit(shortcuts[ev.keycode])
+		return true
+	return false
+
+# Called before the controller handles even a numeric shortcut. History has
+# no callbacks of its own. The only executable replies are the current ones.
+func conversation_allows(id: String) -> bool:
+	if id=="pause" and (page in ["dialog","more","talk","goods","bid","reserve","purchase","booking"] or (page=="market" and arg=="tao")):
+		if _flow: _preferred[page]=_flow.focus
+		_paused_view={"page":page,"arg":arg,"direct":direct_sale,"expanded":expanded,"answered":_responses,"row":row_page}
+		return true
+	if id=="back": return true
+	if _flow and (_flow.reviewing or _flow.reading): return false
+	if id=="deal/accept:tao":
+		if page!="market" or arg!="tao" or s.market.offer(s,true).is_empty(): return false
+		_returning=true
+	if page=="booking" and id=="booking": return true
+	if page in ["bid","reserve"] and id=="goods": return true
+	var op:=id.get_slice("/",0)
+	if op not in ["reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
+		if id=="dialog" and page=="more": _returning=true
+		return true
+	if page not in ["dialog","more","talk"] or not s.trade.serving: return false
+	if s.trade.queue.is_empty() or not is_same(s.trade.queue.front(),_visitor): return false
+	if id=="dismiss": return shortcuts.has(KEY_SPACE)
+	if id=="close_early": return shortcuts.has(KEY_C)
+	var actions: Array=_active_answers.actions
+	var which:=actions.find(id)
+	# The direct water shortcut can legally fall through to the stock list.
+	if id=="goods" and which==-1: which=actions.find("offer_water")
+	if which<0: return false
+	_preferred[page]=which
+	if id in ["booking","goods","market/tao","offer_water"]: _origin=page
+	if id=="more" and page=="dialog" and _visitor.id=="tao" and _history.is_empty():
+		_history.append({"voice":"guest","body":_visitor.line})
+		var asked: String=_active_answers.lines[which]
+		if asked=="问问盒盖的字。":
+			_history.append({"voice":"thought","body":"靠窗那一份。别让它凉了。"})
+			asked="盒盖上那几个字，是谁写的？"
+		elif asked=="问问近况。": asked="这两天还好吗？"
+		_history.append({"voice":"reply","body":asked})
+	if op=="reply":
+		if page!="talk" or _said!="": return false
+		_said=_active_answers.lines[which]
+		_returning=true
+	return true
+
+func resume_conversation(show_page: Callable) -> void:
+	if _paused_view.is_empty() or s.trade.queue.is_empty() or not is_same(s.trade.queue.front(),_visitor):
+		show_page.call("dialog")
+		return
+	var back:=_paused_view
+	_paused_view={}
+	_returning=back.answered
+	direct_sale=back.direct
+	row_page=back.row
+	_resume_quote=back.expanded
+	show_page.call(back.page,back.arg)
+	_resume_quote=false
+
+func return_to_speaker(show_page: Callable) -> bool:
+	if _flow and _flow.reviewing:
+		_flow.resume()
+		return true
+	var destination: String
+	match page:
+		"more": destination="dialog"
+		"talk": destination="more"
+		"bid":
+			if not direct_sale: return false
+			destination=_origin
+		"goods","booking": destination=_origin
+		"market":
+			if arg!="tao": return false
+			destination=_origin
+		_: return false
+	_returning=true
+	show_page.call(destination)
+	return true
+
+func focus_breakdown() -> void:
+	for b in _choices:
+		if b.text in ["核对","收起"]:
+			b.grab_focus()
+			return
+
 func _water_available() -> bool:
 	return s.inv.owned().any(func(i): return i.kind=="water" and i.get("order","")=="" and s.trade.held_for(i.id)=="")
 
 func _dialog() -> void:
-	var g: Dictionary = s.trade.current()
+	_visit()
+	var g: Dictionary=s.trade.current()
 	_area(0,0,1600,900)
-	if not g.has("pickup"): _portrait(g)
-	_size = 42 if large_type else 28
-	_slip = Rect2(354,613,817,158) if not large_type else Rect2(290,603,1020,208)
-	var x := int(_slip.position.x)+43
-	var w := 573 if not large_type else 765
-	if not _face: _slip.size.x=w+92
-	if speaker or g.get("regular",false) or g.id in ["dockworker","dockreturn","notice","cen"] or g.has("pickup"):
-		_byline = _label(g.name,x,int(_slip.position.y)+16,w,34,24 if large_type else 19,T.SOFT)
-	_speech = _label("",x,int(_slip.position.y)+(48 if _byline else 18),w,141 if large_type else 115,_size)
-	_speech.add_theme_font_override("font",T.story())
-	_speech.add_theme_constant_override("line_spacing",4)
-	_speech.accessibility_name = g.name
-	_cursor = Control.new()
-	card.add_child(_cursor)
-	_cursor.position = Vector2(x+w,_slip.end.y-28)
-	_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cursor.draw.connect(_draw_prompt)
-	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var body: String = g.more if page=="more" else g.line
+	var restore:=_returning
+	_returning=false
+	var choices:=_responses_data(g)
+	_active_answers=choices
+	_spoken=g.more if page=="more" else g.line
+	if page=="more" and g.id=="tao":
+		# The question belongs to the next turn. Don't require a second reading.
+		_told="星期四是老梁的字。他说回来吃饭的。" if s.lid_read() else g.more.get_slice("\n",0)
+		_portrait(g,true)
+		var past:=_history.duplicate()
+		var current:=_told
+		if _said!="":
+			past.append({"voice":"guest","body":_told})
+			past.append({"voice":"guest","body":_tomorrow()})
+			current=_said
+		_answers(current,choices.lines,choices.actions,past)
+		return
 	if page=="more" and s.bench.visiting(s):
-		body+="\n我还带了台唱机。"+s.bench.request(s.day.day).terms
-	if page=="more" and g.id=="tao" and s.lid_read():
-		body="星期四是老梁的字。他说回来吃饭的。\n你这儿明天开吗？"
-	_paginate(body)
-	if g.get("important",false):
-		advance_line()
-		return
-	if g.has("pickup") or g.has("bench_return"):
+		_spoken+="\n我还带了台唱机。"+s.bench.request(s.day.day).terms
+	if not g.get("important",false):
+		# Ordinary visitors retain their existing direct action shortcuts.
+		if not g.has("pickup") and not g.has("bench_return"):
+			_bind_actions(choices.actions)
 		shortcuts[KEY_SPACE]="dismiss"
-		advance_line()
+	if restore:
+		_responses_view()
 		return
-	if g.id=="dockworker":
-		shortcuts[KEY_1]="more"
-		shortcuts[KEY_2]="goods"
-		shortcuts[KEY_3]="dismiss"
-	else:
-		for n in 4:
-			shortcuts[KEY_1+n] = ["goods","more","reject","dismiss"][n]
-	if g.id=="tao" and _water_available(): shortcuts[KEY_1]="offer_water"
-	shortcuts[KEY_SPACE] = "dismiss"
+	if not g.has("pickup"): _portrait(g)
+	_size=42 if large_type else 28
+	_slip=Rect2(252,627 if speaker else 598,1096,176) if large_type else Rect2(354,610,820,160)
+	var x:=int(_slip.position.x)+44
+	var w:=814 if large_type else 558
+	if not _face:
+		w+=114
+		_slip.size.x=w+112
+	var y:=int(_slip.position.y)+18
+	if speaker:
+		var extra:=51 if large_type else 34
+		_slip.position.y-=extra
+		_slip.size.y+=extra
+		_byline=_label(g.name,x,y-extra,w,extra,30 if large_type else 20,T.SOFT)
+	_speech=_label("",x,y,w,120,_size)
+	_speech.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+	Reading.typeset(_speech,_size,60 if large_type else 40)
+	_speech.accessibility_name=g.name
+	_cursor=Control.new()
+	card.add_child(_cursor)
+	_cursor.position=Vector2(x+w+18,_slip.end.y-28)
+	_cursor.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_cursor.draw.connect(_draw_prompt)
+	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	_paginate(_spoken)
 	advance_line()
 
 func _draw_prompt() -> void:
-	if _cursor: T.pointer(_cursor,Vector2.ZERO,Color("b7b5aaaf"),6.0)
+	if _cursor: T.pointer(_cursor,Vector2.ZERO,Color(T.SOFT,.86),5.0)
 
-func _responses_view() -> void:
-	if _responses: return
-	_responses = true
-	mouse_default_cursor_shape = Control.CURSOR_ARROW
-	_speech.hide()
-	_cursor.hide()
-	if _face: _face.hide()
-	if _byline: _byline.hide()
-	var g: Dictionary = s.trade.current()
-	var lines := ["看看货单。" if g.seller else "看看现货。","问问近况。","今天算了。","慢走。"]
-	var actions := ["goods","more","reject","dismiss"]
+func _tomorrow() -> String:
+	return _visitor.more.get_slice("\n",1)
+
+func _tao_order_available() -> bool:
+	return s.market.orders.size()<3 and s.day.pressure<4 and not s.market.offer(s,true).is_empty()
+
+func _talk() -> void:
+	_visit()
+	_returning=false
+	_area(0,0,1600,900)
+	var g: Dictionary=s.trade.current()
+	_portrait(g,true)
+	var lines:=["照常开。","今晚得出去一趟。"]
+	var actions:=["reply/open","reply/night"]
+	if _tao_order_available():
+		lines.append("替你留一瓶。")
+		actions.append("market/tao")
+	var past:=_history.duplicate()
+	if _told!="": past.append({"voice":"guest","body":_told})
+	_answers(_tomorrow(),lines,actions,past)
+
+func _responses_data(g: Dictionary) -> Dictionary:
+	var lines:=["看看货单。" if g.seller else "看看现货。","问问近况。","今天算了。","慢走。"]
+	var actions:=["goods","more","reject","dismiss"]
 	if g.id=="tao":
 		if _water_available():
-			lines[0] = "这瓶给你。"
-			actions[0] = "offer_water"
-		else: lines[0] = "看看别的。"
-		lines[1] = "另一份谁来领？" if "两份" in g.line else "问问近况。"
-		lines[2] = "今天不卖了。"
+			lines[0]="这瓶给你。"
+			actions[0]="offer_water"
+		else: lines[0]="看看别的。"
+		lines[1]="另一份谁来领？" if "两份" in g.line else "问问近况。"
+		lines[2]="今天不卖了。"
 		if page=="more":
-			lines[1]="说说明天的安排。"
-			actions[1]="talk"
-		elif s.lid_read(): lines[1] = "问问盒盖的字。"
+			if _said=="":
+				lines[1]="说说明天的安排。"
+				actions[1]="talk"
+			elif _tao_order_available():
+				lines[1]="替你留一瓶。"
+				actions[1]="market/tao"
+			else:
+				lines[1]="回到买卖。"
+				actions[1]="dialog"
+		elif not _history.is_empty(): lines[1]="再听听刚才的话。"
+		elif s.lid_read(): lines[1]="问问盒盖的字。"
 	elif page=="more":
-		lines[1] = "回到买卖。"
-		actions[1] = "dialog"
+		lines[1]="回到买卖。"
+		actions[1]="dialog"
 	if not g.seller and not g.story and not s.market.offer_booking(s,g).is_empty():
 		lines[2]="替你订货。"
 		actions[2]="booking"
@@ -517,26 +756,66 @@ func _responses_view() -> void:
 	elif g.get("important",false):
 		lines=["听他说下去。" if page=="dialog" else "记下了。"]
 		actions=["more" if page=="dialog" else "conclude"]
+		if page=="more" and s.trade.closing and s.trade.queue.size()==1: lines[0]="记下了，打烊。"
 	elif g.has("bench_return"):
 		lines=["哪一台？","慢走。"] if page=="dialog" else ["记下了。"]
 		actions=["more","dismiss"] if page=="dialog" else ["dismiss"]
 	elif page=="more" and s.bench.visiting(s):
 		lines[2]="收下唱机。工钱 12 G，后天交。"
 		actions[2]="intake"
-	_answers(_speech.text.get_slice("\n",_speech.text.count("\n")),lines,actions)
-	_service_strip(g)
+	return {"lines":lines,"actions":actions}
 
-func _service_strip(g: Dictionary) -> void:
-	var t=s.trade
-	var text: String="已接待　%d / %d"%[t.served,t.total]
-	if g.get("important",false):
-		text="听完打烊" if t.closing else text
-		_label(text,1198,776,318,58,22,T.SOFT)
-		return
-	_label(text,1240,719,292,52,23,T.SOFT)
-	# Separate the shop command from numbered dialogue and arrow navigation.
-	var close:=T.button(card,"C　提前打烊" if show_keys else "提前打烊",Rect2(1208,774,286,60),command.emit.bind("close_early"),false,24)
-	close.add_theme_font_override("font",T.story())
+func _responses_view() -> void:
+	if _responses: return
+	mouse_default_cursor_shape=Control.CURSOR_ARROW
+	if _speech: _speech.hide()
+	if _cursor: _cursor.hide()
+	if _face: _face.hide()
+	if _byline: _byline.hide()
+	var last:=_spoken.get_slice("\n",_spoken.count("\n"))
+	if _said!="": last="「"+_said+"」"
+	_answers(last,_active_answers.lines,_active_answers.actions)
+
+func _bind_actions(actions: Array) -> void:
+	shortcuts.clear()
+	for i in mini(actions.size(),4):
+		shortcuts[KEY_1+i]=actions[i]
+
+func _answers(last: String, lines: Array, actions: Array, past:=[]) -> void:
+	_responses=true
+	_active_answers={"lines":lines,"actions":actions}
+	_bind_actions(actions)
+	var column: bool=page=="talk" or (page=="more" and _visitor.get("id","")=="tao")
+	_flow=Reading.new()
+	card.add_child(_flow)
+	var selected:=int(_preferred.get(page,0))
+	_flow.layout(self,last,lines,actions,past,column,selected)
+	var mark: Dictionary=_remembered.get(page,{})
+	if not mark.is_empty():
+		mark.focus=selected
+		_flow.restore(mark)
+	if page!="talk":
+		var g: Dictionary=s.trade.current()
+		if not g.get("important",false):
+			shortcuts[KEY_SPACE]="dismiss"
+			_close_shop(column)
+	queue_redraw()
+
+func _close_shop(column: bool) -> void:
+	# A separate till action, never a numbered dialogue response.
+	var w:=T.px(172 if show_keys else 120)
+	var h:=T.px(52)
+	var left:=68 if column else 1536-w
+	var top:=844-h if column or not large_type else 60
+	var close:=T.button(card,"C　提前打烊" if show_keys else "提前打烊",Rect2(left,top,w,h),command.emit.bind("close_early"),false,T.px(20))
+	close.add_theme_color_override("font_color",T.SOFT)
+	var wash:=Control.new()
+	close.add_child(wash)
+	wash.show_behind_parent=true
+	wash.mouse_filter=MOUSE_FILTER_IGNORE
+	wash.draw.connect(func(): T.carbon(wash,Rect2(0,0,w,h).grow(7),.987 if deep_ink else .77))
+	_flow.service=close
+	close.visible=not _flow.reviewing and not _flow.reading
 	shortcuts[KEY_C]="close_early"
 
 func _reserve_guest() -> void:
@@ -548,79 +827,54 @@ func _reserve_guest() -> void:
 	var names: Dictionary=t.regulars()
 	var ids:=names.keys().filter(func(key): return t.can_hold(item,key))
 	var current: String=t.held_for(arg)
-	_card(s.inv.info(item.kind).name,650,304+ids.size()*62)
-	_label("只限制零售。仍可自用、加工或交单。",45,116,567,58,22,T.SOFT)
-	var y:=176
+	var w:=872 if large_type else 704
+	var step:=T.px(62)
+	var y:=188 if large_type else 155
+	_card("预留"+s.inv.info(item.kind).name,w,y+ids.size()*step+step+52,false)
+	_label("仍可自用、加工或交单。",44,91,w-88,step,T.px(22),T.SOFT)
 	for key in ids:
-		_btn(("已留给" if current==names[key] else "留给")+names[key],"hold_for/"+key,42,y,565,false,57,24)
-		y+=62
-	_btn("返回","back",42,y+23,185)
-	if current!="": _btn("取消留货","hold_for/free",358,y+23,229)
-
-func _answers(last: String, lines: Array, actions: Array) -> void:
-	var h := 58 if large_type else 50
-	var wide := 850 if large_type else 735
-	var total := h*lines.size()+75
-	var left := 310 if large_type else 415
-	var top := 857-total
-	_slip=Rect2(left,top,wide,total)
-	var px := 26 if large_type else 21
-	while T.story().get_string_size(last,0,-1,px).x>wide-92 and px>18: px-=1
-	_label(last,left+48,top+10,wide-92,45,px,T.SOFT).add_theme_font_override("font",T.story())
-	for n in lines.size():
-		shortcuts[KEY_1+n] = actions[n]
-		var y := top+55+n*h
-		var b := _btn("",actions[n],left+32,y,wide-64,false,h)
-		b.accessibility_name = lines[n]
-		b.mouse_entered.connect(b.grab_focus)
-		if show_keys: _label(str(n+1),left+53,y,35,h,25 if large_type else 20,T.SOFT)
-		_label(lines[n],left+(100 if show_keys else 52),y,wide-158,h,35 if large_type else 25).add_theme_font_override("font",T.story())
-	_choices[0].grab_focus()
-	queue_redraw()
+		var row:=_btn(names[key],"hold_for/"+key,42,y,w-84,false,step-5,T.px(24))
+		row.accessibility_name=("已留给" if current==names[key] else "留给")+names[key]
+		Layout.mark(row,current==names[key],true)
+		y+=step
+	_btn("返回","back",42,y+23,185,false,step,T.px(22))
+	if current!="": _btn("取消留货","hold_for/free",w-287,y+23,245,false,step,T.px(22))
 
 func _paginate(body: String) -> void:
-	var face := T.story()
-	var units := RegEx.new()
-	units.compile("[0-9]+(?:[.：:][0-9]+)?[ 　]*[G份天克小时瓶分]?|……|.")
+	var count:=2 if large_type else 3
 	for beat in body.split("\n",false):
-		var rows: Array[String]=[]
-		var line := ""
-		for hit in units.search_all(beat):
-			var token: String = hit.get_string()
-			var w := _speech.size.x
-			if face.get_string_size(line+token,0,-1,_size).x>w and not line.is_empty():
-				var cut := line.length()
-				if token in "，。？！、」”）" or line.right(1) in "「“（": cut-=1
-				rows.append(line.left(cut))
-				line=line.substr(cut)
-			line+=token
-		if line!="": rows.append(line)
-		while not rows.is_empty():
-			var part: String = rows.pop_front()
-			if not rows.is_empty(): part+="\n"+str(rows.pop_front())
-			_phrases.append(part)
+		var rows:=Reading.rows(beat,int(_speech.size.x),_size)
+		for i in range(0,rows.size(),count):
+			_phrases.append("\n".join(rows.slice(i,i+count)))
 
-func _portrait(g: Dictionary) -> void:
+func _portrait(g: Dictionary, column:=false) -> void:
+	var cast:=preload("res://world/cast_faces.gd")
+	var person:=cast.key(g)
+	if person not in ["tao","vendor"] and not cast.CELLS.has(person): return
 	var portrait := Sprite2D.new()
 	_face=portrait
 	card.add_child(portrait)
 	portrait.texture = PORTRAITS
-	var index := 0 if g.id=="tao" else (2 if g.seller else 1)
+	var index := 0 if person=="tao" else (2 if g.seller else 1)
 	var tile := Vector2(PORTRAITS.get_width()/3.0,PORTRAITS.get_height())
 	portrait.region_enabled = true
 	portrait.region_rect = Rect2(Vector2(tile.x*index,0),tile).grow(-4.0)
-	var cast:=preload("res://world/cast_faces.gd")
-	if cast.CELLS.has(g.id):
+	if cast.CELLS.has(person):
 		portrait.texture=cast.PAINT
-		portrait.region_rect=cast.crop(g.id)
+		portrait.region_rect=cast.crop(person)
 		tile=portrait.region_rect.size
 	portrait.region_filter_clip_enabled = true
-	portrait.position = Vector2(1191,705) if large_type else Vector2(1070,683)
-	portrait.scale = Vector2.ONE*139.0/tile.x
+	portrait.position = Vector2(1232,684 if speaker else 659) if large_type else Vector2(1070,679)
+	portrait.scale = Vector2.ONE*(160.0 if large_type else 142.0)/tile.x
+	if column:
+		# Keep the painted face above the actors' eye line and away from the exchange.
+		portrait.position=Vector2(750 if large_type else 938,151)
+		portrait.scale=Vector2.ONE*145.0/tile.x
 	portrait.modulate = Color("f6f4f2")
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var ink := ShaderMaterial.new()
 	ink.shader = PORTRAIT_INK
+	ink.set_shader_parameter("flat_cap",person=="tao")
 	var region := portrait.region_rect
 	ink.set_shader_parameter("crop",Vector4(region.position.x,region.position.y,region.size.x,region.size.y))
 	portrait.material = ink
@@ -648,134 +902,140 @@ func advance_line() -> void:
 		var ch := _speech.text[i]
 		_reveal.tween_interval(.036)
 		_reveal.tween_callback(_speech.set_visible_characters.bind(i+1))
-		if ch in "！？。…，": _reveal.tween_interval(.06 if ch=="，" else .12)
+		if ch in "！？。…，" and i+1<_speech.text.length() and _speech.text[i+1] not in "！？。…，":
+			_reveal.tween_interval(.06 if ch=="，" else .12)
 	_reveal.tween_callback(_cursor.show)
 
 func _goods() -> void:
-	var g: Dictionary = s.trade.current()
-	var rows: Array = g.offers if g.seller else s.inv.owned()
+	var g: Dictionary=s.trade.current()
+	var rows: Array=g.offers if g.seller else s.inv.owned()
 	if not g.seller:
 		rows.sort_custom(func(a,b):
 			var ra:=0 if a.kind==g.kind else (1 if s.trade.accepts(g,a.kind) else 2)
 			var rb:=0 if b.kind==g.kind else (1 if s.trade.accepts(g,b.kind) else 2)
 			return ra<rb if ra!=rb else a.id<b.id)
-	_area(1131,241,401,598)
-	row_page = clampi(row_page,0,maxi(0,(rows.size()-1)>>2))
-	var heading: String = g.name if g.seller else "求购  "+str(s.inv.info(g.kind).name)
+	var width:=590 if large_type else 464
+	var px:=36 if large_type else 24
+	var sub:=30 if large_type else 20
+	var count:=3 if large_type else 4
+	var pages:=maxi(1,ceili(rows.size()/float(count)))
+	row_page=clampi(row_page,0,pages-1)
+	_area(1544-width,144 if large_type else 212,width,696 if large_type else 628)
+	var heading: String=g.name if g.seller else "求购　"+str(s.inv.info(g.kind).name)
 	if g.has("purpose"): heading=g.purpose
-	_label(heading,12,6,315,53,27).add_theme_font_override("font",T.story())
-	if rows.is_empty():
-		_label("没有可交易的物品",12,114,365,60,24,T.SOFT)
-	for n in 4:
-		var idx := row_page*4+n
-		if idx >= rows.size(): break
-		var i: Dictionary = rows[idx]
-		var y := 76+n*108
-		var price: int = i.price if g.seller else s.trade.quote(s.inv,i.id)
-		var verb := ("purchase/"+str(idx)) if g.seller else ("bid/"+str(i.id))
-		var name_text: String = s.inv.info(i.kind).name
-		var place: String = "" if g.seller else SOURCE[i.loc]+"   "
-		# The complete row, including the item illustration, is one target.
-		var row := _btn("",verb,0,y,400,false,99,24)
-		row.mouse_entered.connect(_preview.bind(i.kind))
-		row.focus_entered.connect(_preview.bind(i.kind))
-		row.accessibility_name = "%s   %s%d 分   %d G" % [name_text,place,i.q,price]
-		_icon(i.kind,8,y+14,65)
-		_label(name_text,94,y+5,185,43,24)
-		_label("%s%d 分" % [place,i.q],94,y+48,185,36,19,T.SOFT)
-		_right("%d G" % price if price else "不收",y+23,24,T.GOLD if price else T.SOFT)
-		if _return_goods==verb.get_slice("/",1): row.grab_focus()
-	if rows.size()>4:
-		if row_page>0: _btn("上一页","prev",0,530,120)
-		if (row_page+1)*4<rows.size(): _btn("下一页","next",121,530,120)
-	_btn("返回","dialog",273,530,127,false,56,25)
+	_label(heading,28,18,width-56,64,39 if large_type else 26).add_theme_font_override("font",T.story())
+	var rule:=ColorRect.new()
+	card.add_child(rule)
+	rule.position=Vector2(28,89 if large_type else 78)
+	rule.size=Vector2(125,1)
+	rule.color=T.RULE
+	if rows.is_empty(): _label("没有可交易的物品",28,114,width-56,60,px,T.SOFT)
+	var focus_index:=0
+	for n in count:
+		var idx:=row_page*count+n
+		if idx>=rows.size(): break
+		var item: Dictionary=rows[idx]
+		var y: int=(110+n*154) if large_type else (88+n*108)
+		var h:=144 if large_type else 98
+		var price: int=item.price if g.seller else s.trade.quote(s.inv,item.id)
+		var verb: String=("purchase/"+str(idx)) if g.seller else ("bid/"+str(item.id))
+		var title: String=s.inv.info(item.kind).name
+		var place: String="" if g.seller else SOURCE[item.loc]+"　"
+		var amount:="%d G"%price
+		if not price:
+			amount="超预算" if not s.trade.batch(s.inv,item.id).is_empty() and s.trade.accepts(g,item.kind) else "不收"
+		var row:=_btn("",verb,18,y,width-36,false,h,px)
+		row.focus_entered.connect(_preview.bind(item.kind))
+		row.accessibility_name="%s　%s%d 分　%s"%[title,place,item.q,amount]
+		var side:=86 if large_type else 62
+		_icon(item.kind,28,y+((h-side)>>1),side)
+		var start:=side+(54 if large_type else 46)
+		var end:=width-28
+		var gap:=ceili(T.FONT.get_string_size(amount,0,-1,px).x)+16
+		var text_width:=end-start-gap
+		var wrapped:=Reading.rows(title,text_width,px,T.FONT)
+		var line:=48 if large_type else 34
+		var top:=y+(h-line*(wrapped.size()+1))/2
+		var label:=_label("\n".join(wrapped),start,int(top),text_width,wrapped.size()*line,px)
+		label.add_theme_constant_override("line_spacing",line-ceili(T.FONT.get_height(px)))
+		_label("%s%d 分"%[place,item.q],start,int(top)+line*wrapped.size(),text_width,line,sub,T.SOFT)
+		T.label(card,amount,Rect2(end-gap,y,gap,h),px,T.PAPER if price else T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+		if _return_goods==verb.get_slice("/",1): focus_index=n
+	var y:=int(card.size.y)-(100 if large_type else 86)
+	var h:=78 if large_type else 56
+	_btn("返回","back",20,y,135,false,h,33 if large_type else 22)
+	if pages>1:
+		var turn:=145 if large_type else 98
+		if row_page>0: _btn("上一页","prev",width-2*turn-38,y,turn,false,h,sub)
+		if row_page+1<pages: _btn("下一页","next",width-turn-22,y,turn,false,h,sub)
+		T.label(card,"%d / %d"%[row_page+1,pages],Rect2(148,y,width-2*turn-186,h),27 if large_type else 18,T.SOFT,HORIZONTAL_ALIGNMENT_CENTER)
+	_choices[focus_index].grab_focus()
 
 func _preview(kind: String) -> void:
 	if page=="goods": preview.emit(kind)
 
 func _receipt() -> void:
+	if _resume_quote: expanded=true
 	preload("res://ui/receipt.gd").render(self)
 
+const Layout = preload("res://ui/ledger.gd")
+
+var _facility:="store"
+
 func _plans() -> void:
-	_card("工坊",886,774)
-	_btn("手作台","desk/rack",214,24,152,true,56,24)
-	_btn("缝制","sew",375,24,139,false,56,24)
-	_btn("旧物收藏","place/decor",556,24,208,false,56,24)
-	_btn("组装","skills/bench",42,670,155)
-	_btn("星潮","gear",207,670,130)
-	_btn("温室","hall/garden",350,670,136)
-	_btn("酒坊","hall/brew",503,670,136)
-	_btn("制造间","hall/mill",656,670,168)
-	_btn("手艺笔记","skills/pick",42,588,205,true)
-	_btn("农田与生产","industry/queue",255,588,205)
-	_btn("排班","industry/staff",472,588,170)
-	_btn("扩建","market/expand",645,588,185)
-	var ids := ["store","sign","waterworks"]
-	var effects := ["仓库  12 × 8","次晨曝光 +2","原水  →  饮用水"]
-	var built := [s.inv.built,s.day.sign,s.day.waterworks]
-	for n in ids.size():
-		var y := 133+n*142
-		var id: String = ids[n]
-		_icon(id,44,y+3,78)
-		_label(Workshop.NAMES[id],143,y,198,47,26)
-		_label(effects[n],143,y+46,204,40,19,T.SOFT)
-		if built[n]:
-			if n==2: _btn("制水","industry/item:water",670,y+17,161,true)
-			_btn("移位","place/"+id,497 if n==2 else 670,y+17,161)
-		else:
-			var j := 0
-			for k in Workshop.COSTS[id]:
-				var need: int = Workshop.COSTS[id][k]
-				var have: int = s.inv.count_kind(k)
-				_icon(k,363+j*85,y,52)
-				_label("%d/%d" % [have,need],372+j*85,y+53,74,37,20,T.MINT if have>=need else T.RUST)
-				j += 1
-			_btn("施工   1 小时","project/"+id,642,y+19,192)
-		if n<2: _line(y+118)
+	Layout.open(self,"工坊",1080,742,1312,760)
+	paint(6,Rect2(-16,108,334,385))
+	var bench:={"desk/rack":"手作台","sew":"缝制","skills/bench":"组装","skills/pick":"手艺笔记"}
+	var i:=0
+	for cmd in bench:
+		Layout.button(self,bench[cmd],cmd,216+187*i,22,177,false,60,22)
+		i+=1
+	if arg in Workshop.NAMES: _facility=arg
+	var active:String=_facility
+	var built:bool={"store":s.inv.built,"sign":s.day.sign,"waterworks":s.day.waterworks}[active]
+	var effects:={"store":"12 × 8 格","sign":"次晨曝光 +2","waterworks":"原水 → 饮用水"}
+	i=0
+	for id in Workshop.NAMES:
+		var tab:=Layout.button(self,Workshop.NAMES[id],"build/"+id,344+i*232,117,207,false,59,22)
+		Layout.mark(tab,id==active)
+		i+=1
+	Layout.icon(self,active,375,208,113)
+	Layout.label(self,effects[active],552,237,460,61,24)
+	if built:
+		if active=="waterworks": Layout.button(self,"制水","industry/item:water",790,421,218,true)
+		Layout.button(self,"移位","place/"+active,525 if active=="waterworks" else 790,421,218,active!="waterworks")
+	else:
+		i=0
+		for k in Workshop.COSTS[active]:
+			var need:int=Workshop.COSTS[active][k]
+			var have:int=s.inv.count_kind(k)
+			var x:=373+i*219
+			Layout.icon(self,k,x,341,57)
+			var qty:=Layout.label(self,"%d / %d"%[have,need],x+69,341,139,57,22,T.SOFT if have>=need else T.RUST)
+			qty.accessibility_name="%s，现有 %d，需要 %d"%[s.inv.info(k).name,have,need]
+			i+=1
+		Layout.button(self,"选址","place/"+active,807,432,201,true,64)
+	_line(529)
+	var links:={"industry/queue":"农田与生产","industry/staff":"排班","market/expand":"扩建","place/decor":"旧物收藏",
+		"gear":"星潮","hall/garden":"温室","hall/brew":"酒坊","hall/mill":"制造间"}
+	i=0
+	for cmd in links:
+		Layout.button(self,links[cmd],cmd,43+250*(i%4),554+(i>>2)*76,239,false,60,22)
+		i+=1
 
 func _make() -> void:
-	_card("供水台",742,352)
+	Layout.open(self,"供水台",792,414,1024,478)
 	var found := false
 	for item in s.inv.owned():
 		if item.kind == "raw":
 			found = true
-			_icon("raw",50,137,64)
-			_label("原水  %d 分    →    饮用水  %d 分" % [item.q,item.q],144,145,536,50,25)
-			_btn("开工   1 小时","produce/"+item.id,419,247,274,true)
+			Layout.icon(self,"raw",50,137,64)
+			Layout.label(self,"原水  %d 分    →    饮用水  %d 分" % [item.q,item.q],144,145,576,58,24)
+			Layout.button(self,"开工   1 小时","produce/"+item.id,466,301,274,true)
 			break
 	if not found:
-		_label("缺原水    ·    雨巷公寓 B1 水箱",52,154,600,50,24,T.GOLD)
-	_btn("返回","build",52,247,185)
+		Layout.label(self,"缺原水    ·    雨巷公寓 B1 水箱",52,154,655,58,24,T.RUST)
+	Layout.button(self,"返回","build",52,301,185)
 
 func _journal() -> void:
-	_card("港区日志",960,667)
-	_label("维克·雷恩　／　老雷",545,29,342,47,22,T.SOFT)
-	var logview := RichTextLabel.new()
-	card.add_child(logview)
-	logview.position = Vector2(48,130)
-	logview.size = Vector2(868,482)
-	logview.add_theme_font_override("normal_font",T.FONT)
-	logview.add_theme_font_size_override("normal_font_size",23)
-	logview.add_theme_constant_override("line_separation",9)
-	logview.push_color(T.GOLD)
-	logview.add_text("第 %d 日    %02d:00\n" % [s.day.day,s.day.hour])
-	logview.pop()
-	if s.market.flags.get("morning_book",false): logview.add_text("封航前夜，陶叔问明早开不开门。我在门上贴了「照常营业」。\n")
-	if s.broadcast: logview.add_text(s.copy["story.radio"]+"\n")
-	if s.tao: logview.add_text(s.copy["story.tao"]+"\n")
-	if s.lid_read():
-		logview.add_text(s.copy["story.seen"]+"\n")
-		logview.add_text(s.copy["story.kept" if s.inv.count_kind("clue") else "story.gone"]+"\n")
-	if s.harbor.ledger_read: logview.add_text("值班簿上，周四代班的是梁。改班车去了南堤。\n")
-	if s.harbor.registered: logview.add_text("老梁和车队六名工人都登记了。\n")
-	elif s.harbor.driver_found: logview.add_text("老梁还在南堤。食堂在等他的口信。\n")
-	for kind in s.market.holders:
-		logview.add_text("%s原件在%s手里。\n" % [s.inv.info(kind).name,s.market.holders[kind]])
-	if s.market.flags.get("reunion",false): logview.add_text("小满再也不用把那份饭收到打烊了。\n")
-	if not s.tao and not s.note: logview.add_text(s.copy["shop.dawn"]+"\n")
-	logview.push_color(T.MINT)
-	logview.add_text("\n流水\n")
-	logview.pop()
-	var records: Array = s.day.log.duplicate()
-	records.reverse()
-	for entry in records: logview.add_text(entry+"\n")
+	preload("res://ui/journal.gd").render(self)

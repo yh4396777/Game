@@ -68,6 +68,7 @@ var _approach := 0.0
 var _payment := 0.0
 var _pulse := 0.0
 var register_pressed := false
+signal paid
 var _life = preload("res://world/counter_life.gd").new()
 var _receipts := 0
 var _seals := -1
@@ -81,6 +82,20 @@ var _paper_stack: Sprite3D
 var _paper_count := 0
 var _paper_spread := 0.0
 var _pins := {}
+var _column_shift:=0.
+var _column_goal:=0.
+
+# Move the camera along its rail only on entry/exit of a full-height
+# conversation. Scroll position, changing sentences and focus never drive it.
+func reading_space(column: bool, big: bool, instant: bool) -> void:
+	_column_goal=(313. if big else 128.) if column else 0.
+	if instant and visible and camera:
+		camera.position.x+=_rail(_column_goal-_column_shift)
+		_column_shift=_column_goal
+
+func _rail(pixels:float) -> float:
+	return pixels*(AISLE+camera.position.z)*tan(deg_to_rad(camera.fov)*.5)/450.
+
 var _shop
 var _s
 var _init_done := false
@@ -670,6 +685,9 @@ func _visitor_tick(delta: float) -> void:
 	elif _person!="" and changed:
 		_leaving = true
 	var travel := maxf(0.,delta-_exchange)
+	# The payment itself was committed once by Trade. Only sound follows
+	# the actual release of the outgoing object, even on a long frame.
+	if not _incoming and _exchange>0. and _exchange<=delta: paid.emit()
 	_exchange = maxf(0,_exchange-delta)
 	# 同一帧可能跨过交接、离门和下一位到店，依次扣除实际用时。
 	if _leaving and _exchange<=0.:
@@ -709,6 +727,8 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	if not enabled:
 		exposure = 0
 		_approach = 0.
+		_column_shift=0.
+		_column_goal=0.
 		_person = ""
 		_visit = -1
 		_visit_day = -1
@@ -823,6 +843,8 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	var progress := smoothstep(0.,1.,_approach)
 	camera.position = Vector3(clampf((px-470)*.005,-.43,.52),0,0).lerp(Vector3(.31,.03,-5.89),progress)
 	camera.fov = V_ANGLE / lerpf(clampf(map.zoom,.8,1.30),clampf(map.zoom,.94,1.06),progress)
+	_column_shift=lerpf(_column_shift,_column_goal,1.-exp(-19.*delta))
+	camera.position.x+=_rail(_column_shift)
 	if _exchange>0 and visitor.visible and item.visible and not walking:
 		# 交接中跟随物件两侧，先松开递出一端，接取一端随后收手。
 		var handoff := .55-_exchange

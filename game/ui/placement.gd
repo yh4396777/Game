@@ -11,6 +11,7 @@ var current := 0
 var title: Label
 var warning: Label
 var confirm: Button
+var rotate_tool: Button
 var _camera := {}
 var decor = preload("res://ui/decor.gd").new()
 
@@ -19,18 +20,19 @@ func setup(host) -> void:
 	ghost=game.world.machines
 	size=Vector2(1600,900)
 	hide()
-	title=T.label(self,"",Rect2(63,805,452,64),26)
-	warning=T.label(self,"",Rect2(630,785,700,34),20,T.RUST,HORIZONTAL_ALIGNMENT_RIGHT)
+	title=T.label(self,"",Rect2(76,787,432,64),26)
+	title.add_theme_font_override("font",T.story())
+	warning=T.label(self,"",Rect2(635,714,873,62),20,T.RUST,HORIZONTAL_ALIGNMENT_RIGHT)
 	_button("‹",525,62,cycle.bind(-1))
 	_button("›",590,62,cycle.bind(1))
-	_button("R   转向",714,171,flip)
+	rotate_tool=_button("转向",714,171,flip)
 	_button("取消",1073,153,cancel)
 	confirm=_button("放置",1250,274,commit,true)
 	add_child(decor)
 	decor.setup(self)
 
 func _button(caption: String,x: int,width: int,cb: Callable,accent:=false) -> Button:
-	var b:=T.button(self,caption,Rect2(x,817,width,61),cb,accent,24)
+	var b:=T.button(self,caption,Rect2(x,788,width,61),cb,accent,24)
 	b.focus_mode=Control.FOCUS_NONE
 	return b
 
@@ -56,6 +58,11 @@ func begin(id: String) -> void:
 	current=sites.find(Sites.site(game.s,kind))
 	ghost.picking=kind
 	ghost.dir=Sites.facing(game.s,kind)
+	rotate_tool.text="R   转向" if game.panel.show_keys else "转向"
+	for child in get_children():
+		if child is Button: child.add_theme_font_size_override("font_size",T.px(24 if child==confirm else 22))
+	title.add_theme_font_size_override("font_size",T.px(24))
+	warning.add_theme_font_size_override("font_size",T.px(22))
 	confirm.text="移到这里" if Sites.built(game.s,kind) else "施工    1 小时"
 	show()
 	update_preview()
@@ -64,22 +71,36 @@ func update_preview() -> void:
 	ghost.site=sites[current]
 	title.text=Workshop.NAMES[kind]+"    "+str(Sites.SITES[ghost.site][2])
 	warning.text=Sites.blocked(game.s,kind,ghost.site,ghost.dir)
+	var new_build:=not Sites.built(game.s,kind)
+	if new_build and warning.text.is_empty():
+		var missing:=PackedStringArray()
+		for part in Workshop.COSTS[kind]:
+			var shortfall:int=Workshop.COSTS[kind][part]-game.s.inv.count_kind(part)
+			if shortfall>0: missing.append("%s × %d"%[game.s.inv.info(part).name,shortfall])
+		if not missing.is_empty(): warning.text="缺　"+"　".join(missing)
 	confirm.disabled=not warning.text.is_empty()
+	if new_build and not confirm.disabled and game.s.day.hour==11 and game.s.day.shop=="fresh":
+		warning.text="完工将错过今天营业"
 	ghost.sync(game.world)
 	queue_redraw()
 
 func cycle(offset: int) -> void:
 	current=wrapi(current+offset,0,sites.size())
+	game.audio.focus_tick()
 	update_preview()
 
 func flip() -> void:
 	ghost.dir=-ghost.dir
+	game.audio.focus_tick()
 	update_preview()
 
 func _draw() -> void:
 	if kind=="decor": return
-	T.shade(self,Rect2(0,752,1600,148),Vector2(0.5,1),0.98)
-	draw_rect(Rect2(0,798,1600,102),Color("07090baa"))
+	T.shade(self,Rect2(-60,706,1720,194),Vector2(.5,1),.85)
+	T.carbon(self,Rect2(44,774,1512,92),.93)
+	if not warning.text.is_empty():
+		var width:=T.FONT.get_string_size(warning.text,0,-1,T.px(22)).x+62
+		T.carbon(self,Rect2(1540-width,710,width,69),.94)
 
 func key(code: int) -> void:
 	if kind=="decor":
@@ -127,10 +148,11 @@ func cancel() -> void:
 	game.show_page("build")
 
 func commit() -> void:
-	if not visible: return
+	if not visible or confirm.disabled: return
 	var err := Sites.apply(game.s,kind,sites[current],ghost.dir)
 	if err!="":
 		warning.text=err
+		queue_redraw()
 		return
 	end()
 	game.audio.cue("build")

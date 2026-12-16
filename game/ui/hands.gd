@@ -75,19 +75,18 @@ func refresh() -> void:
 	ink.queue_redraw()
 
 func _text(txt:String,pos:Vector2,px:=22,color:=T.PAPER,w:=-1.) -> void:
-	T.text(ink,txt,pos.x,pos.y,px,color,w)
+	T.text(ink,txt,pos.x,pos.y,T.px(px),color,w)
 
 func _button(r:Rect2,txt:String,selected:=false) -> void:
-	if selected: ink.draw_rect(r,Color("ac9b782f"))
-	elif r.has_point(pointer): ink.draw_rect(r,Color("d4ded919"))
-	if selected: ink.draw_line(r.position+Vector2(12,r.size.y-2),r.end-Vector2(12,2),T.GOLD,2,true)
-	T.text(ink,txt,r.position.x,r.get_center().y+8,22,T.GOLD if selected else T.PAPER,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+	var parts:=txt.split("  ",false,1)
+	var count:=r==TRAY or r==BOX
+	T.tool(ink,r,txt if count else parts[0],"" if count or parts.size()<2 else parts[1],selected,r.has_point(pointer))
 
 func _paint() -> void:
-	var now:=Time.get_ticks_msec()*.001
+	var now:=0. if T.reduced else Time.get_ticks_msec()*.001
 	T.shade(ink,Rect2(-720,-119,3150,277),Vector2(.5,.42),.9)
 	_text(s.inv.info(D.actual_kind(d) if D.closed(d) else d.kind).name,Vector2(55,66),31)
-	_text(d.id,Vector2(390,64),21,T.SOFT)
+	if help: _text(d.id,Vector2(440,64),21,T.SOFT)
 	_button(EXPLODE,"分解图  X",stage.exploded)
 	_button(FLIP,"转面  F")
 	_button(EXIT,"收工  Esc")
@@ -98,9 +97,9 @@ func _paint() -> void:
 		var p:Dictionary=b.locate(d,pid)
 		if p.is_empty(): continue
 		ink.draw_rect(r,Color("fff4d619") if r.has_point(pointer) else Color("080c101c"))
-		ink.draw_rect(r,T.GOLD if pid==chosen else T.RULE,false,1.8)
+		ink.draw_rect(r,T.FOCUS if pid==chosen else T.RULE,false,1.8)
 		var txt:=D.label(d.model,p.slot)
-		T.text(ink,txt,r.position.x,r.end.y-9,19,T.PAPER,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		T.text(ink,txt,r.position.x,r.end.y-9,T.px(18),T.PAPER,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	if stage.held!="":
 		var p:Dictionary=b.locate(d,stage.held)
 		if not p.is_empty():
@@ -113,12 +112,10 @@ func _paint() -> void:
 				if stage.held_at.distance_to(at)<60: ink.draw_circle(at,13,Color("f1e5bc67"))
 	elif chosen!="" and slots.has(chosen) and tool!=3:
 		_text(chosen,Vector2(1110,660),21)
-	if slots.is_empty() and stage.held=="" and not disc_out and drag!="disc":
-		_text("没有同系零件" if box else "拆下的部件放在这里",Vector2(1123,258),21,T.SOFT)
 	if stage.held=="" and not (tool==3 and chosen!=""):
 		var time:="已计工时" if d.work else ("次日开工" if s.day.hour>=18 else "首次动工 → %02d:00"%(s.day.hour+1))
 		if not d.work and s.day.shop=="fresh" and s.day.hour==11: time="开工将错过营业"
-		_text(time,Vector2(1113,708),22,T.GOLD)
+		_text(time,Vector2(1113,708),22,T.RUST if "错过" in time else T.SOFT)
 		if d.model=="radio":
 			_text("%05.1f   MHz"%(d.freq*.1),Vector2(1113,757),25)
 			var x:float=1113+384.*(d.freq-880)/200.
@@ -137,9 +134,12 @@ func _paint() -> void:
 		if focus=="knob" and d.model=="radio": tip="边缘调频　中心提起"
 		if focus=="screw": tip+="　逆时针松开" if d.turn<.01 else ("　提起" if d.turn>=D.TURNS-.01 else "　旋紧 / 松开")
 		if d.probed.has(focus): tip+=" · "+str(d.probed[focus])
-		var tx:=clampf(at.x+33,55,754)
-		T.carbon(ink,Rect2(tx-8,at.y-26,mini(340,tip.length()*23+28),49),.9)
-		_text(tip,Vector2(tx+3,at.y+8),20)
+		var width:=T.FONT.get_string_size(tip,0,-1,T.px(20)).x+40
+		var tx:=at.x+34 if at.x+width<1024 else at.x-width-34
+		var ty:=clampf(at.y,142,653)
+		tx=clampf(tx,55,1058-width)
+		T.carbon(ink,Rect2(tx,ty-30,width,64),.94)
+		_text(tip,Vector2(tx+20,ty+10),20)
 	if tool==1 and stage.face("body"):
 		var at:=stage.dust_point(wipe_point) if pointer==Vector2.ZERO else pointer
 		if at.x<1060:
@@ -152,22 +152,22 @@ func _paint() -> void:
 		for n in 5:
 			ink.draw_circle(Vector2(1140+82*n,746),12,T.MINT if n<seam else Color("b07653"))
 	var line:=status if status!="" else reading
-	if stage.exploded: line="分解图　·　X 返回实物"
-	if line=="":
-		line=["拖空处转动　·　拖部件提起　·　右键平移","刷过铭牌　·　方向键移刷，空格落刷","点按露出的模块测信号","点托盘故障件，沿触点走线　·　耗修理包 × 1"][tool]
-	if stage.held!="": line="拖到接口或托盘　·　R 翻面　·　B 换盒" if status=="" else status
-	elif disc_out: line="将样片拖回盘轴　·　M 就位"
-	elif drag=="disc": line="向右移出盘片"
-	elif status=="" and not running and tool==0 and d.model=="record" and _over_disc(pointer):
-		line="拖动唱片换面　·　M 辅助换片"
-	if running or status!="" or help: T.carbon(ink,Rect2(47,686,973,65),.91)
-	_text(line,Vector2(66,730),23,T.PAPER,924.)
+	if status=="" and not running:
+		if stage.exploded: line=""
+		elif stage.held!="": line="B  换盒" if T.hints else ""
+		elif disc_out: line="M  就位" if T.hints else ""
+		elif drag=="disc": line="向右移出盘片"
+		elif tool==3 and chosen=="": line="修理包 × 1"
+		elif tool==0 and d.model=="record" and _over_disc(pointer) and T.hints: line="M  换片"
+	if line!="":
+		T.carbon(ink,Rect2(47,682,973,75),.91)
+		_text(line,Vector2(66,730),21,T.PAPER,924.)
 	if running:
 		for i in 39:
 			var amp:=1. if not stage.lit or player.stream==null or not player.playing else 3.+12.*absf(sin(i*1.78+now*7.)*cos(i*.2-now))
 			ink.draw_line(Vector2(801+i*5,720-amp),Vector2(801+i*5,720+amp),T.MINT,2.5,true)
 	if help:
-		T.carbon(ink,Rect2(75,116,879,530),.99)
+		T.carbon(ink,Rect2(72,116,982,530),.99)
 		var lines:=["灯下操作","空处拖转　·　滚轮缩放　·　右键平移　·　双击聚焦",
 			"方向键转动　·　F 转面　·　Home 复位　·　X 看分解图",
 			"Tab 选可见部件，回车提起。螺钉沿圆周拖，Q 松 / E 紧。",
@@ -176,7 +176,7 @@ func _paint() -> void:
 			"2 软刷，方向键移刷，空格落刷。3 测试笔，回车测量。",
 			"4 选取待修件，沿触点拖动或按 → 走线，耗一个修理包。",
 			"1 空手　·　M 换档　·　空格试机　·　转旋钮或 [ ] 调频"]
-		for i in lines.size(): _text(lines[i],Vector2(113,176+53*i),28 if i==0 else 21,T.GOLD if i==0 else T.PAPER)
+		for i in lines.size(): _text(lines[i],Vector2(108,176+53*i),28 if i==0 else 20,T.GOLD if i==0 else T.PAPER)
 
 func _tool_rect(i:int) -> Rect2:
 	return Rect2(51+i*137,783,134,63)

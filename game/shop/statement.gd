@@ -17,12 +17,25 @@ static func forecast(s) -> Dictionary:
 		groups[group]=int(groups.get(group,0))+int(row.amount)
 	var owed: int=s.market.debt+s.market.rent
 	var late:=0
+	var pending:=0
+	var rep:int=s.day.rep
+	var released:={}
+	# Follow settle() in order. A packed consignment earns only its outstanding balance.
 	for order in s.market.orders.values():
 		if order.due<=s.day.day:
-			owed+=int(order.deposit)
-			late+=1
+			var stock:Array=s.market.locked(s,order)
+			if stock.size()==order.qty:
+				pending+=int(order.total-order.deposit)
+				count+=1
+				rep=mini(100,rep+3)
+			else:
+				owed+=int(order.deposit)
+				released[order.kind]=int(released.get(order.kind,0))+stock.size()
+				late+=1
+				rep=maxi(0,rep-6)
 	if s.day.day%5==0: owed+=50
-	var due := mini(s.day.cash,owed)
+	groups["订单收入"]+=pending
+	var due := mini(s.day.cash+pending,owed)
 	groups["其他支出"]-=due
-	return {"rows":groups,"cash":s.day.cash-due,"change":s.day.cash-due-bill.start,
-		"arrived":s.trade.arrived,"count":count,"late":late,"due":due,"unpaid":owed-due}
+	return {"rows":groups,"cash":s.day.cash+pending-due,"change":s.day.cash+pending-due-bill.start,
+		"arrived":s.trade.arrived,"count":count,"late":late,"rep":rep,"released":released,"due":due,"unpaid":owed-due}

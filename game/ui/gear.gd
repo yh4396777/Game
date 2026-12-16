@@ -12,57 +12,70 @@ static func render(p) -> void:
 	var current: String = g.mode(item)
 	var choice: String = p.arg if p.arg in Gear.MODES else ("night" if current=="legacy" else "legacy")
 	var plan: Dictionary = g.preview(s,choice)
-	var px := 28 if p.large_type else 22
-	p._card("星潮",1092,670)
+	var px := T.px(22)
+	var w:=1312 if p.large_type else 1080
+	var h:=760 if p.large_type else 702
+	var split:=w/2+24
+	p._card("星潮",w,h)
 	var sketch := Node2D.new()
 	p.card.add_child(sketch)
-	sketch.position=Vector2(-42,-9)
-	sketch.scale=Vector2.ONE*1.28
+	var magnification:=1.55 if p.large_type else 1.32
+	sketch.position=Vector2(w*.25+15,h*.38)-Vector2(244,231)*magnification
+	sketch.scale=Vector2.ONE*magnification
 	sketch.draw.connect(_case.bind(sketch,choice if current!="" else "base",current==""))
 	if current=="":
-		p._label(plan.error,573,278,464,64,px+3,T.PAPER)
+		p._label(plan.error,split,278,w-split-54,64,T.px(24),T.PAPER)
 		return
-	p._label("%d 分   ·   %d / 3" % [item.q,g.history.size()],169,30,275,45,px,T.SOFT)
+	p._label("%d 分   ·   %d / 3" % [item.q,g.history.size()],182,30,287,45,T.px(20),T.SOFT)
+	var tab_width:=(split-57)/3
 	for i in 3:
 		var edition: String = Gear.MODES[i]
 		var label: String=(str(i+1)+"  " if p.show_keys else "")+Gear.TITLES[edition]
-		var b: Button=p._btn(label,"gear/"+edition,34+i*172,442,170,false,65,px)
-		b.add_theme_color_override("font_color",T.PAPER if choice==edition else T.SOFT)
+		var b: Button=p._btn(label,"gear/"+edition,35+i*tab_width,h-262,tab_width,false,65,T.px(20))
+		b.add_theme_color_override("font_color",T.FOCUS if choice==edition else T.SOFT)
 		if choice==edition:
-			b.draw.connect(func(): b.draw_line(Vector2(56,57),Vector2(113,57),T.PAPER,2,true))
+			b.draw.connect(func():
+				var mid:=Vector2(b.size.x*.5,b.size.y-3)
+				b.draw_line(mid-Vector2(28,0),mid+Vector2(28,0),T.PAPER,2,true))
 		p.shortcuts[KEY_1+i] = "gear/"+edition
-	p._label(Gear.TITLES[current],701,111,153,46,px,T.SOFT)
-	p._label("→",851,111,40,46,px,T.SOFT)
-	p._label(Gear.TITLES[choice],902,111,148,46,px,T.PAPER)
+	var first:=split+112
+	var second:=w-217
+	p._label(Gear.TITLES[current],first,105,150,51,px,T.SOFT)
+	p._label("→",(first+second)/2+50,105,42,51,px,T.SOFT)
+	p._label(Gear.TITLES[choice],second,105,160,51,px,T.PAPER)
 	var left: Array = g.ratings(current)
 	var right: Array = g.ratings(choice)
 	left.append("有" if current=="night" else "无")
 	right.append("有" if choice=="night" else "无")
+	var step:=56 if p.large_type else 48
 	for i in 5:
-		var y := 172+i*44
+		var y := 175+i*step
 		var name: String = ["辨调","静音","耐久","共鸣","预警"][i]
-		p._label(name,573,y,103,40,px,T.SOFT)
-		p._label(str(left[i]),715,y,86,40,px,T.SOFT)
+		p._label(name,split,y,99,step,px,T.SOFT)
+		p._label(str(left[i]),first,y,95,step,px,T.SOFT)
 		var loss: bool = (right[i]<left[i]) if i<4 else current=="night" and choice!="night"
-		p._label(str(right[i]),913,y,92,40,px,T.RUST if loss else T.PAPER)
+		var value:=str(right[i])
+		if loss and i<4: value+="  −%d" % (left[i]-right[i])
+		p._label(value,second,y,170,step,px,T.RUST if loss else T.PAPER)
 	var cells := GRID.cells(s.inv.info(Gear.TYPES[choice]).shape).size()
-	p._label("占 %d 格    包内余 %d 格" % [cells,plan.free],573,414,469,46,px,T.PAPER)
+	p._label("占 %d 格    包内余 %d 格" % [cells,plan.free],split,196+5*step,w-split-44,56,px,T.PAPER)
 	if s.market.orders.has(Gear.OFFER):
 		var due: int=s.market.orders[Gear.OFFER].due
-		p._label("第 %d 日交件" % due,61,549,380,47,px,T.SOFT)
-		if not plan.trade: p._label("藏家只收旧港纪念",576,474,435,49,px,T.RUST)
+		p._label("第 %d 日交件" % due,61,h-130,410,52,px,T.SOFT)
+		if not plan.trade: p._label("藏家只收旧港纪念",split,h-211,435,50,px,T.RUST)
 	elif not s.market.flags.has(Gear.OFFER) and choice=="legacy":
-		p._label("第 %d 日交件" % (s.day.day+2),90,516,396,46,px,T.SOFT)
-		p._btn("接收藏委托　%d G" % Gear.REWARD,"gear_commit/order",44,569,384,false,61,px)
+		p._label("第 %d 日交件" % (s.day.day+2),75,h-170,396,50,px,T.SOFT)
+		p._btn("接收藏委托　%d G" % Gear.REWARD,"gear_commit/order",44,h-108,344,false,64,px)
 	if plan.error!="":
-		p._label(plan.error,576,543,458,65,px,T.SOFT if current==choice else T.RUST)
+		p._label(plan.error,split,h-109,w-split-44,65,px,T.SOFT if current==choice else T.RUST)
 		return
 	var part: String = Gear.PART[choice]
 	if part!="":
-		p._icon(part,568,551,47)
-		p._label(s.inv.info(part).name+" ×1",625,551,159,47,px,T.PAPER)
+		p._icon(part,split,h-99,47)
+		p._label(s.inv.info(part).name+" ×1",split+62,h-107,182,62,px,T.PAPER)
+		p._label("余 %d G"%plan.balance,w-235,h-174,185,54,T.px(20),T.SOFT)
 	var action := "拆下饰件" if choice=="base" else "装配　%d G" % plan.cost
-	p._btn(action,"gear_commit/"+choice,763,541,283,true,66,px+3)
+	p._btn(action,"gear_commit/"+choice,w-280,h-108,236,true,66,T.px(24))
 
 static func _case(c: Node2D, choice: String, missing: bool) -> void:
 	var ink := Color("121719")

@@ -482,13 +482,11 @@ func _loop(poly: PackedVector2Array, c: Color, w: float) -> void:
 	if poly[0]!=poly[-1]: _line(poly[-1],poly[0],c,w)
 
 func _text(value: String,x: float,y: float,sz:=22,c:=T.PAPER,width:=-1.,align:=HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	T.text(self,value,x,y,sz,c,width,align)
+	T.text(self,value,x,y,T.px(sz),c,width,align)
 
 func _button(rect: Rect2,title: String,active:=false) -> void:
-	var hover:=rect.has_point(mouse)
-	if active or hover:
-		draw_style_box(T.box(Color("f5dfac1d") if hover else Color("e3c7930d"),Color("ccb88d66") if active else Color.TRANSPARENT,1,3),rect)
-	_text(title,rect.position.x,rect.get_center().y+8,23,T.PAPER if active or hover else T.SOFT,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+	var parts:=title.split("    ",false,1)
+	T.tool(self,rect,parts[0],parts[1] if parts.size()>1 else "",active,rect.has_point(mouse))
 
 func _embroidery(p: Vector2,angle: float) -> void:
 	draw_set_transform(p,angle)
@@ -764,10 +762,11 @@ func _garment(sheet: Dictionary,phase: String) -> void:
 			_text("正面" if face_out else "里侧",535,715,21,LINEN,140,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _info(value: String,y: float,tone:=T.SOFT) -> void:
-	_text(value,1213,y,21,tone,330.)
+	var line:=value.replace("    "," ").replace("   "," ").replace("  "," ") if T.large else value
+	_text(line,1196,y,20,tone,358.)
 
 func _staff_info() -> void:
-	_info("平料   ·   油布、布贴、棉绳",183)
+	_info("油布、布贴、棉绳",183)
 	_info("‹    最低品质      %d 分    ›"%S.LIMITS[_min],242,T.PAPER if row==0 else T.SOFT)
 	_info("‹    单件成本      %d G    ›"%S.COSTS[_max],300,T.PAPER if row==1 else T.SOFT)
 	if not desk.orders.is_empty():
@@ -778,19 +777,18 @@ func _staff_info() -> void:
 		_info("%s    ·    明早取衣"%_plan.maker,366,T.MINT)
 		for i in _plan.rows.size():
 			var result: Dictionary=_plan.rows[i]
-			_info("雨衣   %d 分    ·    用料 %d G"%[result.q,result.cost],412+i*57)
-			_text(S._refs(result.inputs),1213,435+i*57,16,BRASS)
-		_info("占定制台   ·   安排到 %02d:00"%(s.day.hour+1),562)
+			_info("雨衣 %d 分 料 %d G"%[result.q,result.cost],412+i*57)
+			_text(S._refs(result.inputs),1198,439+i*57,16,BRASS)
+		_info("定制台排到 %02d:00"%(s.day.hour+1),562)
 		if s.day.hour==11 and s.day.shop=="fresh": _info("会错过开门",592,T.RUST)
 		_button(TOOL,"交班    E",true)
 	_button(BACK,"回裁桌    N")
-	_text("Tab 换项     ← → 调整",110,844,23)
+	if T.hints and message=="": _text("Tab 换项     ← → 调整",110,844,21)
 
 func _info_panel(phase: String,sheet: Dictionary) -> void:
 	_line(Vector2(1171,104),Vector2(1171,764),T.RULE)
-	_text("二楼   /   缝纫台",80,65,23,T.SOFT)
-	_text("雨衣",335,68,33,T.PAPER)
-	_text(PHASE[phase],447,67,28,BRASS)
+	_text("雨衣",76,68,30,T.PAPER)
+	_text(PHASE[phase],227,65,22,T.SOFT)
 	_button(EXIT,"收起    Esc")
 	_line(Vector2(0,786),Vector2(1600,786),T.RULE)
 	if phase=="staff": _staff_info(); return
@@ -806,14 +804,15 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 					var name_label: String=s.inv.info(kind).name
 					var y:=247+i*68
 					Icons.draw_item(self,kind,Rect2(1208,y-35,57,50))
-					var tint:=BRASS if row==i+1 else T.PAPER
-					_text(name_label,1280,y,21,tint)
+					var tint:=T.FOCUS if row==i+1 else T.PAPER
+					if row==i+1: T.pointer(self,Vector2(1196,y-10),T.FOCUS,4.)
+					_text(name_label,1276,y,20,tint)
 					if stock[kind].is_empty(): _text("缺料",1432,y,20,T.RUST)
 					else:
 						var item: Dictionary=stock[kind][selected[kind]]
-						_text("%d 分"%item.q,1383,y,21,tint)
-						_text(item.id,1457,y,18,T.SOFT)
+						_text("%d 分"%item.q,1352 if T.large else 1380,y,20,tint)
 						if stock[kind].size()>1:
+							_text(item.id,1422,y,18,T.SOFT,108,HORIZONTAL_ALIGNMENT_RIGHT)
 							_text("‹",1266,y,19,BRASS)
 							_text("›",1536,y,19,BRASS)
 				_line(Vector2(1210,418),Vector2(1535,418),T.RULE)
@@ -824,7 +823,7 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 					_info("布边   %d mm"%sheet.margin,465,T.RUST if sheet.margin<24 else T.MINT)
 					if s.day.hour<18:
 						_info("第一剪耗用整份材料",522)
-						_info("%02d:00   →   %02d:00%s"%[s.day.hour,s.day.hour+1,"   错过营业" if s.day.hour==11 and s.day.shop=="fresh" else ""],561,T.RUST if s.day.hour==11 and s.day.shop=="fresh" else BRASS)
+						_info("%02d:00→%02d:00%s"%[s.day.hour,s.day.hour+1," 错过营业" if s.day.hour==11 and s.day.shop=="fresh" else ""],561,T.RUST if s.day.hour==11 and s.day.shop=="fresh" else BRASS)
 					else: _info("明早再开裁",533,T.RUST)
 				if armed: _button(BACK,"重排纸样    Esc")
 				else:
@@ -833,47 +832,39 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 			else:
 				_shears(Vector2(1374,277),-.37,1.45)
 				_info("沿白边走剪",431,T.PAPER)
-				_info("黑色是已剪开的布缝。",477)
-				_info("从任一处接着剪。",514)
-			hint="沿白边拖剪刀     方向键 / 空格  走剪     Tab  换剪口" if armed else "拖动纸样或用方向键     滚轮 / R  旋转     Tab  选料     [  ]  换料"
+			hint="方向键 / 空格  走剪     Tab  换剪口" if armed else "方向键  移动     R  旋转     Tab  选料     [  ]  换料"
 		"pin":
 			title="夹住衣边"
-			_info("先把布贴放在衣身上。",245)
-			_info("三个夹子分别扣在白圈处。",282)
 			_info("布贴压住破洞" if not sheet.patched.is_empty() else "贴袋",395,T.MINT)
 			if int(desk.job.clips)!=0: _button(BACK,"松开木夹    退格")
-			hint="拖布贴和木夹     方向键  移布贴     Tab  换位     空格  夹边"
+			hint="方向键  移布贴     Tab  换位     空格  夹边"
 		"sew":
 			title="贴袋" if _index()>desk.break_at else "合缝"
-			_info("拖动压脚，沿白线送布。",240)
-			_info("转角放慢，避免跳针。",278)
 			_info("轻踏" if _slow else ("快踏" if _seam_speed>650. else "常速"),373,BRASS)
 			_button(BACK,"拆一针    退格")
-			hint="拖动压脚     方向键  沿线送布     按住右键 / Shift  轻踏"
+			hint="方向键  送布     右键 / Shift  轻踏"
 		"thread":
 			title="拉紧余线"
 			_button(BACK,"拆一针    退格")
-			hint="把线尾拉到剪口     →  收线"
+			hint="→  收线"
 		"turn":
 			title="提起下摆"
-			hint="从下摆向上翻     ↑  翻面"
+			hint="↑  翻面"
 		"ready":
 			var result: Dictionary=S.evaluate(desk.job.inputs,desk.job,desk.strength())
-			title="雨衣      %d 分"%result.q
+			title="雨衣   %d 分"%result.q
 			_info("线迹牢度    %d"%result.sewn.seams,239)
-			_info("保留刺绣" if sheet.crest else "素面",283)
-			_info("贴袋" if result.sewn.pocket else "补缀",327)
 			if sheet.scrap.has_area():
 				Icons.draw_item(self,"patch",Rect2(1213,380,73,70))
-				_text("余料   ·   布贴  × 1",1309,427,21,T.MINT)
+				_text("布贴 × 1",1309,427,21,T.MINT)
 			_info("材料成本    %d G"%S._cost(desk.job.inputs),540)
 			_button(TOOL,"收衣入库    E",true)
 			_button(BACK,"翻回正面    F" if _back else "看里侧    F")
 			hint="Esc  留在桌上"
 	if phase in ["pin","sew","ready"] and not sheet.rips.is_empty(): _info("破口    %d 处"%sheet.rips.size(),488,T.RUST)
 	if title!="": _text(title,1213,183,26,T.PAPER)
-	if not desk.job.is_empty() and phase!="ready": _info("已扣料   ·   随时收起续做",575)
-	_text(hint,106,849,23,T.PAPER)
+	if not desk.job.is_empty() and phase=="cut": _info("已扣料",575)
+	if T.hints and message=="": _text(hint,88,845,20,T.PAPER)
 
 func _draw() -> void:
 	if not _open: return
@@ -884,4 +875,4 @@ func _draw() -> void:
 	else: _garment(sheet,phase)
 	T.shade(self,Rect2(0,99,1170,675),Vector2(.52,.37),.28)
 	_info_panel(phase,sheet)
-	if message!="": _text(message,941,849,21,T.RUST,603,HORIZONTAL_ALIGNMENT_RIGHT)
+	if message!="": _text(message,88,845,22,T.RUST,1436)

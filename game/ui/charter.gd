@@ -8,7 +8,10 @@ const Icons=preload("res://ui/icons.gd")
 const STEP:=112
 const GRID:=Vector2(578,64)
 const LIST:=Rect2(0,23,460,476)
+const L=preload("res://ui/ledger.gd")
 var host
+var grid:=GRID
+var rows:=LIST
 var layout:={}
 var selection:=0
 var held:=""
@@ -26,31 +29,36 @@ var total:=0
 func setup(p) -> void:
 	host=p
 	var m=p.s.market
-	p._card("返航拼舱",1080,749)
+	L.open(p,"返航拼舱")
+	if p.large_type:
+		grid=Vector2(767,64)
+		rows=Rect2(0,34,609,476)
 	p.card.add_child(self)
 	position=Vector2(42,110)
-	size=Vector2(996,511)
+	size=Vector2(p.card.size.x-84,517)
 	clip_contents=true
 	arrival=int(p.s.day.day)-int(p.s.day.day)%3+3
 	quality=C.grade(p.s,arrival)
-	p._label("第 %d 日到南堤　·　夜里取货" % arrival,305,26,440,49,22,T.SOFT)
-	p._label("余额 %d G" % p.s.day.cash,795,26,190,49,22,T.GOLD)
+	L.label(p,"第 %d 日到南堤　·　夜里取货" % arrival,295,26,425,49,22,T.SOFT)
+	L.right(p,"余额 %d G" % p.s.day.cash,745,26,227,49,22,T.GOLD)
 	p._line(628)
-	p._btn("返回","market/freight",41,658,141)
+	L.button(p,"返回","market/freight",41,658,141)
 	if m.last_load!="":
-		var repeat:=T.button(p.card,"沿用上船",Rect2(195,658,184,56),_repeat,false,22)
+		var repeat:=T.button(p.card,"沿用上船",Rect2(L.col(p,195),658,L.col(p,184),56),_repeat,false,T.px(22))
 		p._choices.append(repeat)
-	status=p._label("",395,658,327,54,21,T.SOFT)
-	price=T.button(p.card,"",Rect2(742,658,283,56),_pay,true,24)
+	status=L.label(p,"",395,658,327,54,21,T.SOFT)
+	price=T.button(p.card,"",Rect2(L.col(p,742),658,L.col(p,283),56),_pay,true,T.px(24))
 	p._choices.append(price)
 	_refresh()
 
 func _refresh() -> void:
 	var bill:=C.invoice(host.s.inv,C.encode(layout),arrival,quality)
 	total=bill.get("total",0)
-	price.disabled=held!="" or total==0 or total>host.s.day.cash
+	var closed:bool=host.s.day.hour>=18 or host.s.day.shop=="open"
+	price.disabled=closed or held!="" or total==0 or total>host.s.day.cash
 	price.text="预付 %d G" % total if total else "舱位空着"
-	if total>host.s.day.cash: price.text="还差 %d G" % (total-host.s.day.cash)
+	if closed: price.text="白天停业时可订"
+	elif total>host.s.day.cash: price.text="还差 %d G" % (total-host.s.day.cash)
 	status.text="运费 %d G" % C.FEE
 	if total: status.text="货款 %d + 运费 %d G" % [total-C.FEE,C.FEE]
 	queue_redraw()
@@ -66,27 +74,26 @@ func _pay() -> void:
 
 func _draw() -> void:
 	var s=host.s
-	T.text(self,"本船每样一件　·　%d 分" % quality,8,19,20,T.SOFT)
+	T.text(self,"本船每样一件　·　%d 分" % quality,8,28 if T.large else 19,T.px(20),T.SOFT)
 	for n in C.LOTS.size():
 		var kind: String=C.LOTS[n]
-		var y:=LIST.position.y+68*n
+		var y:=rows.position.y+68*n
 		var tint:=T.MINT if layout.has(kind) else T.PAPER
 		if n==selection:
-			draw_rect(Rect2(2,y+3,461,62),Color("e6dec616"))
+			draw_rect(Rect2(2,y+3,rows.size.x-4,62),Color(T.PAPER,.05))
 			draw_line(Vector2(2,y+7),Vector2(2,y+60),T.PAPER,3)
-		T.text(self,str(n+1),15,y+41,19,T.SOFT)
+		if host.show_keys: T.text(self,str(n+1),15,y+43,T.px(18),T.SOFT)
 		Icons.draw_item(self,kind,Rect2(51,y+5,68,57))
-		T.text(self,s.inv.info(kind).name,143,y+42,22,tint)
+		T.text(self,s.inv.info(kind).name,134,y+44,T.px(22),tint)
 		var amount:=C.Trade.purchase_price(kind,quality)
-		if layout.has(kind): T.text(self,"已装",334,y+41,18,T.MINT)
-		T.text(self,"%d G" % amount,379,y+41,21,tint,69,HORIZONTAL_ALIGNMENT_RIGHT)
+		if layout.has(kind): T.text(self,"已装",rows.size.x-184,y+44,T.px(18),T.SOFT)
+		T.text(self,"%d G" % amount,rows.size.x-123,y+44,T.px(21),tint,110,HORIZONTAL_ALIGNMENT_RIGHT)
 	var used:=C.occupied(s.inv,layout)
-	T.text(self,"拼舱位",GRID.x,36,24,T.PAPER)
-	T.text(self,"%d / 9 格" % used.size(),GRID.x+203,36,21,T.SOFT,133,HORIZONTAL_ALIGNMENT_RIGHT)
-	draw_rect(Rect2(GRID,Vector2.ONE*STEP*3).grow(9),Color("756348"),false,4)
+	T.text(self,"%d / 9 格" % used.size(),grid.x+159,36,T.px(21),T.SOFT,177,HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_rect(Rect2(grid,Vector2.ONE*STEP*3).grow(8),T.RULE,false,1)
 	for x in 3:
 		for y in 3:
-			var square:=Rect2(GRID+Vector2(x,y)*STEP,Vector2.ONE*STEP)
+			var square:=Rect2(grid+Vector2(x,y)*STEP,Vector2.ONE*STEP)
 			draw_rect(square.grow(-2),Color("202128"))
 			draw_rect(square.grow(-3),T.RULE,false,1)
 	for kind in layout:
@@ -99,17 +106,19 @@ func _draw() -> void:
 			Icons.draw_pack(self,held,from,s.inv.info(held).shape,turn,70,Color(1,1,1,0.84))
 		else:
 			_draw_good(held,pos,turn,Color("9caf9188") if _error()=="" else Color("c7543b77"),0.92)
-		T.text(self,"方向键移动　R 旋转　回车放下",533,450,20,T.PAPER)
-		T.text(self,"退格卸货　Esc 放回",533,491,20,T.SOFT)
-	else:
-		T.text(self,"拖放装船　·　右键卸货",553,450,20,T.PAPER)
-		T.text(self,"1–7 拿取　·　R 旋转",553,490,20,T.SOFT)
+		var why:=_error()
+		if why!="": T.text(self,why,grid.x-40,451,T.px(19),T.RUST)
+		elif host.show_keys: T.text(self,"方向键移动　R 旋转　回车放下",grid.x-40,451,T.px(18))
+		if host.show_keys: T.text(self,"退格卸货　Esc 放回",grid.x-40,498,T.px(18),T.SOFT)
+	elif host.show_keys:
+		T.text(self,"拖放装船　右键卸货",grid.x-17,451,T.px(18),T.SOFT)
+		T.text(self,"1–7 拿取　R 旋转",grid.x-17,498,T.px(18),T.SOFT)
 
 func _draw_good(kind:String,origin:Vector2i,rot:int,fill:Color,alpha:float) -> void:
 	var shape:String=host.s.inv.info(kind).shape
 	for point in G.cells(shape,rot):
-		draw_rect(Rect2(GRID+Vector2(point+origin)*STEP,Vector2.ONE*STEP).grow(-2),fill)
-	Icons.draw_pack(self,kind,GRID+Vector2(origin)*STEP,shape,rot,STEP,Color(1,1,1,alpha))
+		draw_rect(Rect2(grid+Vector2(point+origin)*STEP,Vector2.ONE*STEP).grow(-2),fill)
+	Icons.draw_pack(self,kind,grid+Vector2(origin)*STEP,shape,rot,STEP,Color(1,1,1,alpha))
 
 func _error() -> String:
 	var rest:=layout.duplicate()
@@ -150,13 +159,13 @@ func _clamp_to_grid() -> void:
 	at=grip+(at-grip).clamp(Vector2i.ZERO,C.HOLD-bounds)
 
 func _cell(point:Vector2) -> Vector2i:
-	return Vector2i(((point-GRID)/STEP).floor())
+	return Vector2i(((point-grid)/STEP).floor())
 
 func _gui_input(e:InputEvent) -> void:
 	var point:Vector2=e.position if e is InputEventMouse else Vector2.ZERO
 	var cell:=_cell(point)
 	var inside:=Rect2i(Vector2i.ZERO,C.HOLD).has_point(cell)
-	var row:=int((point.y-LIST.position.y)/68.0) if LIST.has_point(point) else -1
+	var row:=int((point.y-rows.position.y)/68.0) if rows.has_point(point) else -1
 	pointer=point
 	if e is InputEventMouseMotion:
 		if row>=0 and held=="": selection=row

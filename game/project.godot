@@ -22,6 +22,9 @@ window/stretch/aspect="keep"
 window/dpi/allow_hidpi=true
 window/stretch/scale_mode="fractional"
 
+[gui]
+theme/custom="res://ui/harbor_theme.tres"
+
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"

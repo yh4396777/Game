@@ -7,10 +7,12 @@ const RUBBING=preload("res://ui/title_ink.gdshader")
 var _ink:=ShaderMaterial.new()
 var _buttons:Array[Button]=[]
 var _selection:=0
+signal moved
 var _elapsed:=0.0
 var _quiet:=false
 var _large:=false
 var _waiting:=false
+var _restore:=""
 var _group:=Control.new()
 var _last_mouse:=Vector2.INF
 var _light:=GradientTexture2D.new()
@@ -57,6 +59,7 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 		button.position=Vector2(106,y+66*i)
 		button.size=Vector2(308,60)
 		button.accessibility_name=rows[i][0]
+		button.set_meta("intent",rows[i][1])
 		button.flat=true
 		for state in ["normal","hover","focus","pressed","hover_pressed"]:
 			button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
@@ -64,9 +67,13 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 		button.focus_entered.connect(_select.bind(i))
 		button.pressed.connect(_activate.bind(rows[i][1]))
 		_buttons.append(button)
-		var label:=T.label(button,rows[i][0],Rect2(41,0,244,60),35 if large else 29,T.SOFT)
+		var label:=T.label(button,rows[i][0],Rect2(41,0,244,60),39 if large else 26,T.SOFT)
 		label.add_theme_font_override("font",T.story())
 	_selection=0
+	if _restore!="":
+		for i in _buttons.size():
+			if _buttons[i].get_meta("intent")==_restore: _selection=i
+	_restore=""
 	reveal()
 
 func _heading(body: String,x: float,y: float,px: int,space: int) -> void:
@@ -79,15 +86,17 @@ func _heading(body: String,x: float,y: float,px: int,space: int) -> void:
 	title.add_theme_font_override("font",face)
 
 func _select(index: int) -> void:
+	if _selection!=index: moved.emit()
 	_selection=index
 	for i in _buttons.size():
 		var selected:=i==index
-		_buttons[i].get_child(0).add_theme_color_override("font_color",T.PAPER if selected else Color("a1aaa8"))
+		_buttons[i].get_child(0).add_theme_color_override("font_color",T.FOCUS if selected else T.SOFT)
 	queue_redraw()
 
 func _activate(id: String) -> void:
 	if not visible or _waiting: return
 	_waiting=true
+	_restore=id if id in ["settings","load_menu"] else ""
 	_group.hide()
 	choose.emit(id)
 
@@ -99,6 +108,7 @@ func reveal() -> void:
 	_select(_selection)
 
 func close() -> void:
+	_restore=""
 	_waiting=true
 	hide()
 	set_process(false)
@@ -157,5 +167,5 @@ func _draw() -> void:
 	T.stamp(self,"beacon",Vector2(467,290),Color("e6cab2"),14)
 	draw_set_transform(Vector2.ZERO)
 	var y:=_buttons[_selection].position.y+31
-	draw_line(Vector2(91,y),Vector2(125,y),Color("d3c2a7"),1.15,true)
+	draw_line(Vector2(91,y),Vector2(125,y),T.FOCUS,1.15,true)
 	draw_circle(Vector2(125,y),2.3,Color("e0d5be"),true,-1,true)

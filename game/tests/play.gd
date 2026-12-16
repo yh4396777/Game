@@ -285,7 +285,8 @@ func _equipment() -> bool:
 	_key(KEY_LEFT)
 	_check(w.machines.site=="stairs" and game.layout.confirm.disabled,"approach must clear the stairs")
 	_key(KEY_R)
-	_check(not game.layout.confirm.disabled,"turning clears the stairs")
+	_check(sites.blocked(s,"waterworks","stairs",w.machines.dir)=="","turning clears the stairs")
+	_check(game.layout.confirm.disabled and game.layout.warning.text.begins_with("缺"),"show shortage before commit")
 	_key(KEY_ENTER)
 	_check(game.layout.visible and s.day.hour==7 and s.installs.is_empty(),"no materials, no change")
 	_key(KEY_ESCAPE)
@@ -295,6 +296,7 @@ func _equipment() -> bool:
 	game.command("place/waterworks")
 	_key(KEY_LEFT)
 	_key(KEY_R)
+	_check(not game.layout.confirm.disabled,"clear approach and sufficient materials")
 	_key(KEY_ENTER)
 	_check(s.day.waterworks and s.day.hour==8 and s.inv.count_kind("wood")==0 and not game.layout.visible,
 		"charge materials and an hour only on confirmation")

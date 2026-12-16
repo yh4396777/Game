@@ -67,6 +67,8 @@ func _flow() -> void:
 	input(KEY_ESCAPE)
 	input(KEY_ESCAPE)
 	expect(game.opening.visible and game.panel.instant and not game.panel.visible,"preferences stay and return to title")
+	expect(game.opening._buttons[game.opening._selection].accessibility_name=="设置","title restores source row")
+	input(KEY_UP)
 	input(KEY_ENTER)
 	walk(0,55)
 	expect(not game.opening.visible and game.prologue.current=="book" and game.s.level==3 and game.beam.visible,"first playable shot")

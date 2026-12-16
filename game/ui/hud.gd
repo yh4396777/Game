@@ -23,7 +23,7 @@ func setup(session, map) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	size = Vector2(1600,900)
 	z_index = 1
-	interact = T.label(self,"",Rect2(554,22,492,50),22,T.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
+	interact = T.label(self,"",Rect2(566,34,468,60),T.px(22),T.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
 	interact.hide()
 	refresh(false)
 
@@ -41,19 +41,23 @@ func refresh(blocked: bool, active_page := "") -> void:
 		tip = world.nearby()
 		if tip == "" or (tip=="bed" and s.day.hour<22): tip = world.guide()
 	var patience := ceili(s.trade.patience)
-	var waiting: bool = s.day.shop=="open" and not s.trade.serving and not s.trade.queue.is_empty()
+	var waiting: bool = s.day.shop=="open" and not s.trade.serving and not s.trade.queue.is_empty() and world.can_process()
 	var offscreen: bool = blocked or not world.closeup.visible
 	var warning: bool = waiting and patience<=15
 	var arrival: bool = waiting and (offscreen or captions) and patience>=59 and not world.closeup.departing()
 	var name_id := str(s.trade.current().get("name","")) if waiting else ""
-	var state := [blocked,_page,away,ceili(s.run.remaining),s.run.health,world.quiet,
+	var state := [blocked,_page,away,T.large,T.deep,ceili(s.run.remaining),s.run.health,world.quiet,
 			snappedf(s.run.exit_time,0.1),warning,arrival,name_id,patience if warning else 0]
 	if state == _last: return
 	_last = state
-	interact.visible = (arrival or warning) and _page in ["","pack","inspect","build","industry","market","skills","gear"]
+	interact.visible = (arrival or warning) and _page not in ["pause","access","help","settings","save_error"]
 	if interact.visible:
 		interact.text = "%s还等 %d 秒" % [name_id,patience] if warning else ("%s到了。" % name_id if offscreen else "门铃响了")
 		interact.add_theme_color_override("font_color",T.RUST if warning else T.PAPER)
+		interact.add_theme_font_size_override("font_size",T.px(T.BODY))
+		interact.position=Vector2(404,32) if _page=="pack" else Vector2(566,34)
+		if blocked and _page not in ["pack","inspect","lock","trunk","echo","radio"]:
+			interact.position=Vector2(59,14)
 	if not away:
 		_hint_left = 0
 		_health = -1
@@ -67,41 +71,46 @@ func refresh(blocked: bool, active_page := "") -> void:
 
 func _draw() -> void:
 	if interact.visible:
-		T.carbon(self,Rect2(600,22,400,50),0.84)
+		T.carbon(self,interact.get_rect().grow(3),.91)
 	if not s.away() or (_blocked and _page not in ["pack","inspect","echo","lock","trunk","radio"]): return
 	var remaining := ceili(s.run.remaining)
 	var caption := "%02d:%02d" % [floori(remaining/60.0),remaining%60]
 	var ink := T.RUST if remaining<=60 else T.PAPER
-	var px := 31 if world.large_type else 22
+	var px := T.px(T.BODY)
 	if _page in ["pack","inspect","echo","lock","trunk","radio"]:
 		# Stay out of the inventory and the lock. Investigation still costs time.
-		T.shade(self,Rect2(653,0,294,85),Vector2(.5,.2),.95)
-		T.text(self,caption,739,49,px,ink,122,HORIZONTAL_ALIGNMENT_CENTER)
+		var center:=Vector2(800,57)
+		var zone:=Rect2(center-Vector2(114,28),Vector2(228,56))
+		T.shade(self,zone.grow(23),Vector2(.5,.48),.96)
+		if T.deep: T.carbon(self,zone,.99)
+		T.text(self,caption,739,center.y+px*.36,px,ink,122,HORIZONTAL_ALIGNMENT_CENTER)
 		if _page in ["pack","inspect","echo"]:
-			for x in [873,882]: draw_rect(Rect2(x,31,4,18),T.PAPER)
+			for x in [866,875]: draw_rect(Rect2(x,center.y-9,4,18),T.PAPER)
 		if s.run.exit_time>0:
-			draw_arc(Vector2(714,39),13,-PI*.5,-PI*.5+TAU*s.run.exit_time/s.run.HOLD,32,T.PAPER,2.3,true)
+			draw_arc(Vector2(722,center.y),13,-PI*.5,-PI*.5+TAU*s.run.exit_time/s.run.HOLD,32,T.PAPER,2.3,true)
 		return
 	_watch(remaining,caption)
 	if _hint_left>0:
-		T.text(self,_hint,1378,163,px-2,T.PAPER,204,HORIZONTAL_ALIGNMENT_CENTER)
+		var bounds:=Rect2(1304,183 if T.large else 146,240,56)
+		T.shade(self,bounds.grow(24),Vector2(.5,.5),.92)
+		T.text(self,_hint,bounds.position.x,bounds.get_center().y+px*.33,T.px(20),T.PAPER,bounds.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _watch(seconds: int, caption: String) -> void:
-	var center:=Vector2(1484,82)
-	var scale_factor:=1.19 if world.large_type else 1.0
+	var center:=Vector2(1469,106) if T.large else Vector2(1484,87)
+	var scale_factor:=1.5 if T.large else 1.0
 	draw_set_transform(center,0,Vector2.ONE*scale_factor)
 	var metal := Color("a69674ab")
 	var type := T.RUST if seconds<=60 else T.PAPER
 	T.shade(self,Rect2(-136,-88,256,177),Vector2(.5,.5),.86)
 	draw_arc(Vector2.ZERO,48,0,TAU,88,metal,1.0,true)
-	draw_arc(Vector2.ZERO,45,-PI*.5,-PI*.5+TAU*clampf(seconds/480.,0,1),88,Color(type,.81),1.55,true)
+	draw_arc(Vector2.ZERO,45,-PI*.5,-PI*.5+TAU*clampf(seconds/s.run.DURATION,0,1),88,Color(type,.81),1.55,true)
 	for n in 12:
 		var u:=Vector2.UP.rotated(n*PI/6)
-		draw_line(u*41,u*38,metal,1.4,true)
+		draw_line(u*43,u*(37 if seconds<=60 else 40),type if seconds<=60 else metal,1.4,true)
 	var hand:=Vector2.UP.rotated(seconds*PI/30.)
 	draw_line(hand*36,hand*46,type,2.8,true)
 	for n in caption.length():
-		draw_string(T.FONT,Vector2(-32+n*13,8),caption[n],HORIZONTAL_ALIGNMENT_CENTER,13,20,type)
+		draw_string(T.FONT,Vector2(-35+n*14,8),caption[n],HORIZONTAL_ALIGNMENT_CENTER,14,22,type)
 	if s.run.health<=1 or _hint_left>0:
 		for n in 3:
 			var start:=PI*.5+(1-n)*.27

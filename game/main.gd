@@ -37,6 +37,8 @@ var _previous := ""
 var _arrival_bell := false
 var _container := ""
 var _inspected := ""
+var _bag_source := {}
+var _echo_source := {}
 
 func _ready() -> void:
 	sandbox = sandbox or (OS.is_debug_build() and OS.get_cmdline_user_args().has("--test"))
@@ -66,6 +68,7 @@ func _ready() -> void:
 	world.markers = _saved_settings.get("markers",true)
 	world.quiet = _saved_settings.get("quiet",false)
 	add_child(audio)
+	world.closeup.paid.connect(audio.cue.bind("coin"))
 	world.player.planted.connect(_footfall)
 	if _saved_settings.has("volumes"):
 		for n in mini(audio.levels.size(),_saved_settings.volumes.size()):
@@ -79,6 +82,7 @@ func _ready() -> void:
 	prologue.act.connect(_lesson)
 	overlay.add_child(opening)
 	opening.choose.connect(_title_action)
+	opening.moved.connect(audio.focus_tick)
 	overlay.add_child(panel)
 	panel.setup(s,audio)
 	panel.store = saves
@@ -96,6 +100,8 @@ func _ready() -> void:
 	wash.draw.connect(func():
 		T.shade(wash,Rect2(Vector2.ZERO,notice.size).grow(27),Vector2(.5,.5),.87)
 		T.carbon(wash,Rect2(Vector2.ZERO,notice.size),.985 if panel.deep_ink else .75))
+	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	notice.add_theme_font_override("font",T.FONT)
 	notice.hide()
 	_loaded = true
 	_sync()
@@ -208,6 +214,9 @@ func _background(lost: bool) -> void:
 		_freeze(paused)
 
 func _sync(reset := false) -> void:
+	if reset:
+		_bag_source={}
+		_echo_source={}
 	if reset or not voice.tracked_session: voice.observe(s)
 	world.refresh(reset)
 	audio.scene(s.away(),s.day.hour>=18)
@@ -220,17 +229,23 @@ func _remark(id: String,reason := "") -> void:
 
 func toast(text: String) -> void:
 	if text.is_empty() or _auto_failure and panel.page=="save_error": return
-	var px:=29 if panel.large_type else 22
-	var width:=minf(1380,T.FONT.get_multiline_string_size(text,0,-1,px).x+64)
+	var px:=T.px(22)
+	var region:=Rect2(62,690,1476,158)
+	if panel.visible or layout.visible:
+		region=Rect2(64,44,1472,134)
+		if panel.visible and is_instance_valid(panel.card):
+			var rect: Rect2=panel.card.get_rect()
+			if rect.position.x>=425: region=Rect2(58,208,rect.position.x-104,604)
+			elif rect.end.y<=780: region=Rect2(62,rect.end.y+12,1476,844-rect.end.y)
+			elif rect.position.y<134: region=Rect2(62,20,1476,70)
+	var width:=minf(region.size.x,T.FONT.get_multiline_string_size(text,0,-1,px).x+40)
+	var height:=T.FONT.get_multiline_string_size(text,0,width-2,px).y+19
 	notice.add_theme_font_size_override("font_size",px)
 	notice.text=text
-	notice.size=Vector2(width,px+35+text.count("\n")*(px+12))
-	notice.position=Vector2((1600.-width)*.5,801 if not panel.visible and not layout.visible else 65)
-	if panel.visible and panel.card and is_instance_valid(panel.card) and panel.card.size.x<1160:
-		notice.position.x=clampf(panel.card.position.x*.5-width*.5,46,1554-width)
-		notice.position.y=720
+	notice.size=Vector2(width,height)
+	notice.position=Vector2(region.get_center().x-width*.5,clampf(region.end.y-height,32,851-height))
 	notice.show()
-	countdown=2.4
+	countdown=maxf(2.4,text.length()*.09)
 
 func _process(delta: float) -> void:
 	if not _loaded: return
@@ -277,7 +292,7 @@ func step(delta: float, axis := 0) -> void:
 			var kind: String = s.delegate_sale()
 			if kind!="":
 				world.closeup.handover(kind)
-				audio.cue("coin")
+				if not world.closeup.visible: audio.cue("coin")
 				_next_guest()
 				_sync()
 				checkpoint()
@@ -317,7 +332,7 @@ func _input(ev: InputEvent) -> void:
 		layout.key(key)
 	elif panel.visible:
 		if key==KEY_ESCAPE and panel.page=="pack" and panel.pack._held!="":
-			panel.pack._clear()
+			panel.pack.cancel_move()
 		elif key==KEY_ESCAPE or (key==KEY_B and panel.page=="pack"):
 			command("back")
 		elif panel.shortcuts.has(key):
@@ -456,7 +471,15 @@ func show_page(id: String, param := "") -> void:
 		kind = s.trade.current().offers[int(param)].kind
 	world.closeup.select_item(kind)
 	if id=="dialog" and s.trade.serving: world.closeup.present_speaker(world)
+	if not panel.visible and world.visible:
+		var near:String=world.nearby()
+		if world.closeup.visible and world.closeup._pins.has(near):
+			panel.entry_point=world.closeup._pins[near]
+		elif world._objects.has(near):
+			panel.entry_point=world.stage.to_global(world.pin(near))
 	panel.view(id,param)
+	if id!="pause":
+		world.closeup.reading_space(id in ["talk","more"] and panel._slip.size.y>=750,panel.large_type,panel.quiet_motion)
 	if id=="pack": panel.pack.message.connect(_remark)
 	if id=="goods":
 		var who: String=s.trade.current().get("id","")
@@ -480,7 +503,21 @@ func _freeze(value: bool) -> void:
 	audio.suspend(value)
 	world.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
 
+func _restore_item(id:String) -> void:
+	if s.inv.items.has(id) and panel.pack._grids.has(s.inv.items[id].loc):
+		panel.pack._selected=id
+		panel.pack._center_on(id)
+		panel.pack.queue_redraw()
+
 func _back() -> void:
+	if panel.return_to_speaker(show_page): return
+	# 从工位直接打开的第一页应一步回到场景。子页仍沿账本原路返回。
+	if halls.visible and panel.page=="industry" and halls.proximity>=0 and halls.proximity<halls.targets.size():
+		if halls.targets[halls.proximity][3]=="industry/"+panel.arg:
+			panel.clear()
+			halls.refresh()
+			return
+	if panel.page in ["market","industry"] and preload("res://ui/ledger.gd").back(self): return
 	if opening.visible:
 		match panel.page:
 			"slot_read": show_page("load_menu")
@@ -501,15 +538,28 @@ func _back() -> void:
 		"hands","sew":
 			command("bench_exit")
 			return
+		"pack":
+			if not _bag_source.is_empty():
+				var source:=_bag_source
+				_bag_source={}
+				show_page(source.page,source.arg)
+				return
+		"echo":
+			if not _echo_source.is_empty():
+				var source:=_echo_source
+				_echo_source={}
+				show_page(source.page,source.arg)
+				if panel.pack: _restore_item(source.focus)
+				return
 		"lock":
 			if s.case_available(panel.arg) and world.nearby()==panel.arg:
 				show_page("pack",panel.arg)
-				panel.pack._selected=_inspected
+				_restore_item(_inspected)
 				return
 		"inspect","radio":
 			if panel.page=="inspect" or panel.arg!="":
 				show_page("pack",_container)
-				panel.pack._selected = _inspected
+				_restore_item(_inspected)
 				return
 		"phone":
 			if panel.arg!="":
@@ -534,7 +584,7 @@ func _back() -> void:
 		"pause":
 			_freeze(false)
 			if s.trade.serving:
-				show_page("dialog")
+				panel.resume_conversation(show_page)
 				return
 		"market":
 			match panel.arg:
@@ -589,12 +639,13 @@ func _back() -> void:
 	hud.refresh(false)
 
 func command(id: String) -> void:
+	if panel.visible and not panel.conversation_allows(id): return
 	var op := id.get_slice("/",0)
 	var param := id.get_slice("/",1) if "/" in id else ""
 	var d = s.day
 	var t = s.trade
 	var err := ""
-	if op not in ["inventory","tune","unbolt","lift","read","inspect"]: audio.cue("click")
+	if op in ["option","next","prev","breakdown","supper_can","light","markers"]: audio.focus_tick()
 	match op:
 		"intake":
 			if panel.page!="more" or not panel._responses or not s.bench.visiting(s): return
@@ -667,7 +718,7 @@ func command(id: String) -> void:
 			if err=="":
 				if op=="collect_order":
 					world.closeup.handover(guest.kind)
-					audio.cue("coin")
+					if not world.closeup.visible: audio.cue("coin")
 					s.changed()
 				_next_guest()
 		"hall":
@@ -692,6 +743,10 @@ func command(id: String) -> void:
 			elif s.carried("echo").is_empty(): err = "回声匣不在包里"
 			if err!="": toast(err)
 			else:
+				if op=="echo":
+					_echo_source={}
+					if panel.page in ["inspect","pack"]:
+						_echo_source={"page":panel.page,"arg":panel.arg,"focus":panel.pack._selected if panel.pack else ""}
 				if panel.page in ["inspect","pack"]:
 					panel.clear()
 					hud.refresh(false)
@@ -890,7 +945,7 @@ func command(id: String) -> void:
 			show_page("pause")
 			return
 		"help":
-			if not paused:
+			if not paused and not opening.visible:
 				_freeze(true)
 				show_page("help","direct")
 			else: show_page("help")
@@ -948,7 +1003,7 @@ func command(id: String) -> void:
 			if panel.page in ["bid","purchase","reserve"]:
 				panel.expanded=not panel.expanded
 				show_page(panel.page,panel.arg)
-				if panel._choices.size()>=2: panel._choices[1].grab_focus()
+				panel.focus_breakdown()
 			return
 		"sell","reject","dismiss":
 			var who: String=t.current().get("id","")
@@ -963,7 +1018,7 @@ func command(id: String) -> void:
 				if err=="":
 					s.changed()
 					world.closeup.handover(item.kind)
-					audio.cue("coin")
+					if not world.closeup.visible: audio.cue("coin")
 			else:
 				if not t.serving: return
 				if op=="reject": s.shortage()
@@ -984,6 +1039,7 @@ func command(id: String) -> void:
 				checkpoint()
 				return
 		"bag":
+			_bag_source={"page":panel.page,"arg":panel.arg} if panel.page in ["routes","night"] else {}
 			show_page("pack","bag")
 			return
 		"inventory":
@@ -1031,6 +1087,7 @@ func command(id: String) -> void:
 		var reason: String="poor" if "现金" in err or "工资" in err else ("jam" if op=="produce" else "")
 		_remark(reason,err)
 		return
+	world.closeup.reading_space(false,false,panel.quiet_motion)
 	panel.clear()
 	_sync(op in ["depart","settle","new"])
 	if d.pressure>=5 and op!="new": show_page("end")
@@ -1047,9 +1104,11 @@ func _apply_access(prefs: Dictionary) -> void:
 	for key in panel.OPTIONS:
 		var opt: Array = panel.OPTIONS[key]
 		panel.set(opt[0],prefs.get(key,opt[2]))
+	T.apply_defaults()
 	hud.captions=panel.captions
 	for prop in ["show_keys","large_type","deep_ink","auto_zoom"]:
 		world.set(prop,panel.get(prop))
+	world.auto_zoom=panel.auto_zoom and not panel.quiet_motion
 	world.marks.queue_redraw()
 
 func _snapshot() -> Dictionary:

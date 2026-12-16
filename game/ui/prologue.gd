@@ -19,7 +19,7 @@ func _ready() -> void:
 	line.add_theme_font_override("font",T.story())
 	action=T.button(self,"",Rect2(595,749,410,58),_act,false,22)
 	action.add_theme_color_override("font_color",T.SOFT)
-	skip=T.button(self,"略过序章",Rect2(1384,802,164,58),act.emit.bind("skip"),false,20)
+	skip=T.button(self,"略过序章",Rect2(1344,792,200,58),act.emit.bind("skip"),false,20)
 	skip.add_theme_color_override("font_color",T.SOFT)
 	for b in [skip,action]:
 		b.focus_mode=FOCUS_NONE
@@ -109,11 +109,12 @@ func sync(game,dt: float) -> void:
 		current=target
 		_dark=p.deep_ink
 		line.text=phrase
-		var px:=40 if p.large_type else 29
+		skip.add_theme_font_size_override("font_size",T.px(20))
+		var px:=T.px(28)
 		line.add_theme_font_size_override("font_size",px)
 		action.text=(key+"　" if p.show_keys and not key.is_empty() else "")+verb
 		action.accessibility_name=verb
-		action.add_theme_font_size_override("font_size",29 if p.large_type else 22)
+		action.add_theme_font_size_override("font_size",T.px(22))
 		var width:=maxf(575,T.story().get_string_size(phrase,0,-1,px).x+134)
 		_area=Rect2(800-width/2,670,width,147)
 		queue_redraw()
@@ -125,5 +126,5 @@ func sync(game,dt: float) -> void:
 func _draw() -> void:
 	if not line.visible: return
 	T.shade(self,_area.grow(130),Vector2(.5,.5),.88)
-	if _dark: T.carbon(self,_area,.94)
+	T.carbon(self,_area,.98 if _dark else .82)
 	T.shade(self,Rect2(1319,744,281,156),Vector2(.5,.64),.64)
