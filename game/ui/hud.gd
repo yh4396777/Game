@@ -27,6 +27,31 @@ func setup(session, map) -> void:
 	interact.hide()
 	refresh(false)
 
+func _ready() -> void:
+	for data in [["P","手机","mobile"],["Tab","随身包","bag"]]:
+		var b:=T.button(self,data[0],Rect2(0,0,76,52),command.emit.bind(data[2]),false,22)
+		b.accessibility_name=data[1]
+		b.tooltip_text=data[1]+"  "+data[0]
+		b.mouse_entered.connect(func(): b.tooltip_text=data[1]+"  "+preload("res://ui/keymap.gd").label(KEY_P if b.name=="mobile" else KEY_TAB))
+		b.add_theme_stylebox_override("normal",T.box(Color("0e1419a8"),Color("dbd1b640"),1,6))
+		b.text=""
+		b.draw.connect(_app_icon.bind(b,data[2]))
+		b.name=data[2]
+		b.position=Vector2(712 if data[0]=="P" else 810,820)
+		b.hide()
+
+func _app_icon(b:Button,kind:String) -> void:
+	var ink:=T.GOLD if b.is_hovered() or b.has_focus() else T.PAPER
+	if kind=="mobile":
+		b.draw_rect(Rect2(28,10,20,32),ink,false,2)
+		b.draw_rect(Rect2(32,15,12,18),Color(ink,.62))
+		b.draw_circle(Vector2(38,37),1.5,ink)
+	else:
+		b.draw_arc(Vector2(38,17),6,PI,TAU,14,ink,2,true)
+		b.draw_rect(Rect2(24,17,28,24),ink,false,2)
+		b.draw_line(Vector2(24,26),Vector2(52,26),ink,2)
+		for x in [31,45]: b.draw_line(Vector2(x,23),Vector2(x,31),ink,2)
+
 func _process(delta: float) -> void:
 	if _hint_left <= 0: return
 	_hint_left = maxf(0.0,_hint_left-delta)
@@ -36,10 +61,18 @@ func refresh(blocked: bool, active_page := "") -> void:
 	_blocked = blocked
 	_page = active_page if blocked else ""
 	var away: bool = s.away()
+	for key in ["mobile","bag"]:
+		var button=get_node_or_null(key)
+		if button: button.visible=s.flow.modern and not blocked and not world.closeup.departing()
+	if s.flow.modern and not blocked:
+		var status:=[s.day.day,s.day.hour,s.day.cash,s.day.pressure,s.flow.objective(s),s.run.health,s.day.shop]
+		if get_meta("today",[])!=status:
+			set_meta("today",status)
+			queue_redraw()
 	tip = ""
 	if not blocked and world.destination < 0 and not world.stair:
 		tip = world.nearby()
-		if tip == "" or (tip=="bed" and s.day.hour<22): tip = world.guide()
+		if tip == "" or (not s.flow.modern and tip=="bed" and s.day.hour<22): tip = world.guide()
 	var patience := ceili(s.trade.patience)
 	var waiting: bool = s.day.shop=="open" and not s.trade.serving and not s.trade.queue.is_empty() and world.can_process()
 	var offscreen: bool = blocked or not world.closeup.visible
@@ -72,6 +105,23 @@ func refresh(blocked: bool, active_page := "") -> void:
 func _draw() -> void:
 	if interact.visible:
 		T.carbon(self,interact.get_rect().grow(3),.91)
+	if s.flow.modern:
+		if _blocked:
+			if s.away() and _page=="pack" and s.flow.stage=="trading" and _hint_left>0:
+				T.carbon(self,Rect2(672,14,256,48),.91)
+				T.text(self,_hint,684,47,T.px(20),T.PAPER,232,1)
+			return
+		var d=s.day
+		var hint:String=s.flow.objective(s)
+		if s.away() and s.flow.stage=="trading":
+			hint="体力  %d / 3   ·   %s"%[s.run.health,s.harbor.title()]
+		var text:="第 %d 日   %02d:00   %s   %d G"%[d.day,d.hour,s.weather_name(),d.cash]
+		if d.pressure>0: text+="   压力 %d/5"%d.pressure
+		var zone:=Rect2(37,36,436 if not T.large else 536,89)
+		T.shade(self,zone.grow(31),Vector2(.5,.5),.93)
+		T.text(self,text,52,66,T.px(20),T.PAPER,zone.size.x-12)
+		T.text(self,hint,52,105,T.px(20),T.SOFT,zone.size.x-12)
+		return
 	if not s.away() or (_blocked and _page not in ["pack","inspect","echo","lock","trunk","radio"]): return
 	var remaining := ceili(s.run.remaining)
 	var caption := "%02d:%02d" % [floori(remaining/60.0),remaining%60]

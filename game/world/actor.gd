@@ -25,8 +25,6 @@ var _guest_id := ""
 var picture_id:=""
 var _visit_number := 0
 var _session := 0
-var _handover := 0.0
-var _last_received := 0
 var _phase := "idle"
 var _direction := 1
 var _last_x := INF
@@ -232,10 +230,6 @@ func visit(m,delta: float) -> void:
 	if restored or m.s.away():
 		_session = m.s.get_instance_id()
 		_guest_id = ""
-		_last_received = t.received
-		_handover = 0.
-	if t.received>_last_received: _handover = .55
-	_last_received = t.received
 	var leaving: bool = _guest_id!="" and (_guest_id!=g.get("id","") or _visit_number!=t.arrived)
 	if t.serving and leaving:
 		_guest_id = ""
@@ -250,21 +244,15 @@ func visit(m,delta: float) -> void:
 	if not visible: return
 	if t.serving:
 		position = DESK
-		_handover = 0.
-	if _handover>0.:
-		_handover = maxf(0.,_handover-delta)
-		pose(1,false)
-		travel("reach",0.)
-	else:
-		var target := ENTRY if leaving else DESK
-		var distance := position.distance_to(target)
-		position = position.move_toward(target,delta*(156. if leaving else 144.))
-		var walking := position!=target
-		pose(-1 if leaving else 1,walking)
-		if walking: travel("walk",distance-position.distance_to(target))
-		elif leaving:
-			_guest_id=""
-			visible=false
+	var target := ENTRY if leaving else DESK
+	var distance := position.distance_to(target)
+	position = position.move_toward(target,delta*(156. if leaving else 144.))
+	var walking := position!=target
+	pose(-1 if leaving else 1,walking)
+	if walking: travel("walk",distance-position.distance_to(target))
+	elif leaving:
+		_guest_id=""
+		visible=false
 	update_light(m)
 
 func pose(facing: int, walking: bool) -> void:

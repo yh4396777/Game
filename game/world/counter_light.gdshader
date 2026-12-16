@@ -12,7 +12,6 @@ uniform float entry = 0.0;
 uniform float draft = 0.0;
 uniform float rain = 0.62;
 uniform float wet = 0.0;
-uniform float till = 0.0;
 uniform float seconds = 0.0;
 uniform float speaker = 0.0;
 
@@ -46,11 +45,8 @@ void fragment() {
 	col *= mix(vec3(1.),mix(vec3(.62,.74,.89),vec3(1.07,.99,.88),pool),dusk);
 	col *= mix(vec3(1.),vec3(.49,.54,.61),night);
 	col += vec3(.068,.045,.023)*stair*night;
-	// The fluorescent strip warms the immediate work area when open. A brief
-	// amber spill from the till falls on the lip of the counter after a sale.
+	// The fluorescent strip warms the immediate work area when open.
 	col += trading*pool*(col*vec3(.072,.045,.004)+vec3(.012,.009,.004));
-	float register_glow = 1.-smoothstep(.0,1.,length((room-vec2(153.+70.*speaker,215.))/vec2(130.,106.)));
-	col += register_glow*vec3(.14,.064,.018)*till;
 	vec2 pavement = (room-vec2(-373.,431.))/vec2(376.,85.);
 	float slab = 1.-smoothstep(.1,1.,length(pavement));
 	float glint = .56+.24*sin(223.*pavement.y+seconds*2.)+.2*sin(473.*pavement.y-seconds);

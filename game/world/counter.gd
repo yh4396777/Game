@@ -31,6 +31,9 @@ var _waiting: Array[Keeper] = []
 var aperture: Node3D
 var spray: Node2D
 var signage: Node2D
+var window_plate:Node2D
+var plate_mesh:Sprite3D
+var plate_state:=-1
 var layer: Sprite2D
 var item: Sprite3D
 var light: Sprite3D
@@ -45,15 +48,8 @@ var _prev_x := 470.0
 var _person := ""
 var _visit := -1
 var _visit_day := -1
-var speaking:=false
 var _picture_id:=""
 var _leaving := false
-var _exchange := 0.0
-var _incoming := false
-var _arm := 0.0
-var _ticket := 0.0
-var _crease := 1.0
-var _offering := false
 var _exterior: Sprite3D
 var _overlay: Node2D
 var _shade: GradientTexture2D
@@ -61,15 +57,10 @@ var _stock: Node2D
 var _decor: Node2D
 var _display: Sprite3D
 var _shown: Array = []
-var _till_light: Sprite3D
 var _lens := ShaderMaterial.new()
 var _pane: Sprite3D
 var _lamp: Sprite3D
 var _approach := 0.0
-var _payment := 0.0
-var _pulse := 0.0
-var register_pressed := false
-signal paid
 var _life = preload("res://world/counter_life.gd").new()
 var _receipts := 0
 var _seals := -1
@@ -78,18 +69,14 @@ var _keepsakes: Node2D
 var _bench_display
 var _canteen := false
 var _reunion := false
-var _coupons: Node2D
-var _paper_stack: Sprite3D
-var _paper_count := 0
-var _paper_spread := 0.0
 var _pins := {}
 var _column_shift:=0.
 var _column_goal:=0.
 
 # Move the camera along its rail only on entry/exit of a full-height
 # conversation. Scroll position, changing sentences and focus never drive it.
-func reading_space(column: bool, big: bool, instant: bool) -> void:
-	_column_goal=(313. if big else 128.) if column else 0.
+func reading_space(column: bool, big: bool, instant: bool, retail:=false) -> void:
+	_column_goal=-183. if retail else ((313. if big else 128.) if column else 0.)
 	if instant and visible and camera:
 		camera.position.x+=_rail(_column_goal-_column_shift)
 		_column_shift=_column_goal
@@ -210,6 +197,38 @@ func _shopfront() -> void:
 	_solid(-174,0,5,356,DOOR,Color("16191b"),0.05,aperture)
 	_solid(-165,193,25,4,DOOR,Color("645e56"),0.06,aperture)
 	_solid(549,170,9,449,13.87,Color("1c2022"))
+	# The hook stays on the fixed pane to the left of the moving door.
+	window_plate=Node2D.new()
+	var tex:=_surface(Vector2i(320,240),window_plate,_paint_plate,false)
+	plate_mesh=_plane(tex,Rect2(242,275,96,72),13.81,4)
+	plate_mesh.rotation.z=.036
+	plate_mesh.hide()
+
+func _paint_plate() -> void:
+	var c:=window_plate
+	c.draw_circle(Vector2(160,12),8,Color("564937"))
+	c.draw_circle(Vector2(158,10),3,Color("b49e70"))
+	if plate_state<=0: return
+	c.draw_polyline(PackedVector2Array([Vector2(49,113),Vector2(160,12),Vector2(271,113)]),Color("635641"),5,true)
+	var r:=Rect2(15,91,290,132)
+	c.draw_rect(r.grow(5),Color("191c1d"))
+	c.draw_texture_rect_region(preload("res://art/fixtures.png"),r,Rect2(8,482,354,138),Color("827666"))
+	c.draw_rect(r.grow(-6),Color("1e2929dd"))
+	c.draw_rect(r.grow(-10),Color("8f8267"),4)
+	for x in [39,280]: c.draw_circle(Vector2(x,113),5,Color("bfaf8d"))
+	if plate_state==1:
+		# Painted diagonal stripe across the reverse of the enamel board.
+		c.draw_line(Vector2(71,185),Vector2(249,131),Color("a2583b"),17,true)
+		c.draw_line(Vector2(81,187),Vector2(191,154),Color("c98f68"),3,true)
+		return
+	# Bent tube lettering, mounted in the same plane as the metalwork.
+	for strip in [[58,128,91,128,96,134,96,184,91,189,58,189,53,183,53,133,58,128],
+			[120,190,120,127,152,127,158,133,158,152,152,158,121,158],
+			[211,128,178,128,178,189,211,189],[181,157,204,157],[232,189,232,127,268,189,268,127]]:
+		var path:=PackedVector2Array()
+		for j in range(0,strip.size(),2): path.append(Vector2(strip[j],strip[j+1]))
+		c.draw_polyline(path,Color("ef833e51"),19,true)
+		c.draw_polyline(path,Color("f5cd8a"),8,true)
 
 func _resize_view() -> void:
 	var pixels := get_viewport().get_final_transform().get_scale().abs()
@@ -322,9 +341,6 @@ func initialize() -> void:
 	_keepsakes = Node2D.new()
 	var objects := _surface(Vector2i(400,148),_keepsakes,_on_counter,false)
 	_plane(objects,Rect2(1080,422,200,74),10.80,8)
-	_coupons = Node2D.new()
-	var cash := _surface(Vector2i(366,98),_coupons,_tickets)
-	_paper_stack = _plane(cash,Rect2(0,0,112,19),10.75,8)
 	var im := _surface(Vector2i(112,112),signage,_product)
 	item = _plane(im,Rect2(0,0,53,53),10.78,8)
 	_foreground()
@@ -343,7 +359,6 @@ func _worktop(soft: Texture2D) -> void:
 	contact.modulate=Color("09070ade")
 	var register := _plane(DESK,Rect2(989,407,81,84),REGISTER_Z,9,Rect2(1583,87,275,212))
 	register.name="Register"
-	_till_light = _plane(soft,Rect2(1026,418,58,53),10.79,10)
 	_bench_display=preload("res://world/bench_display.gd").new()
 	set3.add_child(_bench_display)
 	_bench_display.setup(soft)
@@ -438,45 +453,6 @@ func _contact_shadow(c: Node2D, center: Vector2, radius: float) -> void:
 		c.draw_circle(Vector2.ZERO,radius*(1.17-i*0.16),Color("070b0f42"))
 	c.draw_set_transform(Vector2.ZERO,0)
 
-func _tickets() -> void:
-	var c := _coupons
-	for i in _paper_count:
-		var spread := (float(i)-(_paper_count-1)*0.5)*_paper_spread
-		c.draw_set_transform(Vector2(183+spread*25,51+absf(spread)*1.15),spread*0.043)
-		c.draw_rect(Rect2(-69,-17,140,44),Color("15161789"))
-		c.draw_rect(Rect2(-70,-20,140,41),Color("948870") if i%2==0 else Color("baab90"))
-		c.draw_texture_rect_region(DESK,Rect2(-70,-20,140,41),Rect2(265+i*38,337,145,54),Color("eed6ae40"))
-		c.draw_rect(Rect2(-64,-15,128,30),Color("575c51"),false,1.7)
-		c.draw_line(Vector2(-45,-14),Vector2(-45,15),Color("635445"),2)
-		for ring in [4.,7.]:
-			c.draw_arc(Vector2(-54,0),ring,0.,TAU,16,Color("554f43"),1.4,true)
-		c.draw_circle(Vector2(39,0),11,Color("80493d"),false,3,true)
-		c.draw_line(Vector2(-37,-6),Vector2(15,-6),Color("4b4c46"),2)
-		c.draw_line(Vector2(-37,4),Vector2(7,4),Color("666253"),2)
-		if i==_paper_count-1 and _crease<.67:
-			# A fold straightens as the hand moves across the last coupon.
-			var fold := 1.-smoothstep(.28,.67,_crease)
-			c.draw_line(Vector2(18,-18),Vector2(10,20),Color("50432e",fold*.75),3,true)
-			c.draw_line(Vector2(21,-18),Vector2(13,20),Color("f1db9e",fold*.62),2,true)
-	c.draw_set_transform(Vector2.ZERO,0)
-
-func _exchange_money(delta: float) -> void:
-	var count := 8 if _offering else 0
-	if _exchange>0: count = 1 if _incoming else maxi(_paper_count,1)
-	var previous := _paper_spread
-	_paper_spread = smoothstep(.15,.65,_crease) if _offering else move_toward(_paper_spread,0.,delta*4)
-	if _paper_count!=count or previous!=_paper_spread:
-		_paper_count = count
-		_coupons.queue_redraw()
-	_paper_stack.visible = count>0
-	if count==0: return
-	var at := lerpf(796.,818.,smoothstep(.18,.55,_crease))
-	if _exchange>0:
-		var progress := smoothstep(0.06,0.42,_exchange)
-		at = lerpf(818,963,progress if _incoming else 1.0-progress)
-	_paper_stack.modulate = Color("b8b5ab")
-	_paper_stack.position = _point(at,486.5-2*sin(_exchange*PI/0.55),10.75)
-
 func _rain() -> void:
 	# Separate wind field and slow trails on the inside face of the glazing.
 	if not _s: return
@@ -534,52 +510,15 @@ func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	var sky := Color(.73,.80,.90).lerp(Color(.60,.73,.88),smoothstep(14,20,_s.day.hour))
 	var lamp := Color(glow,glow*.84,glow*.64)
 	caster.position = _point(x,642,depth)
-	caster.lighting(sky.darkened(openness*_life.rain*.09),lamp+Color(.32,.08,.018)*_pulse,clampf(dx/119.,-1,1))
+	caster.lighting(sky.darkened(openness*_life.rain*.09),lamp,clampf(dx/119.,-1,1))
 	caster.examining=_shop.building.keeper.examining
 	for mat in [caster.surface,caster.complexion,caster.finish]:
 		mat.set_shader_parameter("window_light",Vector4(.09,.13,.17,-.92)*(1.-smoothstep(350.,879.,x)))
 	caster.set_stride(2.04*_shop.player.CYCLE_PX,282.)
 	caster.condition(_s)
 	caster.study_kind=_shop.building.keeper.study_kind
-	caster.perform(phase,stride,facing,_arm,false,x<516 and openness>.12,clock)
-	if _payment>0: _ring_up()
+	caster.perform(phase,stride,facing,0.,false,x<516 and openness>.12,clock)
 	merchant_shadow.position = _point(x,645,depth+.05)
-
-func _ring_up() -> void:
-	# After passing the goods to the left the keeper pivots, presses one key
-	# on the right and returns to face the queue. The hand follows the keys,
-	# not the centre of the register. The elbow folds in the shoulder plane.
-	var t := 1.23-_payment
-	var turn := smoothstep(.31,.62,t)*(1.-smoothstep(.94,1.23,t))
-	caster.root.rotation.y=lerpf(.39,PI-.39,turn)
-	caster.facing_goal=caster.root.rotation.y
-	# 视线先离开货物，落在按键上，再跟着身子回到柜台左边。
-	var gaze:=smoothstep(.26,.56,t)*(1.-smoothstep(.92,1.17,t))
-	caster.head.rotation.z=lerp_angle(caster.head.rotation.z,.52,gaze)
-	caster.head.rotation.y=lerp_angle(caster.head.rotation.y,.08-caster.spine.rotation.y,gaze)
-	var reach := smoothstep(.51,.75,t)*(1.-smoothstep(.82,1.02,t))
-	if reach<=0: return
-	var press := smoothstep(.69,.76,t)*(1.-smoothstep(.782,.84,t))
-	var key := _point(FIRST_KEY.x,FIRST_KEY.y-11.*(1.-press),REGISTER_Z)
-	_touch("-1",key,reach)
-
-func _touch(side: String,key: Vector3,reach: float,actor: Keeper=caster) -> void:
-	var shoulder: Node3D = actor.joints["Arm"+side]
-	var fore: Node3D = actor.joints["Sleeve"+side]
-	# Intersect the view ray through the first key with the arm's plane.
-	# Under the close lens the hand is further back than the painted keys.
-	var parent: Node3D = shoulder.get_parent()
-	var eye := parent.to_local(camera.global_position)-shoulder.position
-	var ray := parent.to_local(key)-shoulder.position-eye
-	if absf(ray.z)<.001: return
-	var goal := eye-ray*(eye.z/ray.z)
-	var a := 77.0
-	var b := 70.0+38.0 # Wrist and fingertip
-	var d := clampf(Vector2(goal.x,goal.y).length(),b-a+.01,a+b-.01)
-	var flex := acos(clampf((d*d-a*a-b*b)/(2.*a*b),-1.,1.))
-	var angle := atan2(goal.x,-goal.y)+atan2(b*sin(flex),a+b*cos(flex))
-	shoulder.rotation.z=lerp_angle(shoulder.rotation.z,angle,reach)
-	fore.rotation.z=lerp_angle(fore.rotation.z,-flex,reach)
 
 func _cast(role: String, phase: String, x: float, y: float, depth: float, facing: int) -> void:
 	if not visitor.visible: return
@@ -591,8 +530,7 @@ func _cast(role: String, phase: String, x: float, y: float, depth: float, facing
 	var sky:=Color(.75,.82,.91).lerp(Color(.53,.66,.79),smoothstep(14.,20.,_s.day.hour))
 	visitor.lighting(sky.darkened(damp*.11),Color(1.,.84,.64)*lamp*.70,clampf((898.-x)/120.,-1.,1.))
 	visitor.set_stride(180.,285.)
-	visitor.speaking=speaking and not _leaving
-	visitor.perform(phase,(x-449.)*facing/180.,facing,_ticket*.65,false,damp>.33,clock)
+	visitor.perform(phase,(x-449.)*facing/180.,facing,0.,false,damp>.33,clock)
 	for mat in [visitor.surface,visitor.finish,visitor.complexion]:
 		mat.set_shader_parameter("wet",damp)
 		mat.set_shader_parameter("window_light",Vector4(.23,.31,.39,-.85)*(1.-smoothstep(327.,840.,x)))
@@ -627,20 +565,19 @@ func between_guests() -> bool:
 func departing() -> bool:
 	return visible and _leaving
 
-func handover(kind: String) -> void:
-	held_kind = kind
+# 实际收支、库存和来客交接由 Trade 提交。柜面只保留当前选中的静物。
+func _clear_preview() -> void:
+	chosen=""
+	held_kind=""
+	if item: item.visible=false
 	if signage: signage.queue_redraw()
-	_exchange = 0.55
-	_payment = 1.23
-	_incoming = false
-	_leaving = true
 
-func receive(kind: String) -> void:
-	# A vendor may still have two lots to show. Keep them at the counter.
-	held_kind = kind
-	if signage: signage.queue_redraw()
-	_exchange = 0.55
-	_incoming = true
+func handover(_kind: String) -> void:
+	_clear_preview()
+	_leaving=not _person.is_empty()
+
+func receive(_kind: String) -> void:
+	_clear_preview()
 
 func select_item(kind: String) -> void:
 	chosen = kind
@@ -664,8 +601,6 @@ func _enter(code: String) -> void:
 	_visit = _s.trade.arrived
 	_visit_day = _s.day.day
 	guest_x = 300.
-	_ticket = 0.
-	_offering = false
 	visitor.initialized = false
 
 func _visitor_tick(delta: float) -> void:
@@ -676,23 +611,12 @@ func _visitor_tick(delta: float) -> void:
 	if _s.trade.serving and (changed or _leaving or guest_x<613.):
 		_enter(code)
 		_leaving = false
-		_exchange = 0
-		if _payment>.47:
-			register_pressed = true
-			_pulse = .31
-		_payment = 0.
-		_paper_spread = 0.
 		guest_x = 613
 		openness = 0.
 	elif _person!="" and changed:
 		_leaving = true
-	var travel := maxf(0.,delta-_exchange)
-	# The payment itself was committed once by Trade. Only sound follows
-	# the actual release of the outgoing object, even on a long frame.
-	if not _incoming and _exchange>0. and _exchange<=delta: paid.emit()
-	_exchange = maxf(0,_exchange-delta)
-	# 同一帧可能跨过交接、离门和下一位到店，依次扣除实际用时。
-	if _leaving and _exchange<=0.:
+	var travel := delta
+	if _leaving:
 		var exit_time := (guest_x-300.)/378.
 		if travel>=exit_time:
 			travel -= exit_time
@@ -707,19 +631,11 @@ func _visitor_tick(delta: float) -> void:
 	visitor.visible = _person!=""
 	customer_shadow.visible = visitor.visible
 	var moving := guest_x<613.
-	var first: bool = _s.trade.serving and code=="tao" and g.get("budget",0)==8
-	if first and not _offering: _crease=0.
-	_offering=first
-	_crease=minf(1.,_crease+delta)
-	if _offering and _crease<1.:
-		_ticket=smoothstep(.03,.38,_crease)*(1.-smoothstep(.63,1.,_crease))
-	else:
-		_ticket = move_toward(_ticket,1.0 if _exchange>0.135 else 0.0,delta*5.5)
-	if moving: _ticket=0.0
-	var pose := "walk" if moving else ("reach" if _ticket>0.0 else "idle")
+	var pose := "walk" if moving else "idle"
 	var role := _person if _person in ["tao","vendor"] else "buyer"
 	var cx:=_guest_position()
-	var cy:=lerpf(620,677,smoothstep(425,626,cx))
+	# The inside edge of the sill is clear of the heel even on a long stride.
+	var cy:=lerpf(628,677,smoothstep(425,626,cx))
 	var z:=2380.0/(cy-450.0)
 	_cast(role,pose,cx,cy-1,z,-1 if _leaving and moving else 1)
 	customer_shadow.position = _point(cx,cy-6,z)
@@ -735,15 +651,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_visit = -1
 		_visit_day = -1
 		_leaving = false
-		_exchange = 0
-		_payment = 0.
-		_pulse = 0.
-		register_pressed = false
 		guest_x = 300
-		_arm = 0.0
-		_ticket = 0.0
-		_offering = false
-		_crease = 1.
 		if _init_done: spray.get_viewport().render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	if not _init_done: initialize()
@@ -751,6 +659,13 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	spray.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_shop = map
 	_s = map.s
+	plate_mesh.visible=_s.flow.modern and map.places.has("sign")
+	if plate_mesh.visible:
+		var state:=0 if _s.flow.stage=="setup" else (2 if _s.day.shop=="open" else 1)
+		if plate_state!=state:
+			plate_state=state
+			window_plate.get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
+			window_plate.queue_redraw()
 	var prior: int=_decor.tick
 	_decor.sync(map)
 	_display.visible=_decor.visible
@@ -793,35 +708,19 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	_prev_x = px
 	var land := 936.0+(px-470)*2.04
 	_visitor_tick(delta)
-	_exchange_money(delta)
-	_pulse=maxf(0.,_pulse-delta)
-	if _payment>0:
-		if walking or _s.trade.serving: _payment=0.
-		elif _payment>.47 and _payment-delta<=.47:
-			_pulse=.31
-			register_pressed=true
-		_payment=maxf(0.,_payment-delta)
-	var gesture := 0.46 if _s.trade.serving and next!="" else 0.0
-	if _offering: gesture=lerpf(.43,.34,smoothstep(.44,1.,_crease))
-	if gesture==0 and _s.trade.serving and absf(px-470)<5: gesture=0.35
-	if _exchange>0.135: gesture=0.56
-	_arm=move_toward(_arm,gesture,delta*5.8) if not walking and guest_x>=612 else 0.0
-	var trading := _arm>0.0
-	var phase := "walk" if walking else ("reach" if trading else "idle")
-	var facing := 1 if not trading and map.facing>0 and absf(px-470)>5 else -1
+	var phase := "walk" if walking else "idle"
+	var facing := 1 if not _s.trade.serving and map.facing>0 and absf(px-470)>5 else -1
 	_keeper(phase,land,facing,map.player.stride)
-	if _exchange <= 0 and next!=held_kind:
+	if next!=held_kind:
 		held_kind = next
 		signage.queue_redraw()
 	item.visible = held_kind!=""
 	var tx := 794.0 if _person=="vendor" else 870.0
-	if _exchange>0:
-		var along := smoothstep(0.105,0.49,_exchange)
-		tx = lerpf(794,870,1.0-along if _incoming else along)
-	item.position = _point(tx,467-5*sin(_exchange*PI/0.55),10.78)
+	item.position = _point(tx,467,10.78)
 	var arriving: bool = (visitor.visible and guest_x<480) or px<322
 	openness = move_toward(openness,float(arriving),delta*3.2)
-	aperture.rotation.y = smoothstep(0,1,openness)*1.42
+	# Swing out onto the landing. An inward swing sweeps straight across the guest's hips.
+	aperture.rotation.y = -smoothstep(0,1,openness)*1.42
 	exposure = clampf(openness*0.8+maxf(0.0,1.0-absf(px-260)/160)*0.2,0,1)
 	wind = map.weather.wind
 	_life.tick(self,delta,map.weather)
@@ -837,35 +736,15 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	_pane.modulate = Color(sky,fog*(1.0-openness))
 	light.modulate = Color(1,0.89,0.73,0.058*(1.0-night))
 	_lamp.modulate = Color(1,0.94,0.83,0.045*(1.0-night))
-	_till_light.modulate = Color(1,0.24,0.06,.79*smoothstep(0.,.24,_pulse))
 	# Physically travel between the shelf and the crates. Keeping the two
 	# walking lanes at different depths gives the exchange real parallax.
-	var talking: bool = (visitor.visible and (_s.trade.serving or _exchange>0)) or _payment>.30
+	var talking: bool = visitor.visible and _s.trade.serving
 	_approach = move_toward(_approach,float(talking),delta*(2.5 if talking else 1.82)) if map.auto_zoom else 0.
 	var progress := smoothstep(0.,1.,_approach)
 	camera.position = Vector3(clampf((px-470)*.005,-.43,.52),0,0).lerp(Vector3(.31,.03,-5.89),progress)
 	camera.fov = V_ANGLE / lerpf(clampf(map.zoom,.8,1.30),clampf(map.zoom,.94,1.06),progress)
 	_column_shift=lerpf(_column_shift,_column_goal,1.-exp(-19.*delta))
 	camera.position.x+=_rail(_column_shift)
-	if _exchange>0 and visitor.visible and item.visible and not walking:
-		# 交接中跟随物件两侧，先松开递出一端，接取一端随后收手。
-		var handoff := .55-_exchange
-		var reach := smoothstep(.0,.15,handoff)*(1.-smoothstep(.43,.55,handoff))
-		var lead := smoothstep(.0,.09,handoff)*(1.-smoothstep(.26,.43,handoff))
-		var take := smoothstep(.08,.25,handoff)*(1.-smoothstep(.47,.55,handoff))
-		var merchant := take if _incoming else lead
-		var guest := minf(reach,lead if _incoming else take)
-		caster.spine.rotation.z+=.11*merchant
-		visitor.spine.rotation.z+=.185*guest
-		visitor.spine.rotation.y+=.16*guest
-		visitor.head.rotation.z-=.16*guest
-		_touch("1",item.position+Vector3(.035,-.045,0.),merchant)
-		_touch("-1",item.position-Vector3(.035,.045,0.),guest,visitor)
-	elif _ticket>0 and visitor.visible and _paper_stack.visible:
-		_touch("-1",_paper_stack.position+Vector3(-.15,.016,0.),_ticket,visitor)
-	if _offering and held_kind=="water" and not walking:
-		var rest := smoothstep(.47,1.,_crease)
-		_touch("1",_point(tx+4.,467.+16.*rest,10.78),smoothstep(.05,.35,_arm))
 	_lens.set_shader_parameter("lamp",projected(_point(898,239,GLASS)))
 	_lens.set_shader_parameter("rack",projected(_point(143,239,7.4)))
 	_lens.set_shader_parameter("zoom",tan(deg_to_rad(V_ANGLE)*0.5)/tan(deg_to_rad(camera.fov)*0.5)*GLASS/(GLASS+camera.position.z))
@@ -876,6 +755,10 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		"door":projected(_point(457,404,DOOR)),
 		"shelf":projected(_point(1115,365,GLASS))}
 	_overlay.queue_redraw()
+
+	if _s.flow.modern:
+		_pins.sign=projected(_point(290,321,13.81))
+		_pins.board=projected(_point(672,347,DOOR))
 
 func _local_point(screen: Vector2, depth: float) -> Vector2:
 	# Camera3D takes the distance from the current lens. The painted
@@ -898,7 +781,7 @@ func _prompt() -> void:
 	_overlay.draw_texture_rect(_shade,Rect2(0,0,1600,900),false)
 	if not visible or not _shop or not _shop.active or not _shop.markers: return
 	var hot: String = _shop._hover_id
-	if not _pins.has(hot) or (hot=="till" and between_guests()): return
+	if not _shop.places.has(hot) or not _pins.has(hot) or (hot=="till" and between_guests()): return
 	var p: Vector2 = _pins[hot]
 	var name_id: String = _shop.places[hot][2]
 	if hot==_shop.nearby(): name_id = "E   "+name_id

@@ -13,14 +13,17 @@ var site := ""
 var dir := 1
 var warehouse_count:=0
 var decor = preload("res://world/collectibles.gd").new()
+var facilities = preload("res://world/facilities.gd").new()
 
 func _ready() -> void:
 	add_child(decor)
+	add_child(facilities)
 
 func sync(map) -> void:
 	_s=map.s
 	_actor=map.building.keeper
 	decor.sync(map)
+	facilities.sync(map)
 	var farm = _s.industry
 	warehouse_count=0
 	if _s.inv.built and not _s.away():

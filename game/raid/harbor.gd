@@ -69,6 +69,19 @@ const PARTS := {
 	"depot":{"unload":["spring","tin"],"manifest":["scrap_radio"]},
 	"ferry":{"cold":["cell"],"office":["clock"],"galley":["cord"]}
 }
+# 只补普通耗材。磅房、值班簿、藏品、机修台的产出和剧情寄存件各有自己的领取记录。
+const SUPPLIES := {
+	"apartment":[["fridge","meal","water"],["tools","screw","wood","metal"]],
+	"ferry":[["cold","water","meal","grain_seed"],["galley","grain","raw","cup"]],
+	"depot":[["unload","metal","wood","screw"],["sealed","grain_seed","leaf_seed","grape_seed"]],
+	"factory":[["lathe","metal","screw","spring"]],
+	"office":[["counterfeit","cup","clock","cloth"]],
+	"subway":[["barter","wax","tin","cord"]],
+	"scrapyard":[["circuit","wire","lens","cell"]],
+	"fringe":[["relay","wire","coil","raw"]],
+	"club":[["vault","wine","cup","cloth"]]
+}
+const SUPPLY_DAYS := 3
 var area := "apartment"
 var marked := ""
 var visited := {}
@@ -137,9 +150,9 @@ func _mend(s) -> String:
 		if not materials.has(item.kind) or materials[item.kind].q>item.q:
 			materials[item.kind] = item
 	if materials.size()<2: return "背包需有木板 ×1、螺丝 ×1"
-	if _repair!=area or s.run.remaining<_confirm_until:
+	if _repair!=area or s.run.elapsed_trip>_confirm_until:
 		_repair = area
-		_confirm_until = s.run.remaining-5
+		_confirm_until = s.run.elapsed_trip+5
 		return "再按一次修通近路　木板 ×1　螺丝 ×1"
 	for item in materials.values(): s.inv.remove(item.id)
 	shortcuts[area] = true
@@ -167,10 +180,13 @@ func cross(s, id: String) -> String:
 	elif id!="to_street" or not _close(s,BACK_DOORS[area]):
 		return ""
 	var from := area
+	if s.run.untimed: s.run.encounter.cancel()
 	patrols[from] = s.run.patrols.duplicate(true)
 	var remaining: float = s.run.remaining
 	var cleared: int = s.run.cleared
-	_arrive(s,target)
+	if s.flow.modern and s.flow.stage=="trading":
+		s.day.hour=mini(21,s.day.hour+1)
+	_arrive(s,target,true)
 	s.run.remaining = remaining
 	s.run.cleared = cleared
 	if target=="street":
@@ -182,10 +198,13 @@ func cross(s, id: String) -> String:
 			s.feet = Vector2(STREET_DOORS[from],765-s.level*150)
 	if id=="sail":
 		var rng := _rng(s,"渡船-%d" % boat_day)
+		var unloaded:=[]
 		for kind in ["meal","water"]:
-			s.inv.add(kind,"shipment",quality(rng),"临时渡船 · 第 %d 日" % boat_day)
+			if s.inv.add(kind,"shipment",quality(rng),"临时渡船 · 第 %d 日" % boat_day)!="":
+				unloaded.append(s.inv.info(kind).name)
+		if unloaded.is_empty(): return "南堤到站。甲板已满，本次没有卸下新货。"
 		searched.erase("shipment")
-		return "南堤到站　·　补给船多留了一餐一水"
+		return "南堤到站　·　补给船留下"+"、".join(unloaded)
 	return ""
 
 func enter(s, target: String) -> String:
@@ -197,7 +216,7 @@ func enter(s, target: String) -> String:
 	s.run.forewarn = s.gear.in_bag(s)
 	return ""
 
-func _arrive(s, target: String) -> void:
+func _arrive(s, target: String, crossing:=false) -> void:
 	area = target
 	if area==marked: marked=""
 	_repair = ""
@@ -205,16 +224,12 @@ func _arrive(s, target: String) -> void:
 	var route: Dictionary = ROUTES[area]
 	if area=="street" and tide(s.day.day)=="low" and s.day.day!=shore_day:
 		shore_day = s.day.day
-		for old in s.inv.list_at("shore"):
-			if old.origin!=s.CASES.shore[1]: s.inv.remove(old.id)
 		var rng := _rng(s,"潮滩-%d" % shore_day)
 		var cargo := ["water","wood","screw","lens","wax"]
 		if shore_day>30:
 			var turn := floori((shore_day-31)/3.0)%3
 			cargo.append_array(["raw",["grain_seed","leaf_seed","grape_seed"][turn],["chem","relic","design"][turn]])
-		for kind in cargo:
-			s.inv.add(kind,"shore",quality(rng),"潮滩货箱 · 第 %d 日" % shore_day)
-		searched.erase("shore")
+		_top_up(s,"shore",cargo,rng,"潮滩货箱 · 第 %d 日" % shore_day)
 	# Separate stamps from the older parts pass, including already explored saves.
 	var finds := {"factory":["lathe","desk_fan"],"scrapyard":["circuit","turntable"],
 		"club":["vault","port_box"],"subway":["barter","port_tone"],"depot":["unload","kit"]}
@@ -235,15 +250,56 @@ func _arrive(s, target: String) -> void:
 			for kind in PARTS[area][room]:
 				s.inv.add(kind,room,quality(rng),title()+" · 旧物")
 		searched["parts:"+area] = true
+	var seen:=visited.has(area)
 	visited[area] = int(visited.get(area,0))+1
 	if area=="depot" and s.day.day>=3:
 		_ship(s)
-	s.run.prepare(route.time,route.exit,route.levels,patrols.get(area,[]))
+	s.run.prepare(route.time,route.exit,route.levels,patrols.get(area,[]),crossing and s.flow.modern)
+	s.run.link(s)
+	if s.run.untimed and area=="depot" and not patrols.has(area):
+		# 报幕人从台灯外侧过来，给翻餐票的人留出站位。
+		for visitor in s.run.patrols:
+			if visitor.floor==2: visitor.x=742.
 	s.run.exit_time = 0
 	s.level = int(route.entry[1])
 	s.feet = Vector2(route.entry[0],765-s.level*150)
 	if s.run.nearby(s.feet.x,s.level):
 		s.run.grace = maxf(1.75,s.run.grace)
+
+	s.records.arrive(s)
+	if s.flow.modern and s.flow.stage=="trading" and SUPPLIES.has(area):
+		_resupply(s,seen)
+
+func _resupply(s,seen:bool) -> void:
+	var stamp:="supply:"+area
+	var day:int=s.day.day
+	if day<int(searched.get(stamp,-SUPPLY_DAYS))+SUPPLY_DAYS: return
+	# 首访使用原始货池。即使当晚没有位置，也不因折返重抽一轮。
+	searched[stamp]=day
+	if not seen: return
+	for row:Array in SUPPLIES[area]:
+		var room:String=row[0]
+		var rng:=_rng(s,"日常补货/%s/%d"%[room,day])
+		var index:=rng.randi_range(1,row.size()-1)
+		for offset in row.size()-1:
+			var kind:String=row[1+posmod(index-1+offset,row.size()-1)]
+			var info:Dictionary=s.inv.info(kind)
+			if info.is_empty() or day<int(info.get("earliest",1)): continue
+			# 原位置预留给撤回物，机厂和拆机台还要能放下现场加工的小件。
+			var spare:int=s.inv.capacity(room)-s.inv.occupied(room,"",true).size()
+			if room in ["lathe","circuit"] and spare<=info.shape.count("1"): continue
+			if s.inv.add(kind,room,quality(rng),"%s · 第 %d 日补货"%[title(),day])=="":
+				continue
+			searched.erase(room)
+			break
+
+func _top_up(s,room:String,cargo:Array,rng:RandomNumberGenerator,origin:String) -> void:
+	# 留在箱内、退回原位或仍在途中占用来源格的货，都不能被下一班船冲掉。
+	var missing:=cargo.duplicate()
+	for old in s.inv.items.values():
+		if old.loc==room or old.home==room: missing.erase(old.kind)
+	for kind in missing:
+		if s.inv.add(kind,room,quality(rng),origin)!="": searched.erase(room)
 
 func _document(s, kind: String, room: String) -> void:
 	var stamp := "placed:"+kind
@@ -290,18 +346,15 @@ func _stock(s, room: String, plan: Array) -> void:
 func _ship(s) -> void:
 	var arrival: int = s.day.day-s.day.day%3
 	if arrival<=shipment: return
-	# 旧船离港只移走留在甲板上的余货，绝不触碰已带回的同批货。
-	for old: Dictionary in s.inv.list_at("shipment"):
-		s.inv.remove(old.id)
 	shipment = arrival
 	var rng := _rng(s,"ship-%d" % shipment)
-	for n in 3:
-		for kind in ["meal","water"]:
-			s.inv.add(kind,"shipment",quality(rng),"南堤 · 第 %d 日补给船" % shipment)
 	var spare := ["wire","spring","tin","umbrella","scrap_radio","clock"]
-	for kind in ["cell","wax","cord",spare[(shipment/3-1)%spare.size()]]:
-		s.inv.add(kind,"shipment",quality(rng),"南堤 · 第 %d 日补给船" % shipment)
-	searched.erase("shipment")
+	var cargo:=["meal","water","meal","water","meal","water","cell","wax","cord",spare[(shipment/3-1)%spare.size()]]
+	if not s.flow.modern:
+		# 旧限时模式仍沿用整船轮换，只替换补给船自身的货。
+		for old: Dictionary in s.inv.list_at("shipment"):
+			if old.origin.begins_with("南堤 · 第 ") and old.origin.ends_with("日补给船"): s.inv.remove(old.id)
+	_top_up(s,"shipment",cargo,rng,"南堤 · 第 %d 日补给船" % shipment)
 
 func _record(s, text: String) -> String:
 	_new_clue = true
@@ -376,6 +429,7 @@ func changed(s) -> void:
 			break
 
 func finish(s, success: bool) -> void:
+	if s.run.untimed: s.run.encounter.cancel()
 	patrols[area] = s.run.patrols.duplicate(true)
 	if success: s.gear.remember(s)
 	var haul := 0

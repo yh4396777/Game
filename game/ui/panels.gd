@@ -3,7 +3,6 @@ extends Control
 signal command(id: String)
 signal preview(kind: String)
 const PAPER_SHEET = preload("res://art/lunch.png")
-const PORTRAITS = preload("res://art/portraits.png")
 const T = preload("res://ui/theme.gd")
 const Icons = preload("res://ui/icons.gd")
 const Workshop = preload("res://shop/workshop.gd")
@@ -17,10 +16,10 @@ var arg := ""
 var card: Control
 var shortcuts := {}
 var pack
+var sale_ids:=[]
 var row_page := 0
 var _speech: Label
 var _cursor: Control
-var _face: Sprite2D
 var _byline: Label
 var _slip := Rect2()
 var _return_goods := ""
@@ -159,6 +158,7 @@ func setup(session, audio) -> void:
 	hide()
 
 func clear(switching:=false) -> void:
+	if not switching: set_meta("handset_shown",false)
 	_remember()
 	_release_reading()
 	if is_instance_valid(_outgoing):
@@ -180,7 +180,6 @@ func clear(switching:=false) -> void:
 	modulate.a = 1.0
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	_speech = null
-	_face = null
 	_byline = null
 	_slip = Rect2()
 	_cursor = null
@@ -354,7 +353,20 @@ func _render(id: String, value: String) -> void:
 	var d = s.day
 	var inv = s.inv
 	var t = s.trade
+	if s.flow.modern and id in preload("res://ui/handset.gd").PAGES:
+		var handset:=preload("res://ui/handset.gd").new()
+		add_child(handset)
+		handset.setup(self)
+		return
+	set_meta("handset_shown",false)
+	if id=="retail":
+		preload("res://ui/sale_grid.gd").new().setup(self)
+		return
+	if id in preload("res://ui/storefront.gd").PAGES:
+		preload("res://ui/storefront.gd").view(self,id,arg)
+		return
 	match id:
+		"facilities": preload("res://ui/facilities.gd").view(self,value)
 		"desk":
 			preload("res://ui/work_orders.gd").render(self)
 		"hands","sew":
@@ -390,7 +402,7 @@ func _render(id: String, value: String) -> void:
 		"dialog","more":
 			_dialog()
 		"goods": _goods()
-		"save_error","pause","access","settings","slots","load_menu","sound","license","help":
+		"save_error","pause","access","settings","slots","load_menu","sound","license","help","keymap":
 			preload("res://ui/system_pages.gd").render(self)
 		"bid","reserve","purchase": _receipt()
 		"time":
@@ -647,7 +659,6 @@ func _dialog() -> void:
 	if page=="more" and g.id=="tao":
 		# The question belongs to the next turn. Don't require a second reading.
 		_told="星期四是老梁的字。他说回来吃饭的。" if s.lid_read() else g.more.get_slice("\n",0)
-		_portrait(g,true)
 		var past:=_history.duplicate()
 		var current:=_told
 		if _said!="":
@@ -666,14 +677,10 @@ func _dialog() -> void:
 	if restore:
 		_responses_view()
 		return
-	if not g.has("pickup"): _portrait(g)
 	_size=42 if large_type else 28
-	_slip=Rect2(252,627 if speaker else 598,1096,176) if large_type else Rect2(354,610,820,160)
+	_slip=Rect2(280,627 if speaker else 598,1040,176) if large_type else Rect2(408,610,784,160)
 	var x:=int(_slip.position.x)+44
-	var w:=814 if large_type else 558
-	if not _face:
-		w+=114
-		_slip.size.x=w+112
+	var w:=int(_slip.size.x)-112
 	var y:=int(_slip.position.y)+18
 	if speaker:
 		var extra:=51 if large_type else 34
@@ -707,7 +714,6 @@ func _talk() -> void:
 	_returning=false
 	_area(0,0,1600,900)
 	var g: Dictionary=s.trade.current()
-	_portrait(g,true)
 	var lines:=["照常开。","今晚得出去一趟。"]
 	var actions:=["reply/open","reply/night"]
 	if _tao_order_available():
@@ -745,7 +751,10 @@ func _responses_data(g: Dictionary) -> Dictionary:
 	if not g.seller and not g.story and not s.market.offer_booking(s,g).is_empty():
 		lines[2]="替你订货。"
 		actions[2]="booking"
-	if g.id=="dockworker":
+	if g.id=="first":
+		lines=["有钱吗？看看货。","今天没合适的。"]
+		actions=["goods","dismiss"]
+	elif g.id=="dockworker":
 		lines=["听他说下去" if page=="dialog" else "再听一遍","看看你需要什么","略过顾客"]
 		actions=["more","goods","dismiss"]
 	elif g.has("pickup"):
@@ -753,6 +762,10 @@ func _responses_data(g: Dictionary) -> Dictionary:
 		var ready: bool=not o.is_empty() and s.market.locked(s,o).size()==o.qty
 		lines=["交货　收 %d G"%g.budget if ready else "还没备齐。","今晚送到交货箱。"]
 		actions=["collect_order" if ready else "more","dismiss"]
+		if s.flow.modern:
+			ready=not o.is_empty() and s.market.locked(s,o).size()+s.market.options(s,o.kind,o.min_q).size()>=o.qty
+			lines=["交货  收 %d G"%g.budget if ready else "缺货，退定金 %d G"%int(o.get("deposit",0))]
+			actions=["collect_order"]
 	elif g.get("important",false):
 		lines=["听他说下去。" if page=="dialog" else "记下了。"]
 		actions=["more" if page=="dialog" else "conclude"]
@@ -770,7 +783,6 @@ func _responses_view() -> void:
 	mouse_default_cursor_shape=Control.CURSOR_ARROW
 	if _speech: _speech.hide()
 	if _cursor: _cursor.hide()
-	if _face: _face.hide()
 	if _byline: _byline.hide()
 	var last:=_spoken.get_slice("\n",_spoken.count("\n"))
 	if _said!="": last="「"+_said+"」"
@@ -846,40 +858,6 @@ func _paginate(body: String) -> void:
 		var rows:=Reading.rows(beat,int(_speech.size.x),_size)
 		for i in range(0,rows.size(),count):
 			_phrases.append("\n".join(rows.slice(i,i+count)))
-
-func _portrait(g: Dictionary, column:=false) -> void:
-	var cast:=preload("res://world/cast_faces.gd")
-	var person:=cast.key(g)
-	if person not in ["tao","vendor"] and not cast.CELLS.has(person): return
-	var portrait := Sprite2D.new()
-	_face=portrait
-	card.add_child(portrait)
-	portrait.texture = PORTRAITS
-	var index := 0 if person=="tao" else (2 if g.seller else 1)
-	var tile := Vector2(PORTRAITS.get_width()/3.0,PORTRAITS.get_height())
-	portrait.region_enabled = true
-	portrait.region_rect = Rect2(Vector2(tile.x*index,0),tile).grow(-4.0)
-	if cast.CELLS.has(person):
-		portrait.texture=cast.PAINT
-		portrait.region_rect=cast.crop(person)
-		tile=portrait.region_rect.size
-	portrait.region_filter_clip_enabled = true
-	portrait.position = Vector2(1232,684 if speaker else 659) if large_type else Vector2(1070,679)
-	portrait.scale = Vector2.ONE*(160.0 if large_type else 142.0)/tile.x
-	if column:
-		# Keep the painted face above the actors' eye line and away from the exchange.
-		portrait.position=Vector2(750 if large_type else 938,151)
-		portrait.scale=Vector2.ONE*145.0/tile.x
-	portrait.modulate = Color("f6f4f2")
-	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	var ink := ShaderMaterial.new()
-	ink.shader = PORTRAIT_INK
-	ink.set_shader_parameter("flat_cap",person=="tao")
-	var region := portrait.region_rect
-	ink.set_shader_parameter("crop",Vector4(region.position.x,region.position.y,region.size.x,region.size.y))
-	portrait.material = ink
-
-const PORTRAIT_INK = preload("res://ui/portrait.gdshader")
 
 func advance_line() -> void:
 	if not _speech or _responses: return

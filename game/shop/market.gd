@@ -206,6 +206,9 @@ func morning(s) -> void:
 	s.day.scarce = s.day.day in [16,17] and given<2
 	var event := campaign(s.day.day)
 	s.day.demand = event.get("kind","")
+	if s.flow.modern and s.day.demand.is_empty():
+		s.day.demand={"寒潮":"gloves","高温":"water","酸雨":"raincoat"}.get(s.weather_name(),"")
+		if s.day.demand!="": s.day.record("%s · %s紧缺"%[s.weather_name(),s.inv.info(s.day.demand).name])
 	if event.is_empty():
 		var next := campaign(s.day.day+1)
 		if not next.is_empty() and s.day.day!=15:
@@ -360,6 +363,8 @@ func need_text(s) -> String:
 
 func offer(s, tao := false) -> Dictionary:
 	var d = s.day
+	if not tao and s.flow.modern and d.day in [15,16] and not flags.has("signed:coffee") and not orders.has("coffee"):
+		return {"id":"coffee","kind":"coffee","qty":3,"min_q":1,"name":"咖啡取货人","deposit":100,"total":360,"due":17}
 	var id := "tao" if tao else "dock-%d" % floori((d.day-1)/3.0)
 	if flags.has("signed:"+id) or orders.has(id): return {}
 	if tao and (d.day<15 or not s.trade.serving or s.trade.current().get("id")!="tao"): return {}
@@ -435,6 +440,24 @@ func _complete(s,o: Dictionary,success: bool) -> void:
 		buyer.next=d.day+2+mini(7,3*buyer.misses)
 		if not success: d.record("%s暂停进货，最早第 %d 日再联系。" % [o.name,buyer.next])
 
+func resolve_due(s,o:Dictionary) -> bool:
+	if o.is_empty() or not orders.has(o.id) or o.due>s.day.day: return false
+	var held:=locked(s,o)
+	var spare:=options(s,o.kind,o.min_q)
+	var ok:bool=held.size()+spare.size()>=o.qty
+	if ok:
+		for n in range(int(o.qty)-held.size()): s.inv.items[spare[n].id].order=o.id
+	_complete(s,o,ok)
+	if o.id=="coffee":
+		flags.coffee_result="kept" if ok else "broken"
+		s.day.record("咖啡取货人把五个空纸袋也叠好还了回来。" if ok else "取货人收起收据。「下次别拿我的早班开玩笑。」")
+	if not ok:
+		var due:=mini(debt,s.day.cash)
+		s.day.post(-due,"退款",o.name)
+		debt-=due
+		if debt>0: s.day.record("定金待退 %d G。"%debt)
+	return ok
+
 func _pay(s) -> void:
 	var refund := mini(debt,s.day.cash)
 	s.day.post(-refund,"退款","定金")
@@ -492,6 +515,12 @@ func execute(s,action: String) -> String:
 			if proposal.is_empty() or proposal.id!=id: return "这份委托已处理"
 			if not proposal.has("buyer"): flags["signed:"+id]=true
 			orders[id]=proposal
+			if id=="coffee" and d.day==16 and d.shop=="fresh":
+				for index in range(s.trade.queue.size()-1,-1,-1):
+					var guest:Dictionary=s.trade.queue[index]
+					if not guest.story and not guest.seller:
+						s.trade.queue[index]=s.trade.coffee_guest()
+						break
 			d.post(int(proposal.deposit),"定金",proposal.name,proposal.kind)
 			d.record("接下%s的委托 · 定金 +%d G" % [proposal.name,proposal.deposit])
 		"lock","free","deliver":
@@ -499,6 +528,7 @@ func execute(s,action: String) -> String:
 			var stock := locked(s,o)
 			if op=="deliver":
 				if stock.size()!=o.qty: return "请先备齐整单"
+				if s.flow.modern: return "到期时由顾客来取。"
 				_complete(s,o,true)
 			elif op=="free":
 				if stock.is_empty(): return "没有预留物"

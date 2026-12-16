@@ -6,6 +6,8 @@ const Sites=preload("res://shop/placement.gd")
 const VALVES:=[Vector2(507,420),Vector2(915,422),Vector2(1301,422)]
 const LEVERS:={"leafhouse":Vector2(345,492),"clinic":Vector2(582,461),"crafts":Vector2(856,452),"customs":Vector2(1143,482),"automation":Vector2(1398,488)}
 const SUPPLY:=Vector2(1491,452)
+const ROOF_INLET:=Vector2(564,517)
+const ROOF_TAP:=Vector2(1340,513)
 const SWITCH:=Vector2(735,387)
 const TRAYS:={"mill":Vector2(1398,476),"brew":Vector2(826,478)}
 var clip: Pose
@@ -73,6 +75,11 @@ func unpack(g) -> void:
 	_arrange(g,"crate",p+Vector2(dir*35.,-61.),-dir)
 	clip.into_store=after.size()>=stock.size()
 	stock=after
+
+func open_roof_valve(g,id:String) -> void:
+	if active or g.halls.hall!="roof" or not g.s.facilities.near(g.s,id): return
+	bench=id
+	_arrange(g,"valve",ROOF_INLET if id=="intake" else ROOF_TAP,1)
 
 func start(g,param: String,fields: Array) -> bool:
 	var h=g.halls

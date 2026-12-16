@@ -107,9 +107,9 @@ func _run() -> void:
 	s.trade.start_service()
 	var water: Dictionary = s.inv.owned().filter(func(item):return item.kind=="water")[0]
 	check(s.trade.sell(s.day,s.inv,water.id)=="","sale")
-	_step(16)
-	check(m.guest._phase=="reach","handover before departure")
-	_step(35)
+	_step(12)
+	check(m.guest._phase=="walk","immediate departure")
+	_step(15)
 	check(v.model.direction==-1 and v.model.role=="tao" and m.guest.position.x<435,"previous guest turns away")
 	await _frame("leave")
 	s.trade.tick(s.day,1.38)

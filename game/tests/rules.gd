@@ -58,7 +58,13 @@ func _layout() -> bool:
 	_check(inv.move(wood, "bag", 7, 2) != "", "horizontal plank protrudes")
 	_check(inv.move(wood, "bag", 7, 2, 1) == "", "vertical plank fits bottom corner")
 	_check(inv.occupied("bag").size() == 8 and inv.items.size() == 3, "unique cells")
-	_check(Grid.cells("10/11", 4) == Grid.cells("10/11"), "full rotation")
+	var orientation:=0
+	for turn in 4: orientation=Grid.rotate(orientation)
+	_check(orientation==0 and Grid.cells("10/11",orientation)==Grid.cells("10/11"),"full rotation")
+	for turn in range(8):
+		_check(Grid.mirror(Grid.mirror(turn))==turn,"two mirrors preserve the original turn")
+	var mirrored:=Grid.cells("10/11",Grid.mirror(0))
+	_check(mirrored.has(Vector2i(1,0)) and not mirrored.has(Vector2i.ZERO),"mirror moves the notch")
 	var invalid := inv.dump()
 	invalid.items[cup].x = 0
 	before = inv.dump()

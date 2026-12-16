@@ -1,5 +1,5 @@
 extends RefCounted
-## 人流、湿脚印与玻璃上的雨是同一帧里的几层。人数取自有效队列，开门和成交
+## 人流、湿脚印与玻璃上的雨是同一帧里的几层。人数取自有效队列，开门与入店
 ## 改变实体的动作与光色。没有剧情计时器，也不改写任何经营状态。
 const Weather = preload("res://world/weather.gd")
 var rain := 1.0
@@ -15,28 +15,20 @@ var _arrivals := 0
 var _day := -1
 var _open := false
 var _light := 0.0
-var _till := 0
-var _ink := 0.0
 
 func tick(shop, delta: float, air: Weather) -> void:
 	var s = shop._s
 	var d = s.day
 	var t = s.trade
 	var opening: bool = d.shop=="open"
-	var money: int = t.received + t.paid
 	if d.day!=_day:
 		_wet = 0.0
-		_till = money
 		_day = d.day
 		_line = 0
 		_open = false
 		_light = 0.0
 	_open=opening
 	_light = move_toward(_light,float(_open),delta*1.9)
-	if _till!=money:
-		_till=money
-		_ink=.39
-	_ink=maxf(0,_ink-delta)
 	var waiting: int = maxi(t.queue.size()-1,0) if opening else 0
 	if waiting!=_line:
 		_step=0.66
@@ -60,7 +52,6 @@ func tick(shop, delta: float, air: Weather) -> void:
 	shop._lens.set_shader_parameter("draft",chill)
 	shop._lens.set_shader_parameter("rain",rain)
 	shop._lens.set_shader_parameter("wet",_wet)
-	shop._lens.set_shader_parameter("till",maxf(sin(PI*_ink/.39)*.42,smoothstep(0,.24,shop._pulse)))
 	shop._lens.set_shader_parameter("seconds",shop.clock)
 
 func waiting_window(shop) -> void:

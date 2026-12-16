@@ -17,7 +17,8 @@ const BUILD := {
 	"liang":Vector3(1.04,.99,1.06), "lan":Vector3(.91,.95,.92),
 	"family":Vector3(.95,.95,.91), "steward":Vector3(.97,1.02,.97),
 	"dealer":Vector3(.92,.95,.94), "patrol1":Vector3(1.05,1.03,1.1),
-	"patrol2":Vector3(.94,1.,.94)
+	"patrol2":Vector3(.94,1.,.94),
+	"xiaoman":Vector3(.94,.97,.90),"announcer":Vector3(.98,1.03,.96)
 }
 const CUTS = preload("res://art/cuts.png")
 const CLOTHES := {
@@ -28,7 +29,8 @@ const CLOTHES := {
 	"lan":[5,.77,-.01], "clerk":[6,1.26,-.03], "notice":[6,1.02,-.06],
 	"collector":[7,1.24,-.02], "tailor":[7,1.06,-.06],
 	"tao":[8,.84,.02], "cen":[8,.98,-.09], "dealer":[8,.79,.09],
-	"vendor":[4,.82,.12]
+	"vendor":[4,.82,.12],
+	"xiaoman":[4,1.13,-.085],"announcer":[7,.93,.06]
 }
 
 static func dress(material:ShaderMaterial,id:String,role:String) -> void:
@@ -42,7 +44,8 @@ const LOCAL := {"family":0,"dealer":1,"patrol1":2,"patrol2":3}
 const CELLS := {
 	"john":0, "bar":1, "office":2, "broker":3, "engineer":4, "collector":5,
 	"dockworker":6, "dockreturn":6, "notice":7, "cen":8, "liang":9, "lan":10,
-	"steward":11, "baker":12, "tailor":13, "clerk":14, "keeper":15
+	"steward":11, "baker":12, "tailor":13, "clerk":14, "keeper":15,
+	"xiaoman":8, "announcer":2
 }
 # Fraction of the source study occupied by the head above the collar.
 const CHINS := [.90,.88,.92,.92,.93,.86,.90,.92,.88,.91,.86,.89,.91,.90,.91,.87]
@@ -73,7 +76,8 @@ const PROFILE := {
 	"clerk":Vector4(.4,1.,-.06,-.12),"keeper":Vector4(-1.,1.2,.1,.18),
 	"family":Vector4(-1.,-.3,.025,-.12),"dealer":Vector4(2.,1.5,-.03,.025),
 	"patrol1":Vector4(.65,1.6,.1,.16),"patrol2":Vector4(-.5,.3,.0,-.09),
-	"tao":Vector4(1.8,1.4,-.02,-.1),"vendor":Vector4(.25,1.2,.07,.12)
+	"tao":Vector4(1.8,1.4,-.02,-.1),"vendor":Vector4(.25,1.2,.07,.12),
+	"xiaoman":Vector4(.1,-.18,.057,-.08),"announcer":Vector4(1.7,1.9,.038,.03)
 }
 
 static func crop(id:String) -> Rect2:
@@ -104,7 +108,7 @@ static func bind_head(actor,role:String,id:String) -> void:
 	var levels:Vector4
 	var atlas:=Vector2(1774,887)
 	face.set_shader_parameter("face_bounds",Vector4(original.position.x,original.position.y,original.size.x,original.size.y)/Vector4(atlas.x,atlas.y,atlas.x,atlas.y))
-	if role=="patrol" or LOCAL.has(id):
+	if (role=="patrol" and id!="announcer") or LOCAL.has(id):
 		paint=EXTRA
 		var idx:int=LOCAL.get(id,2 if id.hash()%2 else 3)
 		var size:=paint.get_size()*.5

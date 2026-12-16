@@ -6,6 +6,19 @@
 
 [约 27 秒实机连帧](../build/cinematic/Walkthrough.mp4) · [柜台人物同机位](../build/visitor-stage/cast.png) · [旧版参照与《银松镇》时间码](scene-review.md)
 
+## design-v0.16.0 实机复查
+
+下列本地链接指向本次运行输出。玩法规则、旧档处理和图像出处见[实施记录](design-v0.16-integration.md)。此前的头像、交接、旧按键和首日营业记录仅用于回看旧版。
+
+| 条件 | 查看过的画面和调整 |
+| --- | --- |
+| 1280 × 720，Intel OpenGL | [首日街道](../build/terminal-qa/street016.png)的台词移到手机图标上方，晴天不再独立抽取雨丝。查看[手机首页](../build/terminal-qa/apps016.png)、[短信](../build/terminal-qa/mail016.png)和[拨号](../build/terminal-qa/dial016.png) |
+| 1152 × 648，大字 | [供应商](../build/terminal-qa/suppliers016.png)、[清单](../build/terminal-qa/cart016.png)及[配送箱](../build/terminal-qa/delivery016.png)。测试鼠标、键盘、返回、失焦、读取及重复指令 |
+| 次日开门与早收 | 窗牌改到固定玻璃内侧，柜台场景向外开门，调整门槛落足深度。复看[开门](../build/terminal-qa/open016.png)、[入店](../build/terminal-qa/door016_12.png)、[售货](../build/terminal-qa/sale016.png)、[报告](../build/terminal-qa/report016.png)和[地图](../build/terminal-qa/routes016.png) |
+| 其他实机检查 | [屋顶](../build/work-action/roof-mounted.png)、[阀门](../build/work-action/roof-valve.png)、[黑市](../build/outlook-check/coffee.png)。新增楼层及工坊的检查范围与旧版不同，不能将早先的机位矩阵当作新增内容的逐帧验收 |
+
+本轮图形路径使用 Dummy 音频，重点检查无声操作和可见反馈。未验证所有声音设备和显卡。测试脚本覆盖同一会话从第一天走到第三天及独立准备的中后期情境。未完成连续数十日的全人工试玩。旧的本地 cases.gd 假定右键直接拿取，在独立副本中改用右键菜单后七夜检查通过，原文件未改动。
+
 ## 界面 V3 实机复查
 
 [托运到收款，约 20 秒，有声](../build/uiv3/FogHarbor-UI.mp4)。720p、30 帧每秒，用独立测试局从第 15 天开门前开始。柜台、预订和收款使用真实交易代码。录像中从预订确认页返回，陶叔随后买走一瓶水。收定金、回看与第 4 天回访分开验证。

@@ -38,7 +38,7 @@ var chill := 0.
 var fatigue := 0.
 var creeping := 0.
 var posture := Vector4.ZERO
-var speaking:=false
+var _frames:MeshInstance3D
 var rhythm := 1.
 var start_offset := 0.
 var previous_turn := 0.
@@ -54,6 +54,7 @@ func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
 	if outside: temperature=s.day.outside if is_inf(air) else air
 	posture.y=1.-smoothstep(3.,13.,temperature)
 	if role!="": return
+	if s.has_method("wearing_glasses"): wear_glasses(s.wearing_glasses())
 	posture.x=smoothstep(.06,.9,float(s.inv.weight())/s.inv.LIMIT)
 	posture.z=clampf((3.-s.run.health)*.5 if s.away() else s.day.pressure*.24,0.,1.)
 	posture.w=float(sneak and s.away())
@@ -110,9 +111,16 @@ func _init(initial_role:="") -> void:
 		as_guest(initial_role)
 		return
 	Profile.dress(self)
+	_frames=head.get_node("Glasses")
+	complexion.set_shader_parameter("uncovered_eye",preload("res://art/keeper_face.png"))
 	head.scale=Vector3(.957,1.024,.98)
 	perform("idle",0,-1,0,false,false)
 	initialized=false
+
+func wear_glasses(worn:bool) -> void:
+	if not is_instance_valid(_frames) or _frames.visible==worn: return
+	_frames.visible=worn
+	complexion.set_shader_parameter("bare_eyes",not worn)
 
 func joint(parent: Node3D,id: String,x: float,y: float,z: float) -> Node3D:
 	var node := Node3D.new()
@@ -141,9 +149,9 @@ func _process(delta: float) -> void:
 	# 无地图时允许独立展示服装。游戏中的动作由传入的场景时钟驱动。
 	if previous_time<0.:
 		clock+=delta
-		_breathe(0.,0.)
+		_breathe(0.)
 
-func _breathe(call: float,recoil: float) -> void:
+func _breathe(recoil: float) -> void:
 	var t:=clock*rhythm+start_offset
 	var breath:=sin(t*(2.21+fatigue*.92))*(.008+.013*fatigue)
 	var shiver:=chill*smoothstep(.3,.87,sin(t*1.97))*sin(38.*t)
@@ -151,11 +159,6 @@ func _breathe(call: float,recoil: float) -> void:
 	spine.rotation.y=chest_yaw+.019*sin(.94*t)+.011*shiver
 	head.rotation.z=glance+breath+.014*sin(.85*t)+.02*shiver
 	head.rotation.x=sin(.66*t)*.034+.055*recoil
-	# 老雷的墨镜不随眨眼变形。每人有独立的呼吸与眨眼周期。
-	var blink:=1.-smoothstep(.013,.106,absf(fposmod(t,4.33)-3.15)) if role!="" else 0.
-	var jaw:=clampf(call*(.65+.35*sin(24.*t))+.62*recoil+fatigue*(.2+12.*breath),0.,1.)
-	if speaking: jaw=maxf(jaw,smoothstep(-.49,.93,sin(t*20.)+.48*sin(t*31.))*.68)
-	complexion.set_shader_parameter("face_motion",Vector2(blink,jaw))
 
 func _turn(phase: String,dt: float) -> void:
 	var yaw:=lerpf(.56,steps.WALK_YAW,pace)
@@ -225,7 +228,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	head.rotation.y=lerpf(head.rotation.y,near_side*((-.33 if role=="" else -.19)*relaxed+.15*lean)-swing*.1+.62*stride_turn,blend)
 	satchel.rotation.z=lerpf(satchel.rotation.z,swing*(.14-.078*burden)+.23*stride_turn,1.-exp(-dt*14.))
 	satchel.scale=Vector3(1.+.12*burden,1.+.20*burden,1.+.26*burden)
-	_breathe(call if not playing_echo else 0.,recoil)
+	_breathe(recoil)
 	steps.place(self,phase,step_phase,pace,height,burden)
 	var torch_on:=lit and not stairs and lean<=.0 and not study
 	var grip:=float(study or (call>.06 and playing_echo))

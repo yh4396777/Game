@@ -561,27 +561,6 @@ static func _repair(p) -> void:
 	if not a.level(s,"crafts"): _btn(p,"建造藏品台","industry/site:crafts::repair",481,653,207)
 	_btn(p,"停止夜班" if rule.enabled else "每晚按此翻新","work/repair:enabled",728,653,289,not rule.enabled)
 
-const STAFF = preload("res://art/shifts.png")
-const INK = preload("res://ui/portrait.gdshader")
-
-static func _portrait(p,worker:Dictionary) -> void:
-	var idx:int=I.NAMES.find(worker.name)
-	if idx<0: idx=15+I.ROLES.keys().find(worker.role)
-	var extent:=STAFF.get_size()/Vector2(5,4)
-	var tile:=Rect2(Vector2(idx%5,idx/5)*extent,extent).grow(-3.)
-	var head:=Sprite2D.new()
-	p.card.add_child(head)
-	head.texture=STAFF
-	head.region_enabled=true
-	head.region_filter_clip_enabled=true
-	head.region_rect=tile
-	head.position=Vector2(L.col(p,490),328)
-	head.scale=Vector2.ONE*(224. if p.large_type else 208.)/tile.size.x
-	var effect:=ShaderMaterial.new()
-	effect.shader=INK
-	effect.set_shader_parameter("crop",Vector4(tile.position.x,tile.position.y,tile.size.x,tile.size.y))
-	head.material=effect
-
 static func _dismiss(p,id:String) -> void:
 	var a=p.s.industry
 	var worker:Dictionary=a.crew[id]
@@ -667,7 +646,6 @@ static func _person(p,w:Dictionary,tab:String) -> void:
 	var role:Array=I.ROLES[w.role]
 	var effects:=PackedStringArray([role[1]])
 	for perk in w.traits: effects.append(HINTS[perk])
-	_portrait(p,w)
 	L.label(p,w.name,623,235,302,55,26).add_theme_font_override("font",T.story())
 	L.label(p,"%s　%s"%[I.RANKS[int(w.rank)],role[0]],623,296,401,48,22,T.SOFT)
 	L.label(p,"日薪 %d G"%w.pay,623,347,382,53,24,T.GOLD)

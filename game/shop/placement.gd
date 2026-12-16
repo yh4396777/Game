@@ -41,6 +41,13 @@ static func blocked(s, kind: String, name: String, dir: int) -> String:
 	if kind=="sign": return ""
 	var x := approach(name,dir)
 	var level: int = SITES[name][1]
+	if level==0 and s.flow.modern and not s.flow.legacy and not s.facilities.expansions.has("base"): return "请先扩建地下室"
+	var half:=70 if kind=="store" else 54
+	var p:=point(name)
+	var conflict:String=s.facilities.overlap(Rect2(p.x-half,p.y-117,2*half,117))
+	if conflict!="": return conflict
+	for unit in s.facilities.units.values():
+		if unit.level==level and absi(s.facilities.approach(unit)-x)<44: return "操作位置重叠，请转向"
 	if level==0 and Decor.machine_overlap(s,name,kind): return "请先移开这里的装饰"
 	if level==0 and (x<245 or x>=933): return "操作面挡住楼梯，请转向"
 	for other: String in ["waterworks","store"]:

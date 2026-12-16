@@ -42,6 +42,11 @@ static func box(id: String, x: int, level: int) -> Rect2:
 static func fit(s, id: String, x: int, level: int) -> String:
 	if not ITEMS.has(id) or level<0 or level>3: return "没有这个位置"
 	var rect := box(id,x,level)
+	if s.flow.modern and not s.flow.legacy:
+		if level==2 and x<346: return "请给卧铺留出空间"
+		if (level==0 and not s.facilities.expansions.has("base")) or (level==3 and not s.facilities.expansions.has("third")): return "请先扩建该楼层"
+	var conflict:String=s.facilities.overlap(rect)
+	if conflict!="": return conflict
 	var clear := false
 	for span: Vector2 in spans(id,level):
 		if rect.position.x>=span.x and rect.end.x<=span.y:

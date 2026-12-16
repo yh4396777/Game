@@ -333,5 +333,23 @@
     "name": "雾港纪念章", "price": 80, "grams": 350, "shape": "11",
     "tags": ["定制", "收藏"], "sources": ["workshop"],
     "description": "港区独有的珐琅纪念品，每件都有独立编号。"
-  }
+  },
+  "electronic": {"name": "废旧电子零件", "price": 65, "grams": 200, "shape": "1", "tags": ["电子产品", "材料"], "sources": [], "description": "从旧收银机里拆的板子，焊点还亮着。"},
+  "pipe": {"name": "塑料管", "price": 18, "grams": 175, "shape": "11", "tags": ["零件", "建造"], "sources": [], "description": "截面用铅笔写着楼号。"},
+  "seal": {"name": "密封材料", "price": 16, "grams": 120, "shape": "1", "tags": ["化工商品", "建造"], "sources": [], "description": "边缘粘着一小圈细砂。"},
+  "filter": {"name": "过滤组件", "price": 38, "grams": 320, "shape": "11", "tags": ["零件", "净水"], "sources": [], "description": "封条写着本月到港的批号。"},
+  "energy": {"name": "能源券", "price": 10, "grams": 10, "shape": "1", "tags": ["能源"], "sources": [], "description": "背面盖着电站的蓝印。"},
+  "distilled": {"name": "蒸馏水", "price": 54, "grams": 500, "shape": "1", "tags": ["饮水", "洁净"], "sources": [], "description": "瓶身冰凉，闻不到消毒剂味。"},
+  "rainwater": {"name": "雨水", "price": 6, "grams": 500, "shape": "1", "tags": ["原水", "回收"], "sources": [], "description": "檐沟里的落叶已经捞过一次。"},
+  "disc_night": {"name": "《夜班末曲》", "price": 85, "grams": 350, "shape": "11/11", "tags": ["收藏", "唱片"], "sources": [], "description": "套封里夹着发黄的换班表。"},
+  "disc_boat": {"name": "《慢船》", "price": 95, "grams": 350, "shape": "11/11", "tags": ["收藏", "唱片"], "sources": [], "description": "外圈有一小段海水咬白的印子。"},
+  "disc_seat": {"name": "《空座》", "price": 240, "grams": 350, "shape": "11/11", "tags": ["收藏", "唱片", "剧情"], "sources": [], "description": "封套有一道撕掉座号后留下的白痕。"},
+  "open_plate": {"name": "老旧营业标志牌", "price": 0, "grams": 300, "shape": "11", "tags": ["装饰", "剧情"], "sources": [], "description": "翻过来是 OPEN。玻璃内侧正好有个旧挂钩。"},
+  "shades": {"name": "老雷的墨镜", "price": 3000, "grams": 60, "shape": "11", "tags": ["饰品", "剧情", "原件"], "sources": [], "description": "左边镜腿有一道自己补过的铜缝。"},
+  "coffee": {"name": "烘焙咖啡", "price": 45, "grams": 220, "shape": "1", "tags": ["饮料", "咖啡"], "sources": [], "description": "袋口一打开，楼上都能闻见。"},
+  "plank": {"name":"短木板","price":30,"grams":800,"shape":"11","tags":["木材","建造"],"sources":[],"description":"从旧招牌背面撬下的两尺木板。"},
+  "fitting": {"name":"金属零件","price":35,"grams":250,"shape":"1","tags":["零件","建造"],"sources":[],"description":"这对角码刚好能把薄柜钉在墙上。"},
+  "cap": {"name":"灯塔值夜帽","price":35,"grams":130,"shape":"1","tags":["衣物","帽子"],"sources":[],"description":"帽沿被海风吹得发软。"},
+  "boots": {"name":"码头雨靴","price":52,"grams":670,"shape":"11","tags":["衣物","靴子"],"sources":[],"description":"脚跟还沾着一星蓝漆。"},
+  "gloves": {"name":"旧线手套","price":22,"grams":90,"shape":"1","tags":["衣物","手套"],"sources":[],"description":"左手虎口补了两层。"}
 }

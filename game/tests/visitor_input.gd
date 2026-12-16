@@ -88,39 +88,26 @@ func run():
 	speaker("zero wait")
 	game.step(.4)
 	var shop=game.world.closeup
-	check(shop._paper_count==8 and shop._ticket>.95 and shop.held_kind=="water","payment presented")
+	check(shop.visitor.last_phase=="idle" and shop.held_kind=="water","preview")
 	await capture("tao")
 	game.command("pause")
 	key(KEY_ESCAPE)
 	speaker("resume")
 	game.command("more")
 	for i in 40: game.step(1./60.)
-	check(shop._ticket==0. and shop._paper_count==8,"no second tender")
+	check(shop.visitor.last_phase=="idle" and shop.caster.last_phase=="idle","standing only")
 	game.command("goods")
 	var id: String=game.s.inv.owned().filter(func(i):return i.kind=="water")[0].id
 	game.command("bid/"+id)
 	game.command("reserve/"+id)
-	var chimes:=[0]
-	shop.paid.connect(func(): chimes[0]+=1)
 	game.command("sell/"+id)
+	check(game.s.day.cash==68 and not shop.item.visible,"atomic sale")
 	for i in 14: game.step(1./60.)
-	check(chimes[0]==0,"no receipt before handover")
-	check(shop._exchange>0 and shop.held_kind=="water" and game.s.day.cash==68,"water handover")
-	for pair in [[shop.caster,"Hand1"],[shop.visitor,"Hand-1"]]:
-		var hand: Node3D=pair[0].joints[pair[1]]
-		var end: Vector2=shop.projected(hand.to_global(Vector3(0,-38,0)))
-		var goods: Vector2=shop.projected(shop.item.position)
-		print("Water ",goods," hand ",end," gap ",end.distance_to(goods))
-		check(end.distance_to(goods)<19. and (end.x>goods.x)==(pair[0]==shop.caster),"water grip")
-	await capture("exchange")
+	check(shop.departing() and shop.visitor.last_phase=="walk" and shop.caster.last_phase=="idle","no handoff pose")
+	await capture("depart")
 	for i in 32: game.step(1./60.)
-	check(chimes[0]==1,"one receipt after handover")
-	var finger: Node3D=shop.caster.joints["Hand-1"]
-	var tip: Vector2=shop.projected(finger.to_global(Vector3(0,-38,0)))
-	var target: Vector2=shop.projected(shop._point(shop.FIRST_KEY.x,shop.FIRST_KEY.y,shop.REGISTER_Z))
-	print("Counter key ",target," fingertip ",tip," gap ",tip.distance_to(target))
-	check(tip.distance_to(target)<8. and shop._pulse>0,"register touch")
-	await capture("register")
+	check(not shop.item.visible and game.s.day.cash==68 and not game.audio._last.has("register"),"no replay or till effect")
+	await capture("idle-counter")
 	game.queue_free()
 	await process_frame
 	setup(3)
@@ -185,7 +172,7 @@ func run():
 	check(game.s.day.cash==71 and game.s.market.orders.is_empty() and game.s.inv.count_kind("cloth")==0,"collect exactly once")
 	key(KEY_E)
 	speaker("same frame after pickup")
-	check(game.s.day.cash==71 and game.world.closeup._exchange==0.,"no repeat delivery")
+	check(game.s.day.cash==71 and not game.s.inv.count_kind("cloth"),"no repeat delivery")
 	game.queue_free()
 	await process_frame
 	await create_timer(.4).timeout

@@ -76,10 +76,10 @@ func inspect(s) -> String:
 			preview = "「夜班的两个伙计，想喝口热的。」\n" if h.area=="office" else "「他想带一艘雾港的船回家。」\n"
 			preview += "%s ×%d　至少 %d 分　第 %d 日交\n无定金　交货收 %d G　失约声望 −6" % [
 				s.inv.info(job.kind).name,job.qty,job.min_q,s.day.day+3,job.total]
-		_shown_at = s.run.remaining
+		_shown_at = s.run.elapsed_trip
 		return ""
 	# 双击、按键连发不会签单，也不能反复点同一笔交易。
-	if _shown_at-s.run.remaining<0.28: return ""
+	if s.run.elapsed_trip-_shown_at<0.28: return ""
 	cancel()
 	var error := _purchase(s) if shop else _sign(s)
 	if error!="": return error

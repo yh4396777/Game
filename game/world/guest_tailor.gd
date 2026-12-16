@@ -40,6 +40,8 @@ const CUTS := {
 	"dealer":[5,6,6,-3,11,"silver"],
 	"patrol1":[1,2,7,4,-6,"crop"],
 	"patrol2":[5,1,6,-3,-10,"cap"],
+	"xiaoman":[4,4,2,-6,4,"knot"],
+	"announcer":[1,3,3,1,14,"part"],
 	"buyer":[3,1,2,0,0,"short"]
 }
 static var fitted:Dictionary={}

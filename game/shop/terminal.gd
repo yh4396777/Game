@@ -14,7 +14,8 @@ static func quote(s,number: String,kind: String) -> Dictionary:
 	var price := int(offer[0])
 	var key := "call-"+number+"-"+kind
 	var reason := ""
-	if s.away() or s.day.shop=="open" or s.day.hour>=18 or s.day.pressure>=5: reason="白天歇业时送货"
+	if s.flow.modern and s.shop_level()<2: reason="Lv.2 开通供应商"
+	elif s.away() or s.day.shop=="open" or s.day.hour>=18 or s.day.pressure>=5: reason="白天歇业时送货"
 	elif s.market.flags.get(key,0)==s.day.day: reason="今日售罄"
 	elif s.day.cash<price: reason="还差 %d G"%(price-s.day.cash)
 	else: reason=s.inv.room_for(kind,"bag")

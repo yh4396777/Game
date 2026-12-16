@@ -139,7 +139,7 @@ static func _draw(c: Node2D, id: String, p) -> void:
 	c.draw_line(Vector2(935,59),Vector2(935,66),INK,3)
 	c.draw_string(T.story(),Vector2(624,151),route.name,0,-1,T.px(34),INK)
 	c.draw_string(label,Vector2(628,203),route.risk,0,-1,T.px(22),RED if route.risk=="高危" else SOFT)
-	c.draw_string(label,Vector2(736,203),"%d 分钟" % (route.time/60),0,-1,T.px(20),SOFT)
+	c.draw_string(label,Vector2(736,203),("%s    今晚可出发"%s.weather_name()) if s.flow.modern else "%d 分钟" % (route.time/60),0,-1,T.px(20),SOFT)
 	var upper := Harbor.street_level(id)==2
 	var approach := ""
 	if upper:
@@ -166,6 +166,11 @@ static func _draw(c: Node2D, id: String, p) -> void:
 			hint = "答复北岸" if s.harbor.registered else "南堤仓库找老梁"
 			if s.harbor.searched.has("relay_lit"): hint = "七盏灯"
 		needs = "1F　"+needs.get_slice("　",0)+"\n"+["B1","1F","2F","3F"][level]+"　"+hint
+	if s.flow.modern and id=="subway":
+		if s.market.orders.has("coffee") and s.records.counter.coffee_left(s)>0:
+			needs="B1　烘焙铺寄卖 %d 袋咖啡"%s.records.counter.coffee_left(s)
+		elif s.flow.flags.has("lost") and not s.flow.flags.has("bought_glasses"):
+			needs="1F　旧货摊有人认得那副墨镜"
 	if not needs.is_empty():
 		var color := RED if needs.begins_with("缺") or needs.begins_with("第") else INK
 		c.draw_multiline_string(label,Vector2(628,351),needs,0,414,T.px(21),2,color)

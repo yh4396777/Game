@@ -6,6 +6,9 @@ const Workshop = preload("res://shop/workshop.gd")
 const Inventory = preload("res://pack/inventory.gd")
 const Run = preload("res://raid/run.gd")
 
+var flow=preload("res://core/day_flow.gd").new()
+var facilities=preload("res://shop/facilities.gd").new()
+var records=preload("res://raid/record_story.gd").new()
 var day = Day.new()
 var trade = Trade.new()
 var inv = Inventory.new()
@@ -30,6 +33,37 @@ var unlocked := false
 var tuning := 884
 var torch := ""
 
+func new_game(seed_value:int) -> void:
+	draw_seed=seed_value
+	flow.fresh(self)
+	run.untimed=true
+
+func buy_back() -> String:
+	if not away() or harbor.area!="subway" or level!=1 or absf(feet.x-653)>48: return "到旧货摊前再谈。"
+	if not flow.flags.has("lost") or flow.flags.has("bought_glasses"): return "已经拿回了。"
+	if day.cash<3000: return "还差 %d G。"%(3000-day.cash)
+	var id:String=inv.add("shades","bag",77,"废井 · 黑市赎回")
+	if id=="": return "先在背包里腾点位置。"
+	inv.items[id].cost=3000
+	day.post(-3000,"采购","地下旧货摊","shades",1)
+	flow.flags.bought_glasses=true
+	inv.equip(id)
+	day.record("铜缝还在。老雷又戴上了那副墨镜。")
+	return ""
+
+func wearing_glasses() -> bool:
+	if not flow.flags.has("lost"): return true
+	if flow.flags.has("bought_glasses"):
+		for uid in inv.equipped.values():
+			if inv.items.get(uid,{}).get("kind")=="shades": return true
+	return false
+
+func shop_level() -> int:
+	return flow.rank if flow.modern else trade.level
+
+func weather_name() -> String:
+	return preload("res://world/climate.gd").forecast(day.day,posmod(draw_seed,65521))
+
 func start(seed_value: int) -> void:
 	draw_seed = seed_value
 	inv.init_stock()
@@ -42,12 +76,18 @@ func away() -> bool:
 	return day.raid == "away"
 
 func enter(area := "") -> String:
-	if day.raid != "fresh" or day.hour < 18 or day.hour >= 22 or day.shop == "open" or day.pressure >= 5:
+	if flow.modern:
+		var why:String=flow.can_leave(self)
+		if why!="": return why
+		if flow.stage=="intro": area="street"
+	if day.raid != "fresh" or (day.hour < 18 and flow.stage!="intro") or day.hour >= 22 or day.shop == "open" or day.pressure >= 5:
 		return "夜探时段为 18:00 至 22:00"
 	if not harbor.can_start(area): return "要先走到那里，修通近路"
 	day.raid = "away"
 	run = Run.new()
+	run.untimed=flow.modern
 	run.begin(day.pressure)
+	run.link(self)
 	inv.extra_slots = industry.bonus_slots()
 	feet = Vector2(388,615)
 	level = 1
@@ -56,14 +96,18 @@ func enter(area := "") -> String:
 		day.raid = "fresh"
 		inv.extra_slots = 0
 		return error
+	if flow.stage=="intro": flow.walk(self)
+	else: records.depart(self)
 	day.record("进入"+harbor.title())
 	return ""
 
 func finish(success: bool) -> String:
 	if not away():
 		return ""
+	if flow.stage=="walk": return flow.return_home(self)
 	harbor.finish(self,success)
 	inv.finish_run(success)
+	records.finish(self,success)
 	inv.unload_extra()
 	day.hour = 22
 	day.raid = "returned"
@@ -76,33 +120,55 @@ func finish(success: bool) -> String:
 func close_day(use_can := false) -> String:
 	if use_can and (inv.count_kind("beef")==0 or inv.count_kind("meal")>0): return "库存已变，请重新选择晚餐"
 	if inv.extra_slots>0: return "先把临时格的物品卸下"
-	if day.hour!=22 or day.shop=="open" or away() or day.pressure>=5: return "请在 22:00 回店后结算。"
-	market.settle(self)
-	industry.before_night(self)
-	var err: String = day.settle(inv,industry,use_can)
+	var tutorial:bool=flow.stage=="ready"
+	var weather:=weather_name()
+	if flow.modern:
+		var why:String=flow.sleep_error(self)
+		if why!="": return why
+		if day.pressure>=5: return "店主已经撤离。"
+		flow.before_sleep(self)
+	if not tutorial and (day.hour!=22 or day.shop=="open" or away() or day.pressure>=5): return "请在 22:00 回店后结算。"
+	var err:=""
+	if not tutorial:
+		market.settle(self)
+		industry.before_night(self)
+		err=day.settle(inv,industry,use_can)
 	if err == "" and day.pressure < 5:
-		industry.after_night(self)
+		if not tutorial:
+			industry.after_night(self)
+			facilities.next_day(self,weather)
+		records.daily(self)
 		for unit in inv.owned():
 			if unit.kind=="echo": inv.items[unit.id].loops = 5
 		day.outside = [10,8,9,7,6,8,4,6,5,8,9,4,6,8][(day.day-1)%14]
+		if flow.modern and weather_name()=="高温": day.outside=34
 		day.temperature = day.outside + 4 + skills.insulation()
+		if flow.modern:
+			market.flags.shop_rank=flow.rank
+			market.flags.private_disc=records.flags.has("private")
+			market.flags.familiar=flow.flags.has("bought_glasses")
 		market.morning(self)
 		trade.prune(inv)
 		trade.generate(day, draw_seed, market.flags, market.orders)
 		bench.morning(self)
-		feet = Vector2(512,315)
-		level = 3
+		if tutorial: trade.teach()
+		if flow.modern and not flow.legacy:
+			feet=Vector2(284,465)
+			level=2
+		else:
+			feet = Vector2(512,315)
+			level = 3
 	return err
 
 func carried(kind: String) -> Dictionary:
 	for it in inv.list_at("bag"):
-		if it.kind==kind and it.get("order","")=="": return it
+		if it.kind==kind and (flow.modern or it.get("order","")==""): return it
 	return {}
 
 func lit() -> bool:
 	if torch=="": return false
 	var it: Dictionary = inv.items.get(torch,{})
-	return it.get("kind")=="flashlight" and it.loc=="bag" and it.get("order","")==""
+	return it.get("kind")=="flashlight" and it.loc=="bag" and (flow.modern or it.get("order","")=="")
 
 func switch_light() -> String:
 	if lit():
@@ -126,6 +192,7 @@ func use_echo() -> bool:
 	return true
 
 func changed() -> void:
+	records.changed(self)
 	trade.prune(inv)
 	if not lit(): torch = ""
 	if day.raid == "returned": inv.unload_extra()
@@ -169,6 +236,7 @@ func sell(id: String, delegate := false) -> String:
 	var err: String = trade.sell(day,inv,id,delegate)
 	if err=="":
 		market.sold(self,items,guest,amount,delegate)
+		records.changed(self)
 		bench.concert_sale(self,guest,items)
 		for item in items:
 			if item.has("device"):
@@ -197,7 +265,7 @@ func shortage() -> void:
 		industry.shortage(self,guest)
 
 func dump() -> Dictionary:
-	return {"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
+	return {"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
 		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
 			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
 
@@ -214,6 +282,12 @@ func restore(data: Dictionary) -> bool:
 	if not bench.restore(data.get("bench",{}),self): return false
 	if not stitch.restore(data.get("stitch",{})) or not stitch.valid(self): return false
 	run.restore(data.run)
+	if not flow.restore(data.get("flow",{}),self): return false
+	run.untimed=flow.modern
+	run.link(self)
+	trade.event_driven=flow.modern
+	day.event_driven=flow.modern
+	if not facilities.restore(data.get("facilities",{})) or not records.restore(data.get("records",{}),self): return false
 	var w: Dictionary = data.world
 	level = clampi(int(w.floor),0,3)
 	feet = Vector2(float(w.x),765-level*150)

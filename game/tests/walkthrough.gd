@@ -134,7 +134,7 @@ func run():
 		game._sync(true)
 		await roll(14)
 		var event:=InputEventKey.new()
-		event.keycode=KEY_J
+		event.keycode=KEY_K
 		event.pressed=true
 		root.push_input(event,true)
 		event.pressed=false

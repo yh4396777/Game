@@ -61,6 +61,9 @@ func run():
 	var clothes:Dictionary={}
 	var shapes:Dictionary={}
 	check(v.caster.head.has_node("Glasses"),"Vic glasses follow the head")
+	for worn in [false,true,false,true]:
+		v.caster.wear_glasses(worn)
+		check(v.caster.head.get_node("Glasses").visible==worn and v.caster.complexion.get_shader_parameter("bare_eyes")!=worn,"face and frames change together")
 	for i in cohort.size():
 		var person:String=cohort[i]
 		var g:=guest.duplicate(true)

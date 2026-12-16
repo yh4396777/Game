@@ -27,7 +27,7 @@ var _squall := 0.
 var _sky := ShaderMaterial.new()
 
 static func rainfall(s) -> float:
-	return Climate.rain((s.day.day-1)*24.+Climate.hour_for(s),posmod(s.draw_seed,65521))
+	return Climate.precipitation((s.day.day-1)*24.+Climate.hour_for(s),posmod(s.draw_seed,65521),s.flow.modern)
 
 func rain_at(p: Vector2) -> float:
 	if intensity<.001: return 0.

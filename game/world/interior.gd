@@ -51,6 +51,8 @@ var _radio := false
 var _counter_set := false
 var _fan_display := false
 var _open := false
+var _bare_counter := false
+var _bare_wall := false
 var _gate := Vector2.ZERO
 var _rain := 0.0
 var _air: Weather
@@ -77,6 +79,9 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 	var fan:Dictionary=s.bench.rack.get(s.bench.sample.get("id",""),{})
 	_fan_display=not fan.is_empty() and s.bench.D.saleable(fan) and s.bench.D.state(fan).runs
 	_open = s.day.shop=="open"
+	var fitting_out:bool=not _raid and s.flow.modern and not s.flow.legacy and s.flow.stage in ["intro","setup"]
+	_bare_counter=fitting_out and not s.flow.flags.has("till")
+	_bare_wall=fitting_out and not s.flow.flags.has("shelf")
 	_gate = Vector2(s.run.exit_x,765-150*s.run.exit_level-129)
 	_rain = air.intensity
 	_dusk=smoothstep(13.,19.,air.hour)
@@ -130,6 +135,7 @@ func _draw() -> void:
 	for row in range(4):
 		var source := Rect2(0,cuts[row],1672,cuts[row+1]-cuts[row])
 		draw_texture_rect_region(art,_project(source,row),source,_tint)
+	if _bare_counter or _bare_wall: _unfinished_shop()
 	if _area in ["ferry","depot"]: _rooms()
 	if District.City.SITES.has(_area): District.walls(self,_area)
 	if _raid: Annex.east(self,_area)
@@ -150,8 +156,35 @@ func _draw() -> void:
 			_line(x-6,y,x+5,y,Color("363c40"))
 
 
+func _unfinished_shop() -> void:
+	# Continue the original window sill, plaster and floor past the missing
+	# cabinet. Project art-space rectangles through the same cut as the facade.
+	if _bare_counter:
+		# The old pegboard is still here while the worktop is being fitted.
+		var patch:=_project(Rect2(482,539,108,66),2)
+		draw_rect(patch.grow_individual(1,1,4,0),Color("211d18"))
+		draw_texture_rect_region(SHOP,patch,Rect2(446,263,112,71),Color("ffe8c5")*_tint)
+		draw_rect(patch,Color("67533f")*_tint,false,1.2)
+		draw_texture_rect_region(SHOP,_project(Rect2(367,603,94,83),2),Rect2(266,603,94,83),_tint)
+		draw_texture_rect_region(SHOP,_project(Rect2(367,686,94,14),2),Rect2(1380,686,94,14),_tint)
+		draw_texture_rect_region(SHOP,_project(Rect2(460,603,294,97),2),Rect2(1376,603,294,97),Color("d0ba99")*_tint)
+		draw_rect(_project(Rect2(456,603,6,84),2),Color("2d2c26")*_tint)
+		draw_texture_rect_region(SHOP,_project(Rect2(463,604,286,6),2),Rect2(383,605,286,6),_tint)
+		# Spare worktop leaning against the wall. Only the fitted counter gets a front layer.
+		draw_texture_rect_region(SHOP,_project(Rect2(511,665,169,23),2),Rect2(387,618,169,23),_tint)
+		draw_line(Vector2(553,592),Vector2(664,592),Color("826d51")*_tint,1.4)
+	if _bare_wall:
+		draw_texture_rect_region(SHOP,_project(Rect2(750,531,167,169),2),Rect2(1377,613,167,87),Color("d2c5ad")*_tint)
+		draw_rect(_project(Rect2(750,527,167,6),2),Color("26251f")*_tint)
+		for x in [750,911]:
+			draw_texture_rect_region(SHOP,_project(Rect2(x,532,6,157),2),Rect2(136,41,7,157),_tint)
+		for at in [Vector2(724,526),Vector2(804,526),Vector2(724,585),Vector2(804,585)]:
+			draw_circle(at,1.25,Color("161917"))
+		draw_texture_rect_region(SHOP,_project(Rect2(781,617,66,70),2),Rect2(991,397,66,70),_tint)
+		draw_texture_rect_region(SHOP,_project(Rect2(851,648,58,39),2),Rect2(1062,428,58,39),_tint)
+
 func draw_counter_front(target: CanvasItem) -> void:
-	if _raid:
+	if _raid or _bare_counter:
 		return
 	# 只复绘台沿和柜身，收银机、店主的双手和前方顾客保留独立遮挡关系。
 	for source in [Rect2(373,605,371,8),Rect2(381,613,359,87)]:
@@ -212,23 +245,24 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 		_evidence(c,s)
 		return
 	_wall_clock(c,Vector2(670,502),s.day.hour)
-	var open: bool = s.day.shop=="open"
-	var brass := Color("d1b289") if open else Color("90989a")
-	c.draw_set_transform(Vector2(312,540),0.034 if open else -0.073)
-	for side in [-1,1]:
-		c.draw_line(Vector2(0,-23),Vector2(side*14,-8),INK,0.9,true)
-	c.draw_rect(Rect2(-19,-10,38,20),INK)
-	c.draw_rect(Rect2(-18,-9,36,18),brass,false,0.85)
-	c.draw_texture_rect_region(preload("res://art/fixtures.png"),Rect2(-17,-8,34,16),Rect2(8,482,354,138),Color("726151") if open else Color("3a4142"))
-	# The light in the painted lighthouse goes out when the board is turned.
-	c.draw_colored_polygon(PackedVector2Array([Vector2(-3,6),Vector2(-1,-4),Vector2(1,-4),Vector2(3,6)]),brass)
-	c.draw_line(Vector2(-3,-3),Vector2(3,-3),brass,1.5)
-	if open:
+	if not s.flow.modern or s.flow.stage in ["ready","trading"]:
+		var open: bool = s.day.shop=="open"
+		var brass := Color("d1b289") if open else Color("90989a")
+		c.draw_set_transform(Vector2(362 if s.flow.modern else 312,540),0.034 if open else -0.073)
 		for side in [-1,1]:
-			c.draw_line(Vector2(side*3,-4),Vector2(side*13,-6),brass,1.5,true)
-			c.draw_line(Vector2(side*3,-4),Vector2(side*13,0),brass,1.,true)
-	else: c.draw_line(Vector2(-9,6),Vector2(9,-6),Color("b77563"),1.7,true)
-	c.draw_set_transform(Vector2.ZERO,0.0)
+			c.draw_line(Vector2(0,-23),Vector2(side*14,-8),INK,0.9,true)
+		c.draw_rect(Rect2(-19,-10,38,20),INK)
+		c.draw_rect(Rect2(-18,-9,36,18),brass,false,0.85)
+		c.draw_texture_rect_region(preload("res://art/fixtures.png"),Rect2(-17,-8,34,16),Rect2(8,482,354,138),Color("726151") if open else Color("3a4142"))
+		# The light in the painted lighthouse goes out when the board is turned.
+		c.draw_colored_polygon(PackedVector2Array([Vector2(-3,6),Vector2(-1,-4),Vector2(1,-4),Vector2(3,6)]),brass)
+		c.draw_line(Vector2(-3,-3),Vector2(3,-3),brass,1.5)
+		if open:
+			for side in [-1,1]:
+				c.draw_line(Vector2(side*3,-4),Vector2(side*13,-6),brass,1.5,true)
+				c.draw_line(Vector2(side*3,-4),Vector2(side*13,0),brass,1.,true)
+		else: c.draw_line(Vector2(-9,6),Vector2(9,-6),Color("b77563"),1.7,true)
+		c.draw_set_transform(Vector2.ZERO,0.0)
 	# 一只托盘只画店内后厨的实物。卖掉一瓶会留下冷凝的水圈。
 	c.draw_rect(Rect2(829,534,120,4),INK)
 	c.draw_line(Vector2(829,534),Vector2(949,534),Color("917b61"),1.2)
@@ -249,7 +283,7 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 				c.draw_set_transform(Vector2.ZERO,0.0)
 		if count>2:
 			c.draw_texture_rect_region(SHOP,Rect2(889 if kind=="water" else 852,581,35,25),Rect2(985,432,68,34),_tint)
-	for tag in range(3):
+	for tag in range(0 if _bare_wall else 3):
 		var x := 727+29*tag
 		c.draw_rect(Rect2(x,561,12,6),Color("cbb689"))
 		c.draw_line(Vector2(x+2,564),Vector2(x+8,564),INK,0.7)
@@ -298,8 +332,20 @@ func _evidence(c: CanvasItem,s) -> void:
 				c.draw_rect(Rect2(633,416,34,5),Color("6f402f"))
 				c.draw_rect(Rect2(633,415,34,2),Color("f2d4a5"))
 			c.draw_rect(Rect2(540,550,156,4),Color("372f26"))
-			for i in mini(4,s.inv.list_at("galley").size()):
-				Art.draw_item(c,"meal",Rect2(548+i*34,535,28,17),Color("ccc3a8"))
+			var manifests:Array=s.run.encounter.freight(s)
+			for i in manifests.size():
+				var parcel:Dictionary=manifests[i]
+				if parcel.id==s.run.encounter.cargo: continue
+				var x:=684.-i*20.-float(i%3)
+				var h:=13+(int(parcel.q)%4)
+				c.draw_rect(Rect2(x-10,548,19,3),Color("151719bf"))
+				c.draw_rect(Rect2(x-9,550-h,18,h),Color("33291e"))
+				for j in 3:
+					var board:=Color("7a553b").darkened(.08*(i%3)+.064*j)
+					c.draw_rect(Rect2(x-8,550-h+j*4,16,3.6),board)
+				for band in [-6,5]: c.draw_rect(Rect2(x+band,550-h,1.5,h),Color("48423b"))
+				c.draw_rect(Rect2(x-3,552-h,6,4),Color("ad9974"))
+				c.draw_line(Vector2(x-2,554-h),Vector2(x+2,554-h),Color("654b3d"))
 		"depot":
 			# 司机守着登记表，交谈时给玩家留出桌前站位。
 			c.draw_rect(Rect2(478,407,98,12),Color("322920"))

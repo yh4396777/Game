@@ -142,7 +142,7 @@ func _counter() -> bool:
 	var w = game.world
 	_check(s.level == 3 and s.day.cash == 60, "new shop")
 	if not w.follow:
-		_key(KEY_TAB)
+		_key(KEY_C)
 	game.step(0.5)
 	var initial_scale: float = w.stage.scale.x
 	for i in 3:
@@ -164,13 +164,13 @@ func _counter() -> bool:
 		if s.level == 2: break
 	_check(s.level == 2 and not w.markers, "keyboard stairs without markers")
 	_key(KEY_H)
-	_key(KEY_TAB)
+	_key(KEY_C)
 	game.step(0.5)
 	_check(not w.follow, "overview camera")
 	if not _travel("till", "open", true): return false
 	game.panel.command.emit("open")
 	_check(s.day.shop == "open" and s.trade.current().id == "tao", "open with Tao")
-	_key(KEY_B)
+	_key(KEY_TAB)
 	game.step(3)
 	_check(game.panel.page == "pack" and s.trade.patience == 57, "bag keeps patience running")
 	_key(KEY_B)
@@ -216,7 +216,7 @@ func _staging() -> bool:
 	var w = game.world
 	var c = w.closeup
 	_key(KEY_H)
-	_key(KEY_TAB)
+	_key(KEY_C)
 	game.step(0.4)
 	w.camera(0.3)
 	game.step(0.4)
@@ -252,14 +252,14 @@ func _staging() -> bool:
 	_check(c.held_kind=="water" and c.item.visible, "preview follows focused offer")
 	_key(KEY_ESCAPE)
 	game.step(DT)
-	_check(c.held_kind=="water" and c._exchange==0 and game.s.day.cash==60, "back to the original bottle without handover")
+	_check(c.held_kind=="water" and game.s.day.cash==60, "back to the original bottle without handover")
 	_key(KEY_1)
 	var id: String = game.s.inv.owned().filter(func(i): return i.kind == "water")[0].id
 	game.command("bid/"+id)
 	game.command("sell/"+id)
 	game.command("sell/"+id)
 	game.step(0.25)
-	_check(c.item.visible and c.between_guests() and game.s.day.cash==68 and not game.hud.interact.visible, "receipt and handover")
+	_check(not c.item.visible and c.between_guests() and game.s.day.cash==68 and not game.hud.interact.visible, "sale clears preview")
 	for i in 84: game.step(DT)
 	_check(c._person==game.s.trade.current().id and not c.item.visible and not c.between_guests(), "one new arrival")
 	if not _travel("shelf","pack"): return false

@@ -1,0 +1,272 @@
+extends SceneTree
+const Main=preload("res://main.gd")
+const C=preload("res://shop/facility_catalog.gd")
+var g
+var errors:=0
+var checks:=0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok:bool,msg:String) -> void:
+	checks+=1
+	if not ok:
+		push_error(msg)
+		errors+=1
+
+func click(at:Vector2,button:=MOUSE_BUTTON_LEFT) -> void:
+	var e:=InputEventMouseButton.new()
+	e.position=at
+	e.global_position=at
+	e.button_index=button
+	for state in [true,false]:
+		e.pressed=state
+		root.push_input(e,true)
+
+func hit(cmd:String) -> void:
+	for b in g.panel._choices:
+		if b.get_meta("intent","")==cmd and b.is_visible_in_tree() and not b.disabled:
+			click(b.get_global_rect().get_center())
+			return
+	check(false,"No active button "+cmd+" on "+g.panel.arg)
+
+func drag(source:String,target:String) -> void:
+	var start:=Vector2.ZERO
+	var finish:=Vector2.ZERO
+	for b in g.panel._choices:
+		if b.get_meta("intent","")==source: start=b.get_global_rect().get_center()
+		if b.get_meta("intent","")==target: finish=b.get_global_rect().get_center()
+	var e:=InputEventMouseButton.new()
+	e.position=start
+	e.global_position=start
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=true
+	root.push_input(e,true)
+	for step in 5:
+		var motion:=InputEventMouseMotion.new()
+		motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+		motion.position=start.lerp(finish,(step+1)*.2)
+		motion.global_position=motion.position
+		motion.relative=(finish-start)*.2
+		root.push_input(motion,true)
+	e.pressed=false
+	e.position=finish
+	e.global_position=finish
+	root.push_input(e,true)
+
+func key(code:Key) -> void:
+	var e:=InputEventKey.new()
+	e.keycode=code
+	for state in [true,false]:
+		e.pressed=state
+		root.push_input(e,true)
+
+func capture(label:String) -> void:
+	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
+	for n in 4: await process_frame
+	await RenderingServer.frame_post_draw
+	var path:=ProjectSettings.globalize_path("res://../build/work-action/").simplify_path()
+	DirAccess.make_dir_recursive_absolute(path)
+	check(root.get_texture().get_image().save_png(path.path_join(label+".png"))==OK,label)
+
+func supply(need:Dictionary) -> Array:
+	var ids:=[]
+	for kind in need:
+		for i in need[kind]:
+			var id:String=g.s.inv.add(kind,"bag",45,"供应站")
+			check(id!="","supply "+kind)
+			ids.append(id)
+	return ids
+
+func run() -> void:
+	g=Main.new()
+	g.sandbox=true
+	root.add_child(g)
+	g.set_process(false)
+	var s=g.s
+	g.panel.quiet_motion=true
+	s.new_game(23)
+	s.level=1
+	s.feet=Vector2(405,615)
+	g._sync(true)
+	g.step(.5)
+	await capture("before-fit")
+	s.flow.stage="setup"
+	s.flow.flags.till=true
+	s.feet.x=701
+	g._sync(true)
+	g.step(.5)
+	await capture("counter-only")
+	s.flow.stage="trading"
+	s.flow.rank=7
+	s.day.cash=20000
+	s.inv.upgrade_bag()
+	s.inv.upgrade_bag()
+	g._sync(true)
+	g.step(.4)
+	g.show_page("mobile")
+	hit("shop/shop")
+	check(g.panel.page=="facilities","phone opens plans")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="mobile","back to mobile")
+	hit("shop/shop")
+	await capture("blueprints")
+	hit("facility/plan:purifier")
+	hit("facility/buy:purifier")
+	check(s.day.cash==19200,"purchase")
+	var parts:=supply(C.PLANS.purifier[3])
+	g.show_page("facilities","plan:purifier")
+	await capture("plan")
+	hit("facility/place:purifier")
+	check(g.layout.visible,"layout open")
+	key(KEY_F)
+	key(KEY_R)
+	g.step(.5)
+	await capture("layout")
+	key(KEY_ESCAPE)
+	check(s.inv.items.has(parts[0]) and s.facilities.units.is_empty(),"cancel with Esc")
+	hit("facility/place:purifier")
+	click(Vector2(707,407),MOUSE_BUTTON_RIGHT)
+	check(not g.layout.visible and s.facilities.units.is_empty(),"cancel by right click")
+	hit("facility/place:purifier")
+	g.step(.6)
+	click(g.world.stage.to_global(Vector2(1163,573)))
+	check(s.facilities.units.has("unit_1"),"click place")
+	if not s.facilities.units.has("unit_1"):
+		quit(1)
+		return
+	check(s.facilities.units.unit_1.x==1163 and not s.inv.items.has(parts[0]),"committed mouse position and cost")
+	s.level=1
+	s.feet=Vector2(1175,615)
+	g._sync(true)
+	g.step(.6)
+	await capture("installed")
+	click(g.world.stage.to_global(s.facilities.bounds("unit_1").get_center()),MOUSE_BUTTON_RIGHT)
+	check(g.panel.arg=="manage:unit_1","right click manage")
+	var upgrade:=supply(C.upgrade_cost("purifier",1))
+	hit("facility/fill:unit_1:upgrade")
+	drag("facility/slot:"+upgrade[0],"facility/undo:metal")
+	check(g.panel.arg.contains(upgrade[0]),"drag to matching slot")
+	drag("facility/slot:"+upgrade[1],"facility/undo:filter")
+	check(not g.panel.arg.contains(upgrade[1]),"reject wrong slot")
+	await capture("upgrade")
+	key(KEY_ESCAPE)
+	check(g.panel.arg=="manage:unit_1" and s.inv.items.has(upgrade[0]),"cancel upgrade leaves materials")
+	key(KEY_ESCAPE)
+	key(KEY_E)
+	check(g.panel.arg=="use:unit_1","E opens machine")
+	var stock:=supply(C.LINES.distill[0])
+	s.inv.held=stock[0]
+	hit("facility/fill:unit_1:distill")
+	check(g.panel.arg.contains(stock[0]),"preselect hand")
+	for n in [1,2]: hit("facility/slot:"+stock[n])
+	await capture("distill")
+	hit("facility/commit:unit_1")
+	check(s.facilities.units.unit_1.batch.get("left")==1 and s.inv.held=="","start clears hand")
+	s.day.day+=1
+	s.facilities.next_day(s,"晴天")
+	g.show_page("facilities","use:unit_1")
+	await capture("complete")
+	hit("facility/claim:unit_1")
+	check(s.inv.count_kind("distilled")==2,"claim")
+	for large in [false,true]:
+		g.panel.large_type=large
+		g.show_page("facilities","shop")
+		for page in ["go:expand","quote:up" if large else "quote:ground"]:
+			hit("facility/"+page)
+		if not large:
+			hit("facility/expand:ground")
+			check(s.facilities.expansions.has("ground"),"paid expansion")
+		g.show_page("facilities","fill:unit_1:upgrade")
+		if large: await capture("large")
+	g.panel.large_type=false
+	await roof()
+	print("FACILITIES_UI checks=%d failures=%d"%[checks,errors])
+	g.queue_free()
+	await process_frame
+	await process_frame
+	quit(1 if errors else 0)
+
+func roof() -> void:
+	var s=g.s
+	var f=s.facilities
+	g.panel.clear()
+	for item in s.inv.list_at("bag"): s.inv.remove(item.id)
+	g.command("hall/roof")
+	check(not g.halls.visible and not g.world.places.has("roof_access"),"roof permission")
+	check(f.buy(s,"roof",true)=="","buy roof")
+	s.level=2
+	s.feet=Vector2(1284,465)
+	s.day.hour=16
+	s.day.day=16
+	g._sync(true)
+	g.step(.5)
+	await capture("roof-ladder")
+	key(KEY_E)
+	check(g.halls.visible and g.halls.hall=="roof","enter from upstairs")
+	if not g.halls.visible: return
+	await capture("roof-entry")
+	for n in 27: g.step(1./30.,1)
+	check(f.roof_station==1 and f.near(s,"intake"),"walk to collector")
+	key(KEY_E)
+	hit("facility/fill:intake:catch")
+	hit("facility/commit:intake")
+	check(f.units.intake.batch.get("line")=="catch","begin collection")
+	check(g.work_action.active,"roof valve movement")
+	for n in 22: g.step(1./30.)
+	check(g.halls.actor.station!=null and g.halls.actor.station.contact,"hand on intake valve")
+	await capture("roof-valve")
+	for n in 21: g.step(1./30.)
+	check(not g.work_action.active and g.panel.arg=="use:intake","automatic return after valve movement")
+	key(KEY_ESCAPE)
+	await capture("roof-water")
+	click(Vector2(C.PAD_X+g.halls.pan,537))
+	for n in 75: g.step(1./30.)
+	check(f.roof_station==2 and g.panel.arg=="roof","click and approach the mount")
+	hit("facility/fit:purifier")
+	hit("facility/mount:purifier")
+	check(f.roof_device()=="" and g.panel.arg=="fit:purifier","failed mounting is atomic")
+	supply(C.PLANS.purifier[3])
+	hit("facility/mount:purifier")
+	check(f.roof_device()=="unit_2" and f.near(s,"unit_2"),"install device on roof")
+	if f.roof_device()=="": return
+	await capture("roof-mounted")
+	var copy=preload("res://shop/facilities.gd").new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(f.dump()))) and copy.roof_device()=="unit_2","roof reload")
+	check(not copy.near(s,"unit_2"),"no remote access after load")
+	key(KEY_E)
+	hit("facility/manage:unit_2")
+	hit("facility/stow:unit_2")
+	check(f.roof_device()=="" and f.units.unit_2.level<0,"store rooftop unit")
+	key(KEY_E)
+	hit("facility/fit:unit_2")
+	hit("facility/mount:unit_2")
+	check(f.roof_device()=="unit_2","free reinstallation")
+	key(KEY_E)
+	var feed:=supply(C.LINES.clean[0])
+	hit("facility/fill:unit_2:clean")
+	for uid in feed: hit("facility/slot:"+uid)
+	hit("facility/commit:unit_2")
+	for n in 17: g.step(1./30.)
+	check(g.halls.actor.station!=null and g.halls.actor.station.contact,"hand on device valve")
+	await capture("roof-pump")
+	key(KEY_ESCAPE)
+	check(not g.work_action.active and g.panel.arg=="use:unit_2" and f.units.unit_2.batch.get("line")=="clean","interruption leaves one committed job")
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	check(not g.halls.visible and f.roof_station==0 and not f.near(s,"unit_2"),"roof exit")
+	s.day.day+=1
+	s.day.hour=19
+	f.next_day(s,"暴雨")
+	g._sync(true)
+	g.step(.4)
+	key(KEY_E)
+	click(Vector2(C.GUTTER_X+g.halls.pan,525))
+	for n in 42: g.step(1./30.)
+	hit("facility/claim:intake")
+	check(s.inv.count_kind("rainwater")==2,"claim rainwater")
+	key(KEY_ESCAPE)
+	await capture("roof-night")
+	click(Vector2(158+g.halls.pan,503))
+	for n in 46: g.step(1./30.)
+	check(not g.halls.visible and s.level==2,"ladder returns to same floor")

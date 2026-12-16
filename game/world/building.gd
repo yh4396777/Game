@@ -18,7 +18,8 @@ const RESIDENTS := {
 	"lan":["buyer",Vector2(475,315),1,98.],
 	"family":["buyer",Vector2(1268,615),-1,96.],
 	"steward":["buyer",Vector2(445,315),1,109.],
-	"dealer":["vendor",Vector2(592,765),1,99.]
+	"dealer":["vendor",Vector2(592,765),1,99.],
+	"xiaoman":["buyer",Vector2(499,615),1,97.]
 }
 const HEIGHT := 150.0
 const SHOP := Vector2(959,1089)
@@ -40,12 +41,13 @@ var _image := Sprite2D.new()
 var _structure := MultiMeshInstance3D.new()
 var _motion := Node2D.new()
 var _actors: Array[Dictionary] = []
-var _residents := [Motion.new(),Motion.new()]
+var _residents := [Motion.new(),Motion.new(),Motion.new()]
 var _walls: Array[Sprite3D] = []
 var _apartment := -1
 var _parts: Array[Transform3D] = []
 var _colors: Array[Color] = []
 var _pixels := Vector2i.ZERO
+var _handover
 
 static func point(x: float,y: float,z: float) -> Vector3:
 	return Vector3(x-MID.x,MID.y-y,z)*UNIT
@@ -92,11 +94,14 @@ func _residents_at(m) -> void:
 	var ids := []
 	if m.s.away():
 		match harbor.area:
-			"depot": ids.append("liang")
+			"depot":
+				ids.append("liang")
+				if m.s.flow.modern and m.s.records.flags.has("rack"): ids.append("xiaoman")
 			"ferry":
 				if not harbor.boarded:
 					ids.append("lan")
 					if harbor.informed: ids.append("family")
+				if m.s.flow.modern and m.s.flow.stage=="trading": ids.append("xiaoman")
 			"club": ids.append("steward")
 			"subway": ids.append("dealer")
 	for i in _residents.size():
@@ -109,6 +114,9 @@ func _residents_at(m) -> void:
 			resident._guest_id = ids[i]
 		resident.position = spec[1]
 		resident.pose(spec[2],false)
+		if ids[i]=="xiaoman":
+			if harbor.area=="depot": resident.position=Vector2(551,465)
+			elif m.s.run.carrying(): resident.travel("reach",0)
 		if ids[i] in ["dealer","steward"] and harbor.city.preview!="":
 			resident.travel("reach",0)
 		resident.update_light(m)
@@ -136,7 +144,10 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	if not shown: row.ground.hide()
 	for pad in row.contacts: pad.visible = shown
 	if not shown: return
-	model.as_guest(actor._character(),actor._guest_id,actor.picture_id)
+	var look:String=actor.picture_id
+	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
+		look="announcer"
+	model.as_guest(actor._character(),actor._guest_id,look)
 	var feet := actor.position
 	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
 	var depth := -30.
@@ -249,6 +260,26 @@ func _keeper(m, chamber: bool) -> void:
 	var look: int = m.facing
 	var stride: float = actor.stride
 	keeper.condition(m.s,m.quiet,actor._exposed,m.weather.temperature)
+	var dispatch:bool=m.s.away() and m.s.run.carrying() and not m.stair
+	if _handover and not dispatch:
+		_handover.release(keeper)
+		_handover=null
+	if dispatch:
+		if not _handover:
+			_handover=preload("res://world/station_pose.gd").new()
+			_handover.action="crate"
+			_handover.plane=self
+			m.facing=-1
+			look=m.facing
+			_handover.facing=m.facing
+			_handover.pixel=108./461.
+			_handover.sole=feet
+			_handover.anchor=feet+Vector2(m.facing*23.,-61.)
+			_handover.into_store=true
+			keeper.station=_handover
+		_handover.t=clampf(m.s.run.encounter.time/m.s.run.encounter.SPAN.carry,0.,1.)
+		phase="idle"
+		lean=0.
 	if phase in ["up","down"]:
 		var track:=FLAT if m.s.away() and not m.street.visible else SHOP
 		keeper.set_stride(2.*(track.y-track.x)/TREADS,108.*scale_factor,HEIGHT*(1. if phase=="up" else -1.)/TREADS)
@@ -262,7 +293,12 @@ func _keeper(m, chamber: bool) -> void:
 		elif run.shaken>0:
 			phase="hurt"
 			lean=sin(PI*run.shaken/0.26)
-		elif run.flare>0:
+		elif run.untimed and run.encounter.cycle=="hit":
+			phase="pulse"
+			var beat:float=run.encounter.time/run.encounter.SPAN.hit
+			lean=smoothstep(.03,.35,beat)*(1.-smoothstep(.45,.97,beat))
+			look=run.pulse_dir
+		elif run.flare>0 and not run.untimed:
 			phase="pulse"
 			var t: float = 1.-run.flare/run.FLASH
 			lean=smoothstep(0.,.25,t)*(1.-smoothstep(.36,1.,t))

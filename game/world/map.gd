@@ -26,6 +26,7 @@ var closeup = preload("res://world/counter.gd").new()
 var at_desk := false
 var marks := Node2D.new()
 var desk_front := Node2D.new()
+var details:=Node2D.new()
 var fixtures := Node2D.new()
 var s
 var places: Dictionary
@@ -90,6 +91,10 @@ func setup(session) -> void:
 	desk_front.draw.connect(house.draw_counter_front.bind(desk_front))
 	fixtures.draw.connect(_fit)
 	marks.draw.connect(_symbols)
+	stage.add_child(details)
+	stage.move_child(details,building.get_index())
+	details.draw.connect(func(): preload("res://world/threshold.gd").draw(details,self))
+
 	_vignette = _pool([Color.TRANSPARENT,Color("07090c13"),Color("020408ca")])
 	_bloom = _pool([Color.WHITE,Color("ffffff4a"),Color("ffffff00")])
 	player.setup("player")
@@ -123,10 +128,15 @@ func refresh(reset := false) -> void:
 		_tracked = _focus()
 		lens.reset()
 	places = Places.get_map(s)
+	if s.flow.modern: preload("res://world/threshold.gd").places(self)
 	_objects.clear()
 	for id: String in places:
 		_objects[id] = Places.object_rect(s,id)
-	if not s.away() and not s.inv.built:
+		if not _objects[id].has_area():
+			_objects[id]=Rect2(places[id][0]-23,765-150*places[id][1]-67,46,65)
+	if places.has("sign"): _objects.sign=Rect2(337,507,52,59)
+	if places.has("board"): _objects.board=Rect2(408,484,42,57)
+	if places.has("store") and not s.away() and not s.inv.built:
 		_objects.store = Rect2(places.store[0]-68,685,136,80)
 	if reset:
 		_focus_id = ""
@@ -150,6 +160,7 @@ func refresh(reset := false) -> void:
 	elif pier.visible: pier.setup(s,weather)
 	elif house.visible: house.setup(s.away(),s.day.hour >= 18,s,weather)
 	_ferry.visible = s.away() and s.harbor.area=="ferry" and not s.harbor.boarded
+	details.queue_redraw()
 	fixtures.queue_redraw()
 	desk_front.queue_redraw()
 	_sync()
@@ -189,6 +200,7 @@ func _fit() -> void:
 		preload("res://ui/icons.gd").draw_item(fixtures,displayed[i].kind,Rect2(p,Vector2(24,24)))
 
 func stairs(dir: int) -> void:
+	if not s.flow.floor_open(s,s.level+dir): return
 	if pier.visible or (s.away() and (s.run.slip>0 or s.run.shaken>0)): return
 	if street.visible and s.level+dir not in [1,2]: return
 	if not stair and s.level + dir in range(4):
@@ -196,6 +208,9 @@ func stairs(dir: int) -> void:
 		destination = s.level + dir
 
 func guide() -> String:
+	if s.flow.modern:
+		var guide_id:String=preload("res://world/threshold.gd").guide(s)
+		if places.has(guide_id): return guide_id
 	if s.away():
 		if pier.visible: return "sail" if s.run.remaining>=90 else "to_street"
 		if s.run.remaining < 90: return "exit"
@@ -391,7 +406,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	reach = move_toward(reach,0.0,delta*3.4)
 	active = accepts_input
 	_sync(delta)
-	var available: bool = not s.away() and s.level==1 and not stair and player.position.x<620 and machines.picking==""
+	var available: bool = (not s.flow.modern or s.flow.stage=="trading") and not s.away() and s.level==1 and not stair and player.position.x<620 and machines.picking==""
 	if not available:
 		at_desk = false
 	if available and (goal=="till" or s.trade.serving):
@@ -561,6 +576,13 @@ func _offer() -> void:
 	marks.draw_set_transform(Vector2.ZERO,0)
 
 func _verb(id: String, locked: bool, empty: bool) -> String:
+	if s.flow.modern:
+		match id:
+			"door": return "出门"
+			"sign": return "挂上" if s.flow.stage=="setup" else ("翻牌" if s.day.shop!="closed" else "已打烊")
+			"till","shelf":
+				if s.flow.stage=="setup" and not s.flow.flags.has(id): return "安装"
+				if id=="till" and s.day.shop!="open": return "查货"
 	if empty: return "空了"
 	if locked:
 		if id=="trunk": return "开后备箱"
@@ -570,7 +592,7 @@ func _verb(id: String, locked: bool, empty: bool) -> String:
 	if id=="till":
 		if s.day.shop=="open": return "接待"
 		return "开门" if s.day.shop=="fresh" else "存根"
-	if id=="exit": return "停留 2 秒"
+	if id=="exit": return "回家" if s.flow.modern else "停留 2 秒"
 	if id=="clock": return "%02d:00" % s.day.hour
 	if id=="bed": return "夜结" if s.day.hour==22 else "休息"
 	if id=="door": return "出发" if s.day.hour>=18 else "等候"
@@ -587,6 +609,7 @@ func _verb(id: String, locked: bool, empty: bool) -> String:
 	return places[id][2]
 
 func _encounter() -> bool:
+	if s.flow.modern: return false
 	var run = s.run
 	var foot: Vector2 = player.position
 	if run.shaken>0:

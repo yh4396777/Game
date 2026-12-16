@@ -3,8 +3,8 @@ extends RefCounted
 ## checksum and still describe an impossible transaction or a broken grid.
 const Session = preload("res://core/session.gd")
 const SCHEMA := 2
-const CONTENT := 6
-const RULES := 2
+const CONTENT := 7
+const RULES := 3
 const RETRY := "进度尚未保存 · 重试"
 var prefix: String
 var sequence := 0
@@ -49,12 +49,14 @@ func _valid(state: Dictionary) -> bool:
 	for key in sample:
 		if sample[key] is Dictionary and state.has(key):
 			if not state[key] is Dictionary or not _typed(state[key],sample[key]): return false
+	if state.has("flow") and not state.flow.has_all(sample.flow.keys()): return false
 	var d: Dictionary = state.day
 	if not d.has_all(["day","hour","cash","pressure","rep","shop","raid","sign","waterworks","made","temperature","log"]): return false
 	if d.day<1 or d.cash<0 or d.hour<7 or d.hour>22 or d.pressure<0 or d.pressure>5: return false
 	if d.shop not in ["fresh","missed","open","closed"] or d.raid not in ["fresh","missed","away","returned"]: return false
-	if d.raid=="away" and (d.shop=="open" or d.hour<18 or d.hour>=22): return false
-	if d.raid=="returned" and d.hour!=22: return false
+	var tutorial:bool=state.get("flow",{}).get("stage","") in ["walk","setup","ready"]
+	if not tutorial and d.raid=="away" and (d.shop=="open" or d.hour<18 or d.hour>=22): return false
+	if not tutorial and d.raid=="returned" and d.hour!=22: return false
 	for line in d.log:
 		if not line is String: return false
 	if not trial.day.valid_receipts(d.get("receipts",[]),trial.inv): return false
@@ -137,7 +139,8 @@ func _read(path: String) -> Dictionary:
 		2,2.0:
 			# Keep the serialized queue and stock. New rules only generate the next day.
 			var previous: bool = data.get("content")==4 and data.get("rules")==1
-			previous = previous or (data.get("content")==5 and data.get("rules")==2)
+			previous = previous or (_integer(data.get("content"),5,6) and data.get("rules")==2)
+			if not previous and data.get("content")==CONTENT and not state.has("flow"): return {}
 			if not previous and (data.get("content")!=CONTENT or data.get("rules")!=RULES):
 				_issue = "需要内容版本 %s、生成规则 %s" % [data.get("content","?"),data.get("rules","?")]
 				return {}

@@ -1,6 +1,6 @@
 extends RefCounted
 ## Coordinates are occupied cells, never the full bounding rectangle.
-## rot is a clockwise quarter turn. The top left of the bounds is (0, 0).
+## Low two bits turn clockwise. Bit 2 mirrors the source before rotation. The top left of the bounds is (0, 0).
 
 
 static func cells(shape: String, rot: int = 0) -> Array[Vector2i]:
@@ -10,7 +10,7 @@ static func cells(shape: String, rot: int = 0) -> Array[Vector2i]:
 	for y in rows.size():
 		for x in rows[y].length():
 			if rows[y][x] == "1":
-				result.append(_rotated(Vector2i(x, y), size, rot))
+				result.append(_rotated(Vector2i(size.x-1-x if rot & 4 else x, y), size, rot))
 	return result
 
 
@@ -22,6 +22,18 @@ static func bounds(shape: String, rot: int = 0) -> Vector2i:
 
 static func rotate_grip(shape: String, rot: int, grip: Vector2i) -> Vector2i:
 	return _rotated(grip, bounds(shape, rot), 1)
+
+
+static func rotate(rot:int) -> int:
+	return (rot & 4) | ((rot+1) % 4)
+
+
+static func mirror(rot:int) -> int:
+	return ((rot ^ 4) & 4) | posmod(-rot,4)
+
+
+static func orientation(item:Dictionary) -> int:
+	return int(item.rot) | (4 if item.get("mirror",false) else 0)
 
 
 static func _rotated(point: Vector2i, size: Vector2i, rot: int) -> Vector2i:
@@ -54,9 +66,13 @@ static func check(
 static func first_fit(
 	size: Vector2i, taken: Dictionary, shape: String, start_rot: int = 0
 ) -> Vector3i:
-	for turn in 4:
-		var rot := posmod(start_rot + turn, 4)
+	var seen: Dictionary={}
+	for turn in 8:
+		var rot := posmod(start_rot + turn, 4) | ((start_rot ^ (turn & 4)) & 4)
 		var offsets := cells(shape, rot)
+		offsets.sort()
+		if seen.has(offsets): continue
+		seen[offsets]=true
 		var last := size - bounds(shape, rot)
 		for y in last.y + 1:
 			for x in last.x + 1:

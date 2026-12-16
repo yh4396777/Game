@@ -43,6 +43,11 @@ const OBJECTS := {
 }
 
 static func object_rect(s, id: String) -> Rect2:
+	if id=="roof_access": return s.facilities.Catalog.LADDER
+	if id.begins_with("unit_"): return s.facilities.bounds(id)
+	if not s.away() and s.flow.modern and not s.flow.legacy:
+		if id=="bed": return Rect2(225,401,119,64)
+		if id=="book": return Rect2(304,360,42,33)
 	if id=="exit" and s.harbor.area=="street": return Rect2(195,496,94,119)
 	if id=="exit": return Rect2(s.run.exit_x-35,765-150*s.run.exit_level-112,70,112)
 	if id=="sail": return Rect2(1117,369,209,246)
@@ -103,4 +108,15 @@ static func get_map(s) -> Dictionary:
 			map.bed[2] = "夜结"
 		if s.day.shop == "open":
 			map.till[2] = s.trade.current().get("name","收银台")
+		if s.flow.modern and not s.flow.legacy:
+			map.bed=[284,2,map.bed[2]]
+			map.book=[343,2,"港区日志"]
+			if not s.facilities.expansions.has("third"): map.erase("stairs_down")
+			if not s.facilities.expansions.has("base"): map.erase("store")
+		if s.facilities.expansions.has("roof"): map.roof_access=[1284,2,"外梯 · 上屋顶"]
+		for id in s.facilities.units:
+			var u:Dictionary=s.facilities.units[id]
+			if u.level not in range(4): continue
+			map[id]=[s.facilities.approach(u),u.level,u.name+" · "+s.facilities.state(id)]
+			if u.level==1 and u.x>1380: map.yard[0]=1480
 	return map

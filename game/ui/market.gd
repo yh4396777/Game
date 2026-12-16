@@ -49,6 +49,7 @@ static func _counter(p,key:String) -> void:
 		L.right(p,"付租 50 G",105,141,169,48,22)
 	var freight: String="托运已到港" if not s.inv.list_at("freight").is_empty() else ("托运在途" if not m.inbound.is_empty() else "托运订货")
 	var links:={"offer":"码头委托","freight":freight,"stock":"后厨留用","canteen":"食堂来信","forecast":"港区告示","books":"经营明细"}
+	if s.flow.modern: links.erase("books")
 	if m.offer(s).is_empty(): links.erase("offer")
 	if d.day<3: links.erase("freight")
 	var y:=218
@@ -57,7 +58,7 @@ static func _counter(p,key:String) -> void:
 		link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		y+=67 if large else 56
 	var bill:Dictionary=m.balance(s)
-	if bill.income or bill.paid:
+	if not s.flow.modern and (bill.income or bill.paid):
 		L.label(p,"今日收 %d G    付 %d G"%[bill.income,bill.paid],318,101,616,50,21,T.SOFT)
 	var orders:Array=m.orders.values()
 	if orders.is_empty():
@@ -74,6 +75,7 @@ static func _counter(p,key:String) -> void:
 			L.mark(row,key==o.id,true)
 			var kind:String=s.inv.info(o.kind).name+_grade(o.min_q)
 			var when:="已备 %d / %d    第 %d 日交"%[stock,o.qty,o.due]
+			if s.flow.modern: when="现有 %d/%d    第 %d 日交"%[stock+m.options(s,o.kind,o.min_q).size(),o.qty,o.due]
 			row.accessibility_name="%s  %s  %s  尾款 %d G"%[o.name,kind,when,o.total-o.deposit]
 			var h:=pitch>>1
 			L.icon(p,o.kind,328,y+h-25,50)
@@ -100,6 +102,11 @@ static func _order_actions(p,o:Dictionary,y:int) -> void:
 	var risk:=false
 	if o.due<s.day.day:
 		L.label(p,"已过交期",320,y,602,50,22,T.RUST)
+		return
+	if s.flow.modern:
+		L.label(p,"总价 %d G    已收 %d G    已标记 %d 份"%[o.total,o.deposit,stock],318,y,600,48,21)
+		if stock: L.button(p,"取消标记","deal/free:"+o.id,317,y+65,179)
+		if needed>0 and not m.options(s,o.kind,o.min_q).is_empty(): L.button(p,"标记一份","deal/lock:"+o.id,691,y+65,240,true)
 		return
 	if stock: L.button(p,"撤回一份","deal/free:"+o.id,317,y+65,179)
 	if not needed:

@@ -5,10 +5,11 @@ signal request(action: String)
 signal footfall
 const T = preload("res://ui/theme.gd")
 const Keeper = preload("res://world/keeper_3d.gd")
-const PLATES := {"garden":preload("res://art/garden.png"),"brew":preload("res://art/brew.png"),"mill":preload("res://art/mill.png")}
+const PLATES := {"garden":preload("res://art/garden.png"),"brew":preload("res://art/brew.png"),"mill":preload("res://art/mill.png"),"roof":preload("res://art/far.png")}
+const Roof = preload("res://world/roof.gd")
 # 灯罩中心，按各室工作平面坐标记录。第三盏空位放在照射范围以外。
-const LAMPS := {"garden":Vector3(273,1277,-900),"brew":Vector3(696,1070,-900),"mill":Vector3(408,1001,1458)}
-const HEIGHT := {"garden":Vector3(99,99,0),"brew":Vector3(117,117,0),"mill":Vector3(311,319,330)}
+const LAMPS := {"garden":Vector3(273,1277,-900),"brew":Vector3(696,1070,-900),"mill":Vector3(408,1001,1458),"roof":Vector3(210,1464,-900)}
+const HEIGHT := {"garden":Vector3(99,99,0),"brew":Vector3(117,117,0),"mill":Vector3(311,319,330),"roof":Vector3(269,319,0)}
 const Props = preload("res://world/hall_props.gd")
 const Work = preload("res://world/station_action.gd")
 const FEET := 724.0
@@ -63,12 +64,16 @@ func _ready() -> void:
 
 func visit(id: String, session, glow: Texture2D) -> void:
 	if not PLATES.has(id): return
+	if id=="roof" and not session.facilities.expansions.has("roof"): return
 	s=session
+	s.facilities.roof_station=0
 	glint=glow
 	var coming_from:=hall
 	hall=id
 	plate.texture=PLATES[id]
 	plate.scale=Vector2(1824,1026)/plate.texture.get_size()
+	plate.material=get_parent().world.weather.material if id=="roof" else grading
+	if id=="roof": plate.scale=Vector2(4232,2484)/plate.texture.get_size()
 	grading.set_shader_parameter("room",PLATES.keys().find(id))
 	grading.set_shader_parameter("lamps",LAMPS[id])
 	grading.set_shader_parameter("height",HEIGHT[id])
@@ -84,6 +89,7 @@ func visit(id: String, session, glow: Texture2D) -> void:
 	tick(0,0,false)
 
 func leave() -> void:
+	if s: s.facilities.roof_station=0
 	view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	hide()
 	hall=""
@@ -92,6 +98,7 @@ func leave() -> void:
 func refresh() -> void:
 	targets.clear()
 	match hall:
+		"roof": targets=Roof.targets(s)
 		"garden":
 			targets.append([133,636,"回店","hall/exit"])
 			var plots: Array=s.industry.fields
@@ -129,6 +136,9 @@ func click(pos: Vector2) -> void:
 func use() -> void:
 	if proximity<0: return
 	aim=-1
+	if hall=="roof" and proximity>0:
+		Roof.use(self,targets[proximity][3])
+		return
 	request.emit(targets[proximity][3])
 
 func tick(dt: float,axis: int,blocked: bool) -> void:
@@ -151,6 +161,9 @@ func tick(dt: float,axis: int,blocked: bool) -> void:
 	pan=lerpf(pan,0. if quiet else (800-place)*.13,1.-exp(-5*dt))
 	plate.position=Vector2(800+pan,425)
 	proximity=_nearest(place,88)
+	if hall=="roof":
+		plate.position=Vector2(824+pan*.18,461)
+		s.facilities.roof_station=maxi(0,proximity)
 	if proximity!=focus:
 		focus=proximity
 		_show=2.
@@ -187,14 +200,20 @@ func tick(dt: float,axis: int,blocked: bool) -> void:
 	cast=clampf(-axis_sum-side*window,-1.,1.)
 	var ambient:=Color(.57,.65,.77).lerp(Color(.96,.98,1.04),sun)
 	var key:=Color(1.,.74,.47)*(.32+.6*minf(intensity,1.15))
+	if hall=="roof":
+		ambient=ambient.lerp(Color(.32,.41,.52),dusk*.68)
+		key=Color(1.,.74,.47)*(.06+.84*intensity)
 	# 作物和辊道固定在工作面，不能跟随过路人的灯下明暗变化。
 	tint=ambient*.72+Color(1.,.79,.56)*.29
 	tint.a=1.
 	actor.lighting(ambient,key,-cast)
 	for mat in [actor.surface,actor.finish,actor.complexion]:
 		mat.set_shader_parameter("window_light",Vector4(.61*window,.85*window,window,side))
-	actor.condition(s)
-	actor.perform("walk" if walking else "idle",gait,facing,0.,s.lit() and not actor.station,false,time)
+	actor.condition(s,false,hall=="roof",air.temperature)
+	actor.perform("walk" if walking else "idle",gait,facing,0.,s.lit() and not actor.station,hall=="roof" and air.wetness>.25,time)
+	if hall=="roof":
+		for mat in [actor.surface,actor.finish,actor.complexion]:
+			mat.set_shader_parameter("wet",air.wetness*(.45 if mat==actor.complexion else 1.))
 	var torch:=Vector3.ZERO
 	if s.lit() and actor.emitter().visible:
 		var bulb:=_project(actor.emitter_tip())
@@ -233,6 +252,8 @@ func _scene() -> void:
 		if s.day.waterworks:
 			Props.pilot(c,Vector2(1515,407),_running("waterworks"),idle_motion,glint)
 			Props.control(c,Work.SUPPLY,"valve",scale_px,_running("waterworks"),clip)
+	elif hall=="roof":
+		Roof.back(c,self,get_parent().world.weather)
 	elif hall=="brew":
 		Props.brew(c,steam,idle_motion,glint)
 		for at: Vector2 in Work.VALVES:
@@ -262,7 +283,8 @@ func _scene() -> void:
 		var point:=_project(actor.emitter_tip())
 		c.draw_texture_rect(glint,Rect2(point-Vector2.ONE*32,Vector2.ONE*64),false,Color("ccdded",.91))
 	c.draw_set_transform(Vector2.ZERO,0)
-	Props.foreground(c,pan,hall)
+	if hall=="roof": Roof.front(c,self,get_parent().world.weather)
+	else: Props.foreground(c,pan,hall)
 	var controller=get_parent()
 	if not controller.world.markers or controller.panel.visible or work.active: return
 	var id:=_hover if _hover>=0 else (focus if _show>0 else -1)

@@ -176,9 +176,6 @@ func sync(s, map, page: String) -> void:
 		if audible and festival.get("day",0)==s.day.day and festival.track!="":
 			if not _headless: _program.play_test(festival.track)
 		elif page!="radio": radio(1. if audible else -1.)
-	if map is Node and map.closeup.register_pressed:
-		map.closeup.register_pressed=false
-		cue("register")
 	score.sync(self,s,map,page)
 	if _resume_world:
 		# A restored lower floor has no new descent. Keep the day's

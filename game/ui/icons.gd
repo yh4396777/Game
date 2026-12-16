@@ -20,11 +20,12 @@ const CROPS := {
 static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,rot: int,step: int,tone: Color) -> void:
 	var bounds:=Grid.bounds(shape,rot)
 	var quarter:=posmod(rot,4)
+	var reflected:bool=bool(rot & 4)
 	var center:=origin+Vector2(bounds)*step*0.5
 	var cells:=Grid.cells(shape)
 	var size:=Grid.bounds(shape)
 	if kind=="raw" and shape=="10/11":
-		c.draw_set_transform(center,PI*0.5*quarter,Vector2.ONE*(step/65.0))
+		c.draw_set_transform(center,PI*0.5*quarter,Vector2(-1 if reflected else 1,1)*(step/65.0))
 		# The webbing occupies the vertical leg, leaving the upper corner open.
 		var rope:=PackedVector2Array([Vector2(-52,9),Vector2(-54,-38),Vector2(-50,-49),
 			Vector2(-44,-54),Vector2(-32,-55),Vector2(-26,-50),Vector2(-18,-37),Vector2(-19,9)])
@@ -44,9 +45,10 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 					if w*h<=block.get_area(): continue
 					var trial:=Rect2i(cell,Vector2i(w,h))
 					if cells.filter(func(v):return trial.has_point(v)).size()==w*h: block=trial
+		if reflected: block.position.x=size.x-block.end.x
 		center+=(Vector2(block.position)+Vector2(block.size)*0.5-Vector2(size)*0.5).rotated(PI*0.5*quarter)*step
 	var extent:=Vector2(block.size)*step-Vector2.ONE*9
-	draw_item(c,kind,Rect2(center-extent*0.5,extent),tone,false,quarter)
+	draw_item(c,kind,Rect2(center-extent*0.5,extent),tone,reflected,quarter)
 
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0) -> void:
 	if not rect.has_area(): return
@@ -76,7 +78,7 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 	var size := Vector2(r.size.y,r.size.x) if turn else r.size
 	var nominal := Vector2(100,100)
 	if tall: nominal = Vector2(66,100)
-	if k in ["beef","craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
+	if k in ["shades","plank","open_plate","beef","craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
 	var scale := minf(size.x/nominal.x,size.y/nominal.y)
 	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
 	match k:
@@ -283,6 +285,87 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 	var ivory := PAPER*t
 	var dark := INK*t
 	match k:
+		"electronic":
+			_surface(c,Rect2(-38,-35,73,70),sea.darkened(.36))
+			for x in [-29,-18,-7,4,15,26]:
+				c.draw_line(Vector2(x,-33),Vector2(x,32),brass,2)
+			_surface(c,Rect2(-24,-21,32,36),dark)
+			_surface(c,Rect2(14,2,22,36),tin)
+			_disk(c,Vector2(22,-18),8,red,brass)
+		"pipe":
+			for y in [-13,14]:
+				_surface(c,Rect2(-39,y-12,76,24),tin)
+				c.draw_line(Vector2(-33,y-6),Vector2(30,y-6),ivory,3)
+				_disk(c,Vector2(-36,y),12,dark,tin)
+		"seal":
+			_surface(c,Rect2(-28,-26,60,62),tin)
+			_surface(c,Rect2(-25,-35,56,16),dark)
+			_surface(c,Rect2(-22,-11,48,33),brass)
+			for y in [-4,4,12]: c.draw_line(Vector2(-15,y),Vector2(12,y),dark,2)
+		"filter":
+			_surface(c,Rect2(-20,-42,40,84),ivory)
+			for x in range(-15,20,6): c.draw_line(Vector2(x,-35),Vector2(x,34),tin,2)
+			for y in [-40,30]: _surface(c,Rect2(-23,y,46,12),sea)
+		"disc_night","disc_boat","disc_seat":
+			var label:Color={"disc_night":sea,"disc_boat":red,"disc_seat":brass}[k]
+			_surface(c,Rect2(-45,-42,83,86),label.darkened(.26))
+			_disk(c,Vector2(8,0),39,dark,ivory)
+			for rad in [20,24,29,34]: c.draw_arc(Vector2(8,0),rad,2.3,5.4,33,tin.darkened(.45),1.4,true)
+			_disk(c,Vector2(8,0),14,label,ivory)
+			c.draw_circle(Vector2(8,0),3,dark)
+		"cap":
+			_poly(c,[-33,12,-32,-12,-19,-29,0,-34,22,-30,34,-13,37,9,8,14],sea)
+			_poly(c,[-33,10,24,8,17,19,-24,29,-46,23],sea.lightened(.15))
+			c.draw_line(Vector2(-12,-28),Vector2(-19,8),dark,2)
+			_disk(c,Vector2(8,-8),9,brass,ivory)
+		"shades":
+			for x in [-22,22]:
+				c.draw_line(Vector2(x*1.88,-9),Vector2(x*.28,-26),brass,3)
+				_disk(c,Vector2(x,4),20,Color("181920")*t,brass)
+				c.draw_arc(Vector2(x,4),15,3.6,5.,12,sea,3,true)
+			c.draw_line(Vector2(-6,0),Vector2(6,0),brass,3)
+		"boots":
+			for v in [Vector2(-13,-9),Vector2(13,8)]:
+				_surface(c,Rect2(v+Vector2(-18,-35),Vector2(31,58)),sea)
+				_surface(c,Rect2(v+Vector2(-20,-36),Vector2(34,9)),brass)
+				_surface(c,Rect2(v+Vector2(-19,9),Vector2(51,22)),sea.darkened(.2))
+				c.draw_line(v+Vector2(-20,29),v+Vector2(31,29),tin,4)
+		"gloves":
+			for side in [-1,1]:
+				var p:=Vector2(side*23,4)
+				for i in 4:
+					c.draw_line(p+Vector2(-13+8*i,0),p+Vector2(-13+i*8,-37+abs(i-1)*5),ivory,7,true)
+				c.draw_line(p+Vector2(0,-12),p+Vector2(0,30),ivory,31)
+				c.draw_line(p+Vector2(0,14),p+Vector2(-20*side,-9),ivory,9,true)
+				c.draw_line(p+Vector2(-15,29),p+Vector2(15,29),red,7)
+		"plank":
+			_surface(c,Rect2(-47,-15,94,31),brass.darkened(.21))
+			for y in [-9,-3,5]:
+				c.draw_line(Vector2(-41,y),Vector2(32,y+3),dark,1)
+			_disk(c,Vector2(22,0),5,dark,brass)
+		"fitting":
+			_poly(c,[-32,-37,-8,-37,-8,9,35,9,35,34,-32,34],tin)
+			for p in [Vector2(-20,-22),Vector2(-20,17),Vector2(20,21)]: _disk(c,p,6,dark,ivory)
+		"open_plate":
+			c.draw_polyline(PackedVector2Array([Vector2(-37,-8),Vector2(0,-26),Vector2(37,-8)]),brass,2)
+			_surface(c,Rect2(-47,-11,94,35),red)
+			c.draw_rect(Rect2(-42,-7,84,27),ivory,false,2)
+			for x in [-21,-7,7,21]: c.draw_line(Vector2(x,-1),Vector2(x-2,13),ivory,5)
+		"coffee":
+			_surface(c,Rect2(-28,-37,56,77),brass.darkened(.22))
+			_surface(c,Rect2(-31,-42,62,12),dark)
+			_surface(c,Rect2(-23,-15,46,38),ivory)
+			_disk(c,Vector2(0,4),13,dark,brass)
+			c.draw_line(Vector2(-6,12),Vector2(5,-6),brass,2)
+		"energy":
+			_surface(c,Rect2(-44,-28,88,56),ivory)
+			_poly(c,[-2,-21,12,-21,2,-4,16,-4,-9,24,-4,6,-17,6],red)
+			c.draw_line(Vector2(30,-27),Vector2(30,27),dark,2)
+		"distilled","rainwater":
+			_surface(c,Rect2(-18,-32,36,72),tin)
+			_surface(c,Rect2(-12,-41,24,12),brass)
+			_surface(c,Rect2(-16,-10,32,46),sea if k=="distilled" else sea.darkened(.38))
+			c.draw_line(Vector2(-10,-24),Vector2(-10,23),ivory,2)
 		"wire","cord","spring":
 			var col := {"wire":Color("cc7442"),"cord":PAPER,"spring":Color("98a4ad")}[k] as Color
 			var w := 5 if k=="spring" else 8

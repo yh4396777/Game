@@ -1,6 +1,7 @@
 extends RefCounted
 ## World time advances only through commands. Customer and expedition clocks are independent.
 
+var event_driven:=false
 var day := 1
 var hour := 7
 var pressure := 0
@@ -64,6 +65,10 @@ func advance_hour() -> void:
 
 
 func _set_hour(target: int) -> void:
+	if event_driven:
+		# 开业前最多推进到 11 点。未离店时预留晚间外出的时段。
+		hour=mini(target,11 if shop=="fresh" else (21 if raid=="fresh" else 22))
+		return
 	hour = target
 	if hour >= 12 and shop == "fresh":
 		shop = "missed"
@@ -72,6 +77,7 @@ func _set_hour(target: int) -> void:
 
 
 func wait_until(target: int) -> String:
+	if event_driven: return "按事件推进钟点，到床边才能结束这一天。"
 	if pressure >= 5:
 		return "店主已经撤离。"
 	if shop == "open" or raid == "away":

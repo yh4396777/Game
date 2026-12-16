@@ -1,11 +1,12 @@
 extends RefCounted
 ## System pages use the same type, focus and paper surface as the shop.
 const T=preload("res://ui/theme.gd")
+const KeyMap=preload("res://ui/keymap.gd")
 const HELP=[
-	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","走近并互动"],["H","交互提示"],["Tab / 滚轮","视角 / 缩放"],["T","等待 / 夜结"],["Esc","返回 / 暂停"],["F1","操作"]]],
-	["背包",[["B","背包"],["右键 / Shift + 左键","快速转移"],["R","旋转"],["F","全部拿取"],["V","查看物品"],["Esc","放回 / 关闭"]]],
+	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区操作 / 走近目标"],["H","交互提示"],["C / 滚轮","视角 / 缩放"],["T","钟点 / 就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
+	["背包",[["Tab / B","背包与装备"],["右键","物品操作"],["R / 滚轮","拖动时旋转"],["F / Shift + F","拖动时镜像"],["Ctrl + 右键","快捷补货"],["Ctrl + A","全选当前容器"],["P / J","手机 / 日志"],["V","查看物品"],["Esc","放回 / 关闭"]]],
 	["对白",[["E / 左键","补全 / 下一句"],["1 — 4","选择回应"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C","提前打烊"]]],
-	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["J","脉冲　体力 −1"]]]
+	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应"]]]
 ]
 
 static func render(p) -> void:
@@ -16,7 +17,7 @@ static func render(p) -> void:
 			var w:=778 if big else 640
 			p._card("雾港杂货铺",w,620,false)
 			p._btn("继续","back",42,117,w-84,true,64,T.px(24))
-			var entries:={"help":"操作","sound":"声音","journal":"日志","slots":"存档","access":"显示与辅助","license":"制作与许可"}
+			var entries:={"help":"操作","sound":"声音","journal":"日志","slots":"存档","keymap":"场景键位","access":"显示与辅助","license":"制作与许可"}
 			var i:=0
 			var half:=int((w-100)*.5)
 			for cmd in entries:
@@ -26,9 +27,9 @@ static func render(p) -> void:
 			p._btn("重新开始","reset",42,507,w-84,false,63,T.px(20))
 		"settings":
 			var w:=644 if big else 560
-			p._card("设置",w,448)
-			p.card.position=Vector2(76,226)
-			var entries:={"access":"显示与辅助","sound":"声音","help":"操作","license":"制作与许可"}
+			p._card("设置",w,516)
+			p.card.position=Vector2(76,192)
+			var entries:={"access":"显示与辅助","sound":"声音","help":"操作","keymap":"场景键位","license":"制作与许可"}
 			var i:=0
 			for cmd in entries:
 				p._btn(entries[cmd],cmd,46,113+i*74,w-92,false,62,px)
@@ -71,6 +72,7 @@ static func render(p) -> void:
 			p._btn("返回","back",44,h-100,160,false,60,px).grab_focus()
 			p._btn("另存","slots",int(w*.5)-80,h-100,160,false,60,px)
 			if not p.store.auto_blocked(): p._btn("重试","retry",w-204,h-100,160,true,60,T.px(24))
+		"keymap": KeyMap.new().setup(p)
 		"sound": _sound(p)
 		"help": _help(p)
 		"license": _license(p)
@@ -131,7 +133,18 @@ static func _help(p) -> void:
 			b.draw.connect(func():
 				var x:=b.size.x*.5
 				b.draw_line(Vector2(x-20,56),Vector2(x+20,56),T.PAPER,2.))
-	var keys:Array=HELP[page][1]
+	var keys:Array=HELP[page][1].duplicate(true)
+	if page==0:
+		keys[0][0]=KeyMap.label(KEY_A)+"  "+KeyMap.label(KEY_D)
+		keys[1][0]=KeyMap.label(KEY_W)+"  "+KeyMap.label(KEY_S)
+		for pair in [[2,KEY_E],[4,KEY_H],[6,KEY_T],[8,KEY_F1]]: keys[pair[0]][0]=KeyMap.label(pair[1])
+		keys[5][0]=KeyMap.label(KEY_C)+" / 滚轮"
+	elif page==1:
+		keys[0][0]=KeyMap.label(KEY_TAB)+" / "+KeyMap.label(KEY_B)
+		keys[6][0]=KeyMap.label(KEY_P)+" / "+KeyMap.label(KEY_J)
+	elif page==3:
+		for pair in [[0,KEY_SHIFT],[2,KEY_R],[3,KEY_Q],[4,KEY_SPACE],[5,KEY_K]]: keys[pair[0]][0]=KeyMap.label(pair[1])
+		keys[1][0]=KeyMap.label(KEY_F)+" / "+KeyMap.label(KEY_L)
 	for n in keys.size():
 		var y:=180+n*61
 		p._label(keys[n][0],72,y,412,54,T.px(20),T.SOFT)

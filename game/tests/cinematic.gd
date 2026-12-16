@@ -150,7 +150,7 @@ func run():
 		for i in 24: game.step(.016)
 		await shot("before")
 		var hp:int=s.run.health
-		key(KEY_J)
+		key(KEY_K)
 		for i in 6: game.step(.016)
 		check(s.run.flare>0 and s.run.health==hp-1,"pulse begins")
 		await shot("pulse")

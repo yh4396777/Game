@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 #include "res://world/face_motion.gdshaderinc"
 uniform sampler2D canvas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D uncovered_eye : source_color, filter_linear_mipmap, repeat_disable;
+uniform bool bare_eyes=false;
 uniform vec3 skylight=vec3(.83,.9,1.);
 uniform vec3 lamp=vec3(.58,.42,.3);
 uniform float offset=0.;
@@ -20,7 +22,7 @@ uniform float visibility=1.;
 varying vec3 local;
 
 void vertex() {
-	VERTEX=animate_face(VERTEX,COLOR.a,UV);
+	VERTEX=fit_face(VERTEX,COLOR.a,UV);
 	if(UV.x>=2. && pattern.z>0.) {
 		// Ease in at wrist and hem to keep the seams joined to hands and hips.
 		float rise=1.-smoothstep(.56,1.,UV.y);
@@ -57,6 +59,18 @@ void fragment() {
 		cloth=texture(cuts,patch).rgb*COLOR.rgb*pattern.z;
 	}else {
 		cloth=texture(canvas,portrait.xy+UV*portrait.zw).rgb * COLOR.rgb;
+		// The owner's painted head has dark glass in the source. Blend in
+		// the unframed eye socket and restore the temple behind the arms.
+		if (bare_eyes && abs(COLOR.a-.27)<.01) {
+			vec2 uv=UV;
+			float lens=(1.-smoothstep(.283,.336,uv.x))*smoothstep(.245,.30,uv.y)*(1.-smoothstep(.419,.46,uv.y));
+			float arm=(1.-smoothstep(.49,.555,uv.x))*(1.-smoothstep(.014,.038,abs(uv.y+.112*uv.x-.35)));
+			vec3 temple=texture(canvas,uv+vec2(0.,.051)).rgb;
+			cloth=mix(cloth,temple*COLOR.rgb,arm);
+			vec2 eye_uv=vec2(.2335+(.50*abs(local.z)-6.)*.009, .3495+(.0-local.y+35.)*.0125);
+			vec3 eye=texture(uncovered_eye,eye_uv).rgb*vec3(.53,.43,.39);
+			cloth=mix(cloth,eye*COLOR.rgb,lens);
+		}
 	}
 	// Machined fittings use vertex colours, with brushed wear in joint space.
 	bool alloy=UV.x<0.;
