@@ -1,0 +1,43 @@
+"""Exercise suite selection without a real editor, game, or save."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools import play
+
+
+class PlayTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.game = Path(temp.name)
+
+    def run_tool(self, *args):
+        with patch.object(play, "GAME", self.game), patch("sys.argv", ["play.py", "test", *args]), \
+                patch.object(play, "find_engine", return_value="test-engine"), \
+                patch.object(play, "headless") as calls:
+            self.assertEqual(play.main(), 0)
+            return [call.args[1:] for call in calls.call_args_list]
+
+    def test_missing_project(self):
+        with self.assertRaisesRegex(RuntimeError, "game/project.godot"):
+            self.run_tool()
+
+    def test_individual_suite_selection(self):
+        (self.game / "project.godot").touch()
+        for suite in play.SUITES:
+            expected = (("--quit-after", "60", "--", "--test") if suite == "boot"
+                        else ("--script", "res://tests/" + suite + ".gd"))
+            self.assertEqual(self.run_tool("--suite", suite), [("--import",), expected])
+
+    def test_all_preserves_default_order(self):
+        (self.game / "project.godot").touch()
+        expected = [("--import",)]
+        for suite in ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening",
+                      "visits", "visitor_input", "visitor_stage", "decor", "motion", "districts", "climate", "cinematic",
+                      "bench_models", "hands", "stitch", "commerce"):
+            expected.append(("--script", f"res://tests/{suite}.gd"))
+        expected.append(("--quit-after", "60", "--", "--test"))
+        self.assertEqual(self.run_tool(), expected)
+        self.assertEqual(self.run_tool("--suite", "all"), expected)

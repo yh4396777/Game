@@ -1,0 +1,189 @@
+extends SceneTree
+## Standalone, no save I/O. Use -- --shots for the dialogue checkpoints.
+const Main=preload("res://main.gd")
+
+var game
+var passed:=0
+var failed:=0
+
+func _initialize():
+	run.call_deferred()
+
+func check(ok:bool,why:String):
+	if ok: passed+=1
+	else:
+		push_error("guest input: "+why)
+		failed+=1
+
+func setup(day:int, arrival:=1.):
+	game = Main.new()
+	game.sandbox=true
+	root.add_child(game)
+	game.set_process(false)
+	game.panel.instant=true
+	game.panel.quiet_motion=true
+	var s=game.s
+	s.day.day=day
+	s.day.hour=7
+	s.day.shop="fresh"
+	s.level=1
+	s.feet=Vector2(524,615)
+	if day==4:
+		s.market.orders={"test":{"id":"test","kind":"cloth","qty":2,"min_q":1,"name":"码头","total":14,"deposit":3,"due":4}}
+		for n in 2:
+			s.inv.add("cloth","shelf",35,"备货")
+			s.market.execute(s,"lock:test")
+	s.market.morning(s)
+	s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders)
+	game._sync(true)
+	game.step(.55)
+	game.interact("till")
+	game.command("open")
+	game.step(arrival)
+
+func speaker(note: String):
+	var shop=game.world.closeup
+	var who: String=game.s.trade.current().get("id","")
+	check(game.s.trade.serving and shop.visible and shop.visitor.visible and who!="" and shop._person==who and shop.visitor.guest_name==who,note+" speaker")
+	check(not shop.between_guests() and shop.guest_x==613. and shop.customer_shadow.visible,note+" standing")
+	var face: Vector2=shop.projected(shop.visitor.head.global_position)
+	check(Rect2(10,10,1580,600).has_point(face),note+" face in frame")
+
+func key(code:Key):
+	var ev:=InputEventKey.new()
+	ev.pressed=true
+	ev.keycode=code
+	root.push_input(ev,true)
+	ev.pressed=false
+	root.push_input(ev,true)
+
+func options():
+	for n in 8:
+		if game.panel._responses: break
+		key(KEY_E)
+	check(game.panel._responses,"options")
+
+func click(idx:int):
+	var pos:Vector2=game.panel._choices[idx].get_global_rect().get_center()
+	for down in [true,false]:
+		var ev:=InputEventMouseButton.new()
+		ev.position=pos
+		ev.global_position=pos
+		ev.button_index=MOUSE_BUTTON_LEFT
+		ev.pressed=down
+		root.push_input(ev,true)
+
+func capture(name:String):
+	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
+	for i in 6: await process_frame
+	await RenderingServer.frame_post_draw
+	var out:=ProjectSettings.globalize_path("res://../build/visitor-stage/").simplify_path()
+	DirAccess.make_dir_recursive_absolute(out)
+	var path:=out.path_join(name+".png")
+	check(root.get_texture().get_image().save_png(path)==OK,name)
+
+func run():
+	setup(1,0.)
+	key(KEY_E)
+	speaker("zero wait")
+	game.step(.4)
+	var shop=game.world.closeup
+	check(shop._paper_count==8 and shop._ticket>.95 and shop.held_kind=="water","payment presented")
+	await capture("tao")
+	game.command("pause")
+	key(KEY_ESCAPE)
+	speaker("resume")
+	game.command("more")
+	for i in 40: game.step(1./60.)
+	check(shop._ticket==0. and shop._paper_count==8,"no second tender")
+	game.command("goods")
+	var id: String=game.s.inv.owned().filter(func(i):return i.kind=="water")[0].id
+	game.command("bid/"+id)
+	game.command("reserve/"+id)
+	game.command("sell/"+id)
+	for i in 14: game.step(1./60.)
+	check(shop._exchange>0 and shop.held_kind=="water" and game.s.day.cash==68,"water handover")
+	for pair in [[shop.caster,"Hand1"],[shop.visitor,"Hand-1"]]:
+		var hand: Node3D=pair[0].joints[pair[1]]
+		var end: Vector2=shop.projected(hand.to_global(Vector3(0,-38,0)))
+		var goods: Vector2=shop.projected(shop.item.position)
+		print("Water ",goods," hand ",end," gap ",end.distance_to(goods))
+		check(end.distance_to(goods)<19. and (end.x>goods.x)==(pair[0]==shop.caster),"water grip")
+	await capture("exchange")
+	for i in 32: game.step(1./60.)
+	var finger: Node3D=shop.caster.joints["Hand-1"]
+	var tip: Vector2=shop.projected(finger.to_global(Vector3(0,-38,0)))
+	var target: Vector2=shop.projected(shop._point(shop.FIRST_KEY.x,shop.FIRST_KEY.y,shop.REGISTER_Z))
+	print("Counter key ",target," fingertip ",tip," gap ",tip.distance_to(target))
+	check(tip.distance_to(target)<8. and shop._pulse>0,"register touch")
+	await capture("register")
+	game.queue_free()
+	await process_frame
+	setup(3)
+	key(KEY_E)
+	key(KEY_SPACE)
+	game.step(1.95)
+	check(game.world.closeup._person=="dockworker" and not game.world.closeup.between_guests(),"large frame carries over")
+	key(KEY_E)
+	check(game.s.trade.current().id=="dockworker","worker arrives")
+	speaker("worker")
+	await capture("worker")
+	game.step(.44)
+	options()
+	await capture("worker_opts")
+	click(0)
+	check(game.panel.page=="more","mouse follow")
+	options()
+	key(KEY_2)
+	check(game.panel.page=="goods","worker goods")
+	key(KEY_ESCAPE)
+	check(game.panel.page in ["dialog","more"],"escape")
+	speaker("goods back")
+	options()
+	click(2)
+	check(not game.panel.visible and game.s.trade.current().get("id","")!="dockworker","skip once")
+	key(KEY_E)
+	speaker("same frame after skip")
+	game.world.closeup.update_stage(game.world,0.,false)
+	game.show_page("dialog")
+	speaker("restore view")
+	game.queue_free()
+	await process_frame
+	setup(6)
+	key(KEY_E)
+	options()
+	key(KEY_C)
+	check(game.s.trade.closing and not game.panel.visible,"close then wait")
+	game.step(2.)
+	key(KEY_E)
+	check(game.s.trade.current().important,"required")
+	speaker("required")
+	game.step(.44)
+	key(KEY_C)
+	key(KEY_SPACE)
+	check(game.panel.page=="dialog","cannot dismiss")
+	options()
+	key(KEY_1)
+	check(game.panel.page=="more","listen")
+	options()
+	await capture("notice")
+	click(0)
+	check(game.s.day.shop=="closed" and game.s.day.hour==8,"closed after important")
+	game.queue_free()
+	await process_frame
+	setup(4)
+	key(KEY_E)
+	speaker("pickup")
+	game.step(.44)
+	options()
+	await capture("pickup")
+	key(KEY_1)
+	check(game.s.day.cash==71 and game.s.market.orders.is_empty() and game.s.inv.count_kind("cloth")==0,"collect exactly once")
+	key(KEY_E)
+	speaker("same frame after pickup")
+	check(game.s.day.cash==71 and game.world.closeup._exchange==0.,"no repeat delivery")
+	game.queue_free()
+	await process_frame
+	await create_timer(.4).timeout
+	print("Guest input: %d passed, %d failed"%[passed,failed])
+	quit(int(failed>0))
