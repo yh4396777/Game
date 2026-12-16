@@ -1,5 +1,6 @@
 extends RefCounted
 const Sites = preload("res://shop/placement.gd")
+const City = preload("res://raid/districts.gd")
 ## Coordinates are foot positions. Both pointer and keyboard use the same targets.
 const SHOP := {
 	"till":[524,1,"收银台"], "door":[305,1,"临街门"], "shelf":[773,1,"货架"],
@@ -49,8 +50,12 @@ static func object_rect(s, id: String) -> Rect2:
 	if id=="boat": return Rect2(s.harbor.LANDING-37,355,74,110)
 	if id=="shore": return Rect2(s.harbor.FORESHORE-45,554,90,61)
 	if id=="to_street": return Rect2(s.harbor.BACK_DOORS[s.harbor.area]-32,512,64,103)
-	if id.begins_with("to_"): return Rect2(s.harbor.STREET_DOORS[id.trim_prefix("to_")]-48,470,96,145)
+	if id.begins_with("to_"):
+		var dest := id.trim_prefix("to_")
+		if City.SITES.has(dest): return Rect2(s.harbor.STREET_DOORS[dest]-44,333,88,132)
+		return Rect2(s.harbor.STREET_DOORS[dest]-48,470,96,145)
 	if id.begins_with("fix_"): return Rect2(s.harbor.BRIDGES[s.harbor.area]-37,537,74,78)
+	if s.away() and City.SITES.has(s.harbor.area): return City.bounds(s.harbor.area,id)
 	var kind := "waterworks" if id=="yard" and s.day.waterworks and Sites.site(s,"waterworks")=="pier" else id
 	if kind in ["waterworks","store"] and Sites.built(s,kind):
 		return preload("res://world/machines.gd").area(kind,Sites.site(s,kind))
@@ -65,7 +70,7 @@ static func get_map(s) -> Dictionary:
 			"street":
 				map = {"exit":[245,1,"回店"]}
 				for key: String in s.harbor.STREET_DOORS:
-					map["to_"+key] = [s.harbor.STREET_DOORS[key],1,s.harbor.ROUTES[key].name]
+					map["to_"+key] = [s.harbor.STREET_DOORS[key],s.harbor.street_level(key),s.harbor.ROUTES[key].name]
 				if s.harbor.boat(s.day.day): map.boat = [s.harbor.LANDING,2,"临时渡船　→　南堤仓库"]
 				if s.harbor.tide(s.day.day)=="low": map.shore = [s.harbor.FORESHORE,1,"潮滩货箱"]
 			"ferry": map = FERRY.duplicate(true)
@@ -74,7 +79,8 @@ static func get_map(s) -> Dictionary:
 				if s.day.day<3 and s.inv.list_at("shipment").is_empty(): map.erase("shipment")
 				if s.harbor.registered: map.shelter[2] = "安置点 · 已登记"
 			_:
-				if s.day.day>7: map.erase("relief")
+				if City.SITES.has(s.harbor.area): map = City.places(s)
+				elif s.day.day>7: map.erase("relief")
 		var area: String = s.harbor.area
 		if area!="street":
 			map.to_street = [s.harbor.BACK_DOORS[area],1,"回到港湾街"]

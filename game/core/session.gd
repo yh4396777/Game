@@ -14,6 +14,8 @@ var gear = preload("res://raid/gear.gd").new()
 var harbor = preload("res://raid/harbor.gd").new()
 var industry = preload("res://shop/industry.gd").new()
 var skills = preload("res://shop/skills.gd").new()
+var bench = preload("res://shop/bench.gd").new()
+var stitch = preload("res://shop/stitch.gd").new()
 var market = preload("res://shop/market.gd").new()
 var copy := preload("res://core/catalog.gd").read()
 var draw_seed: int
@@ -33,7 +35,8 @@ func start(seed_value: int) -> void:
 	inv.init_stock()
 	inv.add("flashlight","bag",55,"店里的旧手电")
 	market.morning(self)
-	trade.generate(day, draw_seed, market.flags)
+	trade.prune(inv)
+	trade.generate(day, draw_seed, market.flags, market.orders)
 
 func away() -> bool:
 	return day.raid == "away"
@@ -70,12 +73,13 @@ func finish(success: bool) -> String:
 	day.record(result)
 	return result
 
-func close_day() -> String:
+func close_day(use_can := false) -> String:
+	if use_can and (inv.count_kind("beef")==0 or inv.count_kind("meal")>0): return "库存已变，请重新选择晚餐"
 	if inv.extra_slots>0: return "先把临时格的物品卸下"
 	if day.hour!=22 or day.shop=="open" or away() or day.pressure>=5: return "请在 22:00 回店后结算。"
 	market.settle(self)
 	industry.before_night(self)
-	var err: String = day.settle(inv,industry)
+	var err: String = day.settle(inv,industry,use_can)
 	if err == "" and day.pressure < 5:
 		industry.after_night(self)
 		for unit in inv.owned():
@@ -83,7 +87,9 @@ func close_day() -> String:
 		day.outside = [10,8,9,7,6,8,4,6,5,8,9,4,6,8][(day.day-1)%14]
 		day.temperature = day.outside + 4 + skills.insulation()
 		market.morning(self)
-		trade.generate(day, draw_seed, market.flags)
+		trade.prune(inv)
+		trade.generate(day, draw_seed, market.flags, market.orders)
+		bench.morning(self)
 		feet = Vector2(512,315)
 		level = 3
 	return err
@@ -120,6 +126,7 @@ func use_echo() -> bool:
 	return true
 
 func changed() -> void:
+	trade.prune(inv)
 	if not lit(): torch = ""
 	if day.raid == "returned": inv.unload_extra()
 	harbor.changed(self)
@@ -162,6 +169,11 @@ func sell(id: String, delegate := false) -> String:
 	var err: String = trade.sell(day,inv,id,delegate)
 	if err=="":
 		market.sold(self,items,guest,amount,delegate)
+		bench.concert_sale(self,guest,items)
+		for item in items:
+			if item.has("device"):
+				item.device.holder=guest.name
+				bench.outside[item.id]=item.device
 		if not lit(): torch=""
 	return err
 
@@ -177,14 +189,15 @@ func delegate_sale() -> String:
 	return ""
 
 func shortage() -> void:
-	market.missed(self)
 	var guest: Dictionary = trade.current()
+	if guest.get("important",false) or guest.get("pickup","")!="": return
+	market.missed(self)
 	if guest.is_empty() or guest.story or guest.seller: return
 	if market.options(self,guest.kind,int(guest.get("min_q",1))).size()<guest.get("qty",1):
 		industry.shortage(self,guest)
 
 func dump() -> Dictionary:
-	return {"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
+	return {"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
 		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
 			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
 
@@ -197,7 +210,9 @@ func restore(data: Dictionary) -> bool:
 	if not market.restore(data.get("market",{}),inv): return false
 	if not industry.restore(data.get("industry",{})): return false
 	day.restore(data.day)
-	trade.restore(data.trade)
+	if not trade.restore(data.trade): return false
+	if not bench.restore(data.get("bench",{}),self): return false
+	if not stitch.restore(data.get("stitch",{})) or not stitch.valid(self): return false
 	run.restore(data.run)
 	var w: Dictionary = data.world
 	level = clampi(int(w.floor),0,3)

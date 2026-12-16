@@ -24,7 +24,7 @@ func sync(m,delta: float,hidden: bool) -> void:
 	if field.visible:
 		var f: Vector2 = m.stage.to_global(m.player.position)
 		var z: float = m.stage.scale.x*(1.55 if m.lens.in_room else 1.0)
-		var beam_tip:=lamp.to_global(Vector3(2,-36,6*-m.facing))
+		var beam_tip: Vector3=m.building.keeper.emitter_tip()
 		var pixel: Vector2=m.building.camera.unproject_position(beam_tip)
 		var source: Vector2=pixel*(900.0/m.building.view.size.y)
 		var foot_delta: float=(f.y-source.y)/z
@@ -34,11 +34,18 @@ func sync(m,delta: float,hidden: bool) -> void:
 			previous = cursor
 		var target := clampf((previous.y-source.y)*.001,-.33,.32) if previous!=Vector2.ZERO else .09
 		pitch = lerpf(pitch,target,1-exp(-delta*5))
+		m.building.keeper.torch_pitch=pitch+.013*sin(m.phase*2.7)
+		# 转向过程中光束跟着灯筒转。灯筒指向镜头时，缩短后的投影只留近处光晕。
+		var rear: Vector2=m.building.camera.unproject_position(lamp.to_global(Vector3(2,-4,-6)))
+		var direction: Vector2=(pixel-rear).normalized()
+		var weight:=smoothstep(.17,.68,absf(direction.x))
+		var power:=1.0 if m.s.away() or m.s.level==0 or m.s.day.hour>=18 else .43
+		m.set_meta(&"beam_pitch",pitch)
 		material_light.set_shader_parameter("source",source)
-		material_light.set_shader_parameter("axis",Vector2(m.facing,pitch+.013*sin(m.phase*2.7)).normalized())
+		material_light.set_shader_parameter("axis",direction)
 		material_light.set_shader_parameter("unit",z)
 		material_light.set_shader_parameter("air",float(m.street.visible or m.pier.visible))
-		material_light.set_shader_parameter("power",1.0 if m.s.away() or m.s.level==0 or m.s.day.hour>=18 else .43)
+		material_light.set_shader_parameter("power",power*weight)
 	if life>0:
 		life = maxf(0.0,life-delta) if not hidden else 0.0
 		queue_redraw()

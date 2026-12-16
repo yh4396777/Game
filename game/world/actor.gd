@@ -3,123 +3,238 @@ extends Node2D
 
 signal planted
 
-const Poses = preload("res://world/poses.gd")
 const CYCLE_PX := 85.0
-const STAIR_CYCLE_PX := 68.0
-const SCALE := 0.246
-const QUAY := [Vector3(232,615,87),Vector3(362,615,121),Vector3(673,615,105),
-	Vector3(774,615,140),Vector3(881,615,105),Vector3(1286,615,131),
-	Vector3(1525,615,101),Vector3(593,465,141),Vector3(1137,465,141)]
-const HOME := [Vector3(343,315,135),Vector3(754,315,155),Vector3(765,465,183),
-	Vector3(606,615,176),Vector3(1199,615,127),Vector3(489,765,145)]
-const LATE := [Vector3(906,615,143),Vector3(1031,615,111)]
-const PIER := [Vector3(574,615,187),Vector3(1245,615,94)]
-const HALL := [Vector3(316,615,123),Vector3(740,615,143),Vector3(637,465,125),
-	Vector3(1037,465,118),Vector3(754,315,166),Vector3(1137,765,143)]
+const TREADS := 13
+const ENTRY := Vector2(305,615)
+const DESK := Vector2(435,615)
+const City = preload("res://raid/districts.gd")
+const HOME := [Vector3(364,315,150),Vector3(718,315,165),Vector3(752,465,203),
+	Vector3(609,615,192),Vector3(1253,315,134),Vector3(1253,465,134),Vector3(1253,615,134)]
+const DESK_LIGHTS := {
+	"club":[Vector3(486,315,146),Color("ffda9f")],
+	"subway":[Vector3(626,765,153),Color("ffc389")],
+	"depot":[Vector3(687,315,151),Color("ffd49e")],
+	"ferry":[Vector3(559,315,154),Color("d3f2ff")]
+}
 
 var stride := 0.25
+var cycle_px := CYCLE_PX
+var _riser := 0.
 var _role := "player"
 var _guest_id := ""
+var _visit_number := 0
+var _session := 0
+var _handover := 0.0
+var _last_received := 0
 var _phase := "idle"
 var _direction := 1
 var _last_x := INF
-var _coat := ShaderMaterial.new()
 var _rain := false
+var _damp := 0.
+var _wetness := 0.
+var _air := 0.
+var _exposed := false
 var _mirror := false
 var _splash := 0.0
 var _cast := 0.0
-var _lit := false
+var _sky := Color.WHITE
+var _key := Color.BLACK
+var _side := 0.
+var _power := 0.
+var _window_power := 0.
+var _window_offset := 0.
+var _window_weight := 0.
 
-func _init() -> void:
-	_coat.shader = preload("res://world/rim.gdshader")
-	material = _coat
+# 工作灯、窗光与脚下投影取同一楼层上的位置，门口和两灯中间平滑交接。
+func _lamp(x: float, floor_y: float, radius: float, hue: Color, power: float) -> void:
+	var gap := absf(position.y-floor_y)
+	if gap>96.: return
+	var dx := x-position.x
+	var intensity := (1.-smoothstep(8.,radius,absf(dx)))*(1.-smoothstep(1.,96.,gap))*power
+	_key += hue*intensity
+	_side += clampf(dx/59.,-1.,1.)*intensity
+	_power += intensity
 
-# Key light in floor coordinates. The nearest pool lights the side facing it,
-# preserving the blue skylight on the other shoulder. Each actor owns its coat.
+func _window(x: float, radius: float, strength: float) -> void:
+	var dx := x-position.x
+	var glow := (1.-smoothstep(radius*.23,radius,absf(dx)))*strength
+	if glow<=0.: return
+	_window_power = maxf(_window_power,glow)
+	_window_weight += glow*glow
+	_window_offset = lerpf(_window_offset,clampf(dx/135.,-1.,1.),glow*glow/_window_weight)
+
+func _bedroom(m, dusk: float, rain: float) -> void:
+	# room.png 在室内特写的世界坐标范围是 (177,-30)..(963,412)。
+	# 与窗玻璃着色器共用云层周期、雨量、灯罩和落地光斑的位置。
+	var x := (position.x-177.)/786.
+	var cloud := sin(m.phase*.33+x*6.)*.055+cos(m.phase*.17)*.08
+	var day: float = (1.-dusk)*(.96+cloud-.12*rain)*(.79+.21*m.weather.visibility)
+	_sky = Color(.21,.31,.44).lerp(Color(.83,.91,.96),day)
+	_window(625.,316.,.22+day*1.08)
+	var glow := .81+.31*dusk+.04*sin(1.72*m.phase)
+	_lamp(365.,315.,192.,Color(1.,.59,.27),glow)
+	_lamp(797.,315.,186.,Color(1.,.68,.34),glow)
+
+func _interior(m, away: bool, dusk: float, rain: float) -> void:
+	var late: bool = m.s.day.hour>=22
+	_sky = Color(.72,.78,.82).lerp(Color(.50,.61,.73),dusk)
+	if late: _sky=Color(.42,.51,.63)
+	if away: _sky=Color(.48,.59,.71)
+	var power := .25 if away or late else (.85-.39*dusk)*(1.-.22*rain)
+	for glass: Rect2 in m.house._panes:
+		var at := glass.get_center()
+		var delta := absf(position.y-80.-at.y)
+		if delta>87.: continue
+		_window(at.x,glass.size.x*.68+114.,power*(1.-smoothstep(49.,87.,delta)))
+	if not away:
+		for lamp: Vector3 in HOME:
+			var strength := .72 if lamp.x<1200. else .38
+			if late: strength*=.30
+			_lamp(lamp.x,lamp.y,lamp.z,Color(1.,.77,.52),strength)
+		if late:
+			_lamp(904.,615.,177.,Color(1.,.70,.33),.98)
+			_lamp(1031.,615.,114.,Color(1.,.69,.32),.32)
+		if m.s.day.shop=="open": _lamp(311.,615.,94.,Color(1.,.76,.47),.26)
+		if position.y>655.: _sky=_sky.darkened(.19*smoothstep(655.,760.,position.y))
+		return
+	var area: String = m.s.harbor.area
+	_lamp(m.s.run.exit_x,765.-m.s.run.exit_level*150.,132.,Color(.50,1.,.84),.32)
+	if area in DESK_LIGHTS:
+		var lamp: Array = DESK_LIGHTS[area]
+		var p: Vector3 = lamp[0]
+		var intensity := .30 if area=="depot" and m.s.day.scarce else .91
+		_lamp(p.x,p.y,p.z,lamp[1],intensity)
+	if area in City.SITES:
+		var site: Dictionary = City.SITES[area]
+		_lamp(site.stock[0],615.,142.,site.lamp,.56)
+		if area not in DESK_LIGHTS:
+			_lamp(site.event[0]-40.,765.-site.event[1]*150.,126.,site.lamp,.42)
+	elif area=="apartment":
+		_lamp(586.,465.,113.,Color("ffb76a") if m.s.broadcast else Color("e97250"),.31)
+		_lamp(754.,315.,166.,Color("bfddee"),.27)
+
+func _outside(m, dusk: float, rain: float) -> void:
+	var late := smoothstep(18.,21.,m.weather.hour)
+	_sky = Color(.76,.83,.89).lerp(Color(.58,.71,.84),dusk).darkened(.09*rain+.08*late)
+	_window(position.x+(145. if m.pier.visible else -145.),580.,.79-.08*late+.13*rain)
+	if m.street.visible:
+		var street = m.street
+		for i in 3:
+			var strength:float = street.door_light(i)
+			_lamp(street.DOORS[i],615.,152.,street.HUES[i],.82*strength)
+		_lamp(231.,615.,87.,street.SIGNAL,.72)
+		if street._boat: _lamp(234.,465.,84.,street.SIGNAL,.65)
+		for x in [593.,1137.]: _lamp(x,465.,151.,Color("fdd69f"),.88)
+		for area in City.SITES:
+			var gate: Vector2 = street.gate_source(area)
+			_lamp(gate.x,465.,90.,City.SITES[area].lamp,gate.y)
+		var flood: Vector2 = m.s.harbor.flood(m.s.day.day)
+		if flood.x>0:
+			for x in [flood.x,flood.y]: _lamp(x,615.,88.,Color(1.,.48,.22),.76)
+	elif m.pier.visible:
+		_lamp(m.pier.LAMP.x,615.,197.,Color(1.,.71,.36),1.05)
+		_lamp(m.pier.LAMP.x,615.,466.,Color(1.,.73,.44),.29)
+		_lamp(m.pier.BOW.x,615.,216.,Color(1.,.70,.41),.71)
+	elif not m.s.away():
+		_lamp(1432.,615.,154.,Color(1.,.72,.36),.23+.61*dusk+.12*rain)
+
 func update_light(m) -> void:
 	if not visible: return
 	var away: bool = m.s.away()
-	var street: bool = m.street.visible
-	var pier: bool = away and m.s.harbor.area=="pier"
 	var backyard: bool = position.x>1314 and (not away or m.s.harbor.area=="apartment")
-	var outside := street or backyard or pier
-	var lit: bool = _role=="player" and m.s.has_method("lit") and m.s.lit()
-	if lit!=_lit:
-		_lit = lit
-		queue_redraw()
-	var dusk := smoothstep(14,18,m.s.day.hour)
-	var night: bool = m.s.day.hour>=22
-	var depth: float = m.stair_depth if _role=="player" else 0.0
-	var mirror := outside and position.y>613.5 and depth<0.06
-	var lamps: Array = QUAY if street else (HALL if away else (LATE if night and position.y>324 else HOME))
-	if pier: lamps = PIER
-	var key := 0.0
-	var dx := 0.0
-	for p: Vector3 in lamps:
-		var dist := (position-Vector2(p.x,p.y))*Vector2(1.0,1.32)
-		var energy := 1.0-smoothstep(4,p.z,dist.length())
-		if energy>key:
-			key = energy
-			dx = -dist.x
-	var direct := Color(1.0,.70,.37)
-	var ambient := Color(0.81,.87,.94).lerp(Color(.55,.67,.81),dusk)
-	if street or away:
-		ambient = Color(.54,.66,.78) if outside else Color(.58,.69,.78)
-		if street and position.x<299: direct = Color(.47,.93,.83)
-		elif not outside and m.s.harbor.area!="depot": direct = Color(.79,.88,.90)
-		if street and position.y>575:
-			var flood: Vector2 = m.s.harbor.flood(m.s.day.day)
-			if flood.x>0:
-				var side := flood.x if position.x<(flood.x+flood.y)*.5 else flood.y
-				var hazard := 1.-smoothstep(3.,79.,absf(position.x-side))
-				if hazard>key:
-					dx = side-position.x
-					key = hazard
-					direct = Color(.96,.51,.24)
-		if _lit:
-			ambient += Color(.22,.17,.11,0)
-	if night and not away: ambient = Color(.38,.49,.61)
-	if backyard:
-		dx=1432.-position.x
-		key=0. if away else (1.-smoothstep(8.,154.,absf(dx)))*(.25+.64*dusk)
-	if outside:
-		ambient=ambient.darkened(.12*m.weather.intensity)
-		if pier: ambient=ambient.darkened(.21*smoothstep(18.,21.,m.s.day.hour))
-		direct=direct.lightened(.08*m.weather.intensity)
-	var strength := key*(.78 if outside else .57)
-	var shade := 1.0-depth*.35
-	var light := Vector4(ambient.r*shade,ambient.g*shade,ambient.b*shade,float(outside))
-	var sun := Vector4(direct.r*strength*shade,direct.g*strength*shade,direct.b*strength*shade,clampf(dx/53.0,-1,1))
-	_coat.set_shader_parameter("sky",light)
-	_coat.set_shader_parameter("source",sun)
-	var cast := roundf(-sun.w*key*29)
-	if outside!=_rain or mirror!=_mirror or cast!=_cast: queue_redraw()
-	_rain = outside
-	_mirror = mirror
-	_cast = cast
+	var depth: float = m.stair_depth if _role=="player" else 0.
+	var dusk := smoothstep(13.,19.,m.weather.hour)
+	var rain: float = m.weather.intensity
+	_exposed = m.street.visible or m.pier.visible or backyard
+	_damp = m.weather.rain_at(position) if _exposed else 0.
+	_rain = _damp>.03
+	_wetness = m.weather.wetness if _exposed else 0.
+	_mirror = _wetness>.01 and position.y>613.5 and depth<.06
+	_window_power = 0.
+	_window_offset = 0.
+	_window_weight = 0.
+	_key = Color(0.,0.,0.,0.)
+	_power = 0.
+	_side = 0.
+	if _exposed: _outside(m,dusk,rain)
+	elif m.lens.in_room and not away: _bedroom(m,dusk,rain)
+	else: _interior(m,away,dusk,rain)
+	if depth>0.: _window(1178.,348.,depth*(.80-.34*dusk))
+	var shade := 1.-depth*.11
+	_sky *= shade
+	_key *= shade/maxf(1.,_power)
+	_side /= maxf(.07,_power)
+	_cast = -_side*minf(1.,_power)*44.-_window_offset*_window_power*17.
+	_window_power *= shade*(.81+.19*m.weather.visibility)
+	_air = (.032+.046*(1.-m.weather.visibility)) if _exposed else .022*depth
+	if _role!="player": _air+=.011
+
+func illuminate(model) -> void:
+	model.lighting(_sky,_key,_side)
+	var blue := Vector4(.59*_window_power,.82*_window_power,_window_power,_window_offset)
+	for mat in [model.surface,model.complexion,model.finish]:
+		mat.set_shader_parameter("window_light",blue)
+		mat.set_shader_parameter("air",_air)
+		mat.set_shader_parameter("wet",_damp*(.45 if mat==model.complexion else 1.))
+		if _role!="player": mat.set_shader_parameter("visibility",modulate.a)
 
 func _process(delta: float) -> void:
 	if _splash>0:
 		_splash = maxf(0,_splash-delta)
-		queue_redraw()
 
 func setup(role: String) -> void:
 	_role = role
 	_last_x = INF
 	_phase = "idle"
 	stride = 0.25
-	queue_redraw()
 
-func identity(id: String) -> void:
-	if id == _guest_id: return
-	_guest_id = id
-	queue_redraw()
+# The projected shop and the register close-up share a visit counter. Waiting
+# through a sale still shows the previous visitor crossing the doorway first.
+func visit(m,delta: float) -> void:
+	var t = m.s.trade
+	var g: Dictionary = t.current() if m.s.day.shop=="open" else {}
+	var restored: bool = _session!=m.s.get_instance_id()
+	if restored or m.s.away():
+		_session = m.s.get_instance_id()
+		_guest_id = ""
+		_last_received = t.received
+		_handover = 0.
+	if t.received>_last_received: _handover = .55
+	_last_received = t.received
+	var leaving: bool = _guest_id!="" and (_guest_id!=g.get("id","") or _visit_number!=t.arrived)
+	if t.serving and leaving:
+		_guest_id = ""
+		leaving = false
+	if _guest_id=="" and not g.is_empty():
+		setup("trader" if g.seller else "customer")
+		_guest_id = g.id
+		_visit_number = t.arrived
+		position = DESK if t.serving or (restored and t.patience<59.1) else ENTRY
+	visible = _guest_id!=""
+	if not visible: return
+	if t.serving:
+		position = DESK
+		_handover = 0.
+	if _handover>0.:
+		_handover = maxf(0.,_handover-delta)
+		pose(1,false)
+		travel("reach",0.)
+	else:
+		var target := ENTRY if leaving else DESK
+		var distance := position.distance_to(target)
+		position = position.move_toward(target,delta*(156. if leaving else 144.))
+		var walking := position!=target
+		pose(-1 if leaving else 1,walking)
+		if walking: travel("walk",distance-position.distance_to(target))
+		elif leaving:
+			_guest_id=""
+			visible=false
+	update_light(m)
 
 func pose(facing: int, walking: bool) -> void:
 	var direction := -1 if facing < 0 else 1
 	if direction != _direction:
 		_direction = direction
-		queue_redraw()
 	if _role == "patrol":
 		# 巡逻位置由夜探模拟推进。同一物理帧的重复同步不应推进两次。
 		var dx := absf(position.x - _last_x)
@@ -135,15 +250,18 @@ func travel(phase: String, distance: float) -> void:
 	if _phase == "idle":
 		if previous != "idle":
 			stride = 0.25
-			queue_redraw()
 		return
-	if previous != _phase: queue_redraw()
 	if distance <= 0: return
-	var length_px := STAIR_CYCLE_PX if _phase in ["up","down"] else CYCLE_PX
-	var at := stride + distance / length_px
-	var landings := floori(2*at) - floori(2*stride)
+	var before := stride
+	var at := before+distance/cycle_px
+	if phase in ["up","down"]:
+		# 楼梯斜长各异，脚步和画面都用本趟已跨过的踏板数。
+		var progress := fposmod((765.-position.y)/150.*(1. if phase=="up" else -1.),1.)
+		before = _riser if previous==phase else 0.
+		at = (1. if is_zero_approx(progress) else progress)*TREADS*.5
+		_riser = at
+	var landings := floori(2*at) - floori(2*before)
 	stride = fposmod(at,1.0)
-	queue_redraw()
 	if landings>0 and _mirror: _splash = .145
 	for i in landings: planted.emit()
 
@@ -153,29 +271,3 @@ func _character() -> String:
 		"trader": return "vendor"
 		"customer": return "tao" if _guest_id=="tao" else "buyer"
 		_: return _role
-
-func _draw() -> void:
-	var phase := "light" if _lit and _phase=="idle" else _phase
-	var frame := Poses.sample(_character(),phase,stride,_direction)
-	var foot: Vector2 = frame.foot
-	var crop: Rect2 = frame.crop
-	var stair := _phase in ["up","down"]
-	var radius := 14.0 if stair else 25.0
-	var facing := -1.0 if frame.flip else 1.0
-	if _mirror:
-		draw_set_transform(Vector2(0,.6),0,Vector2(facing,-.43)*SCALE)
-		draw_texture_rect_region(frame.tex,Rect2(-foot,crop.size),crop,Color(1,1,1,.84))
-	draw_set_transform(Vector2(_cast*.46 if not stair else 0,0),0,Vector2(1,.115))
-	for i in 7:
-		var width := radius+(absf(_cast)*.52 if not stair else 0.0)
-		draw_circle(Vector2.ZERO,width*(1.28-i*.14),Color("03060929"))
-	draw_set_transform(Vector2.ZERO,0,Vector2(1,.115))
-	draw_circle(Vector2.ZERO,radius*.61,Color("020407c6"))
-	draw_set_transform(Vector2.ZERO,0,Vector2(facing,1.0)*SCALE)
-	draw_texture_rect_region(frame.tex,Rect2(-foot,crop.size),crop,frame.tint)
-	draw_set_transform(Vector2.ZERO,0.0)
-	if _splash>0 and _mirror:
-		var t := 1.0-_splash/.145
-		for j in 12:
-			var splash := Vector2(_direction*(11-14*t)+(j-6)*3.6*t,-4*t*(1.0-t)*(3+j%6))
-			draw_line(splash,splash+Vector2(.22,-1.1),Color("adcede",.64*(1.0-t)),.72,true)

@@ -6,7 +6,7 @@ const Bench = preload("res://ui/bench.gd")
 const TABS := {"queue":"排产","automation":"流水线","sites":"扩建","fields":"农田","staff":"排班","hire":"招聘"}
 const NAMES := {"kitchen":"后厨","bag":"背包","store":"地下仓库","shelf":"货架"}
 const HINTS := {"耐心":"满餐再减 1 压力","精耕":"首块收获多 1 份","统筹":"两台可扩批",
-	"善整理":"再多 1 格","会招呼":"首笔散客多 2 券","节俭":"日薪已减 1","细心":"预知一笔需求"}
+	"善整理":"再多 1 格","会招呼":"首笔散客多 2 G","节俭":"日薪已减 1","细心":"预知一笔需求"}
 
 static func render(p) -> void:
 	var s = p.s
@@ -16,18 +16,20 @@ static func render(p) -> void:
 	var page := maxi(0,int(p.arg.get_slice(":",2)))
 	var section: String = {"item":"queue","review":"queue","plot":"fields","confirm":"staff","site":"sites","lab":"sites","garden":"fields","accounts":"staff"}.get(tab,tab)
 	if tab=="line": section="queue"
+	if tab=="repair": section="automation"
 	if tab=="rota": section="staff"
 	var title: String = {"fields":"后院农田","plot":"后院农田","automation":"流水线","rota":"常设排班"}.get(tab,"后院工坊")
 	if tab=="line": title = I.STATIONS.get(key,"后院工坊")
 	p._card(title,1080,742)
 	p._label("第 %d 天     %02d:00" % [s.day.day,s.day.hour],600,34,204,42,22,T.SOFT)
-	if section in ["staff","hire"]: p._label("%d 券" % s.day.cash,850,34,130,42,22,T.GOLD)
+	if section in ["staff","hire"]: p._label("%d G" % s.day.cash,850,34,130,42,22,T.GOLD)
 	var n := 0
 	for id in TABS:
 		Bench.choice(p._btn(TABS[id],"industry/"+id,44+n*166,111,153,false,48,23),id==section)
 		n += 1
 	p._line(168)
 	match tab:
+		"repair": _repair(p)
 		"item": _recipe(p,key,page)
 		"line": _line_detail(p,key)
 		"automation": _automation(p)
@@ -99,6 +101,7 @@ static func _queue(p) -> void:
 		y += 74
 	p._line(635)
 	_btn(p,"返回","build",45,659,130)
+	_btn(p,"夜班翻新","industry/repair",192,659,167)
 	var ready := _ready_count(s)
 	if ready: _btn(p,"领取 %d 件" % ready,"work/collect",377,659,191,true)
 	if not a.plans.is_empty(): _btn(p,"核对 %d 台  ·  1 小时" % a.plans.size(),"industry/review",715,659,318,true)
@@ -159,8 +162,8 @@ static func _recipe(p, kind: String, page: int) -> void:
 			if o.kind==kind and a.level(s,bench)>0: req=maxi(req,int(o.min_q))
 		var tag: String = "差 %d 分" % (req-item.q) if item.q<req else ""
 		p._label(tag,357,y,124,47,19,T.RUST if item.q<req else T.SOFT)
-		if item.get("cost",0): p._label("成本 %d 券" % item.cost,492,y,157,47,21,T.SOFT)
-		p._label("参考 %d 券" % s.trade.suggested(s.inv,{"kind":kind,"q":item.q}),665,y,172,47,21,T.SOFT)
+		if item.get("cost",0): p._label("成本 %d G" % item.cost,492,y,157,47,21,T.SOFT)
+		p._label("参考 %d G" % s.trade.suggested(s.inv,{"kind":kind,"q":item.q}),665,y,172,47,21,T.SOFT)
 		if item.id in selected or ((plan.is_empty() or plan.kind==kind) and selected.size()<a.capacity(s,bench)):
 			Bench.choice(p._btn(label,"work/pick:"+kind+":"+item.id,869,y,156,false,48),item.id in selected,true)
 	p._line(633)
@@ -195,7 +198,7 @@ static func _review(p) -> void:
 		for id in plan.ids:
 			var item: Dictionary = s.inv.items.get(id,{})
 			if item.is_empty(): parts.append("原料缺失")
-			elif item.get("cost",0): parts.append("%d分 / %d券" % [item.q,item.cost])
+			elif item.get("cost",0): parts.append("%d分 / %d G" % [item.q,item.cost])
 			else: parts.append("%d 分" % item.q)
 		p._icon(plan.kind,49,y-4,52)
 		p._label("%s × %d" % [s.inv.info(plan.kind).name,plan.ids.size()],119,y,171,45,22)
@@ -365,7 +368,7 @@ static func _person(p,worker: Dictionary,y: int) -> void:
 	var name: Label=p._label(worker.name,53,y,143,44,24)
 	p._label(role[0],202,y,136,44,23)
 	p._label(I.RANKS[int(worker.rank)],340,y,116,44,21,T.SOFT)
-	p._label("%d 券 / 天" % worker.pay,459,y,146,44,22,T.GOLD)
+	p._label("%d G / 天" % worker.pay,459,y,146,44,22,T.GOLD)
 	var effects:=PackedStringArray([role[1]])
 	for perk in worker.traits: effects.append(HINTS[perk])
 	var note: Label=p._label("     ".join(effects),54,y+42,956,37,21,T.SOFT)
@@ -408,7 +411,7 @@ static func _staff(p) -> void:
 				p._label("明早到岗",630,y,190,42,20,T.SOFT)
 			elif a.on_duty(worker.role): p._label("岗位已满",630,y,190,42,21,T.SOFT)
 			elif s.day.hour>=12 or s.day.shop!="fresh": p._label("明早排班",630,y,190,42,21,T.SOFT)
-			elif worker.pay>s.day.cash: p._label("差 %d 券" % (worker.pay-s.day.cash),630,y,190,42,21,T.RUST)
+			elif worker.pay>s.day.cash: p._label("差 %d G" % (worker.pay-s.day.cash),630,y,190,42,21,T.RUST)
 			else: _btn(p,"付薪排班","work/shift:"+id,616,y,167)
 			_btn(p,"解约","industry/confirm:"+id,823,y,167)
 		_person(p,worker,y)
@@ -508,13 +511,13 @@ static func _accounts(p) -> void:
 		if deal.is_empty():
 			_summary(p,"暂时不能签约。今天不接，明天就作废。",438,T.RUST)
 		else:
-			_summary(p,"第 %d 日夜结前交    现收定金 %d 券    交货收 %d 券" % [deal.due,deal.deposit,deal.total-deal.deposit],411,T.GOLD)
+			_summary(p,"第 %d 日夜结前交    现收定金 %d G    交货收 %d G" % [deal.due,deal.deposit,deal.total-deal.deposit],411,T.GOLD)
 			_summary(p,"违约退定金，声望 −6" if deal.deposit else "违约声望 −6",462,T.RUST)
 		_btn(p,"婉拒","work/book:decline",351,513,210)
 		if not deal.is_empty(): _btn(p,"接为正式订单","work/book:accept",713,513,319,true)
 		return
 	_summary(p,"「一对杯子，两个姓。先把最后一行念完。」",258,T.MINT)
-	var lines := ["07:35    于桂珍   ·   两只搪瓷杯，收 14 券。","11:20    方以宁   ·   两只搪瓷杯，取货栏签了一个方字。","16:10    于桂珍   ·   压在页脚的纸条写着「托以宁领，勿再收钱」。"]
+	var lines := ["07:35    于桂珍   ·   两只搪瓷杯，收 14 G。","11:20    方以宁   ·   两只搪瓷杯，取货栏签了一个方字。","16:10    于桂珍   ·   压在页脚的纸条写着「托以宁领，勿再收钱」。"]
 	for i in 3:
 		var read: bool = bool(int(book.checked)&(1<<i))
 		var y := 325+i*65
@@ -578,6 +581,7 @@ static func _line_detail(p,bench: String) -> void:
 static func _automation(p) -> void:
 	var s = p.s
 	var a = s.industry
+	_btn(p,"夜班翻新","industry/repair",849,177,166)
 	if s.day.day<8:
 		_summary(p,"第 8 天开放",286)
 		return
@@ -606,12 +610,44 @@ static func _automation(p) -> void:
 		if s.day.hour==11 and s.day.shop=="fresh": p._label("将错过营业",525,654,167,47,22,T.RUST)
 		_btn(p,"立即开工   1 小时","work/cycle",712,653,304,true)
 
+static func _repair(p) -> void:
+	var s=p.s
+	var a=s.industry
+	var rule: Dictionary=a.repair
+	var plan: Dictionary=a.repair_plan(s)
+	p._icon("scrap_radio",48,191,73)
+	p._icon("kit",136,191,73)
+	p._label("→",222,203,42,48,25,T.SOFT)
+	p._icon("receiver",274,191,73)
+	p._label("藏品台夜班　·　22:00 按剩余库存开工",392,198,629,56,24)
+	p._line(284)
+	_btn(p,"回到排产","industry/queue",45,653,188)
+	if not s.market.flags.get("radio_craft",false):
+		_summary(p,plan.reason,333,T.PAPER)
+		return
+	_btn(p,"材料合计 ≤ %d G" % rule.cost,"work/repair:cost",46,305,272)
+	_btn(p,"用料 ≥ %d 分" % rule.quality,"work/repair:quality",347,305,221)
+	_btn(p,"%d 分起保留旧机" % rule.keep,"work/repair:keep",634,305,343)
+	if plan.reason!="":
+		_summary(p,plan.reason,406,T.RUST)
+	else:
+		var y:=388
+		for row in plan.rows:
+			_summary(p,"%s　　%s + %s　　　%d 分　　　用料 %d G" % [row.maker,row.id,row.kit,row.q,row.cost],y,T.PAPER)
+			y+=49
+	_summary(p,"已登记的机器、给熟客留的货和珍品不动。修完留在店里。",507)
+	if rule.note!="": _summary(p,rule.note,565,T.MINT)
+	p._line(632)
+	_btn(p,"排班","industry/staff",282,653,163)
+	if not a.level(s,"crafts"): _btn(p,"建造藏品台","industry/site:crafts",481,653,207)
+	_btn(p,"停止夜班" if rule.enabled else "每晚按此翻新","work/repair:enabled",728,653,289,not rule.enabled)
+
 static func _rota(p) -> void:
 	var s = p.s
 	var a = s.industry
 	var wage := 0
 	for id in a.shifts.values(): wage+=int(a.crew[id].pay)
-	_summary(p,"次晨起每日付薪    %d 券" % wage,185,T.RUST if wage>s.day.cash else T.GOLD)
+	_summary(p,"次晨起每日付薪    %d G" % wage,185,T.RUST if wage>s.day.cash else T.GOLD)
 	var y := 245
 	for id in a.crew:
 		var worker: Dictionary = a.crew[id]

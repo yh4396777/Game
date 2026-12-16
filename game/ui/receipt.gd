@@ -39,10 +39,14 @@ static func render(p) -> void:
 	var blocked := ""
 	if buying:
 		blocked=s.inv.room_for(kind,"bag")
-		if s.day.cash+price<0: blocked="还差 %d 券。"%(-price-s.day.cash)
+		if s.day.cash+price<0: blocked="还差 %d G。"%(-price-s.day.cash)
 	elif price<=0:
 		blocked="不收%s。"%name if guest.kind!=kind else "超出预算。"
 		if guest.kind==kind and bundle.is_empty(): blocked="要 %d 份，至少 %d 分。"%[guest.get("qty",1),guest.get("min_q",1)]
+		if guest.has("purpose"):
+			blocked=s.trade.requirement(guest,item)
+			if blocked=="": blocked="最多只有 %d G。" % guest.budget
+		if s.trade.held_for(id)!="" and bundle.is_empty(): blocked="已经留给"+s.trade.held_for(id)+"。"
 	else:
 		if kind=="water" and stock>0 and left==0:
 			warnings.append("卖掉这瓶，今晚就没水喝了。" if bundle.size()==1 else "卖完这批，今晚就没水喝了。")
@@ -61,20 +65,22 @@ static func render(p) -> void:
 	var sub := 27 if large else 21
 	var rows: Array=[]
 	if p.expanded:
-		rows.append("券　%d → %d"%[s.day.cash,s.day.cash+price+bonus])
+		rows.append("余额　%d → %d G"%[s.day.cash,s.day.cash+price+bonus])
 		rows.append("%s　%d → %d"%[name,stock,left])
 		if kind in ["water","meal"]: rows.append("储备　%d 天 → %d 天"%[before,after])
-		if suggested!=abs(price): rows.append("参考价　%d 券"%suggested)
-		if bonus: rows.append("前台加收　%d 券"%bonus)
-		if cost: rows.append("材料成本　%d 券"%cost)
+		if suggested!=abs(price): rows.append("参考价　%d G"%suggested)
+		if bonus: rows.append("前台加收　%d G"%bonus)
+		if cost: rows.append("材料成本　%d G"%cost)
 	var width := 1000 if large else 817
 	var w := width-90
 	var ystep := 48 if large else 38
 	var extra := ceili(rows.size()/2.0)*ystep
-	var h := 144+maxi(1,warnings.size())*ystep+extra
+	var info: Dictionary=s.inv.info(kind)
+	var info_height:=ystep*3 if p.expanded else 0
+	var h := info_height+144+maxi(1,warnings.size())*ystep+extra
 	p._slip=Rect2(296 if large else 354,mini(613,856-h),width,h)
 	p._area(p._slip.position.x+45,p._slip.position.y+15,w,h-32)
-	var title := "付 %d 券"%-price if buying else "收 %d 券"%(price+bonus)
+	var title := "付 %d G"%-price if buying else "收 %d G"%(price+bonus)
 	if price==0: title=name
 	elif buying or bundle.size()>1 or kind!=guest.kind or kind!="water":
 		title+= "　　　"+name+(" × %d"%bundle.size() if bundle.size()>1 else "")
@@ -95,6 +101,13 @@ static func render(p) -> void:
 			y+=ystep
 	else:
 		var summary := "%s　%d 分"%[name,item.q]
+		if item.has("device"):
+			summary="%s　%d 分" % [item.id,item.q]
+			if guest.has("purpose") and item.device.tests.has("1"):
+				summary+="　"+str(item.device.tests["1"])
+		elif item.has("sewn"):
+			summary="%s　%d 分　线迹 %d　%s"%[item.id,item.q,item.sewn.seams,"带兜" if item.sewn.pocket else "无兜"]
+			if item.sewn.crest: summary+="　旧绣"
 		if kind in ["water","meal"]:
 			summary="%s够 %d 晚"%["水" if kind=="water" else "饭",left] if left>0 else "今晚仍缺"+name
 		p._label(summary,0,y,w,ystep,px)
@@ -102,6 +115,14 @@ static func render(p) -> void:
 	for n in rows.size():
 		p._label(rows[n],(n%2)*(w>>1),y+(n>>1)*ystep,w>>1,ystep,sub,T.SOFT)
 	y+=extra+12
+	if p.expanded:
+		var tags: String=" / ".join(info.tags)
+		p._label(tags+"　　　基础价值 %d G"%info.price,0,y,w,ystep,sub)
+		p._label(preload("res://ui/item_text.gd").properties(info,item),0,y+ystep,w,ystep,sub)
+		var body_px:=sub
+		while T.story().get_string_size(info.description,0,-1,body_px).x>w and body_px>16: body_px-=1
+		p._label(info.description,0,y+ystep*2,w,ystep,body_px,T.SOFT).add_theme_font_override("font",T.story())
+		y+=info_height
 	var keep: Button = p._btn("返回" if buying or blocked!="" else "留着","back",0,y,156,false,58,px)
 	if not warnings.is_empty(): keep.grab_focus()
 	if blocked!="": return

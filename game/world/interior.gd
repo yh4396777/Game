@@ -14,6 +14,9 @@ const RAID_CUTS := [0,232,464,695,922]
 const INK := Color("0c1116")
 const Art = preload("res://ui/icons.gd")
 const T = preload("res://ui/theme.gd")
+const District = preload("res://world/district.gd")
+const Annex = preload("res://world/annex.gd")
+const Weather = preload("res://world/weather.gd")
 
 # 在原画中选无遮挡的玻璃，避开门扇、木板、窗帘和窗前物件。
 const SHOP_GLASS := [
@@ -44,27 +47,38 @@ var _harbor_lamps := false
 var _low := false
 var _scarce := false
 var _radio := false
+var _counter_set := false
+var _fan_display := false
 var _open := false
 var _gate := Vector2.ZERO
 var _rain := 0.0
+var _air: Weather
 var _dusk := 0.
 var _irrigated := false
 var _covers := false
+var _relay_started := -1.0
 
 
-func setup(is_raid: bool, night: bool, s) -> void:
+func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
+	_air=air
 	_raid = is_raid
 	_night = night or is_raid
 	_area = s.harbor.area if is_raid else ""
+	if _area=="fringe" and s.harbor.searched.has("relay_lit"):
+		if _relay_started<0: _relay_started=_age
+	else: _relay_started=-1
 	_late = not _raid and s.day.hour>=22
 	_harbor_lamps = s.harbor.boat(s.day.day)
 	_low = s.harbor.tide(s.day.day)=="low"
 	_scarce = s.day.scarce
 	_radio = s.broadcast
+	_counter_set=s.bench.playing!=""
+	var fan:Dictionary=s.bench.rack.get(s.bench.sample.get("id",""),{})
+	_fan_display=not fan.is_empty() and s.bench.D.saleable(fan) and s.bench.D.state(fan).runs
 	_open = s.day.shop=="open"
 	_gate = Vector2(s.run.exit_x,765-150*s.run.exit_level-129)
-	_rain = preload("res://world/weather.gd").rainfall(s)
-	_dusk=smoothstep(13.,19.,s.day.hour)
+	_rain = air.intensity
+	_dusk=smoothstep(13.,19.,air.hour)
 	_irrigated=s.day.waterworks or not s.industry.garden.water.is_empty()
 	_covers=s.industry.garden.rounds>=2
 	_tint = Color("76889e") if _late else (Color("bbbac8") if _night and not is_raid else Color.WHITE)
@@ -88,9 +102,10 @@ func setup(is_raid: bool, night: bool, s) -> void:
 		var cuts := RAID_CUTS if _raid else SHOP_CUTS
 		while row < 3 and pane.position.y > cuts[row+1]:
 			row += 1
-		if _area in ["ferry","depot"] and row==0 and pane.position.x<1040: continue
-		if _area=="ferry" and row==2 and pane.position.x>1500: continue
+		if _raid and _area!="apartment":
+			if _area not in ["ferry","depot"] or row!=2 or pane.position.x>360: continue
 		_panes.append(_project(pane,row))
+	if _raid: Annex.panes(_area,_panes)
 	_glass.queue_redraw()
 	queue_redraw()
 
@@ -113,6 +128,8 @@ func _draw() -> void:
 		var source := Rect2(0,cuts[row],1672,cuts[row+1]-cuts[row])
 		draw_texture_rect_region(art,_project(source,row),source,_tint)
 	if _area in ["ferry","depot"]: _rooms()
+	if District.City.SITES.has(_area): District.walls(self,_area)
+	if _raid: Annex.east(self,_area)
 	if _late:
 		# 收工后隔壁人家的灯也已经熄了。
 		draw_rect(Rect2(220,165,1090,303),Color("07142740"))
@@ -135,6 +152,11 @@ func draw_counter_front(target: CanvasItem) -> void:
 	# 只复绘台沿和柜身，收银机、店主的双手和前方顾客保留独立遮挡关系。
 	for source in [Rect2(373,605,371,8),Rect2(381,613,359,87)]:
 		target.draw_texture_rect_region(SHOP,_project(source,2),source,_tint)
+	if _counter_set:
+		Art.draw_item(target,"receiver",Rect2(640,522,53,50),_tint)
+		target.draw_circle(Vector2(680,547),1.5,Color("ffc579"))
+	if _fan_display:
+		Art.draw_item(target,"desk_fan",Rect2(591,505,48,54),_tint)
 
 
 # 两栋港务旧楼用相同的跨度。重新铺设各层墙面、通道和房间，保留窗户外的港景。
@@ -151,8 +173,15 @@ func _rooms() -> void:
 		draw_texture_rect_region(SHOP,ground,Rect2(393,477,655,223),iron)
 		draw_texture_rect_region(RAID,Rect2(1133,472,166,143),Rect2(5,481,251,213),_tint)
 		draw_texture_rect_region(RAID,base,Rect2(372,485,655,204),_tint)
-		for line in 3:
-			draw_texture_rect_region(RAID,Rect2(403+line*53,651,53,109),Rect2(375,526,93,158),Color("cdeef8"))
+		# 冷柜用同一个门框。金属栏、铰链和压缩机顶盖代替并排重复的家用冰箱。
+		draw_texture_rect_region(RAID,Rect2(403,643,155,118),Rect2(477,490,333,192),Color("a7ced9"))
+		for n in 2:
+			var x:=408+n*72
+			draw_texture_rect_region(METAL,Rect2(x,652,70,106),Rect2(719,90,605,477),Color("cae0e9"))
+			draw_rect(Rect2(x,652,70,106),Color("718889"),false,1.5)
+			draw_rect(Rect2(x+(61 if n==0 else 8),690,3,26),Color("8b9b9e"))
+			for k in 5: _line(x+20,736+3*k,x+53,736+3*k,INK,1.5)
+		_line(416,647,525,647,Color("b0ced8"),2.0)
 		draw_texture_rect_region(RAID,Rect2(380,331,124,132),Rect2(199,266,181,194),iron)
 		draw_texture_rect_region(SHOP,Rect2(223,326,158,138),Rect2(934,252,186,214),iron)
 		_line(381,329,381,460,INK,5)
@@ -160,8 +189,8 @@ func _rooms() -> void:
 	else:
 		draw_texture_rect_region(SHOP,ground,Rect2(398,715,647,209),iron)
 		draw_texture_rect_region(SHOP,base,Rect2(324,714,769,210),iron)
-		for col in 4:
-			draw_texture_rect_region(SHOP,Rect2(381+col*67,560-col%2*42,78,53+col%2*42),Rect2(981,394,142,73),iron)
+		draw_texture_rect_region(SHOP,Rect2(384,527,161,86),Rect2(981,394,142,73),iron)
+		draw_texture_rect_region(SHORE,Rect2(520,541,94,72),Rect2(12,518,631,490),iron)
 		draw_texture_rect_region(RAID,Rect2(591,635,163,129),Rect2(187,278,201,185),iron)
 		for i in [0,1]:
 			_line(595,645+105*i,751,750-105*i,Color("b19b6eb2"),3)
@@ -186,7 +215,15 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 		c.draw_line(Vector2(0,-23),Vector2(side*14,-8),INK,0.9,true)
 	c.draw_rect(Rect2(-19,-10,38,20),INK)
 	c.draw_rect(Rect2(-18,-9,36,18),brass,false,0.85)
-	c.draw_string(T.story(),Vector2(-17,5),"营业" if open else "休息",HORIZONTAL_ALIGNMENT_CENTER,34,12,brass)
+	c.draw_texture_rect_region(preload("res://art/fixtures.png"),Rect2(-17,-8,34,16),Rect2(8,482,354,138),Color("726151") if open else Color("3a4142"))
+	# The light in the painted lighthouse goes out when the board is turned.
+	c.draw_colored_polygon(PackedVector2Array([Vector2(-3,6),Vector2(-1,-4),Vector2(1,-4),Vector2(3,6)]),brass)
+	c.draw_line(Vector2(-3,-3),Vector2(3,-3),brass,1.5)
+	if open:
+		for side in [-1,1]:
+			c.draw_line(Vector2(side*3,-4),Vector2(side*13,-6),brass,1.5,true)
+			c.draw_line(Vector2(side*3,-4),Vector2(side*13,0),brass,1.,true)
+	else: c.draw_line(Vector2(-9,6),Vector2(9,-6),Color("b77563"),1.7,true)
 	c.draw_set_transform(Vector2.ZERO,0.0)
 	# 一只托盘只画店内后厨的实物。卖掉一瓶会留下冷凝的水圈。
 	c.draw_rect(Rect2(829,534,120,4),INK)
@@ -235,6 +272,8 @@ func _wall_clock(c: CanvasItem, at: Vector2, hour: int) -> void:
 
 func _evidence(c: CanvasItem,s) -> void:
 	# 空柜、空水印和六只洗净的饭盒留在房间中，关掉交互标记也能看见。
+	if District.City.SITES.has(_area): District.fittings(c,s,_lighting)
+	Annex.exit_door(c,s,_lighting)
 	_alley(c,s)
 	match _area:
 		"apartment":
@@ -259,18 +298,37 @@ func _evidence(c: CanvasItem,s) -> void:
 				Art.draw_item(c,"meal",Rect2(548+i*34,535,28,17),Color("ccc3a8"))
 		"depot":
 			# 司机守着登记表，交谈时给玩家留出桌前站位。
-			var actor := preload("res://world/poses.gd").sample("vendor","reach" if s.harbor.driver_found else "idle",0.0,1)
-			c.draw_texture_rect_region(actor.tex,Rect2(Vector2(608,314)-actor.foot*0.227,Vector2(384,512)*0.227),actor.crop,Color("e7d7bc"))
-			for i in 6: Art.draw_item(c,"clue",Rect2(463+24*i,400,24,19),Color("d2c9af"))
+			c.draw_rect(Rect2(478,407,98,12),Color("322920"))
+			for i in 6:
+				var x:=481+15*i
+				c.draw_rect(Rect2(x,399+i%3,13,14),Color("c4b389").darkened(i*.045))
+				c.draw_line(Vector2(x+3,404+i%3),Vector2(x+9,404+i%3),Color("534d43"))
+			c.draw_rect(Rect2(477,411,101,8),Color("634d3b"))
+			c.draw_rect(Rect2(478,411,99,1),Color("a19376"))
+			c.draw_rect(Rect2(423,414,54,5),INK)
+			c.draw_rect(Rect2(425,414,51,1),Color("71685a"))
+			c.draw_line(Vector2(441,417),Vector2(441,378),INK,4)
+			c.draw_circle(Vector2(441,373),18,INK)
+			c.draw_circle(Vector2(441,373),15,Color("aea78f"))
+			for i in 11:
+				var tick:=Vector2.LEFT.rotated(i*PI/10.)
+				c.draw_line(Vector2(441,373)+tick*11,Vector2(441,373)+tick*14,INK)
+			c.draw_line(Vector2(441,373),Vector2(448,364),Color("702e1c"),1.5)
+			c.draw_circle(Vector2(441,373),2,INK)
 			if s.harbor.manifest_read:
-				c.draw_arc(Vector2(556,365),12,0,TAU*0.94,28,Color("a0422c"),1.55,true)
+				c.draw_arc(Vector2(561,405),4,0,TAU*0.94,20,Color("a0422c"),1.25,true)
 			if not s.inv.list_at("shipment").is_empty():
 				c.draw_texture_rect_region(RAID,Rect2(724,558,106,56),Rect2(827,598,156,85),Color("d3c4b0"))
 				Art.draw_item(c,"water",Rect2(774,535,12,25))
 				Art.draw_item(c,"meal",Rect2(786,547,25,14))
-			if s.harbor.registered:
-				c.draw_rect(Rect2(680,262,29,4),Color("e8d0a7"))
-				for i in 7: c.draw_line(Vector2(681+i*4,263),Vector2(682+i*4,265),INK,0.75)
+			# 登记册立在司机与老雷之间。登记后七条签名与北岸七盏灯对应。
+			c.draw_rect(Rect2(648,236,34,32),Color("654d38"))
+			c.draw_rect(Rect2(650,238,30,29),Color("cbbca0"))
+			for i in 7:
+				c.draw_line(Vector2(653,242+i*3),Vector2(676,242+i*3),Color("817360"),.75)
+				if s.harbor.registered:
+					c.draw_line(Vector2(654,242+i*3),Vector2(665+i%3*4,240+i*3),INK,1.15)
+			c.draw_rect(Rect2(643,268,45,3),Color("593e2b"))
 	# 出口的瓷质指示灯嵌在门框上。
 	var light := Vector2(s.run.exit_x,765-150*s.run.exit_level-129)
 	c.draw_rect(Rect2(light-Vector2(17,6),Vector2(34,12)),INK)
@@ -329,22 +387,20 @@ func _waiting_room(c: CanvasItem,s) -> void:
 	c.draw_line(Vector2(302,410),Vector2(305,379),INK,1.5,true)
 	if s.harbor.informed: c.draw_rect(Rect2(338,391,9,14),Color("c6bb99"))
 	var paper := Color("d9cba8")
+	c.draw_set_transform(Vector2(-44,1),0)
 	if not s.harbor.boarded:
 		c.draw_rect(Rect2(552,228,32,34),Color("794532"))
 		c.draw_rect(Rect2(554,232,28,28),paper)
 		for y in [240,244,248,252]: c.draw_line(Vector2(558,y),Vector2(576,y),Color("53493b"),0.8)
 		c.draw_rect(Rect2(565,235,5,2),Color("8a4534"))
-		var lin := preload("res://world/poses.gd").sample("buyer","reach" if s.harbor.referral else "idle",0,1)
-		c.draw_texture_rect_region(lin.tex,Rect2(Vector2(475,314)-lin.foot*0.22,Vector2(384,512)*0.22),lin.crop,Color("e3e6d5"))
 	else:
 		c.draw_rect(Rect2(559,235,23,17),paper)
 		c.draw_line(Vector2(564,243),Vector2(578,243),INK,1.4)
+	c.draw_rect(Rect2(547,261,43,3),Color("584332"))
+	c.draw_set_transform(Vector2.ZERO,0)
 	# 门口留下的手提箱和渡口的绳桩。
 	if not s.harbor.boarded:
 		c.draw_texture_rect_region(SHOP,Rect2(1134,579,49,32),Rect2(1062,184,95,50),Color("b7b8ad"))
-		if s.harbor.informed:
-			var family := preload("res://world/poses.gd").sample("tao","idle",0,-1)
-			c.draw_texture_rect_region(family.tex,Rect2(Vector2(1268,611)-family.foot*0.21,Vector2(384,512)*0.21),family.crop,Color("bdbfc5"))
 	for x in [1332,1452,1572]:
 		c.draw_rect(Rect2(x,577,11,38),INK)
 		c.draw_rect(Rect2(x-3,575,17,5),Color("262e33"))
@@ -440,40 +496,67 @@ func _car(c: CanvasItem, opened: bool) -> void:
 func _process(delta: float) -> void:
 	_age += delta
 	if _glass and is_visible_in_tree():
+		_rain = _air.intensity
+		_dusk = smoothstep(13.,19.,_air.hour)
 		_glass.queue_redraw()
 
 
 func _rain_on_glass() -> void:
 	_lanterns()
 	if not _raid: _eaves()
-	var wind := 0.235 * cos(_age * 0.18) + 0.044 * sin(_age * 1.3)
+	var wind := _air.wind
 	var rain := PackedVector2Array()
 	var trails := PackedVector2Array()
 	for pane in _panes:
 		var area := pane.size
-		var count := maxi(2,int(area.x * area.y * _rain / 186))
+		_window_light(pane)
+		var exposed := clampf(.76+signf(pane.position.x-826.)*wind*.77,.48,1.)
+		var count := roundi(area.x*area.y*_rain*exposed/155.)
 		for i in range(count):
 			var seed := i * 27.61 + pane.position.x * 0.443
-			var h := fposmod(_age * (212 + i % 4 * 35) + seed, area.y)
-			var u := fposmod(seed * 1.63 + wind * h, area.x)
+			var rate := 212.+i%4*35.
+			var h := fposmod(_age * rate + seed, area.y)
+			var u := fposmod(seed * 1.63 + _air.drift * rate, area.x)
 			var v := pane.position + Vector2(u,h)
 			var length := minf(area.y - h, 5 + i % 6)
-			if u > 3.0 and u < area.x - 3.0:
+			if u>4.5 and u<area.x-4.5:
 				rain.append(v)
 				rain.append(v + Vector2(wind,1) * length)
-			if i % 4 != 0:
-				continue
-			# 水珠只贴着窗面缓慢下滑，雨线从它后方经过。
-			var drop := fposmod(_age * (3.6 + i % 5) + seed * 1.7,area.y)
+		# 雨停后，玻璃上残留的水珠仍会缓缓往下滑。低温潮湿时蒸发慢。
+		var film := maxf(_air.wetness*.87,_rain)*exposed
+		for i in roundi(area.x*area.y*film/658.):
+			var seed := i*117.31+pane.position.x*.443
+			var drop := fposmod(_age*(1.8+i%6)+seed*1.7,area.y)
 			var dx := 2.0 + fposmod(seed,area.x - 4.0)
 			var bead := pane.position + Vector2(dx + 0.5 * sin(drop * 0.4),drop)
 			trails.append(bead)
 			trails.append(bead - Vector2(0.45,minf(12,drop)))
-			_glass.draw_circle(bead,0.69,Color("e8f5ff86"))
+			_glass.draw_circle(bead,0.69,Color("e8f5ff",.53*film))
 	if not rain.is_empty():
 		_glass.draw_multiline(rain,Color("c0d8ef33") if _raid else Color("dbeaf025"),0.75)
 	if not trails.is_empty():
 		_glass.draw_multiline(trails,Color("d3e9ff4a"),0.65)
+
+func _window_light(pane: Rect2) -> void:
+	if pane.size.y<20: return
+	var warm := smoothstep(1.,17.,_air.temperature)
+	var cool_glass := Color("92b8d8").lerp(Color("f4d7ab"),warm)
+	var condensation := _air.humidity*(1.-warm)*(1.-_air.visibility)
+	_lamp(pane.get_center(),pane.size*.72,Color(cool_glass,condensation*.18))
+	if _raid or _late: return
+	var sun := smoothstep(6.,10.,_air.hour)*(1.-_dusk)*_air.visibility
+	var direct := sun*(1.-_rain)*(.76+.17*sin(_air.drift*2.+pane.position.x*.003))
+	if direct<.02: return
+	var x := pane.get_center().x
+	var width := pane.size.x*.36
+	var y := pane.end.y
+	var floor_y := 165.+ceilf((y-165.)/150.)*150.-3.
+	var cast := clampf((13.-_air.hour)*.225,-1.2,1.2)*(floor_y-y)
+	var edge := Color(cool_glass,.14*direct)
+	var end := Color(cool_glass,.026*direct)
+	_glass.draw_polygon(PackedVector2Array([Vector2(x-width,y),Vector2(x+width,y),
+		Vector2(x+width+cast,floor_y),Vector2(x-width+cast,floor_y)]),PackedColorArray([edge,edge,end,end]))
+	_lamp(Vector2(x+cast,floor_y-1.),Vector2(width*1.3,6.),Color(cool_glass,.24*direct))
 
 func _lamp(at: Vector2, radius: Vector2, tint: Color) -> void:
 	_glass.draw_texture_rect(_lighting,Rect2(at-radius,radius*2),false,tint)
@@ -487,6 +570,15 @@ func _lanterns() -> void:
 			else: _lamp(Vector2(586,390),Vector2(29,23),Color("e95c47",0.25*(1.0-breath)))
 		elif _area=="depot" and not _scarce:
 			_lamp(Vector2(696,255),Vector2(119,102),Color("e7ae6c",0.21*breath))
+		elif District.City.SITES.has(_area):
+			var site: Dictionary = District.City.SITES[_area]
+			_lamp(Vector2(site.stock[0],530),Vector2(133,104),Color(site.lamp,.23*breath))
+			if _relay_started>=0:
+				for i in 7:
+					if _age-_relay_started < i*.13: break
+					var p:=Vector2(site.event[0]-80+10*i,274)
+					_glass.draw_circle(p,3,Color("ffd99e"),true,-1,true)
+					_lamp(p,Vector2(15,12),Color("eeb6816c"))
 	elif _open:
 		_lamp(Vector2(311,540),Vector2(52,81),Color("fbd599",0.14*breath))
 	if not _night: return
@@ -666,12 +758,12 @@ func _eaves() -> void:
 	for i in 21:
 		var x:=1432+sin(i*7.612+_age*.45)*19.
 		var y:=615+fposmod(i*13.17,25.)
-		_lamp(Vector2(x,y),Vector2(6.+i%9,1.1),Color("f5d7b2",.16*light*_rain))
+		_lamp(Vector2(x,y),Vector2(6.+i%9,1.1),Color("f5d7b2",.16*light*_air.wetness))
 	# Only the exposed lip of the canopy sheds a stream. The weak rain
 	# outside the planters never counts as allocated irrigation water.
-	for i in roundi(18*_rain):
+	for i in roundi(14*_rain+4*_air.wetness):
 		var u:=fposmod(_age*(1.13+i*.017)+i*.383,1.)
-		var x:=1562.+i%3+2.*u
+		var x:=1562.+i%3+_air.wind*47.*u
 		if u<.92:
 			_glass.draw_line(Vector2(x,404+u*234),Vector2(x,408+u*235),Color("a6c9d787"),.58,true)
 		else:

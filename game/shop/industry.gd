@@ -3,6 +3,7 @@ extends RefCounted
 ## them. Submitted batches contain their own final grades, costs and dates.
 const Workshop = preload("res://shop/workshop.gd")
 const Inventory = preload("res://pack/inventory.gd")
+const Device = preload("res://shop/device.gd")
 const STATIONS := {
 	"waterworks":"供水台", "leafhouse":"烟草台", "brewery":"酒坊",
 	"clinic":"药品台", "crafts":"藏品台", "customs":"定制台"
@@ -61,6 +62,8 @@ var automation := {}
 var shifts := {}
 var stopped := {}
 var last_auto := 0
+const REPAIR_LIMITS := {"cost":[16,24,32,48,64],"quality":[1,40,60,80],"keep":[60,80,95]}
+var repair := {"enabled":false,"quality":40,"cost":32,"keep":80,"note":""}
 
 func dump() -> Dictionary:
 	return {"levels":levels, "plans":plans, "jobs":jobs, "used":used, "fields":fields,
@@ -69,7 +72,7 @@ func dump() -> Dictionary:
 		"last_result":last_result, "extra_plot":extra_plot, "extra_week":extra_week,
 		"garden":garden, "lab":lab, "loan":loan, "accounts":accounts,
 		"bookings":bookings, "receipts":receipts, "automation":automation,
-		"shifts":shifts,"stopped":stopped,"last_auto":last_auto}.duplicate(true)
+		"shifts":shifts,"stopped":stopped,"last_auto":last_auto,"repair":repair}.duplicate(true)
 
 static func _number(value: Variant, minimum := 0, maximum := 2147483647) -> bool:
 	return (value is int or value is float) and is_finite(value) and int(value)==value and value>=minimum and value<=maximum
@@ -164,6 +167,11 @@ func restore(data: Dictionary) -> bool:
 		if rule.get("mode") not in ["need","all"] or not _number(rule.get("min_q"),1,100): return false
 	for key in data.get("stopped",{}):
 		if not data.stopped[key] is String: return false
+	if data.has("repair"):
+		if not data.repair.get("note") is String or not data.repair.get("enabled") is bool: return false
+		for field in REPAIR_LIMITS:
+			if not _number(data.repair.get(field)) or int(data.repair[field]) not in REPAIR_LIMITS[field]: return false
+			data.repair[field]=int(data.repair[field])
 	var state := data.duplicate(true)
 	for key in defaults:
 		if state.has(key): set(key, int(state[key]) if get(key) is int else state[key])
@@ -220,6 +228,7 @@ func _build(s, key: String) -> String:
 
 func _free(inv, id: String) -> bool:
 	var item: Dictionary = inv.items.get(id,{})
+	if item.has("part") or item.has("device"): return false
 	return item.get("loc") in Inventory.OWN and item.get("order","") == "" and item.home == ""
 
 func stock(inv, kinds: Array, top := false, minimum := 0) -> Array:
@@ -528,7 +537,7 @@ func _shift(s, id: String) -> String:
 	if s.day.cash < person.pay: return "不够支付今天的工资"
 	duty[person.role] = id
 	s.day.post(-int(person.pay),"工资",person.name)
-	s.day.record("排班 · %s · 支付 %d 券" % [person.name,person.pay])
+	s.day.record("排班 · %s · 支付 %d G" % [person.name,person.pay])
 	if person.role == "farmer":
 		var count := _water_free(s)
 		if count: s.day.record("农夫分水 · %d 块地" % count)
@@ -568,6 +577,7 @@ func _resolve(s,route: String) -> String:
 	return ""
 
 func shortage(s,guest: Dictionary) -> void:
+	if guest.has("purpose"): return
 	if duty.get("clerk")!="legend_clerk" or guest.get("story",false) or guest.get("seller",false): return
 	var date := str(s.day.day+1)
 	if bookings.has(date) or guest.get("kind","")=="" or not guest.has_all(["name","budget"]): return
@@ -593,7 +603,7 @@ func record_sale(s, delegated: bool) -> void:
 	if not bonus_paid and _trait("clerk","会招呼"):
 		bonus_paid = true
 		s.day.post(2,"招呼",crew[duty.clerk].name)
-		s.day.record("前台 · 会招呼 · 实收加 2 券")
+		s.day.record("前台 · 会招呼 · 实收加 2 G")
 
 func bonus_slots() -> int:
 	return 2 + int(_trait("veteran","善整理")) if on_duty("veteran") else 0
@@ -614,9 +624,73 @@ func rescue(day: int, commit := true) -> bool:
 	if commit: weekly_rescue = week
 	return true
 
+func repair_plan(s) -> Dictionary:
+	var result := {"rows":[],"reason":""}
+	if not s.market.flags.get("radio_craft",false): result.reason="先亲手修好一台收音机"
+	elif not on_duty("scientist") or crew[duty.scientist].rank<1: result.reason="需要熟练或以上的科学家当班"
+	elif not level(s,"crafts"): result.reason="要有一张藏品台"
+	elif busy(s,"crafts")!="": result.reason=busy(s,"crafts")
+	elif plans.has("crafts"): result.reason="藏品台留给白天的排产"
+	elif loan.get("target")=="crafts": result.reason="先归还藏品台借用的批位"
+	if result.reason!="": return result
+	var maker: String=crew[duty.scientist].name
+	for order in s.stitch.orders:
+		if order.maker==maker:
+			result.reason=maker+"正在定制台赶工"
+			return result
+	var slots:=mini(level(s,"crafts"),capacity(s,"crafts"))
+	if slots<=0:
+		result.reason="藏品台的批位已借出"
+		return result
+	var kits:=stock(s.inv,["kit"])
+	for old in stock(s.inv,["scrap_radio"]):
+		if old.q>=repair.keep or old.q<repair.quality or s.trade.held_for(old.id)!="": continue
+		for kit in kits:
+			if kit.q<repair.quality or kit.q>=95 or s.trade.held_for(kit.id)!="": continue
+			var cost:=int(old.get("cost",0))+int(kit.get("cost",0))
+			if cost>repair.cost: continue
+			result.rows.append({"id":old.id,"kit":kit.id,"q":old.q,"cost":cost,"maker":maker})
+			kits.erase(kit)
+			break
+		if result.rows.size()==slots: break
+	if result.rows.is_empty(): result.reason="没有符合条件的旧机和修理包"
+	return result
+
+func _repair(s) -> void:
+	if not repair.enabled: return
+	var plan:=repair_plan(s)
+	var done:=0
+	for row in plan.rows:
+		var unit: Dictionary=s.inv.items[row.id]
+		var d:=Device.make(unit)
+		for part in d.parts.values():
+			if part.broken:
+				part.broken=false
+				part.repair=row.kit
+		d.fixed=true
+		d.clean=range(Device.DUST)
+		d.cost=row.cost
+		d.kind=Device.actual_kind(d)
+		d.origin="%s · %s翻新" % [unit.origin,row.maker]
+		# Reuse the same identity. The new footprint can be larger than the
+		# old one. Leave this pair untouched if even one piece cannot fit.
+		var previous: Dictionary=s.inv.dump()
+		s.inv.remove(row.id)
+		s.inv.remove(row.kit)
+		if not s.inv.reclaim({"id":row.id,"kind":d.kind,"loc":"shelf","rot":0,"cost":row.cost,
+			"q":row.q,"origin":d.origin,"home":"","material":row.kit,"device":d}):
+			s.inv.restore(previous)
+			plan.reason="成品没有空位，原件已留存"
+			break
+		done+=1
+	if done: used.crafts=s.day.day
+	repair.note="第 %d 日夜班　翻新 %d 台　%s" % [s.day.day,done,plan.reason]
+	s.day.record("藏品台 · "+repair.note)
+
 func before_night(s) -> void:
 	if s.day.hour != 22 or last_night == s.day.day: return
 	last_night = s.day.day
+	_repair(s)
 	last_result = ""
 	if not duty.is_empty():
 		last_result = "第 %d 天 · %d 位当班" % [s.day.day,duty.size()]
@@ -631,6 +705,8 @@ func after_night(s) -> void:
 		if int(key)<s.day.day: bookings.erase(key)
 	_grow(s)
 	_collect(s)
+	var reason: String=s.stitch.dawn(s)
+	if reason!="": s.day.record("定制台 · "+reason)
 	if extra_plot >= 0 and fields[extra_plot].is_empty():
 		fields.remove_at(extra_plot)
 		extra_plot = -1
@@ -649,6 +725,13 @@ func execute(s, action: String) -> String:
 	var arg := action.get_slice(":",2)
 	match op:
 		"build": return _build(s,key)
+		"repair":
+			if not s.market.flags.get("radio_craft",false): return "还没有手工样机"
+			if key=="enabled": repair.enabled=not repair.enabled
+			elif key in REPAIR_LIMITS:
+				var vals: Array=REPAIR_LIMITS[key]
+				repair[key]=vals[(vals.find(repair[key])+1)%vals.size()]
+			else: return "未知的夜班条件"
 		"schedule": return _schedule(s,key,int(arg),action.get_slice(":",3))
 		"stop":
 			automation.erase(key)

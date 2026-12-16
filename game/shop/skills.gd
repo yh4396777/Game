@@ -112,7 +112,7 @@ func materials(key: String) -> Dictionary:
 	return {}
 
 func _free(item: Dictionary) -> bool:
-	return item.get("loc","") in Inventory.OWN and item.get("order","")=="" and item.get("home","")==""
+	return item.get("loc","") in Inventory.OWN and item.get("order","")=="" and item.get("home","")=="" and not item.has("device")
 
 func available(s, kinds: Array, best := false) -> Array:
 	var parts: Array = []

@@ -9,7 +9,7 @@ const Inventory = preload("res://pack/inventory.gd")
 const Grid = preload("res://pack/grid.gd")
 const Icons = preload("res://ui/icons.gd")
 const T = preload("res://ui/theme.gd")
-const PORTRAIT = preload("res://art/keeper_face.png")
+const PORTRAIT = preload("res://art/vic.png")
 
 const INK := T.INK
 const PAPER := T.PAPER
@@ -17,6 +17,13 @@ const FAINT := T.SOFT
 const VALID := Color("e9e6db")
 const ERROR := T.RUST
 const NAMES := {
+	"lathe": "车床料箱",
+	"counterfeit": "商场样品柜",
+	"barter": "旧线寄存柜",
+	"circuit": "拆机台",
+	"relay": "中继站工具柜",
+	"vault": "会所酒柜",
+
 	"bag": "随身包", "shelf": "货架", "kitchen": "后厨", "store": "地下仓库",
 	"tools": "工具箱", "closet": "衣柜", "fridge": "冰箱", "tank": "水箱",
 	"locker": "铁柜", "relief": "救济箱", "cold": "冷藏室", "office": "办公室",
@@ -69,7 +76,7 @@ func setup(inv: Inventory, loc: String, heading: String, font: Font) -> void:
 	_page = 0
 	_loc = loc
 	_heading = heading
-	_font = font
+	_font = T.story() if font==T.FONT else font
 	var host:=get_parent()
 	if host and "large_type" in host: _large=host.large_type
 	if host and "deep_ink" in host: _dark=host.deep_ink
@@ -187,6 +194,7 @@ func _clear() -> void:
 
 
 func _notice(text: String, warning: bool = false) -> void:
+	if warning and ("背包" in text or "超出" in text): message.emit("full")
 	_hint = text
 	_warning = warning
 	_duration = 2.4
@@ -526,7 +534,9 @@ func _draw() -> void:
 	_position_inspect(focus)
 	_gear.clear()
 	T.shade(self,Rect2(800,18,800,874),Vector2(0.68,0.42),0.47)
-	if solo and _session: _profile()
+	if solo and _session:
+		T.shade(self,Rect2(-320,-390,2350,1840),Vector2(.5,.51),.54)
+		_profile()
 	_exchange=""
 	if _held!="":
 		var other:=_hover()
@@ -620,28 +630,35 @@ func _profile() -> void:
 	draw_rect(Rect2(14,26,222,243),Color("414346"))
 	draw_texture_rect(PORTRAIT,Rect2(14,26,-222,243),false,Color("eee5dc"))
 	draw_rect(Rect2(14,26,222,243),Color("29231bc4"),false,2)
-	draw_rect(Rect2(95,10,58,9),Color("202222"))
-	draw_circle(Vector2(125,13),16,Color("6a5a43"),false,3,true)
-	draw_circle(Vector2(124,12),16,Color("c4b597"),false,1,true)
+	# Wire clip grips the corner and the photograph shares its worn edge.
+	var clip:=PackedVector2Array([Vector2(28,49),Vector2(27,-2),Vector2(29,-9),Vector2(35,-12),Vector2(42,-12),Vector2(50,-8),Vector2(51,56),Vector2(48,63),Vector2(43,64),Vector2(38,61),Vector2(37,17)])
+	draw_polyline(clip,Color("55402a"),5,true)
+	draw_polyline(clip,Color("d0b080"),2.4,true)
+	draw_rect(Rect2(14,228,222,41),Color("090907bf"))
+	_text(22,256,"老雷   /   52",18,PAPER,205)
 	_text(18,305,"压力",19,Color("34312b"),77)
 	_meter(Vector2(96,294),_session.day.pressure,27,Color("de6750"))
 	draw_set_transform(Vector2.ZERO,0)
-	var y:=153
-	var x:=338 if _large else 381
+	var y:=150
+	var x:=347 if _large else 371
+	var width:=311 if _large else 274
 	for kind in ["flashlight","echo"]:
 		var obj: Dictionary=_session.carried(kind)
 		if obj.is_empty(): continue
-		var row:=Rect2(x,y,102,114)
+		var row:=Rect2(x,y,width,119)
 		_gear[obj.id]=row
 		var hot:=_held=="" and row.has_point(_pointer)
 		T.carbon(self,row,0.98 if hot or _dark else 0.79)
-		Icons.draw_item(self,kind,Rect2(row.position+Vector2(17,14),Vector2(68,74)))
+		var bright:=PAPER if hot else FAINT
+		_text(x+29,y+36,_inv.info(kind).name,19,bright,width-38)
+		_rule(Vector2(x+29,y+47),Vector2(x+width-30,y+47),T.RULE)
+		Icons.draw_item(self,kind,Rect2(x+27,y+52,146,55))
 		if kind=="flashlight":
-			draw_circle(Vector2(row.get_center().x,y+97),4,Color("f7eac1") if _session.lit() else Color("676763"))
+			draw_circle(Vector2(x+width-45,y+80),5,Color("f7eac1") if _session.lit() else Color("676763"))
 		else:
-			_meter(Vector2(x+18,y+94),_session.echo_left(),14,PAPER)
-		if hot: _rule(row.position+Vector2(3,15),row.position+Vector2(3,99),PAPER,3)
-		y+=119
+			_meter(Vector2(x+width-99,y+79),_session.echo_left(),14,PAPER)
+		if hot: _rule(row.position+Vector2(4,15),row.position+Vector2(4,99),PAPER,3)
+		y+=121
 
 
 func _draw_grid(loc: String,focus: String) -> void:
@@ -661,17 +678,23 @@ func _draw_grid(loc: String,focus: String) -> void:
 			if not _page_items().is_empty(): footer_height+=64
 		else:
 			_take.position=Vector2(area.end.x-_take.size.x,area.end.y+8)
-	T.carbon(self,Rect2(area.position-Vector2(28,73),area.size+Vector2(56,73+footer_height)),0.97 if _dark else 0.88)
-	_text(area.position.x,GRID_TOP-22,NAMES[loc],23,PAPER,172)
+	if loc=="bag" and _loc=="bag":
+		T.carbon(self,Rect2(892,61,728,75),.97 if _dark else .84)
+		T.stamp(self,"bag",Vector2(940,99),Color("bb6650"),15)
+		T.carbon(self,Rect2(area.position-Vector2(18,12),area.size+Vector2(36,36)),.97 if _dark else .89)
+	else:
+		T.carbon(self,Rect2(area.position-Vector2(28,73),area.size+Vector2(56,73+footer_height)),0.97 if _dark else 0.88)
+	var base:=113 if loc=="bag" and _loc=="bag" else GRID_TOP-22
+	_text(area.position.x,base,NAMES[loc],23,PAPER,172)
 	if loc!="bag" and _has_case(): _button(_inner,_action("C",_session.CASES[loc][1]),false)
 	var cargo: bool=loc!="bag" and _other_hold()!=""
 	if cargo and _held=="": _button(_manifest,NAMES[_other_hold()],true)
 	if not cargo:
-		_text(area.end.x-152,GRID_TOP-23,"%d / %d 格" % [used,capacity],19,
+		_text(area.end.x-152,base-1,"%d / %d 格" % [used,capacity],19,
 			ERROR if used==capacity else FAINT,152,HORIZONTAL_ALIGNMENT_RIGHT)
 	if loc=="bag":
 		var grams:=_inv.weight()
-		_text(area.position.x+134,GRID_TOP-23,"%.2f / 65 kg" % (grams/1000.0),20,
+		_text(area.position.x+134,base-1,"%.2f / 65 kg" % (grams/1000.0),20,
 			ERROR if grams>=58000 else FAINT,225,HORIZONTAL_ALIGNMENT_CENTER)
 	draw_style_box(_surface,area)
 	var grid_colour:=Color("a6afb355") if _dark else Color("b6bec32b")
@@ -714,6 +737,9 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	if item.get("order","")!="":
 		var tag:=origin+Vector2(cells[0])*CELL+Vector2(4,4)
 		draw_colored_polygon(PackedVector2Array([tag,tag+Vector2(21,0),tag+Vector2(0,21)]),PAPER)
+	elif _session and _session.trade.held_for(item.id)!="":
+		var tag:=origin+Vector2(cells[0])*CELL+Vector2(4,4)
+		draw_colored_polygon(PackedVector2Array([tag,tag+Vector2(12,0),tag+Vector2(12,21),tag+Vector2(6,16),tag+Vector2(0,21)]),T.GOLD)
 	elif _session and item.loc=="bag" and item.kind=="flashlight" and _session.lit() and _session.torch==item.id:
 		draw_circle(origin+Vector2(11,11),4,Color("fff0b1"))
 
@@ -802,17 +828,23 @@ func _footer(focus: String,reason: String,_solo: bool) -> void:
 	if ready:
 		var item: Dictionary=_inv.items[focus]
 		var info:=_inv.info(item.kind)
+		info.grams=_inv.grams_of(item)
 		var detail: String="%d 分" % item.q
 		if item.get("order","")!="":
 			var reserved: Dictionary=_session.market.orders.get(item.order,{}) if _session else {}
 			detail=("%s   第 %d 日交" % [reserved.name,reserved.due]) if not reserved.is_empty() else "已预留"
 		elif item.home!="": detail="待撤离"
+		elif _session and _session.trade.held_for(focus)!="": detail="留给"+_session.trade.held_for(focus)
 		if note=="" and _held!="" and _hit()!="" and (_valid_drop or _exchange!=""):
 			var diff:=int(item.loc!="bag" and _hit()=="bag")-int(item.loc=="bag" and _hit()!="bag")
 			var grams: int=info.grams
-			if _exchange!="": grams-=_inv.info(_inv.items[_exchange].kind).grams
+			if _exchange!="": grams-=_inv.grams_of(_inv.items[_exchange])
 			if diff: note="%.2f  →  %.2f kg" % [_inv.weight()/1000.0,(_inv.weight()+diff*grams)/1000.0]
 		if note=="": note=detail
+		if not _large and not alert and note=="%d 分"%item.q:
+			var first: String=info.description.get_slice("。",0)
+			if _font.get_string_size(first,0,-1,20).x<=432:
+				note+="　"+first+"。"
 		if _large:
 			T.carbon(self,Rect2(x-32,y-26,648,225),0.98 if _dark else 0.9)
 			_rule(Vector2(1281,y+1),Vector2(1281,y+171),Color(PAPER,0.35))

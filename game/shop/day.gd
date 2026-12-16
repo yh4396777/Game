@@ -98,12 +98,12 @@ func _consume(inv, kind: String) -> bool:
 	return true
 
 
-func settle(inv, industry=null) -> String:
+func settle(inv, industry=null,use_can := false) -> String:
 	if pressure >= 5:
 		return "店主已经撤离。"
 	if hour != 22 or shop == "open" or raid == "away":
 		return "请在 22:00 回店后结算。"
-	var ate := _consume(inv, "meal")
+	var ate := _consume(inv, "beef" if use_can else "meal")
 	var drank := _consume(inv, "water")
 	var missing := int(not ate) + int(not drank)
 	var previous := pressure

@@ -3,8 +3,8 @@ extends RefCounted
 ## checksum and still describe an impossible transaction or a broken grid.
 const Session = preload("res://core/session.gd")
 const SCHEMA := 2
-const CONTENT := 4
-const RULES := 1
+const CONTENT := 6
+const RULES := 2
 const RETRY := "进度尚未保存 · 重试"
 var prefix: String
 var sequence := 0
@@ -135,7 +135,10 @@ func _read(path: String) -> Dictionary:
 			if not _integer(state.world.get("seed"),-9007199254740991): return {}
 			state.world.seed = int(state.world.seed)
 		2,2.0:
-			if data.get("content")!=CONTENT or data.get("rules")!=RULES:
+			# Keep the serialized queue and stock. New rules only generate the next day.
+			var previous: bool = data.get("content")==4 and data.get("rules")==1
+			previous = previous or (data.get("content")==5 and data.get("rules")==2)
+			if not previous and (data.get("content")!=CONTENT or data.get("rules")!=RULES):
 				_issue = "需要内容版本 %s、生成规则 %s" % [data.get("content","?"),data.get("rules","?")]
 				return {}
 			if not data.get("branch") is String or not data.get("identity") is String: return {}
@@ -150,7 +153,7 @@ func _read(path: String) -> Dictionary:
 	return data
 
 func _caption(state: Dictionary) -> String:
-	return "第 %d 日  %02d:00 · %d 券" % [state.day.day,state.day.hour,state.day.cash]
+	return "第 %d 日  %02d:00 · %d G" % [state.day.day,state.day.hour,state.day.cash]
 
 func load_latest() -> Dictionary:
 	# Compare both slots from scratch even on the same reader.

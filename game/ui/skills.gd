@@ -38,7 +38,7 @@ static func _effect(p,key: String,available: bool) -> bool:
 		col+=1
 	if not plan.error.is_empty() or not available: return false
 	var hint := "%d 分" % plan.quality
-	if plan.cost: hint+="    材料 %d 券" % plan.cost
+	if plan.cost: hint+="    材料 %d G" % plan.cost
 	if key=="warm": hint = "室温   %d → %d°C" % [p.s.day.temperature,p.s.day.temperature+2]
 	p._label(hint,271,438,338,52,23,T.PAPER)
 	p._btn("组装" if key=="assembly" else plan.label,"skill/make:"+key,645,437,193,true)

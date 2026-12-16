@@ -53,7 +53,7 @@ static func render(p) -> void:
 		if not plan.trade: p._label("藏家只收旧港纪念",576,474,435,49,px,T.RUST)
 	elif not s.market.flags.has(Gear.OFFER) and choice=="legacy":
 		p._label("第 %d 日交件" % (s.day.day+2),90,516,396,46,px,T.SOFT)
-		p._btn("接收藏委托　%d 券" % Gear.REWARD,"gear_commit/order",44,569,384,false,61,px)
+		p._btn("接收藏委托　%d G" % Gear.REWARD,"gear_commit/order",44,569,384,false,61,px)
 	if plan.error!="":
 		p._label(plan.error,576,543,458,65,px,T.SOFT if current==choice else T.RUST)
 		return
@@ -61,7 +61,7 @@ static func render(p) -> void:
 	if part!="":
 		p._icon(part,568,551,47)
 		p._label(s.inv.info(part).name+" ×1",625,551,159,47,px,T.PAPER)
-	var action := "拆下饰件" if choice=="base" else "装配　%d 券" % plan.cost
+	var action := "拆下饰件" if choice=="base" else "装配　%d G" % plan.cost
 	p._btn(action,"gear_commit/"+choice,763,541,283,true,66,px+3)
 
 static func _case(c: Node2D, choice: String, missing: bool) -> void:

@@ -4,6 +4,8 @@ const ATLAS := preload("res://art/fixtures.png")
 const ECHO := preload("res://art/echo.png")
 const Grid := preload("res://pack/grid.gd")
 const BRASS := preload("res://art/brass.png")
+const POCKET=preload("res://art/pocket.png")
+const CARRIED := {"beef":Rect2(5,99,622,424),"cigar":Rect2(666,30,570,586),"flashlight":Rect2(195,614,240,636),"watch":Rect2(702,619,472,630)}
 const CROPS := {
 	"meal": Rect2(16,101,340,228), "water": Rect2(474,19,135,343),
 	"raw": Rect2(765,45,276,303), "screw": Rect2(1166,94,234,227),
@@ -48,17 +50,18 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0) -> void:
 	if not rect.has_area(): return
-	if not CROPS.has(kind):
+	var carried:=CARRIED.has(kind)
+	if not carried and not CROPS.has(kind):
 		_goods(canvas,kind,rect,tone,mirror,quarter)
 		return
-	var source: Rect2 = CROPS[kind]
+	var source: Rect2 = CARRIED[kind] if carried else CROPS[kind]
 	var turn := (kind in ["wood","clue","meal"] and rect.size.y>rect.size.x*1.4) or (
-		kind=="water" and rect.size.x>rect.size.y*1.4)
+		kind in ["water","flashlight"] and rect.size.x>rect.size.y*1.4)
 	var bounds := Vector2(rect.size.y,rect.size.x) if turn else rect.size
 	var dims := source.size*minf(bounds.x/source.size.x,bounds.y/source.size.y)
 	if kind=="wood" and bounds.x>bounds.y*3: dims.x=bounds.x
 	canvas.draw_set_transform(rect.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-1 if mirror else 1,1))
-	canvas.draw_texture_rect_region(ATLAS,Rect2(-dims*0.5,dims),source,tone)
+	canvas.draw_texture_rect_region(POCKET if carried else ATLAS,Rect2(-dims*0.5,dims),source,tone)
 	canvas.draw_set_transform(Vector2.ZERO,0)
 
 # Catalogue additions share the shop's worn paint, grain and tin textures.
@@ -73,12 +76,30 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 	var size := Vector2(r.size.y,r.size.x) if turn else r.size
 	var nominal := Vector2(100,100)
 	if tall: nominal = Vector2(66,100)
-	if k in ["craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
+	if k in ["beef","craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
 	var scale := minf(size.x/nominal.x,size.y/nominal.y)
 	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
 	match k:
 		"brass": c.draw_texture_rect(BRASS,Rect2(-50,-25,100,50),false,tint)
 		"receiver": _radio(c,tint)
+		"port_tone":
+			_surface(c,Rect2(-42,-30,84,60),Color("486556")*tint)
+			for i in 9:
+				c.draw_rect(Rect2(-34+i*8,18,5,15),GOLD*tint)
+				c.draw_line(Vector2(-32+i*8,18),Vector2(-26+i*7,-17),GOLD*tint)
+			c.draw_rect(Rect2(-22,-13,40,19),INK*tint)
+		"turntable","port_box":
+			_surface(c,Rect2(-48,-35,96,70),Color("924a30")*tint)
+			_disk(c,Vector2(-10,0),29,INK*tint,GOLD*tint)
+			_disk(c,Vector2(-10,0),10,Color("c79863")*tint,INK*tint)
+			c.draw_line(Vector2(31,-26),Vector2(10,17),PAPER*tint,4,true)
+		"desk_fan":
+			c.draw_line(Vector2(0,0),Vector2(0,38),GOLD*tint,10)
+			_surface(c,Rect2(-29,35,58,10),Color("628476")*tint)
+			_disk(c,Vector2(0,-10),36,Color("24433f")*tint,GOLD*tint)
+			for n in 16:
+				c.draw_line(Vector2(0,-10),Vector2(0,-10)+Vector2.from_angle(n*PI/8)*36,PAPER*tint,1.4,true)
+			c.draw_circle(Vector2(0,-10),9,GOLD*tint)
 		"ledger","old_map","lab_record":
 			var cover: Color = {"ledger":Color("6f9289"),"old_map":Color("c49a69"),"lab_record":Color("778aa5")}[k]
 			c.draw_rect(Rect2(-30,-44,60,90),INK*tint)
@@ -278,25 +299,13 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			_disk(c,Vector2.ZERO,36,Color("55939cbb")*t,tin)
 			for x in [-13,0]:
 				c.draw_line(Vector2(x-6,11),Vector2(x+15,-17),Color("e1ffffb5")*t,6,true)
-		"cell","flashlight":
-			var hand := k=="flashlight"
-			_surface(c,Rect2(-16,-33,32,71),sea if hand else red)
+		"cell":
+			_surface(c,Rect2(-16,-33,32,71),red)
 			_surface(c,Rect2(-16,26,32,14),dark)
-			if hand:
-				_poly(c,[-17,-18,-26,-32,-25,-43,25,-43,26,-32,17,-18],tin)
-				c.draw_texture_rect_region(ATLAS,Rect2(-16,-33,32,69),Rect2(546,458,97,185),Color(0.45,0.76,0.80,0.82)*t)
-				c.draw_rect(Rect2(8,-19,8,48),Color("041e249f")*t)
-				c.draw_line(Vector2(-13,-27),Vector2(-13,23),Color("d8f5e670")*t,2.8,true)
-				c.draw_line(Vector2(-20,-30),Vector2(-11,-19),Color("ffefc1a6")*t,3.5,true)
-				_surface(c,Rect2(-27,-46,54,12),dark)
-				c.draw_line(Vector2(-23,-43),Vector2(23,-43),ivory,3)
-				_disk(c,Vector2(2,-5),8,red,brass.darkened(0.51))
-				for x in [-10,-4,2,8]: c.draw_line(Vector2(x,6),Vector2(x,24),dark,2)
-			else:
-				_surface(c,Rect2(-7,-40,14,8),tin)
-				_surface(c,Rect2(-16,-32,32,19),brass)
-				c.draw_line(Vector2(-8,-2),Vector2(8,-2),ivory,4)
-				c.draw_line(Vector2(0,-10),Vector2(0,6),ivory,4)
+			_surface(c,Rect2(-7,-40,14,8),tin)
+			_surface(c,Rect2(-16,-32,32,19),brass)
+			c.draw_line(Vector2(-8,-2),Vector2(8,-2),ivory,4)
+			c.draw_line(Vector2(0,-10),Vector2(0,6),ivory,4)
 		"wax":
 			_surface(c,Rect2(-37,-18,65,46),brass)
 			_poly(c,[-37,-18,-23,-30,43,-30,28,-18],ivory)

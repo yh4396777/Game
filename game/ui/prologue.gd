@@ -70,7 +70,7 @@ func sync(game,dt: float) -> void:
 	var key:=""
 	var target:=""
 	if s.day.shop=="open":
-		phrase="他把伞留在门边，手里攥着几张湿透的券。"
+		phrase="他把伞留在门边，手里攥着几张湿透的钞票。"
 		key="E" if near=="till" else ""
 		verb="接待陶叔"
 		target="till"

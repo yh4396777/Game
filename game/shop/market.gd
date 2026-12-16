@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only real tickets count. Reservations are labels on physical items.
 const Day = preload("res://shop/day.gd")
+const Charter=preload("res://shop/charter.gd")
 var reserve := {"meal":2,"water":2}
 var flags := {}
 var legend := {}
@@ -35,6 +36,26 @@ var builds: Array = []
 var idle := {}
 var _assets := {}
 var inbound := {}
+var partners := {}
+var last_load := ""
+# Buyers keep their own reorder calendars. A delivery moves only that buyer
+# onto their next actual job. Walking away from an unsigned quote costs nothing.
+const PARTNERS := {
+	"bar":{"name":"码头酒吧","goods":["beer","spirits","wine","beef"],
+		"line":"夜班散场得晚。开到两点，后半夜还要补一趟货。","cycle":[["beer",2,40],["wine",2,40],["spirits",2,60]]},
+	"engineer":{"name":"旧港广播室","goods":["receiver","echo"],
+		"line":"广播室重新开张，机架上还有好几处空位。","cycle":[["coil",2,40],["kit",2,40],["bulb",2,60]]},
+	"keeper":{"name":"临街旅店","goods":["flask","travel_set","raincoat","lamp","desk_fan"],
+		"line":"顶楼住满了人。每间留一份，先给临街的几间送。","cycle":[["water",3,40],["flask",2,40],["lamp",2,40]]},
+	"clerk":{"name":"雨巷邮局","goods":["raincoat","oilskin","travel_set"],
+		"line":"东堤那一班也想试试你做的，取货时带来就好。","cycle":[["raincoat",2,40],["satchel",2,60],["oilskin",3,40]]},
+	"tailor":{"name":"公寓裁缝铺","goods":["raincoat","patch","oilskin"],
+		"line":"旧衣服改成挎包，剩下的边角料正好补在袖子上。","cycle":[["patch",3,40],["cord",3,40],["cloth",2,60]]},
+	"porter":{"name":"装卸班","goods":["lantern","flashlight","lamp","raincoat"],
+		"line":"这趟去南堤守夜，兄弟们的东西一并托给我。","cycle":[["flashlight",2,40],["raincoat",2,40],["medicine",2,40]]},
+	"baker":{"name":"渡口面包房","goods":["grain","grape"],
+		"line":"今早的面包全订出去了。接下来几批货有着落吗？","cycle":[["grain",2,40],["grape",2,40],["water",3,60]]}
+}
 const FREIGHT := {
 	"lumber":{"wood":3,"metal":2,"screw":3},
 	"repairs":{"cloth":2,"wire":2,"tin":2},
@@ -45,6 +66,8 @@ const FREIGHT := {
 }
 const CAMPAIGNS := {0:["wood","栈桥检修","修栈桥"],5:["medicine","诊所补货","送诊所"],10:["cloth","车队启程","给车队"]}
 const SOURCES := {
+	"desk_fan":"工业废墟区、旧货行","turntable":"电子垃圾场、返航拼舱","port_tone":"地下黑市",
+	"port_box":"云庭会所、旧货行","umbrella":"公寓衣柜、旧货行","scrap_radio":"南堤磅房、电子垃圾场",
 	"water":"南堤补给船、轮渡冷藏室", "meal":"南堤补给船、轮渡冷藏室", "raw":"公寓 B1 水箱、轮渡配餐台",
 	"cloth":"公寓衣柜、南堤磅房", "wood":"南堤卸货区、低潮货箱", "screw":"公寓工具箱、低潮货箱",
 	"metal":"南堤卸货区、工具箱", "cup":"轮渡办公室、公寓衣柜", "relic":"南堤封存区",
@@ -60,7 +83,7 @@ func dump() -> Dictionary:
 		"day_start":day_start,"last_cash":last_cash,"held":_held,
 		"targets":targets,"misses":misses,"accounts":accounts,"sold_lines":sold_lines,"event_filled":event_filled,
 		"opened_day":opened_day,"settled_day":settled_day,"peak_sale":peak_sale,"short_totals":short_totals,
-		"day_sales":day_sales,"builds":builds,"idle":idle,"assets":_assets,"inbound":inbound}.duplicate(true)
+		"day_sales":day_sales,"builds":builds,"idle":idle,"assets":_assets,"inbound":inbound,"partners":partners,"last_load":last_load}.duplicate(true)
 
 func restore(data: Dictionary, inv) -> bool:
 	if data.is_empty(): return true
@@ -76,6 +99,10 @@ func restore(data: Dictionary, inv) -> bool:
 		if not _whole_fields(all.reserve,[key]): return false
 		all.reserve[key] = clampi(int(all.reserve[key]),0,14)
 	if all.given<0 or all.given>2 or all.debt<0 or all.rent<0 or all.overdue<0: return false
+	for key in all.partners:
+		var row = all.partners[key]
+		if key not in PARTNERS or not row is Dictionary or not row.get("source") is String: return false
+		if not _whole_fields(row,["count","next","misses"]): return false
 	for order_id in all.orders:
 		var o = all.orders[order_id]
 		if not o is Dictionary or not o.has_all(["id","kind","name","qty","min_q","total","due","deposit"]): return false
@@ -84,10 +111,17 @@ func restore(data: Dictionary, inv) -> bool:
 			if not (o[attr] is float or o[attr] is int) or o[attr]<0 or int(o[attr])!=o[attr]: return false
 			o[attr]=int(o[attr])
 		if o.qty<=0 or o.min_q<1 or o.min_q>100 or o.deposit>o.total or not o.name is String: return false
+		if o.has("buyer"):
+			if not all.partners.has(o.buyer): return false
+			var partner: Dictionary=all.partners[o.buyer]
+			var cycle: Array=PARTNERS[o.buyer].cycle
+			if order_id!=_partner_id(o.buyer,partner) or o.name!=PARTNERS[o.buyer].name: return false
+			if [o.kind,o.qty,o.min_q]!=cycle[partner.count%cycle.size()]: return false
 	var counts := {}
 	for i in inv.items.values():
 		var tag = i.get("order","")
 		if tag=="": continue
+		if i.has("device") or i.has("part"): return false
 		if not all.orders.has(tag) or i.loc not in inv.OWN: return false
 		var o: Dictionary = all.orders[tag]
 		if o.kind!=i.kind or i.q<o.min_q: return false
@@ -117,14 +151,23 @@ func restore(data: Dictionary, inv) -> bool:
 		if not key is String or not row is Dictionary or inv.info(key).is_empty() or not _whole_fields(row,["qty","cost","sold","last"]): return false
 	for row in all.builds:
 		if not row is Dictionary or not row.get("name") is String or not _whole_fields(row,["day","level"]): return false
+	if all.last_load!="" and Charter.unpack(inv,all.last_load).is_empty(): return false
 	if not all.inbound.is_empty():
 		var manifest: Dictionary=all.inbound
-		if manifest.get("id") not in FREIGHT or not _whole_fields(manifest,["arrival","total","q"]): return false
+		if not _whole_fields(manifest,["arrival","total","q"]): return false
 		if manifest.q<1 or manifest.q>100 or manifest.arrival<6 or manifest.arrival%3!=0: return false
-		if not manifest.get("prices") is Dictionary or not _whole_fields(manifest.prices,FREIGHT[manifest.id].keys()): return false
-		var amount:=0
-		for kind in FREIGHT[manifest.id]: amount+=int(manifest.prices[kind])*int(FREIGHT[manifest.id][kind])
-		if amount!=manifest.total or not inv.list_at("freight").is_empty(): return false
+		if not inv.list_at("freight").is_empty(): return false
+		if manifest.get("id")=="charter":
+			if manifest.get("code")!=all.last_load or all.last_load=="": return false
+			if not manifest.get("cargo") is Dictionary or not manifest.get("prices") is Dictionary: return false
+			if not _whole_fields(manifest.cargo,manifest.cargo.keys()) or not _whole_fields(manifest.prices,manifest.prices.keys()): return false
+			if manifest!=Charter.invoice(inv,all.last_load,manifest.arrival,manifest.q): return false
+		else:
+			if manifest.get("id") not in FREIGHT: return false
+			if not manifest.get("prices") is Dictionary or not _whole_fields(manifest.prices,FREIGHT[manifest.id].keys()): return false
+			var amount:=0
+			for kind in FREIGHT[manifest.id]: amount+=int(manifest.prices[kind])*int(FREIGHT[manifest.id][kind])
+			if amount!=manifest.total: return false
 	if not all.peak_sale.is_empty():
 		if not all.peak_sale.get("line") is String or not (all.peak_sale.get("margin") is float or all.peak_sale.get("margin") is int): return false
 	for key in all.best:
@@ -157,6 +200,7 @@ func exposure(s) -> int:
 
 func morning(s) -> void:
 	s.day.receipts.clear()
+	if not s.bench.sample.is_empty() or s.inv.count_kind("desk_fan")>0: flags.fan_demo=true
 	day_sales = 0
 	s.day.exposure = exposure(s)
 	s.day.scarce = s.day.day in [16,17] and given<2
@@ -188,21 +232,21 @@ func morning(s) -> void:
 func opened(s) -> void:
 	if opened_day==s.day.day: return
 	opened_day=s.day.day
-	var batch := {}
-	for guest in s.trade.queue:
-		if guest.seller: continue
-		var key := "%s:%d" % [guest.kind,guest.get("min_q",1)]
-		batch[key] = int(batch.get(key,0))+int(guest.get("qty",1))
-	history.append(batch)
-	if history.size()>3: history.pop_front()
+
+func _observed(s) -> Array:
+	var recent := history.duplicate()
+	if opened_day==s.day.day and settled_day<s.day.day and not s.trade.requested.is_empty():
+		recent.append(s.trade.requested.duplicate())
+	return recent.slice(-3)
 
 func stock_plan(s) -> Array:
 	var totals := {}
-	for batch in history:
+	var recent := _observed(s)
+	for batch in recent:
 		for k in batch: totals[k] = int(totals.get(k,0))+int(batch[k])
 	var rows := []
 	for k: String in totals:
-		var target := ceili(2.0*totals[k]/history.size())
+		var target := ceili(2.0*totals[k]/recent.size())
 		rows.append({"kind":k.get_slice(":",0),"q":int(k.get_slice(":",1)),"target":target,"requests":totals[k]})
 	for kind in targets:
 		if not totals.has(kind+":1") and targets[kind]>0:
@@ -210,7 +254,7 @@ func stock_plan(s) -> Array:
 	rows.sort_custom(func(a,b): return a.q>b.q if a.q!=b.q else a.kind<b.kind)
 	# Allocate the least expensive qualifying grade first. Each physical ID
 	# can cover exactly one of life, a contract or a retail requirement.
-	var stock: Array = s.inv.owned().filter(func(i): return i.get("order","")=="")
+	var stock: Array = s.inv.owned().filter(func(i): return _unreserved(i))
 	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
 	var life := reserve.duplicate()
 	for i in stock.duplicate():
@@ -281,6 +325,25 @@ func supply(s,kind: String,q: int) -> Dictionary:
 		out.ready=first+int(recipe.nights)
 	return out
 
+func arrival_warning(s,o: Dictionary) -> String:
+	if inbound.is_empty() or options(s,o.kind,o.min_q).size()>=o.qty: return ""
+	var cargo: Dictionary=FREIGHT.get(inbound.id,inbound.get("cargo",{}))
+	var first:=int(inbound.arrival)
+	if not cargo.has(o.kind):
+		if s.industry.RECIPES.has(o.kind):
+			var job: Dictionary=s.industry.RECIPES[o.kind]
+			if not cargo.has(job.source): return ""
+			first+=1+int(job.nights)
+		elif s.skills.RECIPES.has(o.kind):
+			var parts: Dictionary=s.skills.inputs(o.kind)
+			if not parts.keys().any(func(kind): return cargo.has(kind)): return ""
+			first+=1
+		else: return ""
+	if first>o.due:
+		if inbound.arrival>o.due: return "南堤的船晚 %d 天才到，等不了这批货。" % (inbound.arrival-o.due)
+		return "第 %d 日夜里取料，最快第 %d 日才能做好。" % [inbound.arrival,first]
+	return ""
+
 func need_text(s) -> String:
 	if not s.inv.count_kind("water"):
 		if s.day.hour>=18: return "今晚缺水，原水来不及加工"
@@ -309,11 +372,39 @@ func offer(s, tao := false) -> Dictionary:
 	return {"id":id,"kind":kind,"min_q":q,"qty":qty,"due":d.day+2,"name":"陶叔" if tao else "码头","total":total,
 		"deposit":roundi(total*0.2) if d.rep>=30 else 0}
 
+func introduce(s,buyer: String,source: String) -> void:
+	if buyer not in PARTNERS or partners.has(buyer): return
+	partners[buyer]={"source":source,"count":0,"misses":0,"next":s.day.day+1}
+	s.day.record("%s留下收货地址，明早看批购单。" % PARTNERS[buyer].name)
+
+func _partner_id(key: String,row: Dictionary) -> String:
+	return "supply-%s-%d" % [key,row.next]
+
+func partner_offer(s,key: String) -> Dictionary:
+	if not partners.has(key) or s.bench.trust.get(key,0)<0: return {}
+	var row: Dictionary=partners[key]
+	var id:=_partner_id(key,row)
+	if s.day.day<row.next or orders.has(id): return {}
+	var profile: Dictionary=PARTNERS[key]
+	var goods: Array=profile.cycle[row.count%profile.cycle.size()]
+	var total := roundi(s.inv.info(goods[0]).price*goods[1]*s.trade._rate(goods[2])*(1.15 if row.count<2 else 1.25))
+	return {"id":id,"kind":goods[0],"qty":goods[1],"min_q":goods[2],"buyer":key,
+		"due":s.day.day+3,"name":profile.name,"total":total,"deposit":roundi(total*0.2) if row.misses==0 else 0}
+
+func partner_count(s) -> int:
+	var count:=0
+	for key in partners:
+		if not partner_offer(s,key).is_empty(): count+=1
+	return count
+
 func locked(s,o: Dictionary) -> Array:
 	return s.inv.owned().filter(func(i):return i.get("order","")==o.id)
 
+func _unreserved(i: Dictionary) -> bool:
+	return i.get("order","")=="" and not i.has("device") and not i.has("part") and i.home==""
+
 func options(s,kind: String,minimum := 1) -> Array:
-	var stock: Array = s.inv.owned().filter(func(i):return i.kind==kind and i.q>=minimum and i.get("order","")=="")
+	var stock: Array = s.inv.owned().filter(func(i):return i.kind==kind and i.q>=minimum and _unreserved(i))
 	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
 	return stock
 
@@ -329,14 +420,20 @@ func _complete(s,o: Dictionary,success: bool) -> void:
 	if success:
 		d.post(int(o.total-o.deposit),"尾款",o.name,o.kind,int(o.qty),basis,int(o.total))
 		kept+=1
-		d.record("%s收货，尾款 +%d 券" % [o.name,o.total-o.deposit])
+		d.record("%s收货，尾款 +%d G" % [o.name,o.total-o.deposit])
 	else:
 		broken+=1
 		debt+=int(o.deposit)
-		d.record("%s失约 · 应退 %d 券" % [o.name,o.deposit])
+		d.record("%s失约 · 应退 %d G" % [o.name,o.deposit])
 	d.rep=clampi(d.rep+(3 if success else -6),0,100)
 	orders.erase(o.id)
 	if o.id=="tao": flags.promise = "kept" if success else "broken"
+	if o.has("buyer"):
+		var buyer: Dictionary=partners[o.buyer]
+		if success: buyer.count+=1
+		buyer.misses=0 if success else buyer.misses+1
+		buyer.next=d.day+2+mini(7,3*buyer.misses)
+		if not success: d.record("%s暂停进货，最早第 %d 日再联系。" % [o.name,buyer.next])
 
 func _pay(s) -> void:
 	var refund := mini(debt,s.day.cash)
@@ -346,18 +443,19 @@ func _pay(s) -> void:
 	s.day.post(-paid,"付租","铺租")
 	rent-=paid
 	if rent==0: overdue=0
-	if refund or paid: s.day.record("退定金 %d 券 · 付租 %d 券" % [refund,paid])
+	if refund or paid: s.day.record("退定金 %d G · 付租 %d G" % [refund,paid])
 
 func settle(s) -> void:
 	if settled_day==s.day.day: return
+	history=_observed(s)
 	settled_day=s.day.day
 	for o in orders.values():
-		if o.due<=s.day.day: _complete(s,o,false)
+		if o.due<=s.day.day: _complete(s,o,locked(s,o).size()==o.qty)
 	if s.day.day%5==0: rent+=50
 	_pay(s)
 	if rent>0:
 		overdue+=1
-		s.day.record("欠租 %d 券 · %s" % [rent,"转临时摊位" if overdue>=2 else "宽限一晚"])
+		s.day.record("欠租 %d G · %s" % [rent,"转临时摊位" if overdue>=2 else "宽限一晚"])
 	last_cash = s.day.cash-day_start
 	_close(s)
 
@@ -369,12 +467,14 @@ func _trace(i: Dictionary,buyer: String,date: int) -> void:
 func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
 	day_sales+=1
 	for i in items: _trace(i,guest.name,s.day.day)
-	if items[0].kind!=guest.kind:
+	if items[0].kind in PARTNERS.get(guest.id,{}).get("goods",[]):
+		introduce(s,guest.id,s.inv.info(items[0].kind).name)
+	if items[0].kind!=guest.kind and not guest.has("purpose"):
 		_miss(s,guest,0,items[0].kind)
 		if not guest.story and options(s,guest.kind,int(guest.get("min_q",1))).size()<int(guest.get("qty",1)):
 			s.industry.shortage(s,guest)
 	if first_trade=="":
-		first_trade = "第 %d 天，%s用 %d 券买走了%s。" % [s.day.day,guest.name,price,s.inv.info(items[0].kind).name]
+		first_trade = "第 %d 天，%s用 %d G买走了%s。" % [s.day.day,guest.name,price,s.inv.info(items[0].kind).name]
 	if not guest.story: s.industry.record_sale(s,delegated)
 
 func execute(s,action: String) -> String:
@@ -388,11 +488,12 @@ func execute(s,action: String) -> String:
 			if orders.size()>=3: return "交货箱只能同时处理三笔委托"
 			if d.pressure>=4: return "压力过高，暂缓接单"
 			var proposal := offer(s,id=="tao")
+			if id.begins_with("supply-"): proposal=partner_offer(s,id.get_slice("-",1))
 			if proposal.is_empty() or proposal.id!=id: return "这份委托已处理"
-			flags["signed:"+id]=true
+			if not proposal.has("buyer"): flags["signed:"+id]=true
 			orders[id]=proposal
 			d.post(int(proposal.deposit),"定金",proposal.name,proposal.kind)
-			d.record("接下%s的委托 · 定金 +%d 券" % [proposal.name,proposal.deposit])
+			d.record("接下%s的委托 · 定金 +%d G" % [proposal.name,proposal.deposit])
 		"lock","free","deliver":
 			if o.is_empty() or d.day>o.due: return "已过交期"
 			var stock := locked(s,o)
@@ -439,7 +540,7 @@ func execute(s,action: String) -> String:
 			d.record("小满把车停好，老梁又摆了一双筷子。")
 		"shelf","front":
 			var cost := 40 if op=="shelf" else 60
-			if d.hour>=18 or d.shop=="open" or d.cash<cost: return "请在白天备足代金券"
+			if d.hour>=18 or d.shop=="open" or d.cash<cost: return "请在白天备足现金"
 			if op=="shelf":
 				if s.inv.shelves>=6: return "已经有六架了"
 				s.inv.shelves+=1
@@ -448,9 +549,10 @@ func execute(s,action: String) -> String:
 				facade=true
 			d.post(-cost,"扩建","货架" if op=="shelf" else "门面")
 			d.advance_hour()
-			d.record("扩建 · 支付 %d 券，明晨重算曝光" % cost)
+			d.record("扩建 · 支付 %d G，明晨重算曝光" % cost)
 		"pay": _pay(s)
 		"freight": return _prepay(s,id,int(action.get_slice(":",2)))
+		"charter": return _prepay(s,"charter",int(id),action.get_slice(":",2))
 		"delegate": authorised=not authorised
 		"keep":
 			if not reserve.has(id): return "请选择餐或水"
@@ -475,37 +577,53 @@ func waybill(s,id: String) -> Dictionary:
 		total+=int(prices[kind])*int(FREIGHT[id][kind])
 	return {"id":id,"arrival":arrival,"q":grade,"prices":prices,"total":total}
 
-func _prepay(s,id: String,date: int) -> String:
+func _prepay(s,id: String,date: int,code:="") -> String:
 	if s.day.day<3: return "首船靠港后可订货"
 	if s.day.shop=="open" or s.day.hour>=18: return "请在白天停业时订货"
 	if not inbound.is_empty(): return "已付清本船托运款"
 	if not s.inv.list_at("freight").is_empty(): return "上次托运的货还在南堤"
 	var bill:=waybill(s,id)
+	if id=="charter":
+		if not flags.get("landed",false): return "先熟悉一下南堤的船期"
+		if date!=s.day.day-s.day.day%3+3: return "请重看船期"
+		bill=Charter.invoice(s.inv,code,date,Charter.grade(s,date))
 	if bill.is_empty() or bill.arrival!=date: return "请重看船期"
-	if not s.day.post(-int(bill.total),"托运","南堤第 %d 日船" % date): return "代金券不足"
+	if not s.day.post(-int(bill.total),"托运","南堤第 %d 日船" % date): return "余额不足"
 	inbound=bill
-	s.day.record("第 %d 日到南堤补给船取货，已付 %d 券" % [date,bill.total])
+	if id=="charter": last_load=code
+	s.day.record("第 %d 日到南堤补给船取货，已付 %d G" % [date,bill.total])
 	return ""
 
 func _arrival(s) -> void:
 	if inbound.is_empty() or s.day.day<inbound.arrival: return
-	var manifest: Dictionary=FREIGHT[inbound.id]
+	var charter: bool=inbound.id=="charter"
+	var manifest: Dictionary=inbound.cargo if charter else FREIGHT[inbound.id]
+	var layout:=Charter.unpack(s.inv,inbound.code) if charter else {}
+	var before: Dictionary=s.inv.dump()
 	var ids := []
 	for kind in manifest:
 		for n in manifest[kind]:
 			var id: String=s.inv.add(kind,"freight",inbound.q,"南堤第 %d 日托运" % inbound.arrival)
-			if id=="":
-				for pending in ids: s.inv.remove(pending)
+			var failed:=id==""
+			if charter and not failed:
+				var place: Array=layout[kind]
+				failed=s.inv.move(id,"freight",place[0],place[1],place[2])!=""
+			if failed:
+				s.inv.restore(before)
 				s.day.record("托运柜未清空，货物暂存船上")
 				return
 			ids.append(id)
 			s.inv.items[id].cost=int(inbound.prices[kind])
+			if charter:
+				s.inv.items[id].cost+=floori(float(Charter.FEE)/layout.size())+int(ids.size()<=Charter.FEE%layout.size())
 	s.day.record("南堤补给船 · 托运柜到货 %d 件" % ids.size())
+	flags.landed=true
 	inbound={}
 
 
 func offer_booking(s,g: Dictionary) -> Dictionary:
 	var id := "held-%d" % s.day.day
+	if g.get("purpose","") in ["带兜雨衣","旧绣样","港务台广播","客房通风"]: return {}
 	if g.is_empty() or flags.has("signed:"+id) or g.get("story",true) or g.get("seller",true): return {}
 	var qty := int(g.get("qty",1))
 	var q := int(g.get("min_q",1))
@@ -520,7 +638,7 @@ func accept_booking(s,g: Dictionary) -> String:
 	flags["signed:"+o.id]=true
 	orders[o.id]=o
 	s.day.post(int(o.deposit),"定金",o.name,o.kind)
-	s.day.record("接下%s的预订 · 定金 +%d 券" % [o.name,o.deposit])
+	s.day.record("接下%s的预订 · 定金 +%d G" % [o.name,o.deposit])
 	return ""
 
 
@@ -567,7 +685,7 @@ func balance(s) -> Dictionary:
 		income+=maxi(0,int(row.amount))
 		paid+=maxi(0,-int(row.amount))
 	return {"day":s.day.day,"start":day_start,"income":income,"paid":paid,"cash":s.day.cash,
-		"buyers":s.trade.buyers if opened_day==s.day.day else 0,"sales":day_sales,
+		"buyers":s.trade.arrived if opened_day==s.day.day else 0,"sales":day_sales,
 		"balanced":day_start+income-paid==s.day.cash,"receipts":s.day.receipts.duplicate(true)}
 
 func _close(s) -> void:
@@ -584,7 +702,7 @@ func _close(s) -> void:
 		sold_lines[receipt.kind]=line
 		var gain := int(receipt.gross-receipt.basis)
 		if peak_sale.is_empty() or gain>int(peak_sale.margin):
-			var text := "第 %d 天，%s用 %d 券买走%s × %d。" % [s.day.day,receipt.name,receipt.gross,s.inv.info(receipt.kind).name,receipt.qty]
+			var text := "第 %d 天，%s用 %d G买走%s × %d。" % [s.day.day,receipt.name,receipt.gross,s.inv.info(receipt.kind).name,receipt.qty]
 			peak_sale={"margin":gain,"line":text}
 	for station in s.industry.STATIONS:
 		var level: int = s.industry.level(s,station)

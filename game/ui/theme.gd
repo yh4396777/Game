@@ -102,11 +102,18 @@ static func box(fill: Color, line := Color.TRANSPARENT, width := 0, radius := 4)
 	b.set_border_width_all(width)
 	return b
 
+# Keep the book face in dialogue, ledger and commands. Measurements use the
+# actual font so short columns can fall back to the narrower bundled digits.
+static func face(value: String, width: float, px: int) -> Font:
+	var book:=story()
+	if width>0. and book.get_string_size(value,0,-1,px).x>width: return FONT
+	return book
+
 static func label(parent: Node, value: String, rect: Rect2, sz := 24, tint := PAPER, align := 0) -> Label:
 	var l := Label.new()
 	parent.add_child(l)
 	l.text = value
-	l.add_theme_font_override("font",FONT)
+	l.add_theme_font_override("font",face(value,rect.size.x,sz))
 	l.add_theme_font_size_override("font_size",sz)
 	l.add_theme_color_override("font_color",tint)
 	l.add_theme_color_override("font_shadow_color", Color("030506dc"))
@@ -122,7 +129,7 @@ static func button(parent: Node, title: String, rect: Rect2, call: Callable, acc
 	var b := Button.new()
 	parent.add_child(b)
 	b.text = title
-	b.add_theme_font_override("font",FONT)
+	b.add_theme_font_override("font",face(title,rect.size.x-8.,sz))
 	b.add_theme_font_size_override("font_size",sz)
 	b.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	b.add_theme_stylebox_override("hover",box(Color("e4e5e212"),Color.TRANSPARENT,0,0))
@@ -140,7 +147,7 @@ static func button(parent: Node, title: String, rect: Rect2, call: Callable, acc
 	if accent:
 		b.add_theme_color_override("font_color",PAPER)
 		b.draw.connect(func():
-			var width := FONT.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+			var width := b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
 			var start := (b.size.x-width)*0.5
 			if start>=22.0: pointer(b,Vector2(start-13,b.size.y*0.51),PAPER if b.has_focus() else SOFT))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

@@ -10,15 +10,21 @@ static func render(p) -> void:
 	if section=="freight":
 		_freight(p,a.get_slice(":",1))
 		return
+	if section=="buyers":
+		_buyers(p)
+		return
+	if section=="partner":
+		_contract(p,m.partner_offer(s,a.get_slice(":",1)))
+		return
 	if section in ["gaps","totals","margins","shortages","forecast","goals","workdays","archive"]:
 		_detail(p,section,maxi(0,int(a.get_slice(":",1))),maxi(0,int(a.get_slice(":",2))))
 		return
 	match a:
 		"expand":
 			p._card("临街门面",700,460)
-			p._label("%d 券　　　%02d:00　　曝光 %d，明晨 %d" % [d.cash,d.hour,d.exposure,m.exposure(s)],48,118,614)
-			p._btn("添一架　40 券　·　6 格　曝光 +1" if s.inv.shelves<6 else "已备齐六架","deal/shelf",42,182,611).disabled = s.inv.shelves>=6
-			p._btn("修缮门面　60 券　·　曝光 +2" if not m.facade else "门面已修好","deal/front",42,251,611).disabled = m.facade
+			p._label("%d G　　　%02d:00　　曝光 %d，明晨 %d" % [d.cash,d.hour,d.exposure,m.exposure(s)],48,118,614)
+			p._btn("添一架　40 G　·　6 格　曝光 +1" if s.inv.shelves<6 else "已备齐六架","deal/shelf",42,182,611).disabled = s.inv.shelves>=6
+			p._btn("修缮门面　60 G　·　曝光 +2" if not m.facade else "门面已修好","deal/front",42,251,611).disabled = m.facade
 			var late: bool=d.hour==11 and d.shop=="fresh"
 			p._label("耗时 1 小时"+("   将错过营业" if late else ""),48,337,608,48,22,T.RUST if late else T.SOFT)
 		"stock":
@@ -68,24 +74,7 @@ static func render(p) -> void:
 			elif not m.flags.get("handoff",false) and (s.note or s.harbor.ledger_read):
 				p._paragraph("阿岑说，她得亲眼看看原件。没有原件，还能去南堤查旧磅房。",50,463,634,100)
 		"tao","offer":
-			var o: Dictionary = m.offer(s,a=="tao")
-			if o.is_empty():
-				p._choice("委托已登记","货齐后到柜台一次交付。","知道了","back")
-				return
-			p._card(o.name+"的委托",766,506)
-			p._icon(o.kind,49,117,84)
-			p._label("%s × %d%s" % [s.inv.info(o.kind).name,o.qty,_grade(o.min_q)],157,128,333,56,25)
-			p._label("第 %d 日夜结前" % o.due,514,136,228,43,22,T.SOFT)
-			p._line(213)
-			p._label("总价   %d 券" % o.total,49,232,225,49,23)
-			if o.deposit:
-				p._label("收定金   %d 券" % o.deposit,275,232,211,49,23,T.GOLD)
-			p._label("交货收   %d 券" % (o.total-o.deposit),502,232,235,49,23,T.GOLD)
-			p._label("违约退还定金，声望 −6" if o.deposit else "违约声望 −6",49,307,651,48,22,T.RUST)
-			p._btn("再想想","back",44,408,171)
-			if m.orders.size()>=3: p._label("三笔委托已满",468,408,244,56,23,T.SOFT)
-			elif d.pressure>=4: p._label("压力过高",484,408,234,56,23,T.RUST)
-			else: p._btn("接下委托","deal/accept:"+o.id,463,408,249,true)
+			_contract(p,m.offer(s,a=="tao"))
 		"books":
 			p._card("账本",664,448)
 			var titles := ["收支存根","已售批次","错失的生意","工位与建设","货品去向"]
@@ -100,6 +89,57 @@ static func render(p) -> void:
 static func _grade(score: int) -> String:
 	return "   ≥ %d 分" % score if score>1 else ""
 
+static func _buyers(p) -> void:
+	var s=p.s
+	var m=s.market
+	p._card("街坊批购",950,743)
+	p._label("在手订单　%d / 3" % m.orders.size(),638,27,234,52,22,T.SOFT)
+	var y:=120
+	for key in m.partners:
+		var buyer: Dictionary=m.partners[key]
+		var o: Dictionary=m.partner_offer(s,key)
+		p._label(m.PARTNERS[key].name,51,y,211,42,24)
+		p._label("初次往来 · "+buyer.source if buyer.count==0 else "已交付 %d 批" % buyer.count,52,y+37,284,32,18,T.SOFT)
+		if o.is_empty():
+			var note := "第 %d 日再联系" % buyer.next if buyer.next>s.day.day else "已接单"
+			if s.bench.trust.get(key,0)<0: note="上次的返件还没谈妥"
+			p._label(note,324,y+9,330,47,22,T.SOFT)
+		else:
+			p._icon(o.kind,315,y+4,56)
+			p._label("%s × %d%s" % [s.inv.info(o.kind).name,o.qty,_grade(o.min_q)],391,y+6,337,49)
+			p._btn("%d G  ›" % o.total,"market/partner:"+key,716,y+7,186,false,54)
+		y+=74
+	p._line(647)
+	p._btn("柜台","market/counter",44,662,180)
+
+static func _contract(p,o: Dictionary) -> void:
+	if o.is_empty():
+		p._choice("委托已登记","货齐后到柜台一次交付。","知道了","back")
+		return
+	var s = p.s
+	var m = s.market
+	var y:=122
+	var late: String=m.arrival_warning(s,o)
+	p._card(o.name+"的委托",786,506+int(o.has("buyer"))*74+int(late!="")*48)
+	if o.has("buyer"):
+		p._paragraph(m.PARTNERS[o.buyer].line,54,y,679,72,22,T.SOFT)
+		y+=74
+	p._icon(o.kind,49,y,84)
+	p._label("%s × %d%s" % [s.inv.info(o.kind).name,o.qty,_grade(o.min_q)],157,y+8,353,56,25)
+	p._label("第 %d 日夜结前" % o.due,544,y+12,213,43,22,T.SOFT)
+	p._line(y+92)
+	p._label("总价   %d G" % o.total,49,y+109,225,49,23)
+	if o.deposit: p._label("收定金   %d G" % o.deposit,275,y+109,211,49,23,T.GOLD)
+	p._label("交货收   %d G" % (o.total-o.deposit),502,y+109,235,49,23,T.GOLD)
+	p._label("违约退还定金，声望 −6" if o.deposit else "违约声望 −6",49,y+184,651,48,22,T.RUST)
+	if late!="":
+		p._label(late,49,y+231,697,47,21,T.RUST)
+		y+=48
+	p._btn("再想想","market/buyers" if o.has("buyer") else "back",44,y+283,171)
+	if m.orders.size()>=3: p._label("三笔委托已满",468,y+283,244,56,23,T.SOFT)
+	elif s.day.pressure>=4: p._label("压力过高",484,y+283,234,56,23,T.RUST)
+	else: p._btn("接下委托","deal/accept:"+o.id,483,y+283,249,true)
+
 static func _counter(p) -> void:
 	var s = p.s
 	var m = s.market
@@ -108,18 +148,21 @@ static func _counter(p) -> void:
 	var page := clampi(int(p.arg.get_slice(":",1)),0,pages-1)
 	var orders: Array = m.orders.values().slice(page*3,page*3+3)
 	p._card("柜台存根",978,399+112*orders.size())
-	p._label("声望 %d" % d.rep,556,33,169,44,22,T.SOFT)
-	p._label("%d 券" % d.cash,726,33,154,44,23,T.GOLD)
+	p._btn("寄修","desk/mail",190,25,130)
+	p._btn("电话","phone",332,25,154)
+	if m.partners.is_empty(): p._label("声望 %d" % d.rep,556,33,169,44,22,T.SOFT)
+	else: p._btn("批购　%d" % m.partner_count(s),"market/buyers",492,25,187)
+	p._label("%d G" % d.cash,726,33,154,44,23,T.GOLD)
 	var bill: Dictionary = m.balance(s)
-	p._label("今日收 %d 券    付 %d 券" % [bill.income,bill.paid],47,115,384,45,22)
+	p._label("今日收 %d G    付 %d G" % [bill.income,bill.paid],47,115,384,45,22)
 	if pages>1: p._btn("换页","market/counter:"+str((page+1)%pages),418,106,108)
 	if m.debt or m.rent:
 		var pay := PackedStringArray()
 		if m.rent: pay.append("补租 %d" % m.rent)
 		if m.debt: pay.append("退款 %d" % m.debt)
-		p._btn("    ".join(pay)+" 券","deal/pay",535,110,399,true)
+		p._btn("    ".join(pay)+" G","deal/pay",535,110,399,true)
 	else:
-		p._label("第 %d 日付租 50 券" % (ceili(d.day/5.0)*5),671,115,268,44,22,T.SOFT)
+		p._label("第 %d 日付租 50 G" % (ceili(d.day/5.0)*5),671,115,268,44,22,T.SOFT)
 	var y := 175
 	for o in orders:
 		p._line(y)
@@ -129,7 +172,7 @@ static func _counter(p) -> void:
 		p._icon(o.kind,49,y+16,76)
 		p._label("%s    %s%s" % [o.name,s.inv.info(o.kind).name,_grade(o.min_q)],143,y+9,463,43,22)
 		p._label("%d / %d     第 %d 日交" % [stock,o.qty,o.due],612,y+9,296,43,22,T.RUST if o.due<=d.day and not enough else T.PAPER)
-		p._label("尾款  %d 券" % (o.total-o.deposit),144,y+56,188,43,21,T.GOLD)
+		p._label("尾款  %d G" % (o.total-o.deposit),144,y+56,188,43,21,T.GOLD)
 		if stock: p._btn("撤回一份","deal/free:"+o.id,390,y+54,180,false,46,21)
 		if enough: p._btn("整单交付","deal/deliver:"+o.id,711,y+54,208,true,46,22)
 		elif can_lock:
@@ -183,7 +226,7 @@ static func _detail(p,section: String,page: int,offset: int) -> void:
 			offset=mini(offset,m.accounts.size())
 			var report: Dictionary = m.balance(s) if offset==0 else m.accounts[offset-1]
 			rows=report.receipts
-			heading="第 %d 天     %d 券   ＋ %d   − %d    →    %d 券" % [report.day,report.start,report.income,report.paid,report.cash]
+			heading="第 %d 天     %d G   ＋ %d   − %d    →    %d G" % [report.day,report.start,report.income,report.paid,report.cash]
 			if offset<m.accounts.size(): p._btn("前一天","market/totals:0:"+str(offset+1),698,105,142,false,52,20)
 			if offset>0: p._btn("后一天","market/totals:0:"+str(offset-1),853,105,144,false,52,20)
 			p._btn("已售批次","market/margins",755,649,239)
@@ -270,22 +313,22 @@ static func _detail(p,section: String,page: int,offset: int) -> void:
 				var label: String = row.name
 				if row.kind!="": label+="   "+str(s.inv.info(row.kind).name)
 				p._label(label,287,y+5,409,46,22)
-				p._label("%+d 券" % row.amount,712,y+5,134,46,22,T.MINT if row.amount>0 else T.RUST)
-				p._label("%d 券" % row.balance,875,y+5,132,46,22)
+				p._label("%+d G" % row.amount,712,y+5,134,46,22,T.MINT if row.amount>0 else T.RUST)
+				p._label("%d G" % row.balance,875,y+5,132,46,22)
 			"shortages":
 				p._label("第 %d 天    %s" % [row.day,row.name],51,y,295,51,21)
 				p._label("%s × %d%s" % [s.inv.info(row.kind).name,row.qty,_grade(row.q)],350,y,345,51,21)
 				var result: String = row.reason
-				if row.declined: result+="   %d 券" % row.declined
+				if row.declined: result+="   %d G" % row.declined
 				p._label(result,736,y,278,51,20,T.PAPER)
 			"margins":
 				p._icon(row.kind,51,y,56)
 				p._label(s.inv.info(row.kind).name,132,y+6,194,44,22)
 				p._label(str(row.qty),337,y+6,112,44,22)
-				p._label("%d 券" % row.gross,475,y+6,163,44,22)
-				p._label("%d 券" % row.basis,659,y+6,157,44,22)
+				p._label("%d G" % row.gross,475,y+6,163,44,22)
+				p._label("%d G" % row.basis,659,y+6,157,44,22)
 				var profit := int(row.gross-row.basis)
-				p._label("%+d 券" % profit,862,y+6,163,44,22,T.MINT if profit>=0 else T.RUST)
+				p._label("%+d G" % profit,862,y+6,163,44,22,T.MINT if profit>=0 else T.RUST)
 			"archive":
 				var lot: Dictionary=m.best[row]
 				p._icon(row,52,y+5,59)
@@ -337,25 +380,30 @@ static func _freight(p,id: String) -> void:
 	var d=s.day
 	var waiting: Array=s.inv.list_at("freight")
 	var paid: bool=not m.inbound.is_empty()
+	if id=="charter" and not paid and waiting.is_empty() and m.flags.get("landed",false):
+		preload("res://ui/charter.gd").new().setup(p)
+		return
 	var bill: Dictionary=m.inbound if paid else m.waybill(s,id)
 	var next: int=d.day-d.day%3+3
 	p._card("南堤补给船　·　托运柜",1028,738)
-	p._label("%d 券" % d.cash,753,30,152,49,24,T.GOLD)
+	p._label("%d G" % d.cash,753,30,152,49,24,T.GOLD)
 	var listing: bool=waiting.is_empty() and bill.is_empty()
 	p._btn("柜台" if listing or paid or not waiting.is_empty() else "返回","market/counter" if listing or paid or not waiting.is_empty() else "market/freight",43,651,159)
 	if not waiting.is_empty():
 		p._label("已到港　　夜探取货",52,117,762,45,23,T.MINT)
 		var counts: Dictionary={}
 		for item in waiting: counts[item.kind]=int(counts.get(item.kind,0))+1
-		var y:=211
+		var y:=183
 		for kind in counts:
-			p._icon(kind,62,y,67)
-			p._label("%s × %d" % [s.inv.info(kind).name,counts[kind]],165,y+10,587)
-			y+=95
+			p._icon(kind,62,y,54)
+			p._label("%s × %d" % [s.inv.info(kind).name,counts[kind]],165,y+5,587)
+			y+=63
 		return
 	if listing:
 		var label: String="第 %d 日到港    ·    每船一批" % next if d.day>=3 else "第 3 日首船抵港后开放订货"
 		p._label(label,56,113,877,45,21,T.PAPER)
+		if m.flags.get("landed",false):
+			p._btn("返航拼舱　›","market/freight:charter",744,649,231,true)
 		var y:=176
 		for key in m.FREIGHT:
 			var offer: Dictionary=m.waybill(s,key)
@@ -365,27 +413,29 @@ static func _freight(p,id: String) -> void:
 			p._icon(m.FREIGHT[key].keys()[0],56,y,59)
 			p._label("　".join(names),134,y+6,537,47,21)
 			p._label("%d 分" % offer.q,702,y+6,114,47,21,T.SOFT)
-			p._btn("%d 券  ›" % offer.total,"market/freight:"+key,822,y+1,154,false,55,22).disabled=d.day<3
+			p._btn("%d G  ›" % offer.total,"market/freight:"+key,822,y+1,154,false,55,22).disabled=d.day<3
 			y+=73
 		return
 	p._label("第 %d 日到港   ·   %d 分" % [bill.arrival,bill.q],54,115,734,45,23,T.PAPER)
-	var y:=201
-	for kind in m.FREIGHT[bill.id]:
-		var qty: int=m.FREIGHT[bill.id][kind]
-		p._icon(kind,60,y,66)
-		p._label("%s × %d" % [s.inv.info(kind).name,qty],159,y+9,397)
-		p._label("%d 券 / 件" % bill.prices[kind],566,y+9,205,47,20,T.SOFT)
-		p._label("%d 券" % (qty*bill.prices[kind]),847,y+9,140,47,22)
-		y+=89
+	var y:=174
+	var cargo: Dictionary=m.FREIGHT.get(bill.id,bill.get("cargo",{}))
+	if bill.id=="charter": p._label("运费 %d G" % m.Charter.FEE,796,115,157,45,22,T.SOFT)
+	for kind in cargo:
+		var qty: int=cargo[kind]
+		p._icon(kind,60,y,56)
+		p._label("%s × %d" % [s.inv.info(kind).name,qty],159,y+4,397)
+		p._label("%d G / 件" % bill.prices[kind],566,y+4,205,47,20,T.SOFT)
+		p._label("%d G" % (qty*bill.prices[kind]),847,y+4,140,47,22)
+		y+=65
 	p._line(507)
 	if paid:
-		p._label("已付 %d 券　　到港后夜探取货" % bill.total,60,536,908,57,24,T.MINT)
+		p._label("已付 %d G　　到港后夜探取货" % bill.total,60,536,908,57,24,T.MINT)
 	else:
 		var remaining := int(d.cash-bill.total)
-		p._label("差 %d 券" % -remaining if remaining<0 else "付款后余 %d 券" % remaining,58,535,519,54,24,T.RUST if remaining<0 else T.PAPER)
+		p._label("差 %d G" % -remaining if remaining<0 else "付款后余 %d G" % remaining,58,535,519,54,24,T.RUST if remaining<0 else T.PAPER)
 		if d.day<3:
 			p._label("第 3 日开放订货",652,649,339,52,22,T.SOFT)
 		elif d.hour>=18 or d.shop=="open":
 			p._label("白天停业时可订货",652,649,339,52,21,T.SOFT)
 		elif d.cash>=bill.total:
-			p._btn("预付 %d 券" % bill.total,"deal/freight:%s:%d" % [bill.id,bill.arrival],679,650,289,true)
+			p._btn("预付 %d G" % bill.total,"deal/freight:%s:%d" % [bill.id,bill.arrival],679,650,289,true)

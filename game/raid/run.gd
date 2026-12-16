@@ -10,6 +10,11 @@ const RUSH_SPEED := 246.0
 const CONTACT := 39.0
 const RECOVER := 1.8
 const FADE := 0.6
+const FLASH := .32
+var flare := 0.
+var flare_from := Vector2.ZERO
+var pulse_dir := 1
+var pulse_floor := 1
 const SLIP := 0.24
 const REST := 1.85
 var remaining := DURATION
@@ -48,6 +53,7 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array) -> void:
 	slip = 0.0
 	shaken = 0.0
 	echo = 0.0
+	flare = 0.0
 	heads_up = 0.0
 	_was_quiet = false
 	for index in levels.size():
@@ -98,6 +104,21 @@ func confront(x: float, level: int, session = null) -> String:
 		return "脚步声远了  ·  体力 −1"
 	return "附近没有巡逻"
 
+# Same proximity and stamina cost as a call. A pulse never consumes a recording.
+func pulse(x: float,level: int) -> String:
+	if grace>0 or slip>0: return "脚步还没站稳"
+	for actor in patrols:
+		if actor.gone or actor.floor!=level or absf(actor.x-x)>125: continue
+		if health<=1: return "体力不足，按 Shift 静步绕行"
+		pulse_dir=1 if actor.x>x else -1
+		confront(x,level)
+		echo=0.
+		flare=FLASH
+		pulse_floor=level
+		flare_from=Vector2(x+31.*pulse_dir,765.-level*150.-68.)
+		return ""
+	return "附近没有巡逻"
+
 func begin(pressure: int) -> void:
 	prepare(int(DURATION), [EXIT_X,1], [1], [])
 	health = 2 if pressure >= 2 else 3
@@ -127,6 +148,7 @@ func _bump(actor: Dictionary) -> void:
 	grace = 3.2
 
 func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -> void:
+	if actor.get("flash",0.)>0: actor.flash=maxf(0.,actor.flash-dt)
 	var same: bool = actor.floor==level
 	var gap := absf(actor.x-x)
 	var active_dt := minf(dt,actor.delay)
@@ -150,6 +172,8 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -
 			if actor.delay<=0:
 				actor.state = "rush"
 				actor.delay = RUSH
+				actor.flash = FLASH
+				actor.flash_x = actor.x+actor.dir*26.
 		"rush":
 			# 短促的追逐有固定方向。离开这层或在接触时侧闪，追逐就会落空。
 			actor.x = clampf(actor.x+active_dt*actor.dir*RUSH_SPEED,418,1192)
@@ -189,6 +213,7 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
 		rest = maxf(0,rest-dt)
 		shaken = maxf(0,shaken-dt)
 		echo = maxf(0,echo-dt)
+		flare = maxf(0,flare-dt)
 		heads_up = maxf(0,heads_up-dt)
 		if health<=0:
 			elapsed=dt*(i+1)

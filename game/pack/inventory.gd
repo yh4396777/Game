@@ -6,6 +6,13 @@ const Grid = preload("res://pack/grid.gd")
 const LIMIT := 65000
 const OWN := ["bag", "kitchen", "shelf", "store"]
 const SIZES := {
+	"lathe": Vector2i(6, 4),
+	"counterfeit": Vector2i(6, 4),
+	"barter": Vector2i(6, 4),
+	"circuit": Vector2i(6, 4),
+	"relay": Vector2i(6, 4),
+	"vault": Vector2i(6, 4),
+
 	"bag": Vector2i(8, 6), "kitchen": Vector2i(6, 4),
 	"shelf": Vector2i(6, 3), "store": Vector2i(12, 8),
 	"tools": Vector2i(6, 4), "fridge": Vector2i(6, 4), "tank": Vector2i(6, 4),
@@ -101,11 +108,24 @@ func count_kind(kind: String) -> int:
 	return total
 
 
+## Catalogue mass is the complete model including its factory fittings.
+static func mass(base:int, item:Dictionary) -> int:
+	var d=item.get("device",{})
+	if not d is Dictionary or d.is_empty() or not d.get("parts") is Dictionary: return base
+	var slots=preload("res://shop/device.gd").SLOTS.get(d.get("model"),[])
+	for slot in slots:
+		if not d.parts.has(slot):
+			base-=int({"tone":120,"swing":180,"plug":25,"board":140,"speaker":170,"knob":32}.get(slot,0))
+	return maxi(1,base)
+
+func grams_of(item:Dictionary) -> int:
+	return mass(_catalog[item.kind].grams,item)
+
 func weight() -> int:
 	var grams := 0
 	for item: Dictionary in items.values():
 		if item.loc == "bag":
-			grams += int(_catalog[item.kind].grams)
+			grams += grams_of(item)
 	return grams
 
 
@@ -144,7 +164,7 @@ func _access(kind: String, loc: String, id: String) -> String:
 		if item.loc == loc:
 			return ""
 	if loc == "bag":
-		var excess := weight() + int(_catalog[kind].grams) - LIMIT
+		var excess := weight() + mass(_catalog[kind].grams,items.get(id,{})) - LIMIT
 		if excess > 0:
 			return "超出 %d 克" % excess
 	return ""
@@ -190,8 +210,8 @@ func swap(id: String, other: String, rot: int, commit := true) -> String:
 		if a.loc not in OWN or b.loc not in OWN or a.home != "" or b.home != "":
 			return "本趟新货只能取走或退回，不能跨箱交换"
 		var extra := 0
-		if a.loc == "bag": extra = int(_catalog[b.kind].grams) - int(_catalog[a.kind].grams)
-		if b.loc == "bag": extra = int(_catalog[a.kind].grams) - int(_catalog[b.kind].grams)
+		if a.loc == "bag": extra = grams_of(b) - grams_of(a)
+		if b.loc == "bag": extra = grams_of(a) - grams_of(b)
 		if weight() + extra > LIMIT: return "交换后超出 %d 克" % (weight()+extra-LIMIT)
 	var taken := {}
 	for loc: String in [a.loc,b.loc]:
@@ -250,14 +270,24 @@ func room_for(kind: String, loc: String) -> String:
 	return _no_space(loc, kind, "") if _find_slot(kind, loc, "", 0).x < 0 else ""
 
 
+## Reserve an identity for a bulky object received directly on a work mat.
+func issued(id: String) -> bool:
+	var n:=id.trim_prefix("P").to_int()
+	return n>0 and n<=_serial and id=="P%05d"%n
+
+
+func issue() -> String:
+	_serial += 1
+	return "P%05d" % _serial
+
+
 func add(kind: String, loc: String, q: int, origin: String) -> String:
 	if q < 1 or q > 100 or _access(kind, loc, "") != "":
 		return ""
 	var pos := _find_slot(kind, loc, "", 0)
 	if pos.x < 0:
 		return ""
-	_serial += 1
-	var id := "P%05d" % _serial
+	var id := issue()
 	items[id] = {
 		"id": id, "kind": kind, "loc": loc, "x": pos.x, "y": pos.y,
 		"rot": pos.z, "q": q, "origin": origin, "home": ""
@@ -276,7 +306,9 @@ func reclaim(entry: Dictionary) -> bool:
 	if items.has(entry.id) or entry.home != "" or entry.loc not in OWN:
 		return false
 	for loc in [entry.loc, "kitchen", "shelf", "store", "bag"]:
-		if _access(entry.kind, loc, "") != "":
+		if loc=="bag":
+			if weight()+grams_of(entry)>LIMIT: continue
+		elif _access(entry.kind, loc, "") != "":
 			continue
 		var pos := _find_slot(entry.kind, loc, "", int(entry.rot))
 		if pos.x < 0:
@@ -422,7 +454,7 @@ func restore(data: Dictionary) -> bool:
 		if not _check_slot(sizes, taken, item, item.loc, [item.x, item.y, item.rot]):
 			return false
 		if item.loc == "bag":
-			grams += int(_catalog[item.kind].grams)
+			grams += grams_of(item)
 		if item.home != "":
 			if item.loc != "bag" or item.home in OWN or not SIZES.has(item.home):
 				return false

@@ -5,16 +5,9 @@ extends Node2D
 const ROOM = preload("res://art/grocer.png")
 const PORT = preload("res://art/far.png")
 const DESK = preload("res://art/till.png")
-const CAST = preload("res://art/people.png")
-const GESTURE = preload("res://art/gesture.png")
 const LENS = preload("res://world/counter_light.gdshader")
-const HUMAN_LIGHT = preload("res://world/portrait_light.gdshader")
 const Keeper = preload("res://world/keeper_3d.gd")
 const FRONT = preload("res://art/fixtures.png")
-# Planted shoe centres measured in the full image. The extended fingers
-# cross the regular cell boundary, so the last crop starts a little earlier.
-const ROOTS := [181,522,904,1284]
-const Poses = preload("res://world/poses.gd")
 const T = preload("res://ui/theme.gd")
 const Icons = preload("res://ui/icons.gd")
 const MID := Vector2(800,450)
@@ -31,10 +24,10 @@ var view: SubViewport
 var camera: Camera3D
 var set3: Node3D
 var caster: Keeper
-var visitor: Sprite3D
+var visitor: Keeper
 var merchant_shadow: Sprite3D
 var customer_shadow: Sprite3D
-var _reflection: Sprite3D
+var _waiting: Array[Keeper] = []
 var aperture: Node3D
 var spray: Node2D
 var signage: Node2D
@@ -50,6 +43,9 @@ var chosen := ""
 var held_kind := ""
 var _prev_x := 470.0
 var _person := ""
+var _visit := -1
+var _visit_day := -1
+var speaking:=false
 var _leaving := false
 var _exchange := 0.0
 var _incoming := false
@@ -61,6 +57,8 @@ var _exterior: Sprite3D
 var _overlay: Node2D
 var _shade: GradientTexture2D
 var _stock: Node2D
+var _decor: Node2D
+var _display: Sprite3D
 var _shown: Array = []
 var _till_light: Sprite3D
 var _lens := ShaderMaterial.new()
@@ -75,6 +73,7 @@ var _receipts := 0
 var _seals := -1
 var _tins := -1
 var _keepsakes: Node2D
+var _bench_display
 var _canteen := false
 var _reunion := false
 var _coupons: Node2D
@@ -132,7 +131,7 @@ func _surface(dims: Vector2i, painter: Node2D, render: Callable, continuous := t
 	surface.transparent_bg = true
 	surface.render_target_update_mode = SubViewport.UPDATE_ALWAYS if continuous else SubViewport.UPDATE_ONCE
 	surface.add_child(painter)
-	painter.draw.connect(render)
+	if render.is_valid(): painter.draw.connect(render)
 	return surface.get_texture()
 
 func _wall(rect: Rect2, z: float, order: int) -> Sprite3D:
@@ -261,6 +260,12 @@ func initialize() -> void:
 	_solid(-20,-254,1640,258,13.77,Color("06090d"))
 	_solid(-20,896,1640,254,13.77,Color("06090d"))
 	_shopfront()
+	_decor=preload("res://world/collectibles.gd").new()
+	_decor.scope="counter"
+	var backdrop := _surface(Vector2i(600,675),_decor,Callable(),false)
+	_decor.scale=Vector2.ONE*3.
+	_display=_plane(backdrop,Rect2(544,292,308,346.5),13.81,4)
+	_display.hide()
 	var soft := GradientTexture2D.new()
 	soft.fill = GradientTexture2D.FILL_RADIAL
 	soft.fill_from = Vector2(0.5,0.5)
@@ -281,15 +286,14 @@ func initialize() -> void:
 	caster.name="Keeper"
 	set3.add_child(caster)
 	caster.scale=Vector3.ONE*282.*_unit(AISLE)/1.7
-	visitor = _plane(CAST,Rect2(0,0,1536,1024),STREET,9)
-	_reflection = _plane(CAST,Rect2(0,0,1536,1024),10.0,5)
-	for person: Sprite3D in [visitor,_reflection]:
-		var cloth := ShaderMaterial.new()
-		cloth.shader = HUMAN_LIGHT
-		cloth.render_priority = person.render_priority
-		cloth.set_shader_parameter("floor_image",person==_reflection)
-		cloth.set_shader_parameter("sheet",CAST)
-		person.material_override = cloth
+	visitor = Keeper.new()
+	visitor.visible = false
+	set3.add_child(visitor)
+	for n in 3:
+		var walker := Keeper.new()
+		walker.visible = false
+		_waiting.append(walker)
+		set3.add_child(walker)
 	_solid(781,505,494,141,11.16,Color("15191a"),0.30)
 	_worktop(soft)
 	_stock = Node2D.new()
@@ -324,6 +328,9 @@ func _worktop(soft: Texture2D) -> void:
 	var register := _plane(DESK,Rect2(989,407,81,84),REGISTER_Z,9,Rect2(1583,87,275,212))
 	register.name="Register"
 	_till_light = _plane(soft,Rect2(1026,418,58,53),10.79,10)
+	_bench_display=preload("res://world/bench_display.gd").new()
+	set3.add_child(_bench_display)
+	_bench_display.setup(soft)
 
 func _foreground() -> void:
 	# Front rack, bottles and crates, at the near end of the aisle. They cross
@@ -425,7 +432,8 @@ func _tickets() -> void:
 		c.draw_texture_rect_region(DESK,Rect2(-70,-20,140,41),Rect2(265+i*38,337,145,54),Color("eed6ae40"))
 		c.draw_rect(Rect2(-64,-15,128,30),Color("575c51"),false,1.7)
 		c.draw_line(Vector2(-45,-14),Vector2(-45,15),Color("635445"),2)
-		c.draw_string(T.FONT,Vector2(-62,10),"壹" if _paper_count==8 else "券",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("4d473d"))
+		for ring in [4.,7.]:
+			c.draw_arc(Vector2(-54,0),ring,0.,TAU,16,Color("554f43"),1.4,true)
 		c.draw_circle(Vector2(39,0),11,Color("80493d"),false,3,true)
 		c.draw_line(Vector2(-37,-6),Vector2(15,-6),Color("4b4c46"),2)
 		c.draw_line(Vector2(-37,4),Vector2(7,4),Color("666253"),2)
@@ -463,12 +471,12 @@ func _rain() -> void:
 		var v := 380+j*145
 		for n in roundi(390*_life.rain):
 			var h := fposmod(n*72.381+clock*v,458)
-			var u := fposmod(n*17.139+h*wind,552)
+			var u := fposmod(n*17.139+_life.drift*v,552)
 			var at := Vector2(u,h)
 			lines.append(at)
 			lines.append(at + Vector2(wind,1)*(8+n%9+j*7))
-		spray.draw_multiline(lines,Color(0.89,0.96,1.0,0.09+j*0.072),0.83)
-	for i in roundi(133*_life.rain):
+		if not lines.is_empty(): spray.draw_multiline(lines,Color(0.89,0.96,1.0,0.09+j*0.072),0.83)
+	for i in roundi(133*_life.film):
 		var x := fposmod(128.88*i,548)
 		if x>367 and x<541 and openness>0.2: continue
 		var y := fposmod(i*55.3+clock*(12+i%17),329)
@@ -510,8 +518,14 @@ func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	var sky := Color(.73,.80,.90).lerp(Color(.60,.73,.88),smoothstep(14,20,_s.day.hour))
 	var lamp := Color(glow,glow*.84,glow*.64)
 	caster.position = _point(x,642,depth)
-	caster.lighting(sky,lamp,clampf(dx/119.,-1,1))
-	caster.perform(phase,stride,facing,_arm,false,x<516 and openness>.12)
+	caster.lighting(sky.darkened(openness*_life.rain*.09),lamp+Color(.32,.08,.018)*_pulse,clampf(dx/119.,-1,1))
+	caster.examining=_shop.building.keeper.examining
+	for mat in [caster.surface,caster.complexion,caster.finish]:
+		mat.set_shader_parameter("window_light",Vector4(.09,.13,.17,-.92)*(1.-smoothstep(350.,879.,x)))
+	caster.set_stride(2.04*_shop.player.CYCLE_PX,282.)
+	caster.condition(_s)
+	caster.study_kind=_shop.building.keeper.study_kind
+	caster.perform(phase,stride,facing,_arm,false,x<516 and openness>.12,clock)
 	if _payment>0: _ring_up()
 	merchant_shadow.position = _point(x,645,depth+.05)
 
@@ -521,17 +535,21 @@ func _ring_up() -> void:
 	# not the centre of the register. The elbow folds in the shoulder plane.
 	var t := 1.23-_payment
 	var turn := smoothstep(.31,.62,t)*(1.-smoothstep(.94,1.23,t))
-	caster.root.rotation.y=PI*turn
-	caster.facing_goal=PI*turn
+	caster.root.rotation.y=lerpf(.39,PI-.39,turn)
+	caster.facing_goal=caster.root.rotation.y
+	# 视线先离开货物，落在按键上，再跟着身子回到柜台左边。
+	var gaze:=smoothstep(.26,.56,t)*(1.-smoothstep(.92,1.17,t))
+	caster.head.rotation.z=lerp_angle(caster.head.rotation.z,.52,gaze)
+	caster.head.rotation.y=lerp_angle(caster.head.rotation.y,.08-caster.spine.rotation.y,gaze)
 	var reach := smoothstep(.51,.75,t)*(1.-smoothstep(.82,1.02,t))
 	if reach<=0: return
 	var press := smoothstep(.69,.76,t)*(1.-smoothstep(.782,.84,t))
 	var key := _point(FIRST_KEY.x,FIRST_KEY.y-11.*(1.-press),REGISTER_Z)
 	_touch("-1",key,reach)
 
-func _touch(side: String,key: Vector3,reach: float) -> void:
-	var shoulder: Node3D = caster.joints["Arm"+side]
-	var fore: Node3D = caster.joints["Sleeve"+side]
+func _touch(side: String,key: Vector3,reach: float,actor: Keeper=caster) -> void:
+	var shoulder: Node3D = actor.joints["Arm"+side]
+	var fore: Node3D = actor.joints["Sleeve"+side]
 	# Intersect the view ray through the first key with the arm's plane.
 	# Under the close lens the hand is further back than the painted keys.
 	var parent: Node3D = shoulder.get_parent()
@@ -547,55 +565,48 @@ func _touch(side: String,key: Vector3,reach: float) -> void:
 	shoulder.rotation.z=lerp_angle(shoulder.rotation.z,angle,reach)
 	fore.rotation.z=lerp_angle(fore.rotation.z,-flex,reach)
 
-func _cast(node: Sprite3D, role: String, phase: String, x: float, y: float, depth: float, facing: int, progress: float) -> void:
-	var f:=Poses.sample(role,phase,fposmod(progress,1.0),facing)
-	if phase=="reach" and role=="tao":
-		var step := clampi(ceili(_ticket*4)-1,0,3)
-		f.tex=GESTURE
-		f.crop=Rect2(step*384,512,384,512)
-		f.foot=Vector2(ROOTS[step]-step*384,486)
-		f.tint=Color(0.86,0.88,0.9)
-	var crop: Rect2=f.crop
-	var foot: Vector2=f.foot
-	node.texture=f.tex
-	node.region_enabled=true
-	node.region_rect=crop
-	node.centered=false
-	node.flip_h=f.flip
-	node.offset=Vector2(-(crop.size.x-foot.x if f.flip else foot.x),foot.y-crop.size.y)
-	node.scale=Vector3.ONE*.68
-	if phase=="idle": node.scale.y*=1.0+.0035*sin(clock*2.38+x)
-	node.position=_point(x,y,depth)
-	var cloth: ShaderMaterial = node.material_override
-	var key := 1.0-smoothstep(72,425,absf(x-898))
-	var sky := Color(.73,.80,.90).lerp(Color(.60,.73,.88),smoothstep(14,20,_s.day.hour))
-	var damp := lerpf(.82,.31,key)
-	var power := key*.63
-	var dye: Color = f.tint
-	cloth.set_shader_parameter("sheet",f.tex)
-	cloth.set_shader_parameter("paint",Vector3(dye.r,dye.g,dye.b))
-	cloth.set_shader_parameter("sky",Vector4(sky.r,sky.g,sky.b,damp))
-	cloth.set_shader_parameter("source",Vector4(power,power*.84,power*.64,clampf((898-x)/119.0,-1,1)))
-	if node==visitor:
-		# The wet doormat is on the camera side of the contact point.
-		var z := depth*.72
-		_reflection.texture=f.tex
-		_reflection.region_enabled=true
-		_reflection.region_rect=crop
-		_reflection.centered=false
-		_reflection.flip_h=f.flip
-		_reflection.flip_v=true
-		_reflection.offset=Vector2(node.offset.x,-foot.y)
-		_reflection.pixel_size=_unit(z)
-		_reflection.scale=Vector3(.68,.177,1.0)
-		_reflection.position=_point(x,y,z)
-		_reflection.material_override.set_shader_parameter("sheet",f.tex)
+func _cast(role: String, phase: String, x: float, y: float, depth: float, facing: int) -> void:
+	if not visitor.visible: return
+	visitor.as_guest(role,_person)
+	visitor.position=_point(x,y,depth)
+	visitor.scale=Vector3.ONE*285.*_unit(STREET)/1.7
+	var lamp:=1.-smoothstep(72.,430.,absf(x-898.))
+	var damp:=clampf(_life.rain*(1.-lamp*.71),.1,1.)
+	var sky:=Color(.75,.82,.91).lerp(Color(.53,.66,.79),smoothstep(14.,20.,_s.day.hour))
+	visitor.lighting(sky.darkened(damp*.11),Color(1.,.84,.64)*lamp*.70,clampf((898.-x)/120.,-1.,1.))
+	visitor.set_stride(180.,285.)
+	visitor.speaking=speaking and not _leaving
+	visitor.perform(phase,(x-449.)*facing/180.,facing,_ticket*.65,false,damp>.33,clock)
+	for mat in [visitor.surface,visitor.finish,visitor.complexion]:
+		mat.set_shader_parameter("wet",damp)
+		mat.set_shader_parameter("window_light",Vector4(.23,.31,.39,-.85)*(1.-smoothstep(327.,840.,x)))
+		mat.set_shader_parameter("air",.045+.11*damp)
+	customer_shadow.pixel_size=_unit(depth)
+	customer_shadow.modulate.a=.62+.26*lamp
+
+func _line_up() -> void:
+	var t = _s.trade
+	for i in _waiting.size():
+		var actor: Keeper=_waiting[i]
+		actor.visible = _s.day.shop=="open" and i+1<t.queue.size()
+		if not actor.visible: continue
+		var g: Dictionary=t.queue[i+1]
+		actor.as_guest("vendor" if g.seller else ("tao" if g.id=="tao" else "buyer"),g.id)
+		var x := 306.-i*79.-smoothstep(0.,.66,_life._step)*56.
+		var depth := 16.2+i*.68
+		actor.position=_point(x,614.,depth)
+		actor.scale=Vector3.ONE*218.*_unit(16.2)/1.7
+		actor.lighting(Color(.31,.39,.46).darkened(.10*i+.08*_life.rain),Color(.13,.17,.23),.7)
+		for mat in [actor.surface,actor.finish,actor.complexion]:
+			mat.set_shader_parameter("air",.25+.085*i)
+		actor.set_stride(112.,218.)
+		actor.perform("walk" if _life._step>0 else "idle",(1.-smoothstep(0.,.66,_life._step))*.5,1,0.,false,true,clock)
 
 func _guest_position() -> float:
 	return lerpf(449,719,clampf((guest_x-300)/313.0,0,1))
 
 func between_guests() -> bool:
-	return _leaving or (visitor and visitor.visible and guest_x<610)
+	return _leaving or (visitor and visitor.visible and guest_x<613.)
 
 func departing() -> bool:
 	return visible and _leaving
@@ -618,30 +629,64 @@ func receive(kind: String) -> void:
 func select_item(kind: String) -> void:
 	chosen = kind
 
+func present_speaker(map) -> void:
+	# 同一次输入回调中先让来客在柜前站好，再交给对话页。读档和从全景
+	# 接待时也先建立近景，不依赖下一帧才设置的视口可见性。
+	if not map.s.trade.serving: return
+	map.at_desk = true
+	if not visible or map._curtain.visible:
+		map.lens._enable = false
+		map.lens._dark = 0.
+		map._fade = 0.
+		map.lens.cut(map,0.,true)
+	else:
+		update_stage(map,0.,true)
+
+func _enter(code: String) -> void:
+	_person = code
+	_visit = _s.trade.arrived
+	_visit_day = _s.day.day
+	guest_x = 300.
+	_ticket = 0.
+	_offering = false
+	visitor.initialized = false
+
 func _visitor_tick(delta: float) -> void:
 	var g: Dictionary = _s.trade.current()
 	var code := str(g.get("id",""))
-	# Fast re-entry and reloading a conversation must show the actual speaker.
-	if _s.trade.serving and (_person!=code or _leaving or guest_x<612):
-		_person = code
+	var changed: bool = _person!=code or _visit!=_s.trade.arrived or _visit_day!=_s.day.day
+	# 同名顾客也按当天的到访次序分开。快速接待只快进表现，不改变交易。
+	if _s.trade.serving and (changed or _leaving or guest_x<613.):
+		_enter(code)
 		_leaving = false
 		_exchange = 0
+		if _payment>.47:
+			register_pressed = true
+			_pulse = .31
+		_payment = 0.
+		_paper_spread = 0.
 		guest_x = 613
-	if _person != "" and code != _person: _leaving = true
+		openness = 0.
+	elif _person!="" and changed:
+		_leaving = true
+	var travel := maxf(0.,delta-_exchange)
 	_exchange = maxf(0,_exchange-delta)
-	if _leaving:
-		if _exchange <= 0:
-			guest_x = move_toward(guest_x,300,delta*378)
-			if guest_x==300:
-				_person = ""
-				_leaving = false
-	elif code!="":
-		_person = code
-		guest_x = move_toward(guest_x,613,delta*345)
+	# 同一帧可能跨过交接、离门和下一位到店，依次扣除实际用时。
+	if _leaving and _exchange<=0.:
+		var exit_time := (guest_x-300.)/378.
+		if travel>=exit_time:
+			travel -= exit_time
+			guest_x = 300.
+			_person = ""
+			_leaving = false
+		else:
+			guest_x -= travel*378.
+	if not _leaving and code!="":
+		if _person=="": _enter(code)
+		guest_x = move_toward(guest_x,613.,travel*345.)
 	visitor.visible = _person!=""
 	customer_shadow.visible = visitor.visible
-	_reflection.visible = visitor.visible
-	var moving := guest_x<612
+	var moving := guest_x<613.
 	var first: bool = _s.trade.serving and code=="tao" and g.get("budget",0)==8
 	if first and not _offering: _crease=0.
 	_offering=first
@@ -656,8 +701,7 @@ func _visitor_tick(delta: float) -> void:
 	var cx:=_guest_position()
 	var cy:=lerpf(620,677,smoothstep(425,626,cx))
 	var z:=2380.0/(cy-450.0)
-	visitor.pixel_size=_unit(z)
-	_cast(visitor,role,pose,cx,cy-1,z,-1 if _leaving and moving else 1,(cx-449)/164.0)
+	_cast(role,pose,cx,cy-1,z,-1 if _leaving and moving else 1)
 	customer_shadow.position = _point(cx,cy-6,z)
 
 func update_stage(map, delta: float, enabled: bool) -> void:
@@ -666,6 +710,8 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		exposure = 0
 		_approach = 0.
 		_person = ""
+		_visit = -1
+		_visit_day = -1
 		_leaving = false
 		_exchange = 0
 		_payment = 0.
@@ -683,6 +729,11 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	spray.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_shop = map
 	_s = map.s
+	var prior: int=_decor.tick
+	_decor.sync(map)
+	_display.visible=_decor.visible
+	if _display.visible and prior!=_decor.tick:
+		_decor.get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
 	var canteen := bool(_s.market.flags.get("canteen",false))
 	var reunion := bool(_s.market.flags.get("reunion",false))
 	var receipts: int = _s.trade.received
@@ -692,6 +743,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_receipts = receipts
 		_keepsakes.get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 		_keepsakes.queue_redraw()
+	_bench_display.sync(self,delta)
 	var tins: int = _s.inv.count_kind("meal")
 	var seals: int = _s.inv.count_kind("water")
 	var next := chosen if _s.trade.serving else ""
@@ -750,14 +802,15 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	aperture.rotation.y = smoothstep(0,1,openness)*1.42
 	exposure = clampf(openness*0.8+maxf(0.0,1.0-absf(px-260)/160)*0.2,0,1)
 	wind = map.weather.wind
-	_life.tick(self,delta)
+	_life.tick(self,delta,map.weather)
+	_line_up()
 	spray.queue_redraw()
-	var dusk := smoothstep(14,18,_s.day.hour)
-	var night := smoothstep(18,22,_s.day.hour)
-	var daylight := smoothstep(7.,12.,_s.day.hour)
+	var dusk := smoothstep(14,18,map.weather.hour)
+	var night := smoothstep(18,22,map.weather.hour)
+	var daylight := smoothstep(7.,12.,map.weather.hour)
 	_exterior.modulate = Color("a8bac8").lerp(Color("cad8e4"),daylight).lerp(Color("557598"),dusk).darkened(night*.27)
 	var sky := Color.WHITE.lerp(Color("627c97"),dusk)
-	var fog := clampf(.26+.31*_life.chill+.12*_life.rain,.23,.62)
+	var fog := clampf(.18+.31*_life.chill*map.weather.humidity+.22*(1.-map.weather.visibility),.18,.62)
 	_glazing.modulate = Color(sky,fog)
 	_pane.modulate = Color(sky,fog*(1.0-openness))
 	light.modulate = Color(1,0.89,0.73,0.058*(1.0-night))
@@ -770,6 +823,22 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	var progress := smoothstep(0.,1.,_approach)
 	camera.position = Vector3(clampf((px-470)*.005,-.43,.52),0,0).lerp(Vector3(.31,.03,-5.89),progress)
 	camera.fov = V_ANGLE / lerpf(clampf(map.zoom,.8,1.30),clampf(map.zoom,.94,1.06),progress)
+	if _exchange>0 and visitor.visible and item.visible and not walking:
+		# 交接中跟随物件两侧，先松开递出一端，接取一端随后收手。
+		var handoff := .55-_exchange
+		var reach := smoothstep(.0,.15,handoff)*(1.-smoothstep(.43,.55,handoff))
+		var lead := smoothstep(.0,.09,handoff)*(1.-smoothstep(.26,.43,handoff))
+		var take := smoothstep(.08,.25,handoff)*(1.-smoothstep(.47,.55,handoff))
+		var merchant := take if _incoming else lead
+		var guest := minf(reach,lead if _incoming else take)
+		caster.spine.rotation.z+=.11*merchant
+		visitor.spine.rotation.z+=.185*guest
+		visitor.spine.rotation.y+=.16*guest
+		visitor.head.rotation.z-=.16*guest
+		_touch("1",item.position+Vector3(.035,-.045,0.),merchant)
+		_touch("-1",item.position-Vector3(.035,.045,0.),guest,visitor)
+	elif _ticket>0 and visitor.visible and _paper_stack.visible:
+		_touch("-1",_paper_stack.position+Vector3(-.15,.016,0.),_ticket,visitor)
 	if _offering and held_kind=="water" and not walking:
 		var rest := smoothstep(.47,1.,_crease)
 		_touch("1",_point(tx+4.,467.+16.*rest,10.78),smoothstep(.05,.35,_arm))

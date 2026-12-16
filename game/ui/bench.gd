@@ -49,6 +49,8 @@ static func render(p) -> void:
 	var page := clampi(int(arg.get_slice(":",4)),0,count-1)
 	if selected=="" and not entries.is_empty(): selected = entries[page*6]
 	p._card("工作台",1080,742)
+	p._btn("手作台","desk/rack",244,28,169,true,54,24)
+	p._btn("排料缝制","sew",427,28,180,false,54,23)
 	p.card.draw.connect(_paint.bind(p.card,p.deep_ink))
 	var rank: int = a.rank("assembly")
 	if rank>=0: p._label("组装    %s    %d / 5" % [S.RANKS[rank],a.progress.assembly],694,35,284,40,22,T.SOFT)
@@ -86,6 +88,13 @@ static func render(p) -> void:
 		p._label("已拆解",466,271,488,53,24,T.MINT)
 		return
 	var can_work: bool = s.day.hour<18 and s.day.shop!="open" and not s.away()
+	if selected in ["repair","raincoat"]:
+		var radio:=selected=="repair"
+		var title:="收音机检修" if radio else "裁剪雨衣"
+		_heading(p,"scrap_radio" if radio else "umbrella",title,"工时 1 小时")
+		p._paragraph("把旧机放到灯下，试听、查验。\n修理包能补好取下来的故障件。" if radio else "破伞和布料，或油布、布贴和棉绳。\n沿破口排纸样，留足缝边。",457,346,510,168)
+		p._btn("手作台" if radio else "排料缝制","desk/rack" if radio else "sew",808,651,213,true)
+		return
 	var action := {}
 	if tab=="strip": action = _strip(p,selected)
 	elif tab=="fit": action = _fit(p,selected)
@@ -114,7 +123,7 @@ static func _assembly(p,tab: String,key: String,best: bool) -> Dictionary:
 	var kind: String = a.output(key)
 	var plan: Dictionary = a.preview(s,key,best)
 	var detail := "%d 分" % plan.quality if plan.error=="" else str(plan.error)
-	if plan.error=="" and plan.cost>0: detail+="     材料 %d 券" % plan.cost
+	if plan.error=="" and plan.cost>0: detail+="     材料 %d G" % plan.cost
 	if detail.begins_with("还缺"): detail=""
 	_heading(p,kind,plan.label,detail)
 	var needs: Dictionary = a.inputs(key)

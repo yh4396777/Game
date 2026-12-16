@@ -12,6 +12,9 @@ var boat := false
 var orders := 0
 var letter := false
 var bloom: Texture2D
+var _walker
+var _details_layer := Node2D.new()
+var decor = preload("res://world/collectibles.gd").new()
 
 func setup(m) -> void:
 	hide()
@@ -25,21 +28,30 @@ func setup(m) -> void:
 	actor.texture = m.building.view.get_texture()
 	actor.texture_filter = TEXTURE_FILTER_LINEAR
 	bloom=m._bloom
-	var details := Node2D.new()
-	add_child(details)
-	move_child(details,1)
-	details.position.y=-17
-	details.draw.connect(_details.bind(details))
+	_walker = m.player
+	add_child(_details_layer)
+	move_child(_details_layer,1)
+	_details_layer.position.y=-17
+	_details_layer.draw.connect(_details.bind(_details_layer))
+	add_child(decor)
+	move_child(decor,2)
+	decor.scope="bedroom"
 
 func sync(m) -> void:
+	decor.sync(m)
 	var d = m.s.day
 	t = m.phase
-	var tide: String = m.s.harbor.tide(d.day)
-	rain = 1.0 if d.day in [16,17] else (0.24 if tide=="low" else 0.62)
+	var air = m.weather
+	rain = air.intensity
 	boat = m.s.harbor.boat(d.day)
 	orders = m.s.market.orders.size()
 	letter = m.s.note or m.s.harbor.ledger_read
-	light.set_shader_parameter("time_of_day",float(d.hour))
+	light.set_shader_parameter("time_of_day",air.hour)
+	light.set_shader_parameter("clarity",air.visibility)
+	light.set_shader_parameter("damp",air.wetness)
+	light.set_shader_parameter("wind",air.wind)
+	light.set_shader_parameter("drift",air.drift)
+	light.set_shader_parameter("warmth",smoothstep(0.,18.,air.temperature))
 	light.set_shader_parameter("storm",rain)
 	light.set_shader_parameter("travel",clampf((m.player.position.x-533)/400,-1,1))
 	light.set_shader_parameter("clock",t)
@@ -50,9 +62,18 @@ func sync(m) -> void:
 func _draw() -> void:
 	draw_rect(Rect2(-640,-660,2600,1800),Color("050808"))
 	# Detail plane is in front of the painted wall, behind the walking actor.
-	get_child(1).queue_redraw()
+	_details_layer.queue_redraw()
 
 func _details(c: Node2D) -> void:
+	# 受窗光和床头灯照亮的木地板会留下朝镜头延伸的柔影。
+	var foot: Vector2 = _walker.position-c.position
+	var length: float = 17.+23.*_walker._window_power
+	var extent: float = _walker._cast
+	var angle := Vector2(extent,length).angle()-PI*.5
+	var width := Vector2(extent,length).length()
+	c.draw_set_transform(foot+Vector2(extent,length)*.39,angle)
+	c.draw_texture_rect(bloom,Rect2(-23,-width*.69,46,width*1.38),false,Color("03070a",.31+.14*_walker._window_power))
+	c.draw_set_transform(Vector2.ZERO,0.)
 	if boat:
 		var x := 486+fposmod(t*3.6+85,286.0)
 		var p := Vector2(x,212+sin(t*1.6)*0.6)

@@ -7,9 +7,17 @@ const UNIT := 0.01
 const FOCAL := 1040.0
 const REAR := -96.0
 const BACK := REAR-48
-const TREADS := 13
-const SHOE := Vector2(80,136)
-const FRAME := Vector2i(160,194)
+const Motion = preload("res://world/actor.gd")
+const LocalLight = preload("res://world/local_light.gd")
+const TREADS := Motion.TREADS
+const Keeper = preload("res://world/keeper_3d.gd")
+const RESIDENTS := {
+	"liang":["vendor",Vector2(608,315),1,104.],
+	"lan":["buyer",Vector2(475,315),1,98.],
+	"family":["tao",Vector2(1268,615),-1,96.],
+	"steward":["buyer",Vector2(445,315),1,109.],
+	"dealer":["vendor",Vector2(592,765),1,99.]
+}
 const HEIGHT := 150.0
 const SHOP := Vector2(959,1089)
 const FLAT := Vector2(896,1065)
@@ -20,21 +28,23 @@ var camera := Camera3D.new()
 var player_body := Node3D.new()
 var keeper = preload("res://world/keeper_3d.gd").new()
 var _shadow := Sprite3D.new()
-var _contact := Sprite3D.new()
+var _contacts := [Sprite3D.new(),Sprite3D.new()]
 var _reflected := false
 var _foot := Vector2.ZERO
 var _glint := 0.0
 var _splash := 0.0
+var _wetness := 0.
 var _cast := 1.0
 var _image := Sprite2D.new()
 var _structure := MultiMeshInstance3D.new()
-var _actors: Array = []
+var _motion := Node2D.new()
+var _actors: Array[Dictionary] = []
+var _residents := [Motion.new(),Motion.new()]
 var _walls: Array[Sprite3D] = []
 var _apartment := -1
 var _parts: Array[Transform3D] = []
 var _colors: Array[Color] = []
 var _pixels := Vector2i.ZERO
-var _actor_scale := 1
 
 static func point(x: float,y: float,z: float) -> Vector3:
 	return Vector3(x-MID.x,MID.y-y,z)*UNIT
@@ -52,50 +62,127 @@ func setup(map) -> void:
 	view.add_child(_structure)
 	_image.texture = view.get_texture()
 	add_child(_image)
+	add_child(_motion)
+	_motion.hide()
 	_actor(map.guest)
-	for patrol in map.watchers: _actor(patrol)
+	for i in map.watchers.size():
+		map.watchers[i]._guest_id = "patrol%d" % (i+1)
+		_actor(map.watchers[i])
+	for person in _residents: _actor(person)
 	# 行动步相、脚步声和灯光仍共享一个控制器。主角只由当前世界的三维模型成像。
-	var motion := Node2D.new()
-	add_child(motion)
-	motion.hide()
-	motion.add_child(map.player)
+	_motion.add_child(map.player)
 	view.add_child(player_body)
 	player_body.add_child(keeper)
 	var pool: Texture2D = map._pool([Color("03060aef"),Color("03060ab5"),Color("03060a00")])
-	for patch in [_shadow,_contact]:
+	for patch in [_shadow,_contacts[0],_contacts[1]]:
 		patch.texture = pool
 		patch.pixel_size = UNIT/256.0
 		patch.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		view.add_child(patch)
 
-# 复用搁在脚点上的二维帧和接触阴影，视口只截取人物周围的一小块。
-func _actor(actor: Node2D) -> Sprite3D:
-	var frame := SubViewport.new()
-	frame.size = FRAME
-	frame.transparent_bg = true
-	frame.disable_3d = true
-	view.add_child(frame)
-	frame.add_child(actor)
-	var body := Sprite3D.new()
-	body.texture = frame.get_texture()
-	body.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-	body.pixel_size = UNIT
-	view.add_child(body)
-	_actors.append([actor,frame,body])
-	return body
+# 控制器保存脚点、光源和步相。人物第一次入镜时才装配关节模型。
+func _actor(actor: Motion) -> void:
+	_motion.add_child(actor)
+	_actors.append({"actor":actor,"model":null,"shade":null,"contacts":[]})
+
+func _residents_at(m) -> void:
+	var harbor = m.s.harbor
+	var ids := []
+	if m.s.away():
+		match harbor.area:
+			"depot": ids.append("liang")
+			"ferry":
+				if not harbor.boarded:
+					ids.append("lan")
+					if harbor.informed: ids.append("family")
+			"club": ids.append("steward")
+			"subway": ids.append("dealer")
+	for i in _residents.size():
+		var resident: Motion = _residents[i]
+		resident.visible = i<ids.size()
+		if not resident.visible: continue
+		var spec: Array = RESIDENTS[ids[i]]
+		if resident._guest_id!=ids[i]:
+			resident.setup(spec[0])
+			resident._guest_id = ids[i]
+		resident.position = spec[1]
+		resident.pose(spec[2],false)
+		if ids[i] in ["dealer","steward"] and harbor.city.preview!="":
+			resident.travel("reach",0)
+		resident.update_light(m)
+
+func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
+	var actor: Motion = row.actor
+	var shown := actor.visible and not chamber
+	if not shown and not row.model: return
+	if not row.model:
+		row.model = Keeper.new()
+		view.add_child(row.model)
+		row.shade = _shadow.duplicate()
+		view.add_child(row.shade)
+		for boot in _contacts:
+			var pad: Sprite3D = boot.duplicate()
+			row.contacts.append(pad)
+			view.add_child(pad)
+	var model: Keeper = row.model
+	model.visible = shown
+	model.set_process(shown)
+	row.shade.visible = shown
+	for pad in row.contacts: pad.visible = shown
+	if not shown: return
+	model.as_guest(actor._character(),actor._guest_id)
+	var feet := actor.position
+	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
+	var depth := -30.
+	var k := 1.-depth/FOCAL
+	var x := MID.x+(feet.x-MID.x)*k-camera.position.x/UNIT*(k-1.)
+	# Downstairs the floor's upper face is visible. Stand on the rear edge,
+	# never push a boot through that face to match the front edge's screen Y.
+	var y := minf(feet.y,MID.y+(feet.y-MID.y)*k+camera.position.y/UNIT*(k-1.))
+	model.position = point(x,y-.65,depth)
+	var ray := camera.position-model.position
+	var yaw := atan2(ray.x,ray.z)
+	var height := 110. if actor._role=="patrol" else 103.
+	if actor._guest_id in RESIDENTS:
+		height = RESIDENTS[actor._guest_id][3]
+	model.basis = Basis(Vector3.UP,yaw).scaled_local(Vector3(cos(yaw),1,1)*height*UNIT*k/1.7)
+	var reach := .67 if actor._phase=="reach" else 0.
+	model.set_stride(actor.cycle_px,height)
+	model.condition(m.s,false,actor._exposed,m.weather.temperature)
+	model.perform(actor._phase,actor.stride,actor._direction,reach,false,actor._rain,m.phase)
+	actor.illuminate(model)
+	_ground(actor,model,row.shade,row.contacts,point(x,y,depth),height*k/108.)
+
+# 鞋底和投影使用同一个关节姿势。横向投影由主灯和窗光决定，近处的阴影随抬脚收淡。
+func _ground(actor: Motion, model: Keeper, shadow: Sprite3D, contacts: Array,
+		floor_at: Vector3, size: float, depth := 0.) -> void:
+	var span := actor._cast*(1.-depth)*size
+	var weight := actor.modulate.a
+	var support := 1.-.68*depth
+	var strength := clampf(.43+.19*actor._power+.13*actor._window_power,.43,.78)
+	var height := (11. if actor._rain or size>1.25 else 7.8)*size
+	shadow.position = floor_at+Vector3(span*.48,.25,1.)*UNIT
+	shadow.scale = Vector3((58.*size+absf(span)*1.34)*support,height*support,1.)
+	shadow.modulate.a = strength*weight*support
+	for i in 2:
+		var boot: Node3D = model.joints["Boot-1" if i==0 else "Boot1"]
+		var pad: Sprite3D = contacts[i]
+		var sole := boot.to_global(Vector3(-13,-20,0))
+		var rise := maxf(0.,(sole.y-floor_at.y)/(UNIT*size))
+		var alpha := 1.-smoothstep(1.,9.,rise)
+		# 台阶上的每个鞋底都在不同高度。脚跟随着踏板上下移动，不在楼层间留黑斑。
+		var cast_y := lerpf(floor_at.y,sole.y,depth)
+		pad.position = Vector3(sole.x,cast_y+.24*UNIT,sole.z+.7*UNIT)
+		pad.scale = Vector3(24.+(1.-alpha)*9.,4.6+(1.-alpha)*2.,1.)*size
+		pad.modulate.a = weight*(.19+.81*alpha)*support
 
 func _resize() -> void:
 	var window := get_window().size
 	if window==_pixels: return
 	_pixels = window
 	var density := minf(window.x/1600.0,window.y/900.0)
-	# 只渲染可见的 16:9 区域。角色原画每逻辑像素约四个采样点，
-	# 视窗大小未改变时沿用纹理，拉近镜头不重新分配显存。
+	# 只渲染可见的 16:9 区域。拉近镜头时不重新分配显存。
 	view.size = Vector2i(16,9)*maxi(100,ceili(density*107.0))
-	_actor_scale = clampi(ceili(density*3.1),2,4)
-	for row in _actors:
-		row[1].size = FRAME*_actor_scale
-		row[2].pixel_size = UNIT/_actor_scale
 
 func _project(stage: Node2D) -> void:
 	_resize()
@@ -115,55 +202,69 @@ func sync(map) -> void:
 	if _apartment != mode:
 		_apartment = mode
 		_construct(FLAT if away else SHOP)
+	map.player.update_light(map)
 	if not map.stage.visible: return
 	_project(map.stage)
 	var chamber: bool = map.lens.in_room
+	map.player.cycle_px = Motion.CYCLE_PX*(map.lens.room.SCALE if chamber else 1.)
 	_structure.visible = not chamber
 	for wall: Sprite3D in _walls: wall.visible = not chamber
 	_keeper(map,chamber)
+	_residents_at(map)
+	for row in _actors: _stage_actor(map,row,chamber)
+	# 所有手部动作到位后再计算瞬时光源，双方看到的闪光在同一帧。
+	LocalLight.apply(keeper,map,map.player.position,map.stair_depth)
 	for row in _actors:
-		var actor: Node2D = row[0]
-		var frame: SubViewport = row[1]
-		var body: Sprite3D = row[2]
-		body.visible = actor.visible and not chamber
-		if not body.visible: continue
-		frame.canvas_transform = Transform2D(0.0,SHOE-actor.position).scaled(Vector2.ONE*_actor_scale)
-		body.position = point(actor.position.x,actor.position.y-SHOE.y+FRAME.y/2.0,-1.0)
+		if row.model and row.model.visible:
+			LocalLight.apply(row.model,map,row.actor.position)
 
 func _keeper(m, chamber: bool) -> void:
 	var actor = m.player
 	var depth: float = m.stair_depth
 	var z := REAR*depth
-	var scale_factor := 1.55 if chamber else 1.0
+	var scale_factor: float = m.lens.room.SCALE if chamber else 1.0
 	var factor := scale_factor*108.0*UNIT/1.7
 	var feet: Vector2 = actor.position
 	var lift := 0.8+depth*3.4
 	player_body.position = point(feet.x,feet.y-lift,z)
-	# 偏轴视锥中保持侧身轮廓。消去画面边缘的横向放大，脚点仍留在真实楼面上。
+	# 消去偏轴镜头的横向放大，人物转身由角色骨架完成。
 	var ray := camera.position-player_body.position
 	var yaw := atan2(ray.x,ray.z)
 	var facing := Basis(Vector3.UP,yaw)
 	player_body.basis = facing.scaled_local(Vector3(cos(yaw),1,1)*factor)
-	var sky: Vector4 = actor._coat.get_shader_parameter("sky")
-	var light: Vector4 = actor._coat.get_shader_parameter("source")
-	keeper.lighting(Color(sky.x,sky.y,sky.z),Color(light.x,light.y,light.z),light.w)
 	var lean: float = m.reach
+	var phase: String = actor._phase
+	var look: int = m.facing
+	var stride: float = actor.stride
+	keeper.condition(m.s,m.quiet,actor._exposed,m.weather.temperature)
+	if phase in ["up","down"]:
+		var track:=FLAT if m.s.away() and not m.street.visible else SHOP
+		keeper.set_stride(2.*(track.y-track.x)/TREADS,108.*scale_factor,HEIGHT*(1. if phase=="up" else -1.)/TREADS)
+	else:
+		keeper.set_stride(actor.cycle_px,108.*scale_factor)
 	if m.s.away():
 		var run = m.s.run
-		if run.slip>0: lean = 0.54*sin(PI*run.slip/run.SLIP)
-		elif run.shaken>0: lean = 0.48*sin(PI*run.shaken/0.26)
-		elif run.echo>0: lean = sin(PI*run.echo/run.FADE)
-	keeper.perform(actor._phase,actor.stride,m.facing,lean,m.s.lit(),actor._rain)
-	var spread: float = actor._cast if depth<0.1 else 0.0
-	var softness := 1.0-0.42*depth
-	_shadow.scale = Vector3((67.0+absf(spread))*softness,8.4,1.0)*scale_factor
-	_contact.scale = Vector3(33*softness,4.5,1.0)*scale_factor
-	_shadow.position = point(feet.x+spread*0.52,feet.y+0.2,z+0.4)
-	_contact.position = point(feet.x,feet.y-0.1,z+0.8)
-	_shadow.modulate.a = 0.61
+		if run.slip>0:
+			phase="evade"
+			lean=sin(PI*run.slip/run.SLIP)
+		elif run.shaken>0:
+			phase="hurt"
+			lean=sin(PI*run.shaken/0.26)
+		elif run.flare>0:
+			phase="pulse"
+			var t: float = 1.-run.flare/run.FLASH
+			lean=smoothstep(0.,.25,t)*(1.-smoothstep(.36,1.,t))
+			look=run.pulse_dir
+		elif run.echo>0:
+			phase="call"
+			lean=sin(PI*run.echo/run.FADE)
+	keeper.perform(phase,stride,look,lean,m.s.lit(),actor._rain,m.phase)
+	actor.illuminate(keeper)
+	_ground(actor,keeper,_shadow,_contacts,point(feet.x,feet.y,z),scale_factor,depth)
 	var wet: bool = actor._mirror and not chamber
 	if wet or _reflected: queue_redraw()
 	_reflected = wet
+	_wetness = actor._wetness
 	_foot = feet
 	_splash = actor._splash
 	_glint = m.phase
@@ -179,12 +280,12 @@ func _draw() -> void:
 		var ripple := sin(i*2.36+_glint*8.5)*(0.45+0.055*i)
 		var source := Rect2(origin.x-51*px,origin.y-5*(i+1)*px,102*px,5.0*px)
 		var dest := Rect2(_foot.x-51+ripple,_foot.y+1+i*2,102,-2.0)
-		draw_texture_rect_region(tex,dest,source,Color(0.71,0.8,0.88,0.53*(1-i/24.0)))
+		draw_texture_rect_region(tex,dest,source,Color(0.71,0.8,0.88,0.62*_wetness*(1-i/24.0)))
 	if _splash>0:
 		var t := 1.0-_splash/0.145
 		for j in 12:
 			var p := _foot+Vector2(_cast*(11-14*t)+(j-6)*3.6*t,-4*t*(1.0-t)*(3+j%6))
-			draw_line(p,p+Vector2(0.22,-1.1),Color("adcede",0.64*(1.0-t)),0.72,true)
+			draw_line(p,p+Vector2(0.22,-1.1),Color("adcede",0.72*_wetness*(1.0-t)),0.72,true)
 
 func _beam(x: float,y: float,z: float,w: float,h: float,d: float,color: Color,angle := 0.0) -> void:
 	var basis := Basis(Vector3.BACK,angle).scaled_local(Vector3(w,h,d)*UNIT)

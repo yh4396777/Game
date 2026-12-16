@@ -259,6 +259,7 @@ func _choose(id: String) -> void:
 			_clear_grip()
 		"zoom","sheet": _zoom=not _zoom
 		"text": _transcript=not _transcript
+		"hold": host.command.emit("hold")
 		"use": _use()
 		"back": host.command.emit("back")
 	host.sound.cue("dial")
@@ -510,23 +511,46 @@ func _letter() -> void:
 	_option(Rect2(cx+106,798,205,64),"back",("Esc　" if _show_keys else "")+"放回")
 	_options.sheet=sheet
 
+func _can_hold() -> bool:
+	if host.page!="inspect" or host.s.away(): return false
+	var item: Dictionary=host.s.inv.items.get(host.arg,{})
+	if item.is_empty() or item.loc not in host.s.inv.OWN or item.home!="": return false
+	var t=host.s.trade
+	if t.held_for(host.arg)!="": return true
+	return item.get("order","")=="" and t.regulars().keys().any(func(key): return t.can_hold(item,key))
+
 func _details() -> void:
 	var item: Dictionary = host.s.inv.items[host.arg]
 	var info: Dictionary = host.s.inv.info(item.kind)
-	draw_rect(Rect2(0,0,1600,900),Color("08090bad"))
-	T.shade(self,Rect2(189,155,1386,678),Vector2(.62,.5),.98)
+	T.shade(self,Rect2(40,45,1550,831),Vector2(.51,.51),.89)
 	preload("res://ui/icons.gd").draw_item(self,item.kind,Rect2(244,219,482,482))
-	var px := 31 if host.large_type else 23
-	var area := Rect2(818,254,658,316)
-	if host.deep_ink: T.carbon(self,area.grow(23),.98)
-	T.text(self,info.name,838,313,px+8,T.PAPER)
-	draw_line(Vector2(840,340),Vector2(1390,340),T.RULE,1.7)
-	T.text(self,"%d 分　　 %d 克" % [item.q,info.grams],838,398,px,T.SOFT)
-	draw_multiline_string(T.FONT,Vector2(838,470),info.description,0,571,px,-1,T.PAPER)
+	var px := 30 if host.large_type else 24
+	var area := Rect2(781,174,715,566)
+	T.carbon(self,area,.983 if host.deep_ink else .865)
+	draw_string(T.story(),Vector2(838,255),info.name,0,571,px+10,T.PAPER)
+	T.text(self,"  /  ".join(info.tags),838,304,px,T.SOFT,592)
+	draw_line(Vector2(840,331),Vector2(1424,331),T.RULE,1.7)
+	var data := preload("res://ui/item_text.gd")
+	T.text(self,data.properties(info,item),838,385,px,T.PAPER,604)
+	T.text(self,"基础价值　%d G"%info.price,838,437,px,T.PAPER)
+	var note: String=host.s.trade.held_for(item.id)
+	if note!="": note="留给"+note
+	elif host.s.trade.serving:
+		var amount: int=host.s.trade.quote(host.s.inv,item.id)
+		if amount>0: note="出价 %d G"%amount
+	T.text(self,note,1134,437,px,T.GOLD,294,HORIZONTAL_ALIGNMENT_RIGHT)
+	var detail:String=info.description
+	if item.has("sewn"):
+		detail="针脚 %d 分　%s　%s\n%s"%[item.sewn.seams,"保留旧绣" if item.sewn.crest else "素面",
+			"带口袋" if item.sewn.pocket else "补过破口",item.origin]
+	elif item.has("device"):
+		detail=item.id+"　"+item.origin+"\n"+("铭牌清晰" if preload("res://shop/device.gd").state(item.device).clean else "铭牌积灰")
+	draw_multiline_string(T.story(),Vector2(838,514),detail,0,588,px,3,T.PAPER)
 	var action: String = {"receiver":"调频","flashlight":"关灯" if host.s.lit() else "开灯","echo":"检视"}.get(kind,"")
-	if action!="":
-		_option(Rect2(817,644,218,68),"use",("E　" if _show_keys else "")+action)
-	_option(Rect2(1165,644,218,68),"back",("Esc　" if _show_keys else "")+"放回")
+	if action!="": _option(Rect2(817,644,203,68),"use",("E　" if _show_keys else "")+action)
+	if _can_hold():
+		_option(Rect2(1017 if action!="" else 817,644,192,68),"hold",("R　" if _show_keys else "")+"留货")
+	_option(Rect2(1210,644,218,68),"back",("Esc　" if _show_keys else "")+"放回")
 
 func _tune(value: int) -> void:
 	var f := clampi(value,880,1080)
@@ -618,6 +642,10 @@ func _input(ev: InputEvent) -> void:
 	if not is_visible_in_tree() or not ev is InputEventKey: return
 	var key: int = ev.keycode
 	if ev.pressed and not ev.echo:
+		if key==KEY_R and _can_hold():
+			get_viewport().set_input_as_handled()
+			_choose("hold")
+			return
 		if _reading() and key in [KEY_Z,KEY_V]:
 			get_viewport().set_input_as_handled()
 			_choose("text" if key==KEY_V else "zoom")

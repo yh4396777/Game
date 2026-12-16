@@ -1,4 +1,14 @@
 {
+  "beef": {
+    "name": "罐装合成牛肉", "price": 80, "grams": 450, "shape": "11",
+    "tags": ["食品", "肉类", "即食"], "sources": ["terminal", "vault"],
+    "description": "一种很难让人联想到牛的食品。能顶一餐。"
+  },
+  "cigar": {
+    "name": "雪茄", "price": 36, "grams": 35, "shape": "1",
+    "tags": ["烟草", "收藏"], "sources": ["terminal", "vault"],
+    "description": "铝管上还刻着老码头的门牌号。老约翰认得这个牌子。"
+  },
   "meal": {
     "name": "口粮", "price": 14, "grams": 650, "shape": "11",
     "tags": ["生存", "食物"], "sources": ["fridge", "relief"],
@@ -103,6 +113,26 @@
     "name": "铁皮盒", "price": 6, "grams": 235, "shape": "1",
     "tags": ["材料", "零件"], "sources": ["unload", "vendor"],
     "description": "原来装过薄荷糖。修理包、台灯和八音盒都能用上。"
+  },
+  "turntable": {
+    "name": "海燕双轨唱片机", "price": 34, "grams": 3650, "shape": "111/111",
+    "tags": ["旧物", "收藏"], "sources": ["circuit"],
+    "description": "旧港系列。唱针旁压着两张样片，纸套上留着盐斑。"
+  },
+  "desk_fan": {
+    "name": "南风台扇", "price": 20, "grams": 2800, "shape": "111/010/111",
+    "tags": ["旧物", "日用品"], "sources": ["lathe"],
+    "description": "同款机壳用了好多年。试试高档，听一听轴承声。"
+  },
+  "port_box": {
+    "name": "旧港电动八音盒", "price": 26, "grams": 1250, "shape": "11/11",
+    "tags": ["旧物", "收藏"], "sources": ["vault"],
+    "description": "演出散场后留给乐手的电动琴匣。底板印着旧港系列。"
+  },
+  "port_tone": {
+    "name": "回潮音色板", "price": 21, "grams": 120, "shape": "1",
+    "tags": ["旧物", "配件"], "sources": ["circuit"],
+    "description": "旧港系列，适配海燕唱片机和电动八音盒。带到工坊装进零件盒。"
   },
   "scrap_radio": {
     "name": "坏收音机", "price": 7, "grams": 830, "shape": "11",

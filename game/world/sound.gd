@@ -67,6 +67,8 @@ var _opening := 0.0
 var _target := 0.0
 var _left := false
 var _radio_target := -1.0
+var _counter_radio := false
+var _program:=preload("res://world/bench_audio.gd").new()
 var _strength := 0.0
 var _headless := false
 var _roof := 1.
@@ -87,6 +89,7 @@ var _resume_world := false
 
 
 func _ready() -> void:
+	add_child(_program)
 	_headless = DisplayServer.get_name() == "headless"
 	for index in BUSES.size():
 		if AudioServer.get_bus_index(BUSES[index]) == -1:
@@ -125,6 +128,7 @@ func volume(index: int, value: float) -> void:
 
 func suspend(value: bool) -> void:
 	_paused = value
+	_program.stream_paused=value
 	score.suspend(value)
 	for player in _players.values():
 		player.stream_paused = value
@@ -152,6 +156,14 @@ func title_mode(enabled: bool) -> void:
 
 func sync(s, map, page: String) -> void:
 	if _paused or _title: return
+	var audible:bool=page=="" and not s.away() and s.level==1 and s.bench.playing!="" and not s.trade.serving
+	if _counter_radio!=audible:
+		_counter_radio=audible
+		_program.stop()
+		var festival:Dictionary=s.bench.festival
+		if audible and festival.get("day",0)==s.day.day and festival.track!="":
+			if not _headless: _program.play_test(festival.track)
+		elif page!="radio": radio(1. if audible else -1.)
 	if map is Node and map.closeup.register_pressed:
 		map.closeup.register_pressed=false
 		cue("register")
@@ -172,7 +184,12 @@ func sync(s, map, page: String) -> void:
 		for key in ["pipe","plate","wire","rope","drip","ratchet"]: _players[key].stop()
 	var outside: bool = ground in ["street","pier","yard"] or (ground=="apartment" and s.feet.x>1318)
 	_roof=1. if outside else .28
-	_weather=.66+.52*preload("res://world/weather.gd").rainfall(s)
+	if map is Node:
+		# 屋檐下仍会听到外面的雨。即使雨带已走，排水声也比雨声晚停。
+		var rain: float = map.weather.intensity
+		if outside: rain=lerpf(rain,map.weather.rain_at(s.feet),.55)
+		_weather = clampf(.18*map.weather.wetness+.97*sqrt(rain),0.,1.)
+	else: _weather=1.
 	if ground=="yard": _target=.91
 	elif cabin!="": _target=.16
 	var sound := ""
@@ -211,6 +228,8 @@ func reset_session() -> void:
 	_last.clear()
 	_place = "title" if _title else ""
 	_radio_target = -1.0
+	_counter_radio=false
+	_program.stop()
 	_opening = 0.0
 	_target = 0.0
 	_prior_day=0

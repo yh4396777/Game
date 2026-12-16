@@ -8,7 +8,11 @@ const INK := Chart.BLUE
 const RED := Chart.RED
 const SOFT := Color("394f4d")
 const FAINT := Color("304d565b")
-const PINS := {"apartment":Vector2(189,209),"ferry":Vector2(426,309),"depot":Vector2(240,451)}
+const PINS := {
+	"apartment":Vector2(120,461),"ferry":Vector2(308,490),"depot":Vector2(495,461),
+	"factory":Vector2(120,286),"office":Vector2(308,332),"subway":Vector2(495,286),
+	"scrapyard":Vector2(120,139),"fringe":Vector2(308,164),"club":Vector2(495,124)
+}
 
 static func render(p) -> void:
 	var s = p.s
@@ -45,17 +49,19 @@ static func render(p) -> void:
 		var point: Vector2 = PINS[spot]
 		var command := "routes/"+spot
 		n += 1
-		var b := _button(p,"",command,Rect2(point-Vector2(93,65),Vector2(186,124)),INK)
-		b.accessibility_name = Harbor.ROUTES[spot].name
+		var b := _button(p,"",command,Rect2(point-Vector2(89,65),Vector2(178,124)),INK)
+		b.accessibility_name = Harbor.DISTRICTS[spot]+"　"+Harbor.ROUTES[spot].name
 		p.shortcuts[KEY_0+n] = command
 	var direct: bool = s.harbor.can_start(id)
-	var command := "depart/"+id if direct else "depart/street"
-	var primary := _button(p,"走近路" if direct else "沿街步行",command,Rect2(638,435,334,76),INK)
+	var walk := "depart/walk_"+id
+	var command := "depart/"+id if direct else walk
+	var title := "走近路" if direct else "沿街步行"
+	var primary := _button(p,("E　" if p.show_keys else "")+title,command,Rect2(638,435,334,76),INK)
 	primary.add_theme_font_size_override("font_size",38 if p.large_type else 32)
 	p.shortcuts[KEY_B] = "bag"
 	p.shortcuts[KEY_E] = command
 	if direct:
-		_button(p,"沿街步行","depart/street",Rect2(710,549,190,57),INK)
+		_button(p,"沿街步行",walk,Rect2(710,549,190,57),INK)
 	if s.day.pressure>=3:
 		_button(p,"求助","aid",Rect2(402,549,117,57),RED)
 	if not s.harbor.rewards.is_empty():
@@ -76,7 +82,7 @@ static func _ring(c: Node2D, id: String) -> void:
 	var ring := PackedVector2Array()
 	for i in ceili(float(c.get_meta("stroke",1.0))*68):
 		var a := -1.84+i*0.096
-		ring.append(PINS[id]+Vector2(cos(a)*(109+sin(3*a)*2),sin(a)*69).rotated(-0.076)+Vector2(i*0.08-3,-4))
+		ring.append(PINS[id]+Vector2(cos(a)*(92+sin(3*a)*2),sin(a)*61).rotated(-0.076)+Vector2(i*0.08-3,-4))
 	if ring.size()>1:
 		c.draw_polyline(ring,Color("a32a25c6"),4.8,true)
 		c.draw_polyline(Transform2D(0,Vector2(1,-2))*ring,Color("a32a2552"),1.7,true)
@@ -117,15 +123,22 @@ static func _draw(c: Node2D, id: String, p) -> void:
 	var s=p.s
 	var route: Dictionary = Harbor.ROUTES[id]
 	var label := T.FONT
-	c.draw_string(T.story(),Vector2(67,81),"港 湾 街",0,-1,34,INK)
+	c.draw_string(T.story(),Vector2(49,52),"雾港旧城区　／　港湾街",0,-1,25,INK)
 	c.draw_string(label,Vector2(637,75),"第 %d 日    %02d:00" % [s.day.day,s.day.hour],0,-1,22,SOFT)
 	# 开口和袋盖只用两道墨线，和左侧地标共用笔触。
 	c.draw_arc(Vector2(935,52),7,PI,TAU,13,INK,2,true)
 	c.draw_rect(Rect2(921,52,28,26),INK,false,2.1)
 	c.draw_line(Vector2(921,62),Vector2(949,62),INK,1.8)
 	c.draw_line(Vector2(935,59),Vector2(935,66),INK,3)
-	c.draw_string(T.story(),Vector2(631,224),route.name,0,-1,53,INK)
-	c.draw_string(label,Vector2(904,222),route.risk,0,-1,28 if p.large_type else 24,INK)
+	c.draw_string(label,Vector2(637,140),Harbor.DISTRICTS[id],0,-1,27 if p.large_type else 23,SOFT)
+	c.draw_string(T.story(),Vector2(633,205),route.name,0,-1,51,INK)
+	c.draw_string(label,Vector2(933,202),route.risk,0,-1,28 if p.large_type else 24,INK)
+	var upper := Harbor.street_level(id)==2
+	var approach := ""
+	if upper:
+		var x: int = Harbor.STREET_DOORS[id]
+		approach = "上栈桥　·　"+("西段" if x<720 else ("中段" if x<1150 else "东段"))
+		c.draw_string(label,Vector2(637,254),approach,0,-1,29 if p.large_type else 24,SOFT)
 	var tide: String = s.harbor.tide(s.day.day)
 	var sea: String = {"low":"低潮　·　潮滩货箱","west":"西街涨潮","east":"东街涨潮"}[tide]
 	if s.harbor.boat(s.day.day): sea = ("低潮" if tide=="low" else sea)+"　·　临时渡船"
@@ -134,7 +147,16 @@ static func _draw(c: Node2D, id: String, p) -> void:
 		for i in 38: waves.append(Vector2(639+i,293+8*k+sin(i*PI/9.3)*2.6))
 		c.draw_polyline(waves,SOFT,1.7,true)
 	c.draw_string(label,Vector2(695,306),sea,0,-1,30 if p.large_type else 24,INK)
-	var needs := _need(s,id)
+	var needs := str(route.hint) if upper else _need(s,id)
+	if upper:
+		var level: int = Harbor.City.SITES[id].event[1]
+		var hint := needs.get_slice("　",2)
+		var next: int = Harbor.City.next_day(s,id)
+		if next>s.day.day: hint = "第 %d 日再来" % next
+		if id=="fringe" and s.harbor.searched.has("relay_call"):
+			hint = "答复北岸" if s.harbor.registered else "南堤仓库找老梁"
+			if s.harbor.searched.has("relay_lit"): hint = "七盏灯"
+		needs = "1F　"+needs.get_slice("　",0)+"\n"+["B1","1F","2F","3F"][level]+"　"+hint
 	if not needs.is_empty():
 		var color := RED if needs.begins_with("缺") or needs.begins_with("第") else INK
 		var size := 30 if p.large_type else 25
@@ -154,7 +176,7 @@ static func _draw(c: Node2D, id: String, p) -> void:
 			var done := Vector2(75,-43)
 			c.draw_polyline(PackedVector2Array([done+Vector2(-8,-1),done+Vector2(-3,6),done+Vector2(12,-13)]),INK,3.1,true)
 		var head := str(n)+"  " if p.show_keys else ""
-		c.draw_string(label,Vector2(-95,38),head+str(Harbor.ROUTES[key].name),HORIZONTAL_ALIGNMENT_CENTER,190,30 if p.large_type else 24,color)
+		c.draw_string(label,Vector2(-90,38),head+str(Harbor.ROUTES[key].name),HORIZONTAL_ALIGNMENT_CENTER,180,27 if p.large_type else 23,color)
 		c.draw_set_transform(Vector2.ZERO,0)
 
 static func _shore(c: Node2D, boat: bool) -> void:
@@ -177,23 +199,53 @@ static func _shore(c: Node2D, boat: bool) -> void:
 			if not Geometry2D.is_point_in_polygon(pt,coast): continue
 			if pt.distance_to(PINS.depot)<134 or pt.distance_to(PINS.ferry)<99: continue
 			c.draw_line(pt,pt+Vector2(18,0),FAINT,1,true)
-	for pair in [["apartment","ferry"],["depot","ferry"]]:
+	for pair in [["apartment","ferry"],["depot","ferry"],["factory","scrapyard"],["factory","apartment"],
+			["subway","club"],["subway","depot"],["fringe","office"],["office","ferry"]]:
 		var a: Vector2 = PINS[pair[0]]
 		var b: Vector2 = PINS[pair[1]]
 		c.draw_dashed_line(a.lerp(b,0.40),a.lerp(b,0.63),INK,2.4,5.0)
-	if boat:
-		c.draw_dashed_line(Vector2(147,274),Vector2(201,394),FAINT,2.2,5.0)
-		c.draw_string(T.story(),Vector2(76,355),"渡口",0,-1,22,INK)
-	var north := Vector2(493,159)
+	if boat: c.draw_dashed_line(Vector2(118,530),Vector2(463,545),FAINT,2.2,5.0)
+	var north := Vector2(562,52)
 	c.draw_circle(north,16,FAINT,false,1.0,true)
 	c.draw_colored_polygon(PackedVector2Array([north+Vector2(0,-25),north+Vector2(-5,14),north+Vector2(0,8),north+Vector2(5,14)]),INK)
 
 static func _sketch(c: Node2D, id: String, color: Color) -> void:
 	var faint := Color(color,0.43)
+	if id in ["office","club"]:
+		for n in 3:
+			var rise := 29+12*(n if id=="office" else (2 if n==1 else 0))
+			var x := -47+32*n
+			c.draw_rect(Rect2(x,-rise,29,rise),color,false,1.8)
+			for y in range(-rise+8,-2,8):
+				c.draw_line(Vector2(x+4,y),Vector2(x+25,y),faint,2)
+		return
+	if id=="fringe":
+		for d in [-1,1]:
+			c.draw_line(Vector2(10*d,0),Vector2(0,-47),color,2)
+			for r in [14,21]:
+				c.draw_arc(Vector2(0,-35),r,-.7,.7,10,color,1.7)
+				c.draw_arc(Vector2(0,-35),r,PI-.7,PI+.7,10,color,1.7)
+		c.draw_circle(Vector2(0,-35),4,color)
+		return
+	if id=="subway":
+		c.draw_arc(Vector2(0,0),41,-PI,0,33,color,3)
+		c.draw_arc(Vector2(0,0),33,-PI,0,33,faint,2)
+		for d in [-1,1]: c.draw_line(Vector2(24*d,2),Vector2(d*6,-22),color,2)
+		return
+	if id=="scrapyard":
+		for point in [Vector2(-42,-22),Vector2(2,-22),Vector2(-23,-46)]:
+			c.draw_rect(Rect2(point,Vector2(39,22)),color,false,1.7)
+			c.draw_rect(Rect2(point+Vector2(3,3),Vector2(26,16)),faint)
+			c.draw_circle(point+Vector2(34,9),2,color)
+		return
+	if id=="factory":
+		for x in [-40,-28]:
+			c.draw_rect(Rect2(x,-54,6,30),color)
+			c.draw_line(Vector2(x-1,-54),Vector2(x+8,-54),color,2)
 	for x in [-56,57]: c.draw_line(Vector2(x,0),Vector2(x,-30),color,2.0,true)
 	c.draw_line(Vector2(-77,0),Vector2(77,0),color,2,true)
 	c.draw_line(Vector2(-67,4),Vector2(67,4),faint,1,true)
-	if id=="depot":
+	if id in ["depot","factory"]:
 		for x in [-56,-18,20]:
 			c.draw_polyline(PackedVector2Array([Vector2(x,-30),Vector2(x+27,-48),Vector2(x+37,-30)]),color,2.2,true)
 			c.draw_rect(Rect2(x+9,-20,21,19),faint)

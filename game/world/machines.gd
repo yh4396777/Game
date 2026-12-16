@@ -8,12 +8,24 @@ var _key: Array = []
 var picking := ""
 var site := ""
 var dir := 1
+var warehouse_count:=0
+var decor = preload("res://world/collectibles.gd").new()
+
+func _ready() -> void:
+	add_child(decor)
 
 func sync(map) -> void:
 	_s=map.s
+	decor.sync(map)
 	var farm = _s.industry
-	var state: Array=[_s.away(),_s.day.sign,_s.day.waterworks,_s.inv.built,_s.installs,picking,site,dir,
-		farm.fields,farm.jobs,farm.levels,farm.garden,farm.lab,_s.day.hour>=18,_s.market.legend.get("沈棠",false)]
+	warehouse_count=0
+	if _s.inv.built and not _s.away():
+		for item: Dictionary in _s.inv.items.values():
+			if item.loc=="store":
+				warehouse_count+=1
+				if warehouse_count==4: break
+	var state: Array=[warehouse_count,_s.away(),_s.day.sign,_s.day.waterworks,_s.inv.built,_s.installs,picking,site,dir,
+		farm.fields,farm.jobs,_s.day.made,farm.used,_s.day.day,farm.levels,farm.garden,farm.lab,_s.day.hour>=18,_s.market.legend.get("沈棠",false)]
 	if _key!=state:
 		_key=state.duplicate(true)
 		queue_redraw()
@@ -34,8 +46,28 @@ func _draw() -> void:
 		var box := area(k,slot)
 		if k!="sign":
 			draw_rect(Rect2(box.position.x-4,box.end.y-3,box.size.x+8,5),Color("020507bc"))
-		Art.draw_item(self,k,box,Color("bdc5cb"),Sites.facing(_s,k)<0)
-	if picking=="": return
+		var daylight:=Color("9ca7b0") if _s.day.hour>=18 else Color("b7bfc0")
+		var facing:=Sites.facing(_s,k)
+		Art.draw_item(self,k,box,daylight,facing<0)
+		if k=="waterworks":
+			var tap:=box.get_center()+Vector2(facing*45,-19.)
+			var active: bool=_s.industry.running(_s,k)
+			if active:
+				draw_line(tap,tap+Vector2(.3,5),Color("b6e5e8bf"),1.2,true)
+				draw_circle(tap+Vector2(0,7),1.15,Color("a9cedccf"))
+			for dx in [-31,-19]:
+				var pivot:=box.get_center()+Vector2(facing*dx,-25)
+				var d:=Vector2.from_angle(-.74 if active else -2.52)
+				draw_line(pivot,pivot+d*3.7,Color("3e2014"),.9,true)
+			var led:=box.get_center()+Vector2(-facing*11,27)
+			draw_circle(led,2.2,Color("1e1918"))
+			draw_circle(led,1.45,Color("edbc69") if active else Color("605744"))
+		elif k=="store":
+			for i in warehouse_count:
+				var at:=box.get_center()+Vector2((i%2*39-30)*facing,21.-int(i/2.)*45)
+				draw_rect(Rect2(at,Vector2(9,5)),Color("ccbb95")*daylight)
+				draw_line(at+Vector2(2,2),at+Vector2(7,2),Color("614c3a"),.8,true)
+	if not Sites.CHOICES.has(picking): return
 	for slot: String in Sites.CHOICES[picking]:
 		var box := area(picking,slot)
 		var invalid := Sites.blocked(_s,picking,slot,dir)!=""
@@ -93,11 +125,14 @@ func _yard() -> void:
 		var peg_x := x+52 if i%2 else x+5
 		# Number the wood itself. A raised paper tag read as a floating target.
 		draw_set_transform(Vector2(peg_x+(7 if i%2==0 else -7),y+6),.046 if i%2 else -.057,Vector2.ONE*.4)
-		draw_string(T.FONT,Vector2(-8,17),str(i+1),HORIZONTAL_ALIGNMENT_CENTER,16,20,Color("c5ae87df")*dim)
+		for cut in i+1:
+			var at:=Vector2(cut*4-i*2,9)
+			draw_line(at,at+Vector2(-2,7),Color("c5ae87df")*dim,1.8,true)
 		draw_set_transform(Vector2.ZERO,0.)
 	if _s.market.legend.get("沈棠",false):
 		draw_rect(Rect2(615,543,24,11),Color("dcc7a5")*dim)
-		draw_string(T.FONT,Vector2(620,551),"代领",HORIZONTAL_ALIGNMENT_LEFT,18,7,Color("394f53"))
+		draw_circle(Vector2(633,548),3.1,Color("843929")*dim,false,.9,true)
+		draw_polyline(PackedVector2Array([Vector2(618,549),Vector2(622,546),Vector2(621,551),Vector2(628,548)]),Color("394f53")*dim,.85,true)
 	if farm.garden.rounds==2:
 		draw_line(Vector2(587,553),Vector2(608,550),Color("c3a077")*dim,3.0)
 	if farm.lab!="" and _s.day.hour>=18:
@@ -110,8 +145,8 @@ func _plant(root: Vector2,field: Dictionary,dim: Color,stem: int) -> void:
 	var mature: bool = not field.ready.is_empty()
 	var amount: float = (field.scores.size()-1)/float(stages)
 	var end := root+Vector2(stem*3-3,-11-17*amount-3*sin(stem))
-	var green := Color("899954")*dim
-	if field.water.is_empty() and not mature: green = Color("95805a")*dim
+	var green := Color("677345")*dim
+	if field.water.is_empty() and not mature: green = Color("86704d")*dim
 	draw_line(root,end,green,1.5,true)
 	for j in 4:
 		var p := root.lerp(end,0.33+j*0.18)
@@ -120,7 +155,7 @@ func _plant(root: Vector2,field: Dictionary,dim: Color,stem: int) -> void:
 		draw_colored_polygon(PackedVector2Array([p,p+Vector2(side*4,-5),tip,p+Vector2(side*5,-1)]),green.darkened(j*0.075))
 		draw_line(p,tip,green.lightened(0.12),0.7,true)
 	if mature and field.kind=="grape":
-		for j in 3: draw_circle(end+Vector2(2+j%2*3,5+j*2),2.5,Color("9d7f98")*dim)
+		for j in 3: draw_circle(end+Vector2(2+j%2*3,5+j*2),2.5,Color("695769")*dim)
 	if mature and field.kind=="grain": draw_line(end,end+Vector2(2,-7),Color("e9b461")*dim,3.4,true)
 
 func _shelf() -> void:
@@ -137,7 +172,9 @@ func _shelf() -> void:
 		var x := 562+index*36
 		var active: bool = farm.jobs.has(bench)
 		var product: String = farm.jobs[bench][0].kind if active else labels[bench]
-		Art.draw_item(self,product,Rect2(x,374,26,27),Color("fff0bf") if active else Color("b4aa92"))
+		var lift:=8. if product=="craft" else (6. if product in ["custom","medicine"] else 1.)
+		draw_line(Vector2(x+1,400),Vector2(x+26,400),Color("0a0a08a6"),2.5,true)
+		Art.draw_item(self,product,Rect2(x,374+lift,26,27),Color("d1baa1") if active else Color("92887a"))
 		if active:
 			var ready: bool = farm.jobs[bench][0].due <= _s.day.day
 			draw_circle(Vector2(x+12,403),1.6,T.MINT if ready else T.GOLD)

@@ -62,7 +62,7 @@ func preview(s, target: String) -> Dictionary:
 	p.cost = COST[target]
 	p.balance -= p.cost
 	if p.balance<0:
-		p.error = "还差 %d 券" % -p.balance
+		p.error = "还差 %d G" % -p.balance
 		return p
 	var plan := Inventory.new()
 	if not plan.restore(s.inv.dump()):
@@ -110,9 +110,9 @@ func commit(s, target: String) -> String:
 	var plan := preview(s,target)
 	if plan.error!="": return plan.error
 	if not s.inv.restore(plan.after): return "无法确认库存"
-	s.day.cash = plan.balance
+	s.day.post(-int(plan.cost),"定制","星潮 · "+str(TITLES[target]))
 	remember(s)
 	var line := "星潮 %s　·　%s" % [serial,TITLES[target]]
-	if plan.cost>0: line += "　−%d 券" % plan.cost
+	if plan.cost>0: line += "　−%d G" % plan.cost
 	s.day.record(line)
 	return ""

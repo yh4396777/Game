@@ -1,6 +1,7 @@
 extends RefCounted
 ## Clear mount points have stable IDs. The approach is on the working side.
 const Workshop = preload("res://shop/workshop.gd")
+const Decor = preload("res://shop/decor.gd")
 const SITES := {
 	"pier":[1414,1,"后院"], "west":[323,0,"地下室西侧"], "middle":[510,0,"地下室中央"],
 	"east":[704,0,"地下室东侧"], "stairs":[891,0,"梯口附近"],
@@ -40,6 +41,7 @@ static func blocked(s, kind: String, name: String, dir: int) -> String:
 	if kind=="sign": return ""
 	var x := approach(name,dir)
 	var level: int = SITES[name][1]
+	if level==0 and Decor.machine_overlap(s,name,kind): return "请先移开这里的装饰"
 	if level==0 and (x<245 or x>=933): return "操作面挡住楼梯，请转向"
 	for other: String in ["waterworks","store"]:
 		if other==kind or not built(s,other): continue
@@ -69,3 +71,4 @@ static func restore(s, data: Variant) -> void:
 		if typeof(record.get("facing")) not in [TYPE_FLOAT,TYPE_INT]: continue
 		if record.get("site") in CHOICES[k] and absf(float(record.facing))==1.0:
 			s.installs[k]={"site":record.site,"facing":int(record.facing)}
+	Decor.restore(s,data.get("decor",{}))

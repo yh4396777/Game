@@ -5,7 +5,9 @@ const Workshop = preload("res://shop/workshop.gd")
 const Sites = preload("res://shop/placement.gd")
 const T = preload("res://ui/theme.gd")
 const KEYS := {KEY_A:"left",KEY_D:"right",KEY_W:"up",KEY_S:"down",KEY_E:"use",KEY_B:"bag",
-	KEY_SPACE:"evade",KEY_Q:"call",KEY_L:"light",KEY_F:"light",KEY_R:"echo",KEY_T:"clock",KEY_TAB:"camera",KEY_H:"markers",KEY_SHIFT:"sneak",KEY_F1:"help",KEY_ESCAPE:"back"}
+	KEY_SPACE:"evade",KEY_J:"pulse",KEY_Q:"call",KEY_L:"light",KEY_F:"light",KEY_R:"echo",KEY_T:"clock",KEY_TAB:"camera",KEY_H:"markers",KEY_SHIFT:"sneak",KEY_F1:"help",KEY_ESCAPE:"back"}
+const Phone = preload("res://shop/terminal.gd")
+var voice=preload("res://core/voice.gd").new()
 var s = Session.new()
 var saves = preload("res://core/save_store.gd").new()
 var world = preload("res://world/map.gd").new()
@@ -186,6 +188,7 @@ func _notification(what: int) -> void:
 func _background(lost: bool) -> void:
 	if lost==focus_lost: return
 	focus_lost=lost
+	if lost: s.harbor.city.cancel()
 	if opening.visible:
 		audio.suspend(lost)
 		return
@@ -193,7 +196,7 @@ func _background(lost: bool) -> void:
 		if paused or panel.page=="end": return
 		# Keep the actual container and its selected item on the stack. Losing
 		# focus cancels a drag, never the player's independent pause reason.
-		if panel.page in ["pack","inspect","echo","lock","radio","trunk"]:
+		if panel.page in ["pack","inspect","echo","lock","radio","trunk","hold","phone","desk","hands","sew"]:
 			_holding_surface=true
 			panel.process_mode=Node.PROCESS_MODE_DISABLED
 			audio.suspend(true)
@@ -205,9 +208,15 @@ func _background(lost: bool) -> void:
 		_freeze(paused)
 
 func _sync(reset := false) -> void:
+	if reset or not voice.tracked_session: voice.observe(s)
 	world.refresh(reset)
 	audio.scene(s.away(),s.day.hour>=18)
 	hud.refresh(panel.visible,panel.page)
+
+func _remark(id: String,reason := "") -> void:
+	var phrase: String=voice.take(s,id)
+	if phrase!="": toast((reason+"　" if reason!="" else "")+phrase)
+	elif reason!="": toast(reason)
 
 func toast(text: String) -> void:
 	if text.is_empty() or _auto_failure and panel.page=="save_error": return
@@ -233,13 +242,21 @@ func step(delta: float, axis := 0) -> void:
 		if countdown <= 0: notice.hide()
 	if opening.visible or paused or focus_lost or s.day.pressure >= 5: return
 	prologue.sync(self,delta)
+	world.closeup.speaking=panel.visible and panel._speech!=null and not panel._responses and panel._speech.visible_characters>=0
+	world.building.keeper.examining=panel.page in ["inspect","lock","radio","trunk","echo"]
+	halls.actor.examining=world.building.keeper.examining
+	world.building.keeper.study_kind=s.inv.items.get(panel.arg,{}).get("kind",panel.page) if world.building.keeper.examining else ""
+	halls.actor.study_kind=world.building.keeper.study_kind
 	if halls.visible:
 		halls.tick(delta,axis,panel.visible)
 	elif not panel.visible and not layout.visible:
 		world.navigate(delta,axis,world.quiet)
 	else:
 		world.player.pose(world.facing,false)
-	if s.away() and panel.page not in ["pack","inspect","echo"]:
+	var moving: bool=world._moving and not panel.visible and not layout.visible and not halls.visible
+	var remark: String=voice.move_line(s,delta,moving and not world.quiet and not notice.visible,s.away() and (world.street.visible or world.pier.visible) and world.weather.intensity>=.5)
+	if remark!="" and not notice.visible: toast(remark)
+	if s.away() and panel.page not in ["pack","inspect","echo","hold"]:
 		var outcome: String = s.run.tick(delta,world.player.position.x,s.level if not world.stair else -1,world.quiet)
 		if s.run.last_alert:
 			audio.cue("warn")
@@ -255,7 +272,6 @@ func step(delta: float, axis := 0) -> void:
 			toast(result)
 			checkpoint()
 	elif s.day.shop == "open":
-		if not s.trade.serving and s.trade.patience<=delta: s.shortage()
 		var msg: String = s.trade.tick(s.day,delta)
 		if msg=="" and s.trade.patience<=57 and not s.trade.serving:
 			var kind: String = s.delegate_sale()
@@ -273,7 +289,7 @@ func step(delta: float, axis := 0) -> void:
 	autosave += delta
 	if autosave >= 2.0:
 		autosave = 0
-		if s.day.shop=="open" or s.away() or _previous != str(s.feet):
+		if s.day.shop=="open" or s.away() or _previous != str(s.feet) or panel.page in ["hands","sew"]:
 			checkpoint()
 			_previous = str(s.feet)
 	if halls.visible:
@@ -326,10 +342,19 @@ func _input(ev: InputEvent) -> void:
 			"left","right": return
 			"evade":
 				if s.away() and not world.stair: world.evade()
+			"pulse":
+				if s.away() and not world.stair:
+					var error: String=s.run.pulse(s.feet.x,s.level)
+					if error!="": toast(error)
+					else:
+						world.facing=s.run.pulse_dir
+						audio.cue("warn")
+						checkpoint()
 			"call":
 				if s.away() and not world.stair:
 					var before: int = s.echo_left()
 					var result: String = s.run.confront(s.feet.x,s.level,s)
+					world.building.keeper.playing_echo=before>s.echo_left()
 					if before>s.echo_left(): beam.check(s.echo_left(),true)
 					else: toast(result)
 					checkpoint()
@@ -382,6 +407,7 @@ func interact(id: String) -> void:
 		if msg!="":
 			toast(msg)
 			return
+		if id=="district_event": return
 	match id:
 		"stairs_down": world.stairs(-1)
 		"till":
@@ -429,7 +455,12 @@ func show_page(id: String, param := "") -> void:
 	elif id == "purchase":
 		kind = s.trade.current().offers[int(param)].kind
 	world.closeup.select_item(kind)
+	if id=="dialog" and s.trade.serving: world.closeup.present_speaker(world)
 	panel.view(id,param)
+	if id=="pack": panel.pack.message.connect(_remark)
+	if id=="goods":
+		var who: String=s.trade.current().get("id","")
+		if who in ["broker","office"]: _remark("bargain" if who=="broker" else "office")
 	hud.refresh(true,panel.page)
 	world.active = false
 	world.marks.queue_redraw()
@@ -441,9 +472,10 @@ func _next_guest() -> void:
 		_arrival_bell = world.closeup.visible
 		if not _arrival_bell: audio.cue("bell")
 	else:
-		toast("收 %d 券　付 %d 券　·　%s" % [s.trade.received,s.trade.paid,s.market.need_text(s)])
+		toast("收 %d G　付 %d G　·　%s" % [s.trade.received,s.trade.paid,s.market.need_text(s)])
 
 func _freeze(value: bool) -> void:
+	if value: s.harbor.city.cancel()
 	paused = value
 	audio.suspend(value)
 	world.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
@@ -462,6 +494,13 @@ func _back() -> void:
 		halls.refresh()
 		return
 	match panel.page:
+		"desk":
+			if s.level==2: show_page("build")
+			else: show_page("open" if s.day.shop=="fresh" else "market","counter")
+			return
+		"hands","sew":
+			command("bench_exit")
+			return
 		"lock":
 			if s.case_available(panel.arg) and world.nearby()==panel.arg:
 				show_page("pack",panel.arg)
@@ -472,6 +511,15 @@ func _back() -> void:
 				show_page("pack",_container)
 				panel.pack._selected = _inspected
 				return
+		"phone":
+			if panel.arg!="":
+				show_page("phone")
+			elif s.day.shop=="fresh" and s.day.hour<12: show_page("open")
+			else: show_page("market","counter")
+			return
+		"hold":
+			show_page("inspect",panel.arg)
+			return
 		"talk":
 			show_page("more")
 			return
@@ -548,6 +596,80 @@ func command(id: String) -> void:
 	var err := ""
 	if op not in ["inventory","tune","unbolt","lift","read","inspect"]: audio.cue("click")
 	match op:
+		"intake":
+			if panel.page!="more" or not panel._responses or not s.bench.visiting(s): return
+			err=s.bench.accept(s,true)
+			if err!="":
+				toast(err)
+				return
+			world.closeup.receive("turntable")
+			show_page("dialog")
+			panel._responses_view()
+			checkpoint()
+			return
+		"desk","hands","sew","desk_do","bench_exit":
+			if op=="bench_exit":
+				if panel.page not in ["hands","sew"]: return
+				var resume:="rack:0:"+str(panel.arg) if panel.page=="hands" else "rack"
+				s.changed()
+				_sync()
+				show_page("desk",resume)
+				checkpoint()
+				return
+			if not s.bench.available(s):
+				toast("歇业时可用")
+				return
+			if op=="desk_do":
+				if panel.page=="desk": preload("res://ui/work_orders.gd").commit(self,param)
+				return
+			if op in ["hands","sew"] and (s.level!=2 or not panel.page in ["build","desk","skills"]): return
+			if op=="hands" and not s.bench.rack.has(param): return
+			show_page(op,param)
+			return
+		"phone":
+			if panel.page not in ["open","market","phone"] or s.away() or d.shop=="open": return
+			if param!="" and not Phone.contacts().has(param): return
+			show_page("phone",param)
+			return
+		"order_call":
+			var code := param.get_slice(":",0)
+			if panel.page!="phone" or code!=panel.arg: return
+			err=Phone.purchase(s,code,param.get_slice(":",1),int(param.get_slice(":",2)))
+			if err!="":
+				_remark("poor" if err.begins_with("还差") else ("full" if "背包" in err or "超出" in err else ""),err)
+				return
+			s.changed()
+			audio.cue("coin")
+			show_page("phone",code)
+			_remark(voice.observe(s))
+			checkpoint()
+			return
+		"hold":
+			if panel.page!="inspect" or s.away(): return
+			show_page("hold",panel.arg)
+			return
+		"hold_for":
+			if panel.page!="hold" or s.away(): return
+			err=t.hold(s.inv,panel.arg,"" if param=="free" else param)
+			if err!="": toast(err)
+			else:
+				show_page("inspect",panel.arg)
+				checkpoint()
+			return
+		"collect_order","conclude","close_early":
+			if panel.page not in ["dialog","more"] or not t.serving: return
+			var guest: Dictionary=t.current()
+			if op=="collect_order": err=t.collect(s)
+			elif op=="conclude":
+				if panel.page!="more" or not panel._responses: return
+				err=t.conclude(d)
+			else: err=t.early_close(d)
+			if err=="":
+				if op=="collect_order":
+					world.closeup.handover(guest.kind)
+					audio.cue("coin")
+					s.changed()
+				_next_guest()
 		"hall":
 			if s.away() or paused or layout.visible: return
 			if param=="exit":
@@ -644,6 +766,8 @@ func command(id: String) -> void:
 				toast(err)
 				return
 			_sync()
+			if param.begins_with("deliver:"): t.sync_orders(s.market.orders)
+			t.prune(s.inv)
 			if param=="supper": show_page("supper")
 			elif param=="accept:tao": show_page("dialog")
 			elif param.begins_with("accept:"): show_page("market","counter")
@@ -657,7 +781,7 @@ func command(id: String) -> void:
 			if panel.page not in ["industry","skills"]: return
 			err = s.industry.execute(s,param) if op=="work" else s.skills.execute(s,param)
 			if err!="":
-				toast(err)
+				_remark("jam" if param.get_slice(":",0) in ["submit","cycle","collect"] else "",err)
 				return
 			_sync()
 			s.changed()
@@ -792,13 +916,13 @@ func command(id: String) -> void:
 			audio.cue("knock")
 			notice.hide()
 		"open":
-			err = t.open(d)
+			err = t.open(d,s.market.orders)
 			if err=="":
 				s.market.opened(s)
 				_next_guest()
 		"offer_water":
 			if not t.serving or t.current().get("id","")!="tao" or panel.page not in ["dialog","more"]: return
-			var water: Array=s.inv.owned().filter(func(i):return i.kind=="water" and i.get("order","")=="")
+			var water: Array=s.inv.owned().filter(func(i):return i.kind=="water" and i.get("order","")=="" and t.held_for(i.id)=="")
 			if water.is_empty() or not water.all(func(i):return i.loc==water[0].loc and i.q==water[0].q and i.get("cost",0)==water[0].get("cost",0)):
 				command("goods")
 				return
@@ -815,6 +939,7 @@ func command(id: String) -> void:
 			show_page("goods")
 			return
 		"more":
+			if not t.serving: return
 			if t.current().id=="tao": s.tao = true
 			show_page("more")
 			checkpoint()
@@ -826,6 +951,8 @@ func command(id: String) -> void:
 				if panel._choices.size()>=2: panel._choices[1].grab_focus()
 			return
 		"sell","reject","dismiss":
+			var who: String=t.current().get("id","")
+			var first: bool=s.market.first_trade==""
 			if op=="sell":
 				if not t.serving or panel.page not in ["bid","reserve"] or panel.arg!=param or not s.inv.items.has(param): return
 				var item: Dictionary = s.inv.items[param]
@@ -839,9 +966,13 @@ func command(id: String) -> void:
 					audio.cue("coin")
 			else:
 				if not t.serving: return
-				s.shortage()
+				if op=="reject": s.shortage()
 				err = t.dismiss(d)
-			if err=="": _next_guest()
+			if err=="":
+				_next_guest()
+				if op=="sell":
+					if who=="dockworker": _remark("help")
+					elif first: _remark("first")
 		"buy":
 			if panel.page!="purchase" or panel.arg!=param or not t.current().get("seller",false) or int(param)>=t.current().offers.size(): return
 			var purchased: String = t.current().offers[int(param)].kind
@@ -857,6 +988,7 @@ func command(id: String) -> void:
 			return
 		"inventory":
 			s.changed()
+			_remark(voice.observe(s))
 			world.fixtures.queue_redraw()
 			checkpoint()
 			return
@@ -876,7 +1008,12 @@ func command(id: String) -> void:
 		"aid":
 			err = s.seek_aid()
 			if err=="": toast("小满给了你一餐一水。")
-		"settle": err = s.close_day()
+		"supper_can":
+			if panel.page=="settle": show_page("settle","" if panel.arg=="beef" else "beef")
+			return
+		"settle":
+			if d.hour!=22 or panel.page not in ["settle",""]: return
+			err = s.close_day(panel.arg=="beef")
 		"place":
 			layout.begin(param)
 			return
@@ -891,7 +1028,8 @@ func command(id: String) -> void:
 				audio.cue("build")
 		_: return
 	if err!="":
-		toast(err)
+		var reason: String="poor" if "现金" in err or "工资" in err else ("jam" if op=="produce" else "")
+		_remark(reason,err)
 		return
 	panel.clear()
 	_sync(op in ["depart","settle","new"])

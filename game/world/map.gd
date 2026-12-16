@@ -46,7 +46,6 @@ var zoom := 1.0
 var quiet := false
 var active := true
 var phase := 0.0
-var _prev_seller := false
 var _from_center := CENTER
 var _from_scale := 1.0
 var _elapsed := 1.0
@@ -122,6 +121,7 @@ func refresh(reset := false) -> void:
 		player.position = s.feet
 		player.pose(facing,false)
 		_tracked = _focus()
+		lens.reset()
 	places = Places.get_map(s)
 	_objects.clear()
 	for id: String in places:
@@ -146,9 +146,9 @@ func refresh(reset := false) -> void:
 		_focus_id = ""
 		_focus_rect = Rect2()
 	weather.setup(s.away(),s.day.hour >= 18,s)
-	if street.visible: street.setup(s)
-	elif pier.visible: pier.setup(s)
-	elif house.visible: house.setup(s.away(),s.day.hour >= 18,s)
+	if street.visible: street.setup(s,weather)
+	elif pier.visible: pier.setup(s,weather)
+	elif house.visible: house.setup(s.away(),s.day.hour >= 18,s,weather)
 	_ferry.visible = s.away() and s.harbor.area=="ferry" and not s.harbor.boarded
 	fixtures.queue_redraw()
 	desk_front.queue_redraw()
@@ -156,8 +156,7 @@ func refresh(reset := false) -> void:
 	machines.sync(self)
 	building.sync(self)
 
-func _sync() -> void:
-	player.update_light(self)
+func _sync(delta := 0.0) -> void:
 	for i in watchers.size():
 		var patrol = watchers[i]
 		patrol.visible = s.away() and i<s.run.patrols.size() and (not s.run.patrols[i].gone or s.run.patrols[i].delay>0)
@@ -166,20 +165,23 @@ func _sync() -> void:
 			patrol.position = Vector2(state.x,765-state.floor*150)
 			patrol.modulate.a = smoothstep(0,0.50,state.delay) if state.gone else 1.0
 			patrol.pose(state.dir,state.state not in ["rest","alert"])
-			if state.state=="alert": patrol.travel("reach",0.0)
+			if state.state=="alert" or state.get("flash",0.)>0: patrol.travel("reach",0.0)
 			patrol.update_light(self)
-	guest.visible = s.day.shop == "open"
-	if guest.visible:
-		guest.position = Vector2(435,615)
-		if guest.has_method("identity"): guest.identity(s.trade.current().get("id",""))
-		var who := bool(s.trade.current().get("seller",false))
-		if _prev_seller != who:
-			guest.setup("trader" if who else "customer")
-		_prev_seller = who
-		guest.update_light(self)
+	guest.visit(self,delta)
 
 func _fit() -> void:
 	house.draw_fixtures(fixtures,s)
+	# 楼面反光在角色和靴底阴影后面，不用一张光晕盖过衣物。
+	var late: bool = s.day.hour>=22
+	if not s.away():
+		for lamp: Vector3 in Actor.HOME:
+			var tint := Color("ffd593",.048 if late else .13)
+			fixtures.draw_texture_rect(_bloom,Rect2(lamp.x-84,lamp.y-9,168,13),false,tint)
+		if late: fixtures.draw_texture_rect(_bloom,Rect2(827,606,148,12),false,Color("ffbf78",.20))
+	elif s.harbor.area in Actor.DESK_LIGHTS:
+		var lamp: Array = Actor.DESK_LIGHTS[s.harbor.area]
+		var p: Vector3 = lamp[0]
+		fixtures.draw_texture_rect(_bloom,Rect2(p.x-76,p.y-9,152,14),false,Color(lamp[1],.16))
 	if s.away(): return
 	var displayed: Array = s.inv.list_at("shelf")
 	for i in mini(displayed.size(),9):
@@ -198,11 +200,18 @@ func guide() -> String:
 		if pier.visible: return "sail" if s.run.remaining>=90 else "to_street"
 		if s.run.remaining < 90: return "exit"
 		if street.visible:
+			if s.harbor.marked!="": return "to_"+s.harbor.marked
 			if places.has("shore") and not s.inv.list_at("shore").is_empty(): return "shore"
 			if places.has("boat"): return "boat"
 			for key: String in s.harbor.STREET_DOORS:
 				if not s.harbor.visited.has(key): return "to_"+key
 			return "to_ferry" if s.inv.count_kind("water")==0 else "to_depot"
+		if Places.City.SITES.has(s.harbor.area):
+			var stock: String = Places.City.SITES[s.harbor.area].room
+			if not s.inv.list_at(stock).is_empty(): return stock
+			if not Places.City.available(s) or (s.harbor.area=="fringe" and s.harbor.searched.has("relay_lit")):
+				return "exit"
+			return "district_event"
 		for id in ["shipment","cold","tools","unload","office","sealed","fridge","tank","galley","manifest","locker"]:
 			if places.has(id) and not s.inv.list_at(id).is_empty(): return id
 		return "exit"
@@ -235,6 +244,9 @@ func nearby() -> String:
 	return closest
 
 func pin(id: String) -> Vector2:
+	if id=="district_event" and s.harbor.area=="fringe":
+		# 圆标贴在显示器旁，不挡下方七盏回执灯。
+		return _objects[id].get_center()-Vector2(0,22)
 	return _objects[id].get_center()
 
 func at_pointer(world_pos: Vector2) -> String:
@@ -242,7 +254,7 @@ func at_pointer(world_pos: Vector2) -> String:
 	if not Rect2(Vector2.ZERO,CENTER*2).has_point(screen): return ""
 	if closeup.visible:
 		return closeup.target(screen)
-	if markers and active and _focus_id!="" and places.has(_focus_id) and _focus_rect.has_point(screen):
+	if (markers or s.harbor.city.preview!="") and active and _focus_id!="" and places.has(_focus_id) and _focus_rect.has_point(screen):
 		return _focus_id
 	var best := INF
 	var result := ""
@@ -378,7 +390,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	phase += delta
 	reach = move_toward(reach,0.0,delta*3.4)
 	active = accepts_input
-	_sync()
+	_sync(delta)
 	var available: bool = not s.away() and s.level==1 and not stair and player.position.x<620 and machines.picking==""
 	if not available:
 		at_desk = false
@@ -404,6 +416,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 
 func _update_focus(delta: float) -> void:
 	var here := nearby()
+	if here!="district_event" or not active: s.harbor.city.cancel()
 	if here!=_previous_near:
 		_previous_near = here
 		_label_time = 2.2
@@ -451,28 +464,33 @@ func _atmosphere() -> void:
 	var view := Rect2(stage.to_local(Vector2.ZERO),CENTER*2/stage.scale.x)
 	if not s.away():
 		var late: bool = s.day.hour>=22
-		var lamps := [Vector2(906,516),Vector2(1031,498)] if late else [Vector2(343,218),Vector2(754,221),Vector2(765,370),Vector2(606,509)]
+		var lamps := [Vector2(906,516),Vector2(1031,498)] if late else [Vector2(364,235),Vector2(718,241),Vector2(752,370),Vector2(609,495)]
 		for lamp: Vector2 in lamps:
 			marks.draw_texture_rect(_bloom,Rect2(lamp-Vector2(91,50),Vector2(182,155)),false,
 				Color("ffd294",0.16 if late else (0.05+0.075*strength)))
-	var sky := Color("b1d8f3",strength*(0.05 if s.away() or s.day.hour>=18 else 0.079))
-	for glass in [Vector2(614,216),Vector2(1205,214),Vector2(1195,364),Vector2(391,519)]:
-		marks.draw_texture_rect(_bloom,Rect2(glass-Vector2(153,74),Vector2(306,150)),false,sky)
+	var sky := Color("b1d8f3",strength*(.067-.039*smoothstep(13.,19.,weather.hour)))
+	for pane: Rect2 in house._panes:
+		marks.draw_texture_rect(_bloom,pane.grow_individual(26,18,26,38),false,sky)
 	marks.draw_texture_rect(_vignette,view.grow_individual(view.size.x*0.15,view.size.y*0.10,
 			view.size.x*0.15,view.size.y*0.10),false,Color(1,1,1,0.57+0.43*strength))
 
 func _symbols() -> void:
+	preload("res://world/local_light.gd").draw(self)
 	var floor_focus: float = (765.0-player.position.y)/150.0
 	var emphasis := smoothstep(1.0,1.85,stage.scale.x)
 	if house.visible and not lens.in_room:
 		for i in 4:
 			var shade := smoothstep(0.0,1.0,absf(i-floor_focus))
+			if stair and i in [s.level,s.level+stair]: shade*=1.-.78*stair_depth
 			if shade>0.0:
-				marks.draw_rect(Rect2(218,617-150*i,1094,149),Color("080c11",(0.17+0.50*emphasis)*shade))
+				marks.draw_rect(Rect2(218,617-150*i,1094,150),Color("080c11",(0.17+0.44*emphasis)*shade))
 		_atmosphere()
 	_focus_rect = Rect2()
 	if not active or closeup.visible: return
 	if s.away():
+		if s.harbor.city.preview!="" and nearby()=="district_event":
+			_offer()
+			return
 		if s.run.exit_time>0 and _objects.has("exit"):
 			var at := pin("exit")
 			if not _on_screen(at): return
@@ -519,6 +537,24 @@ func _symbols() -> void:
 	if label!="":
 		var actionable := close_by or id==_hover_id or id==goal
 		_caption(pos,label,tint,actionable)
+
+func _offer() -> void:
+	var rows: PackedStringArray = s.harbor.city.preview.split("\n")
+	var px := 32 if large_type else 25
+	var height := float((rows.size()+1)*(px+11)+41)
+	var width := float(19*px+80)
+	var panel := Rect2(800-width*.5,843-height,width,height)
+	var verb := "买下" if s.harbor.area=="subway" else "接单"
+	if show_keys: verb="E   "+verb
+	_focus_rect=Rect2(panel.position.x+25,panel.end.y-px-38,panel.size.x-50,px+32)
+	_focus_id="district_event"
+	marks.draw_set_transform(stage.to_local(panel.position),0,Vector2.ONE/stage.scale.x)
+	T.carbon(marks,Rect2(Vector2.ZERO,panel.size),0.98 if deep_ink else 0.92)
+	for n in rows.size():
+		T.text(marks,rows[n],36,px+19+n*(px+11),px,Color("c9bca8") if n==0 else CHALK)
+	marks.draw_line(Vector2(24,height-22-px),Vector2(24,height-21),GOLD,3)
+	T.text(marks,verb,38,height-24,px,GOLD)
+	marks.draw_set_transform(Vector2.ZERO,0)
 
 func _verb(id: String, locked: bool, empty: bool) -> String:
 	if empty: return "空了"
@@ -582,29 +618,34 @@ func _encounter() -> bool:
 		if early and not warning: warn = "前方有脚步"
 		elif warning and run.rest<=0: warn = "空格　侧闪" if show_keys else ""
 		if distance<=125 and run.grace<=0:
-			if s.can_echo(): warn = ("Q　" if show_keys else "")+"回声匣　%d" % s.echo_left()
-			elif run.health>1: warn = ("Q　" if show_keys else "")+"喝止　体力 −1"
-		if warn!="": _caption(foot-Vector2(0,59),warn,tint)
+			if s.can_echo(): warn = ("Q " if show_keys else "")+"回声匣 ×%d" % s.echo_left()
+			elif run.health>1: warn = "Q 喝止" if show_keys else "喝止"
+			if run.health>1:
+				warn += ("　J 脉冲" if show_keys else "　脉冲")+"　体力 −1"
+		if warn!="": _caption(foot-Vector2(0,59),warn,tint,false,-1 if actor.x>foot.x else 1)
 		return warn!=""
 	return false
 
-func _caption(at: Vector2, label: String, tint: Color, hit := false) -> void:
+func _caption(at: Vector2, label: String, tint: Color, hit := false, side_hint := 0) -> void:
 	if not _on_screen(at): return
 	var px := 30 if large_type else 21
 	var size := Vector2(T.FONT.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+26,px+19)
 	var screen := stage.to_global(at)
 	var side := _focus_side if hit else (1 if screen.x<800 else -1)
+	if side_hint!=0: side=side_hint
+	var gap := 17. if not side_hint else maxf(42.,34.*stage.scale.x)
 	var face := stage.to_global(player.position-Vector2(0,90))
-	var point := Vector2(screen.x+(17 if side>0 else -size.x-17),screen.y-size.y*.5)
+	var point := Vector2(screen.x+(gap if side>0 else -size.x-gap),screen.y-size.y*.5)
 	var panel := Rect2(point,size)
 	var body := Rect2(face-Vector2(22,25),Vector2(44,72))
 	if not Rect2(16,12,1568,876).encloses(panel) or panel.intersects(body):
-		var other := Rect2(Vector2(screen.x+(-size.x-17 if side>0 else 17),point.y),size)
-		if Rect2(16,12,1568,876).encloses(other) and not other.intersects(body):
+		var other := Rect2(Vector2(screen.x+(-size.x-gap if side>0 else gap),point.y),size)
+		if not side_hint and Rect2(16,12,1568,876).encloses(other) and not other.intersects(body):
 			panel = other
 			if hit: _focus_side=-side
 		else:
-			panel.position.y+=size.y+16
+			if side_hint: panel.position.y = minf(stage.to_global(player.position).y+25.,874.-size.y)
+			else: panel.position.y+=size.y+16
 			panel.position.x=clampf(panel.position.x,16,1584-size.x)
 	if not Rect2(0,0,1600,900).encloses(panel): return
 	if hit: _focus_rect=panel.grow(5)

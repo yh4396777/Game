@@ -2,6 +2,7 @@ extends RefCounted
 ## Anatomical cross-sections: height on the cutting pattern, front and back
 ## extents, half breadth. Each joint carries its own closed indexed surface.
 const N := 48
+const Guests = preload("res://world/guest_tailor.gd")
 static var meshes := {}
 
 # Monotone interpolation keeps the nose, hem and soles on their authored
@@ -33,16 +34,21 @@ static func _rings(profile: Array) -> Array:
 static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth := 0.,light := 0.) -> void:
 	var part := MeshInstance3D.new()
 	node.add_child(part)
-	part.material_override=m.complexion if node.name==&"Head" else m.surface
-	var key := str(node.name)+str(node.get_child_count())
+	var torso:=node.name==&"Spine" and not patch.has_area()
+	part.material_override=m.surface
+	var guest: bool = m.role!=""
+	var key := str(m.role)+str(node.name)+str(node.get_child_count())
 	var face := node.name==&"Head"
-	var skirt:=node.name==&"Pelvis"
+	var belt:=node.name==&"Pelvis"
 	var bag:=node.name==&"Satchel"
-	var leg:=String(node.name).begins_with("Leg")
+	var leg:=String(node.name).begins_with("Leg") or String(node.name).begins_with("Thigh")
 	var sleeve:=String(node.name).begins_with("Sleeve")
 	var upper:=String(node.name).begins_with("Arm")
-	if skirt or bag or leg or upper or sleeve:
+	var prosthetic:=node.name==&"Sleeve1" or node.name==&"Hand1"
+	var fabric:=belt or bag or leg or upper or sleeve or torso
+	if fabric:
 		part.material_override=m.finish
+	if face: part.material_override=m.complexion
 	if meshes.has(key):
 		part.mesh=meshes[key]
 		return
@@ -66,33 +72,47 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 			var a := TAU*j/N
 			var x := center+w*cos(a)
 			var z := radius*sin(a)
-			var hem:=0.
-			if skirt:
-				var flow:=smoothstep(0.,1.,fraction)
-				var fold:=sin(11*a+.46*fraction)+.3*sin(17*a-.65*fraction)
-				x+=flow*fold*cos(a)*2.1
-				z+=flow*fold*sin(a)*2.4
-				hem=flow*flow*(3.4*cos(a)+1.7*fold-7.*pow(maxf(0.,cos(a)),16.))
-			if face and y>=57 and y<=76 and cos(a)<0:
+			if face and cos(a)<0:
 				# A narrow nasal bridge, not a ridge circling the face.
-				x+=maxf(0.,164-r[1])*smoothstep(.0,.36,absf(sin(a)))*(-cos(a))
+				var bridge:=smoothstep(54.,63.,y)*(1.-smoothstep(66.,73.,y))
+				x+=maxf(0.,164-r[1])*smoothstep(.0,.36,absf(sin(a)))*(-cos(a))*bridge
+				var jaw:=smoothstep(66.,81.,y)*(1.-smoothstep(85.,90.,y))
+				x+=jaw*(-cos(a))*(8. if m.role=="patrol" else (4. if guest else 1.5))
+			if face and guest and m.role!="patrol":
+				# Taper the lower jaw towards the ear, rather than extruding
+				# a horizontal ring beneath the mouth. Keep the lips in front.
+				var mandible:=smoothstep(70.,87.,y)
+				z*=1.-.26*mandible
+				x+=smoothstep(79.,89.,y)*(1.-smoothstep(89.,95.,y))*3.2*maxf(0.,-cos(a))
 			var edge := .95 if height>18. else .82
 			var u := Vector2(center+(x-center)*edge,y)
 			if patch.has_area():
 				u=patch.position+patch.size*Vector2(.5+.48*cos(a),fraction)
 			var turn:=.5+.488*cos(a)
-			if skirt: uv.append(Vector2(.006+turn*.482,.004+fraction*.486))
+			if guest and not fabric and not (face and m.role=="patrol"):
+				uv.append(Guests.sample(m.role,String(node.name),u,turn,fraction,patch,z))
+			elif torso:
+				var seam:=acos(-cos(a))/PI
+				uv.append(Vector2(.025+.46*seam,.012+.478*fraction))
+			elif belt: uv.append(Vector2(.006+turn*.482,.004+fraction*.486))
 			elif leg: uv.append(Vector2(.08+turn*.321,.545+fraction*.436))
 			elif bag: uv.append(Vector2(.526+turn*.444,.511+fraction*.458))
 			elif upper: uv.append(Vector2(.511+fraction*.221,.036+.242*turn))
 			elif sleeve: uv.append(Vector2(.725+.086*fraction+.15*turn,.169+.299*fraction))
 			elif face:
 				var pixel := (u-Vector2(146,24))/.071
-				uv.append(pixel/preload("res://art/keeper_face.png").get_size())
+				if m.role=="patrol":
+					pixel.x=maxf(pixel.x,233.-58.*smoothstep(52.,64.,y)+65.*smoothstep(64.,79.,y))
+					if y>81.: pixel.x=maxf(pixel.x,248.+180.*smoothstep(81.,93.,y))
+				uv.append(pixel/preload("res://art/vic.png").get_size())
 			else: uv.append(u/Vector2(1536,1024))
 			var shade_local := shade*(.87+.13*absf(sin(a)))
-			colors.append(Color(shade_local,shade_local,shade_local,.65+.35*fraction if skirt else light))
-			xyz.append(Vector3(x-193,487-y-hem,depth+z)-pivot)
+			var tint:=Color(shade_local,shade_local,shade_local,light)
+			if guest: tint*=Color(1.52,1.17,.89) if face and m.role!="patrol" else Color(1.03,1.10,1.19)
+			elif prosthetic: tint*=Color(.82,1.15,1.4)
+			elif upper or sleeve or torso: tint*=Color(1.67,.54,.63)
+			colors.append(tint)
+			xyz.append(Vector3(x-193,487-y,depth+z)-pivot)
 			if row==0: continue
 			var k := N*row+j
 			var b := N*row+(j+1)%N
@@ -127,26 +147,30 @@ static func dress(m) -> void:
 	m.spine=m.joint(m.hips,"Spine",192,218,0)
 	m.head=m.joint(m.spine,"Head",191,91,0)
 	m.satchel=m.joint(m.hips,"Satchel",222,213,38)
-	sew(m,m.spine,[[90,182,205,17],[98,169,219,35],[112,160,228,47],[129,154,227,49],[153,150,223,45],[164,152,220,43],[184,155,218,39],[201,152,219,41],[220,151,225,45],[242,147,228,49],[258,150,227,49]],.92)
-	sew(m,m.spine,[[79,186,206,15],[86,176,213,23],[95,169,215,23],[101,164,209,26],[111,165,191,20],[118,163,174,7]],.98,Rect2(173,94,21,12),0,.52)
+	sew(m,m.spine,[[90,177,205,18],[98,168,222,39],[108,156,231,50],[119,151,233,56],[137,148,231,54],[153,148,229,50],[164,148,226,48],[184,150,225,45],[201,150,223,45],[220,147,228,48],[230,149,226,47],[237,153,224,46]],1.23)
+	sew(m,m.spine,[[76,186,204,14],[83,175,213,20],[94,173,215,24],[101,166,209,27],[111,165,191,20],[118,163,174,7]],1.06,Rect2(),0,.52)
 	sew(m,m.head,[
 		[25,183,201,8],[28,175,207,15],[34,166,214,22],[41,164,219,26],
-		[47,163,224,28],[52,162,225,28],[55,163,226,27],[57,163,227,27],
+		[47,161,224,28],[52,159,225,28],[55,160,226,27],[57,161,227,27],
 		[63,159,226,26],[65,157,225,25],[67,158,225,25],[69,161,224,25],
-		[71,161,223,24],[73,160,221,23],[75,161,218,22],[77,161,216,21],
-		[79,162,214,21],[82,161,208,20],[85,163,202,18],[86,175,201,16],
-		[89,178,200,14],[94,180,201,13]],1.04,Rect2(),0,.27)
-	# Scarf fold, hem, buckled bag and strap. The coat overlaps the legs at the hip.
-	sew(m,m.hips,[[212,155,216,40],[226,151,221,44],[248,150,226,48],[269,149,227,51],[299,146,231,53],[332,142,235,55],[340,141,236,56],[344,142,235,55]],.92,Rect2(155,305,74,32))
+		[71,158,223,26],[73,158,221,26],[75,159,218,25],[77,159,216,25],
+		[79,158,214,24],[82,157,211,23],[85,158,208,22],[87,161,204,19],
+		[89,176,204,17],[95,179,205,15]],1.10,Rect2(),0,.27)
+	# Cropped flight jacket above a worn belt. Leave both legs free on stairs.
+	if m.role in ["vendor","tao"]:
+		sew(m,m.hips,[[212,157,218,39],[230,149,225,44],[251,148,230,49],[278,145,232,51],[289,147,234,53]],.94)
+	else:
+		sew(m,m.hips,[[212,155,216,40],[226,151,221,44],[238,149,226,46],[245,148,226,48],[255,153,223,48],[268,161,220,45],[277,169,211,40]],.72)
 	sew(m,m.satchel,[[210,213,234,6],[215,203,245,12],[225,203,250,18],[249,211,254,16],[261,217,249,13],[267,224,243,9]],1.,Rect2(218,216,29,42),39)
-	sew(m,m.spine,[[106,169,177,3],[128,157,167,5],[146,163,173,5],[170,181,192,5],[203,210,219,5],[221,216,223,4]],.67,Rect2(224,225,8,24),41)
+	if m.role in ["","vendor"]:
+		sew(m,m.spine,[[106,169,177,3],[128,157,167,5],[146,163,173,5],[170,181,192,5],[203,210,219,5],[221,216,223,4]],.67,Rect2(224,225,8,24),41)
 	for side: int in [-1,1]:
 		var id:=str(side)
 		var z:=side*22.
 		var thigh: Node3D=m.joint(m.hips,"Thigh"+id,193,247,z)
 		var leg: Node3D=m.joint(thigh,"Leg"+id,193,357,z)
 		var boot: Node3D=m.joint(leg,"Boot"+id,193,467,z)
-		var tint:=1. if side>0 else .72
+		var tint:=.97
 		sew(m,thigh,[[233,182,208,14],[255,163,224,23],[296,168,217,22],[335,172,213,21],[356,171,213,21],[366,176,205,17]],tint,Rect2(170,353,32,44),z)
 		sew(m,leg,[[344,179,207,15],[356,172,212,18],[387,175,218,19],[407,174,214,18],[421,171,211,19],[429,167,213,20],[435,173,213,18],[443,175,210,17],[450,181,202,12]],tint,Rect2(174,356,31,81),z)
 		sew(m,boot,[[435,179,207,12],[446,174,209,15],[459,172,210,15],[466,163,210,17],[472,148,210,18],[475,144,211,18],[482,144,211,18],[487,150,209,16]],tint,Rect2(),z)
@@ -155,12 +179,57 @@ static func dress(m) -> void:
 		var fore: Node3D=m.joint(arm,"Sleeve"+id,195,196,z)
 		var hand: Node3D=m.joint(fore,"Hand"+id,193,266,z)
 		sew(m,arm,[[104,189,202,7],[108,182,210,14],[119,178,216,18],[134,176,216,20],[175,178,211,17],[186,176,216,18],[191,178,214,18],[199,180,210,15],[206,184,206,11]],tint,Rect2(186,112,24,79),z)
-		sew(m,fore,[[185,181,209,11],[194,175,210,18],[205,176,215,19],[212,173,210,18],[230,175,210,17],[251,175,210,16],[263,173,209,16],[269,177,206,14]],tint,Rect2(179,193,21,69),z)
+		if side==1 and m.role=="":
+			sew(m,fore,[[185,181,209,11],[194,176,212,18],[205,179,210,15],[210,176,212,17],[227,179,207,13],[246,181,206,12],[254,179,207,14],[266,184,202,9]],tint,Rect2(),z)
+		else:
+			sew(m,fore,[[185,181,209,11],[194,175,210,18],[205,176,215,19],[212,173,210,18],[230,175,210,17],[251,175,210,16],[257,175,210,15],[267,182,205,11]],tint,Rect2(179,193,21,69),z)
 		sew(m,hand,[[261,184,201,7],[277,181,202,9],[285,181,203,8],[290,182,201,7]],tint,Rect2(179,273,13,16),z,.38)
 		for n in 4:
 			var x:=181.+5.*n
 			var end:=305.-absf(n-1.25)*2.
-			sew(m,hand,[[285,x,x+5.,5],[292,x+.6,x+5.3,4],[end-2,x+1.,x+5.2,3],[end,x+2.,x+4.,1]],tint,Rect2(179+n*3,286,3,12),z,.3)
+			var finger: Node3D=m.joint(hand,"Finger"+id+"_"+str(n),x+2.5,285,z)
+			sew(m,finger,[[285,x,x+5.,5],[292,x+.6,x+5.3,4],[end-2,x+1.,x+5.2,3],[end,x+2.,x+4.,1]],tint,Rect2(179+n*3,286,3,12),z,.3)
 		sew(m,hand,[[274,182,188,3],[282,177,184,4],[291,177,181,2]],tint,Rect2(180,277,5,12),z-4*side,.4)
 		var lamp: Node3D=m.joint(hand,"Light"+id,190,284,z)
 		sew(m,lamp,[[259,187,198,5],[297,186,198,6],[305,183,202,9],[317,182,203,11],[321,183,202,10]],1.,Rect2(1229,204,41,11),z+6*side,.95)
+	if m.role!="":
+		m.satchel.visible=m.role=="vendor"
+		if m.role=="tao":
+			sew(m,m.head,[[42,161,168,12],[47,144,168,22],[50,142,164,19],[52,149,164,13]],1.05,Rect2(230,568,18,5))
+			Guests.basket(m)
+	else:
+		_shirt(m)
+		preload("res://world/keeper_fittings.gd").attach(m)
+
+static func _shirt(m) -> void:
+	# A separate curved panel follows the front of the spine from throat to
+	# waistband, leaving the sleeves and sides free to catch the shop light.
+	var part:=MeshInstance3D.new()
+	m.spine.add_child(part)
+	part.material_override=m.complexion
+	if meshes.has("shirt"):
+		part.mesh=meshes.shirt
+		return
+	var mesh:=SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows:=_rings([[97,163,22,7],[109,152,27,18],[127,146,30,28],[144,144,30,33],[164,145,29,31],[187,147,31,25],[211,146,30,22],[229,146,24,20]])
+	var columns:=19
+	for i in rows.size():
+		var row: Array=rows[i]
+		for j in columns:
+			var t:=float(j)/(columns-1)
+			var z:float=(2.*t-1.)*row[3]
+			var x:float=row[1]+.008*z*z
+			var line:float=clampf((row[0]-97.)/56.,0.,1.)
+			var uv:=Vector2(.253+.21*t,.878+.114*line)
+			if row[0]>153.: uv=Vector2(.343+.067*t,.906-.011*sin((row[0]-153.)*.15))
+			var shade:=1.-.4*smoothstep(153.,229.,row[0])
+			mesh.set_color(Color(shade,shade,shade,0))
+			mesh.set_normal(Vector3(-1.,0.,z*.017).normalized())
+			mesh.set_uv(uv)
+			mesh.add_vertex(Vector3(x-192.,218.-row[0],z))
+			if i==0 or j==0: continue
+			var k:=i*columns+j
+			for idx in [k,k-1,k-columns,k-1,k-columns-1,k-columns]: mesh.add_index(idx)
+	part.mesh=mesh.commit()
+	meshes.shirt=part.mesh

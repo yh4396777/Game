@@ -1,6 +1,8 @@
 extends Node2D
 ## 旧港街。背景随相机缓慢漂移，栈桥、阶梯和地面实景与角色共用脚点。
 const Weather = preload("res://world/weather.gd")
+const City = preload("res://raid/districts.gd")
+const T = preload("res://ui/theme.gd")
 const PORT = preload("res://art/port.png")
 const RAIN = preload("res://art/rain.png")
 const FRONT = preload("res://art/fixtures.png")
@@ -18,8 +20,11 @@ const INK := Color("0b1014")
 const METAL := Color("28333b")
 const RIM := Color("697982")
 const SIGNAL := Color("8edac7")
+var _walls := ShaderMaterial.new()
 var _age := 0.0
+var _reflection_time := 0.0
 var _storm := 0.62
+var _air: Weather
 var _tide := ""
 var _session
 var _repairs := {}
@@ -32,6 +37,8 @@ var _ready_to_draw := false
 var _building := Node2D.new()
 var _ship := Node2D.new()
 var _haze := Node2D.new()
+var _road := Node2D.new()
+var _surface := ShaderMaterial.new()
 var _pier := Node2D.new()
 var _rail := Node2D.new()
 var _rain := Node2D.new()
@@ -40,9 +47,10 @@ var _light: GradientTexture2D
 var _wet := Rect2()
 
 func _init() -> void:
-	for node in [_ship,_haze,_building,_pier,_rail,_front,_rain]: add_child(node)
+	for node in [_ship,_haze,_building,_road,_pier,_rail,_front,_rain]: add_child(node)
 
-func setup(s) -> void:
+func setup(s,air: Weather) -> void:
+	_air=air
 	if not _ready_to_draw:
 		_ready_to_draw = true
 		_light = GradientTexture2D.new()
@@ -54,9 +62,15 @@ func setup(s) -> void:
 		_light.gradient = Gradient.new()
 		_light.gradient.colors = PackedColorArray([Color.WHITE,Color("ffffff61"),Color("ffffff15"),Color("ffffff00")])
 		_light.gradient.offsets = PackedFloat32Array([0,.24,.63,1])
+		_walls.shader=preload("res://world/facade.gdshader")
+		_building.material=_walls
 		_building.draw.connect(_buildings)
 		_ship.draw.connect(_boat_draw)
 		_haze.draw.connect(_sea_fog)
+		_surface.shader = preload("res://world/road.gdshader")
+		_road.material = _surface
+		_road.draw.connect(_pavement)
+		_road.queue_redraw()
 		_pier.draw.connect(_deck)
 		_rail.draw.connect(_guard)
 		_front.draw.connect(_foreground)
@@ -69,8 +83,7 @@ func setup(s) -> void:
 	_freight = not s.inv.list_at("freight").is_empty() or s.day.day%3==0
 	_supplies = s.harbor.registered and not s.day.scarce
 	_tide = s.harbor.tide(s.day.day)
-	_storm = Weather.rainfall(s)
-	_haze.modulate.a = .43+.57*_storm
+	_storm = air.intensity
 	_grade()
 	_boat = s.harbor.boat(s.day.day)
 	_empty = s.inv.list_at("shore").is_empty()
@@ -84,24 +97,38 @@ func setup(s) -> void:
 	_building.queue_redraw()
 
 # Use the actual expedition clock. Packing and pausing freeze the change in light.
+func door_light(i:int) -> float:
+	if _repairs.get(["apartment","ferry","depot"][i],false): return 1.
+	return 1.-smoothstep(.28+i*.08,.76+i*.09,_night)
+
 func _grade() -> void:
-	var late := maxf((_session.day.hour-18)/4.0,1.0-_session.run.remaining/480.0)
-	_night = clampf(late,0,1)
-	_building.modulate = Color("fff4e2").lerp(Color("a3b4c0"),.48*_storm+.52*_night)
-	_pier.modulate = Color.WHITE.lerp(Color("afbec9"),_night)
-	_rail.modulate = Color.WHITE.lerp(Color("aebbc9"),_night)
-	_haze.modulate.a = .22+.55*_storm+.18*_night
-	_front.modulate = Color.WHITE.lerp(Color("9eaab4"),_night)
+	_night = smoothstep(18.,22.,_air.hour)
+	_storm = _air.intensity
+	var cool := 1.-smoothstep(1.,16.,_air.temperature)
+	_building.modulate = Color("fff4e2").lerp(Color("94afc5"),.30*_storm+.48*_night+.22*cool)
+	_pier.modulate = Color.WHITE.lerp(Color("a9bec9"),_night).darkened(.085*_air.wetness)
+	_rail.modulate = Color.WHITE.lerp(Color("aebbc9"),_night+.08*cool).darkened(.07*_air.wetness)
+	_haze.modulate.a = .08+.82*(1.-_air.visibility)
+	_front.modulate = Color.WHITE.lerp(Color("9eaab4"),_night).darkened(.13*_air.wetness)
+	_walls.set_shader_parameter("rain",_storm)
+	_walls.set_shader_parameter("night",_night)
+	_walls.set_shader_parameter("lit",Vector3(door_light(0),door_light(1),door_light(2)))
+	_surface.set_shader_parameter("night",_night)
+	_surface.set_shader_parameter("rain",_storm)
+	_surface.set_shader_parameter("wetness",_air.wetness)
+	_surface.set_shader_parameter("drift",_air.drift)
+	_surface.set_shader_parameter("seconds",_age)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not _ready_to_draw: return
 	_age += delta
 	_grade()
+	_reflection_time += delta*_storm
 	var frame := get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
 	var pan := frame.get_center().x-800.0
-	_building.position.x = pan*0.031
+	_building.position.x = 0.
 	_ship.position = Vector2(557+pan*0.064,425+sin(_age*1.7)*1.35)
-	_haze.position.x = 32*sin(_age*.104)+pan*.056
+	_haze.position.x = 155.*sin(_air.drift*.22)+pan*.056
 	_front.position.x = -pan*0.28
 	_rain.queue_redraw()
 
@@ -266,12 +293,14 @@ func _lamp(c: Node2D, pos: Vector2, tint: Color, on: bool) -> void:
 		_glow(c,pos,62,61,Color(tint,.55))
 		_glow(c,Vector2(x,y+56),121,21,Color(tint,.36))
 
-func _deck() -> void:
-	var c := _pier
-	c.draw_rect(Rect2(-1300,615,4300,1400),Color("0e171e"))
+func _pavement() -> void:
 	for i in 3:
 		var x := 139+(i-1)*1392
-		c.draw_texture_rect_region(STREET,Rect2(x,614,1392,154),Rect2(0,742,1672,199),Color("8694a1"))
+		_road.draw_texture_rect_region(STREET,Rect2(x,614,1392,154),Rect2(0,742,1672,199),Color("8694a1"))
+
+func _deck() -> void:
+	var c := _pier
+	c.draw_rect(Rect2(-1300,768,4300,1400),Color("0e171e"))
 	c.draw_polygon(PackedVector2Array([Vector2(-1400,654),Vector2(3020,654),Vector2(3020,771),Vector2(-1400,771)]),
 			PackedColorArray([Color("080d1100"),Color("080d1100"),Color("080d11"),Color("080d11")]))
 	for i in range(1,8):
@@ -280,6 +309,32 @@ func _deck() -> void:
 		_line(c,x-3,476,x-3,611,Color("41494a"),1)
 		_line(c,x,508,x+46,470,Color("14191b"),5.5)
 		for y in [480,493,586,602]: c.draw_circle(Vector2(x,y),1.3,METAL)
+	# The mezzanine spans existing bays. Let the old roof lines rise behind the
+	# additions, with a side return over the quay and a second pier under the shed.
+	c.draw_texture_rect_region(STREET,Rect2(591,245,175,222),Rect2(1194,184,300,483),Color("626973"))
+	# 檐口向右微斜，落水管从墙面一路接到栈桥。
+	for x in [606.,617.,719.,745.]:
+		var top := 214.+sin(x)*9.
+		_line(c,x,248,x,top,INK,4.)
+		_line(c,x-2,248,x-2,top,RIM,.73)
+		_line(c,x-4,top,x+4,top,INK,3.)
+	_line(c,587,242,772,248,INK,10.)
+	_line(c,587,237,772,243,RIM,1.3)
+	_line(c,587,245,772,251,METAL,2.)
+	_line(c,762,248,762,458,INK,6.)
+	_line(c,760,249,760,456,Color("36444e"),1.3)
+	for y in [254,286,379,431]:
+		_line(c,758,y,766,y,INK,3.)
+		_line(c,758,y,766,y,METAL,.96)
+	c.draw_texture_rect_region(STREET,Rect2(962,281,172,190),Rect2(0,125,325,430),Color("676f76"))
+	for column in [980,1108]:
+		_line(c,column,460,column,631,INK,11.)
+		_line(c,column-3,468,column-3,620,METAL,2.)
+	_line(c,980,604,1108,477,INK,6.)
+	_line(c,974,282,1139,276,INK,6.)
+	_line(c,974,279,1139,273,RIM,1.7)
+	for area: String in City.SITES:
+		_upper_gate(c,area)
 	for n in 4:
 		c.draw_texture_rect_region(CATWALK,Rect2(197+n*337,418,338,62),Rect2(45,95,1449,276),Color("9aabb4"))
 	# Freight is kept beside the depot, well clear of stairs and doorways.
@@ -291,9 +346,8 @@ func _deck() -> void:
 	for x in STEPS: _stairs(c,x)
 	for n in 3:
 		var x: int = DOORS[n]
-		var hue: Color = HUES[n]
-		_glow(c,Vector2(x,614),161,22,Color(hue,0.28))
-		_glow(c,Vector2(x,483),131,81,Color(hue,0.19))
+		if _session.harbor.marked==["apartment","ferry","depot"][n]:
+			c.draw_texture_rect_region(FRONT,Rect2(x-42,557,7,21),Rect2(46,501,29,87),Color("db6346"))
 	_lamp(c,Vector2(231,554),SIGNAL,true)
 	_lamp(c,Vector2(234,405),SIGNAL,_boat)
 	if _tide=="low":
@@ -307,6 +361,65 @@ func _deck() -> void:
 			_lamp(c,Vector2(side,555),Color("e58c56"),true)
 			for n in 4:
 				_line(c,side+15,576+n*8,side+19,573+n*8,Color("b278488e"),2.4)
+
+# A local nickname is a navigation aid. Only the original owners' emblems and
+# lettering live on the buildings. Position the actual opening on its hit area.
+const FRONTAGES = preload("res://art/thresholds.png")
+const GATES := {
+	"factory":[0,0,167.,151.,-54.,.03],
+	"office":[1,0,148.,143.,0.,.29],
+	"subway":[2,0,154.,137.,26.,.37],
+	"scrapyard":[0,1,137.,115.,-9.,.18],
+	"fringe":[1,1,121.,133.,-6.,.33],
+	"club":[2,1,164.,153.,0.,.22]
+}
+
+# The bulb and the corresponding light on a passer-by share the same origin.
+func gate_source(area: String) -> Vector2:
+	var g: Array=GATES[area]
+	var bulb: float={"subway":.39,"fringe":-.34,"club":-.35}.get(area,0.)*g[2]
+	return Vector2(_session.harbor.STREET_DOORS[area]+g[4]+bulb,g[5]*1.7)
+
+func _upper_gate(c: Node2D, area: String) -> void:
+	var h = _session.harbor
+	var lamp: Color = City.SITES[area].lamp
+	var x: int = h.STREET_DOORS[area]
+	var g: Array=GATES[area]
+	var width: float=g[2]
+	var height: float=g[3]
+	var side: float=g[4]
+	var power: float=g[5]
+	c.draw_set_transform(Vector2(x+side,DECK),0)
+	var facade:=Rect2(-width*.5,-height,width,height+1.)
+	# Door jamb, reveal, sill. The deck rail, people and rain pass in front.
+	c.draw_rect(facade.grow(3),Color("0b1219"))
+	var edge:=width*.5
+	var inset:=14. if area in ["scrapyard","office","fringe"] else 7.
+	var side_wall:=PackedVector2Array([Vector2(edge,-height),Vector2(edge+inset,-height-5),Vector2(edge+inset,-6),Vector2(edge,1)])
+	c.draw_polygon(side_wall,PackedColorArray([Color("484f57")]),PackedVector2Array([Vector2(.77,.31),Vector2(.82,.31),Vector2(.82,.78),Vector2(.77,.78)]),STREET)
+	c.draw_texture_rect_region(FRONTAGES,facade,Rect2(g[0]*512+3,g[1]*512+3,506,493),Color("b4bdbe").darkened(.10*_night))
+	_line(c,facade.position.x-4.,-height,facade.end.x+3.,-height,Color("303e47"),2.1)
+	_line(c,-width*.5,-1.,width*.5,-1.,Color("151e24"),3.5)
+	# Shade from the overhang falls down the wall.
+	c.draw_polygon(PackedVector2Array([Vector2(-edge,-height),Vector2(edge,-height),Vector2(edge,-height+16),Vector2(-edge,-height+9)]),
+		PackedColorArray([Color("080e168b"),Color("080d1397"),Color.TRANSPARENT,Color.TRANSPARENT]))
+	if area=="scrapyard":
+		c.draw_texture_rect_region(FRONT,Rect2(-edge-6,-height-6,width+9,10),Rect2(10,517,335,39),Color("747577"))
+		_line(c,edge-13,-height+2,edge-2,-height+19,INK,2.5)
+	if area=="factory":
+		# Only a side wicket still opens beside the boarded shutter.
+		c.draw_texture_rect_region(preload("res://art/room.png"),Rect2(39,-92,38,92),Rect2(1438,249,234,462),Color("51616d"))
+		_line(c,39,-92,39,0,INK,4.)
+	if power>.05:
+		var bulb:=gate_source(area).x-x-side
+		_glow(c,Vector2(bulb,-height*.62),92,86,Color(lamp,power*.44))
+		_glow(c,Vector2(bulb*.78,1),width*.63,11,Color(lamp,power*(.35+.45*_storm)))
+	if _repairs.get(area,false):
+		c.draw_texture_rect_region(FRONT,Rect2(-30,-4,67,7),Rect2(9,520,343,70),Color("ba9e78"))
+	if h.marked==area:
+		# A knotted strip on the jamb, instead of a floating highlight ring.
+		c.draw_texture_rect_region(FRONT,Rect2(-width*.5,-51,7,21),Rect2(46,501,29,87),Color("db6346"))
+	c.draw_set_transform(Vector2.ZERO,0)
 
 func _guard() -> void:
 	var c := _rail
@@ -331,7 +444,7 @@ func _foreground() -> void:
 		c.draw_texture_rect_region(QUAY,Rect2(x,638,349,98),CHAIN,Color("424e56"))
 	for n in [163,1056,1715]:
 		c.draw_texture_rect_region(QUAY,Rect2(n,686,212,167),CARGO,Color("26303a"))
-	if _storm>.8:
+	if _session.day.scarce:
 		c.draw_texture_rect_region(QUAY,Rect2(653,650,146,113),CARGO,Color("313b41"))
 		c.draw_texture_rect_region(QUAY,Rect2(747,702,108,84),CARGO,Color("1d262e"))
 
@@ -348,7 +461,7 @@ func _flood(c: Node2D) -> void:
 		var level := lerpf(605.,_wet.position.y+1.35*swell,edge)
 		crest.append(Vector2(x,level))
 		shore.append(Vector2(x,621.+edge*(10.+swell*3.)))
-	var shade := Color("718e9bf6")
+	var shade := Color("5b7889b6")
 	var fade := Color("4d657c05")
 	for i in 52:
 		var corners := PackedVector2Array([crest[i],crest[i+1],shore[i+1],shore[i]])
@@ -356,12 +469,12 @@ func _flood(c: Node2D) -> void:
 		for p in corners:
 			uv.append(Vector2(972.+p.x-_wet.position.x+8*sin(_age*.44+p.y*.19),705.+p.y-580.)/PORT.get_size())
 		c.draw_polygon(corners,PackedColorArray([shade,shade,fade,fade]),uv,PORT)
-	c.draw_polyline(crest,Color("aec3d150"),.85,true)
+	c.draw_polyline(crest,Color("aec3d137"),.85,true)
 	for j in 51:
-		var t := fposmod(_age*.66+j*.829,1.)
+		var t := fposmod(_age*(.42+.09*(j%6))+j*.829,1.)
 		var u := fposmod(88.13*j+j*j*.412+_age*1.7,_wet.size.x-16.)+_wet.position.x+8
 		var y := _wet.position.y+fposmod(j*8.78,24)
-		_line(c,u-9*t,y,u+9*t,y,Color("b3d5e8",.36*(1.-t)),.78)
+		_line(c,u-9*t,y,u+9*t,y,Color("b3d5e8",.24*(1.-t)),.78)
 	for x in [_wet.position.x,_wet.end.x]:
 		_glow(c,Vector2(x,630),51,118,Color("e58b4c42"))
 		for j in 20:
@@ -376,34 +489,34 @@ func _weather() -> void:
 	# return lights and beacons remain visible even at the end of a trip.
 	for i in 3:
 		var x: float = DOORS[i]
-		var strength := 1.0 if _repairs.get(["apartment","ferry","depot"][i],false) else 1.0-smoothstep(.3,.87,_night)
+		var strength := door_light(i)
 		if strength<0.02: continue
-		_glow(c,Vector2(x,563),136,204,Color(HUES[i],strength*.145))
+		_glow(c,Vector2(x,614),161,22,Color(HUES[i],strength*(.10+.18*_air.wetness)))
+		_glow(c,Vector2(x,483),131,81,Color(HUES[i],strength*.15))
+		_glow(c,Vector2(x,563),136,204,Color(HUES[i],strength*(.09+.065*_air.humidity)))
 		for k in 28:
 			var y := 618.+k*2.25
-			var dx := sin(k*19.67+_age*2.4)*(k*.58+1.)+cos(k*4.3)*13.
-			var w := (5.5+5.*sin(k*4.12))*(1.0+_storm)
-			_line(c,x+dx-w,y,x+dx+w,y,Color(HUES[i],strength*.18*(1.-k/29.)),1.13)
+			var dx := sin(k*19.67+_age*(.66+i*.17)+_reflection_time)*(k*.58+1.)+cos(k*4.3)*13.
+			var w := (5.5+5.*sin(k*4.12))*(1.0+_air.wetness)
+			_line(c,x+dx-w,y,x+dx+w,y,Color(HUES[i],strength*_air.wetness*.22*(1.-k/29.)),1.13)
+	# 雨停后铁栏上的水先干，石缝和灯下的积水保留得久一些。
+	for i in 4:
+		for j in 13:
+			var x := 203.+i*337.+j*25.
+			var shine := _air.wetness*(.48+.24*sin(j*1.3+x*.05+_air.drift*.38))
+			_line(c,x,429,x+14.,429,Color("c6dae4",shine*.23),.72)
 	if _wet.has_area():
 		_flood(c)
 	for i in 4:
-		var mist := Vector2(i*532+113.0*sin(_age*.13+i),598+13*cos(i*2.0))
-		_glow(c,mist,765,163,Color("8db1c4",.053+_storm*.137))
-	for i in roundi(42.+85.*_storm):
+		var mist := Vector2(fposmod(i*549.+_air.drift*(61.+i*6.),2196.)-330.,598+13*cos(i*2.0))
+		_glow(c,mist,765,163,Color("8db1c4",.018+(1.-_air.visibility)*.193))
+	for i in roundi(128.*_storm):
 		var x := fposmod(i*339.16,1816.)-106.
 		var y := 618.+fposmod(i*35.49,88.)
 		if not area.has_point(Vector2(x,y)): continue
-		var t := fposmod(_age*1.15+i*.241,1.)
+		var local := _air.rain_at(Vector2(x,y))
+		var t := fposmod(_age*(.87+i%9*.063)+i*.241,1.)
 		c.draw_set_transform(Vector2(x,y),0,Vector2(1,.23))
-		c.draw_arc(Vector2.ZERO,3.0+12.*t,0,TAU,17,Color("aecbdc",.21*(1.-t)),.85,true)
+		c.draw_arc(Vector2.ZERO,3.0+12.*t,0,TAU,17,Color("aecbdc",.26*local*(1.-t)),.85,true)
 	c.draw_set_transform(Vector2.ZERO,0)
-	var lines := PackedVector2Array()
-	var wind := .145+.057*sin(_age*.317)
-	for i in roundi(446.+837.*_storm):
-		var y := fposmod(i*67.17+_age*(378+i%5*55),800.0)
-		var x := fposmod(211.0*i+i*i*.0387+y*wind,2348.0)-360
-		var at := Vector2(x,y)
-		if not area.has_point(at): continue
-		lines.append(at)
-		lines.append(at+Vector2(wind,1)*(7+i%13))
-	if not lines.is_empty(): c.draw_multiline(lines,Color("b5c8d9",.097+_storm*.102),.8)
+	_air.showers(c,area,Rect2(-360,0,2348,720),1180)
