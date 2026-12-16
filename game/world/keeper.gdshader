@@ -11,13 +11,22 @@ uniform float torch=0.;
 uniform vec3 source_point=vec3(0.);
 uniform vec4 spill=vec4(0.);
 uniform vec4 window_light=vec4(0.);
+uniform vec4 floor_return=vec4(.035,.026,.021,0.);
 uniform vec4 portrait=vec4(0.,0.,1.,1.);
+uniform sampler2D cuts : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec4 pattern=vec4(0.);
 uniform float air=0.;
 uniform float visibility=1.;
 varying vec3 local;
 
 void vertex() {
-	VERTEX=animate_face(VERTEX,COLOR.a);
+	VERTEX=animate_face(VERTEX,COLOR.a,UV);
+	if(UV.x>=2. && pattern.z>0.) {
+		// Ease in at wrist and hem to keep the seams joined to hands and hips.
+		float rise=1.-smoothstep(.56,1.,UV.y);
+		VERTEX.x*=1.+rise*pattern.w;
+		VERTEX.z*=1.+pattern.w*rise*.5*(1.-smoothstep(37.,63.,abs(VERTEX.z)));
+	}
 	local=VERTEX;
 	float hem=smoothstep(.65,1.,COLOR.a);
 	VERTEX.x-=hem*step_phase*VERTEX.z*.23;
@@ -31,7 +40,24 @@ void fragment() {
 	float ndl=max(0.,(dot(n,key)+.22)/1.22);
 	float rim=pow(max(0.,1.-abs(dot(n,VIEW))),2.);
 	float rain=fract(sin(dot(floor(local.xy*2.),vec2(12.922,78.7)))*4398.1);
-	vec3 cloth=texture(canvas,portrait.xy+UV*portrait.zw).rgb * COLOR.rgb;
+	vec3 cloth;
+	if (UV.x>1.99 && pattern.z>0.) {
+		vec2 flat_uv=UV-vec2(2.,0.);
+		float swatch=pattern.y*3.+pattern.x;
+		// The metal brooch, apron strap and fastenings are sewn on one side.
+		// The other half takes its fabric from the plain side seam.
+		float plain=(1.-smoothstep(-3.,1.,local.z))*(1.-smoothstep(.32,.55,flat_uv.x));
+		float seam=.0;
+		if (swatch==0. || swatch==3. || swatch==6.) seam=.052;
+		flat_uv.x=mix(seam,1.,flat_uv.x);
+		if (swatch==7. || swatch==4. || swatch==6. || swatch==5. || swatch==0.) {
+			flat_uv.x=mix(flat_uv.x,.58+flat_uv.x*.41,plain);
+		}
+		vec2 patch=(pattern.xy+vec2(.021)+flat_uv*.958)/3.;
+		cloth=texture(cuts,patch).rgb*COLOR.rgb*pattern.z;
+	}else {
+		cloth=texture(canvas,portrait.xy+UV*portrait.zw).rgb * COLOR.rgb;
+	}
 	// Machined fittings use vertex colours, with brushed wear in joint space.
 	bool alloy=UV.x<0.;
 	if (alloy) {
@@ -42,6 +68,11 @@ void fragment() {
 	float luma=dot(cloth,vec3(.24,.67,.09));
 	cloth=mix(vec3(luma),cloth,.74+.16*ndl);
 	vec3 base=cloth*(skylight*(.69+.21*n.y)+lamp*(.16+.93*ndl));
+	float floor_view=clamp(.34-.66*n.y,0.,1.);
+	base+=cloth*floor_return.rgb*floor_view;
+	vec3 reflected_key=normalize(vec3(offset,-.71,.4));
+	float sheen=pow(max(0.,dot(n,normalize(VIEW+reflected_key))),alloy?18.:7.);
+	base+=floor_return.a*sheen*(lamp+.34*skylight)*(alloy?.24:.028+wet*.082);
 	if (alloy) base+=(skylight*.16+lamp*.35)*pow(max(0.,dot(n,normalize(VIEW+key))),9.);
 	// A rear edge exists only where a window or an opening supplies light.
 	vec3 back=normalize(vec3(window_light.w,.42,-.70));

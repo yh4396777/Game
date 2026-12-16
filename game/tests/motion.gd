@@ -29,17 +29,73 @@ func _measure(k: Keeper,cycle: float,height: float,facing: int,rise:=0.) -> void
 		var p:=k.to_local(boot.to_global(Vector3(-13,-20,0)))*height/1.7
 		var point:=Vector2(p.x+facing*cycle*i/96.,p.y+2.*rise*i/96.)
 		if i%48==0: contact=point
-		elif i%48<47: peak=maxf(peak,point.distance_to(contact))
+		elif i%48<96*k.steps.contact-1.: peak=maxf(peak,point.distance_to(contact))
 	_check(peak<1.5,"planted foot moved by %.2fpx at %.0fpx" % [peak,height])
 	print(mode," ",height,"px / ",facing," drift ",snapped(peak,.001))
+
+func _soles(k:Keeper) -> Array[Vector3]:
+	var boots:Array[Vector3]=[]
+	for tag in ["Boot-1","Boot1"]:
+		boots.append(k.to_local(k.joints[tag].to_global(k.steps.SOLE))*108./1.7)
+	return boots
+
+func _transitions(k:Keeper) -> void:
+	var worst_stop:=0.
+	var worst_turn:=0.
+	var air:=0.
+	var locked:=0
+	var trials:=0
+	var release_jump:=0.
+	for rate in [30.,60.,120.]:
+		for facing in [-1,1]:
+			for cycle in [85.,154.]:
+				var speed:=138. if cycle==85. else 332.
+				for phase in 16:
+					var t:=phase/16.
+					for reverse in [false,true]:
+						k.initialized=false
+						k.set_stride(cycle,108.)
+						stamp+=.1
+						k.perform("walk",t,facing,0.,false,false,stamp)
+						var before:=_soles(k)
+						var index:=0 if before[0].y<before[1].y else 1
+						var x:=before[index].x
+						var last:=x
+						var pinned:=false
+						if not reverse: k.set_stride(85.,108.)
+						for n in range(1,ceili(.36*rate)+1):
+							stamp+=1./rate
+							var elapsed:float=n/rate
+							var dx:float=speed*elapsed if reverse else 0.
+							k.perform("walk" if reverse else "idle",fposmod(t+dx/cycle,1.),-facing if reverse else facing,0.,false,false,stamp)
+							var after:=_soles(k)
+							var delta:=absf(after[index].x-dx*facing-x)
+							if pinned and reverse and k.steps.pivot<0:
+								release_jump=maxf(release_jump,absf(after[index].x-dx*facing-last))
+							pinned=k.steps.pivot>=0
+							last=after[index].x-dx*facing
+							if reverse and k.steps.pivot>=0:
+								locked+=1
+								worst_turn=maxf(worst_turn,delta)
+							if not reverse:
+								if elapsed<=.15: worst_stop=maxf(worst_stop,delta)
+								if elapsed>.07: air=maxf(air,minf(after[0].y,after[1].y))
+							_check(k.hips.transform.is_finite() and after[0].is_finite() and after[1].is_finite(),"invalid leg pose")
+						_check(k.steps.pivot<0,"pose remained pinned")
+						trials+=1
+	print("Transitions ",trials," | stop ",worst_stop," | turn ",worst_turn," (",locked," pinned frames) | airborne ",air)
+	print("Max turn release distance ",release_jump)
+	_check(worst_stop<.65 and worst_turn<.65 and locked>400 and air<.55,"pivot stability")
+	_check(release_jump<16.,"pivot release teleported")
 
 func _rig() -> void:
 	var k:=Keeper.new()
 	root.add_child(k)
 	for facing in [-1,1]:
-		for pair in [[85.,108.],[85.*1.55,108.*1.55],[297.,362.5],[180.,285.]]:
+		for pair in [[85.,108.],[154.,108.],[85.*1.55,108.*1.55],[297.,362.5],[180.,285.]]:
 			_measure(k,pair[0],pair[1],facing)
 		_measure(k,260./13,108.,facing,-facing*150./13.)
+	_transitions(k)
 	for kind in ["clue","echo","water","radio","key","beef","trunk","meal","ledger","wire"]:
 		k.examining=true
 		k.study_kind=kind
@@ -104,6 +160,7 @@ func _shoot() -> void:
 	for i in 10: game.step(1./60,1)
 	await _row("walk",1./30,1)
 	await _row("turn",1./30,-1)
+	await _row("brake",1./24,0)
 	_scene(3,958)
 	game.world.stairs(-1)
 	for i in 16: game.step(1./60)

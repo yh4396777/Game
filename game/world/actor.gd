@@ -22,6 +22,7 @@ var cycle_px := CYCLE_PX
 var _riser := 0.
 var _role := "player"
 var _guest_id := ""
+var picture_id:=""
 var _visit_number := 0
 var _session := 0
 var _handover := 0.0
@@ -31,7 +32,14 @@ var _direction := 1
 var _last_x := INF
 var _rain := false
 var _damp := 0.
+var _fabric := 0.
+var _last_weather := -1.
+var _last_day := -1
+var _wearer := ""
+var _world_id := 0
 var _wetness := 0.
+var _film := 0.
+var _bounce := Vector3.ZERO
 var _air := 0.
 var _exposed := false
 var _mirror := false
@@ -148,8 +156,27 @@ func update_light(m) -> void:
 	_exposed = m.street.visible or m.pier.visible or backyard
 	_damp = m.weather.rain_at(position) if _exposed else 0.
 	_rain = _damp>.03
+	# 躲进檐下，雨滴立即停，衣料随温度与风慢慢变干。同帧重绘不能再推进一次。
+	var elapsed:float=m.phase-_last_weather
+	if _world_id!=m.s.get_instance_id() or _last_day!=m.s.day.day or _wearer!=_guest_id or elapsed<0.:
+		_fabric=_damp
+		_last_day=m.s.day.day
+		_world_id=m.s.get_instance_id()
+		_wearer=_guest_id
+	elif elapsed>0.:
+		var temperature:float=m.weather.temperature if _exposed else m.s.day.temperature
+		var dry:float=.055+.094*smoothstep(3.,25.,temperature)
+		if _exposed: dry+=absf(m.weather.wind)*.20
+		_fabric=lerpf(_fabric,_damp,1.-exp(-elapsed*(2.4 if _damp>_fabric else dry)))
+	_last_weather=m.phase
 	_wetness = m.weather.wetness if _exposed else 0.
-	_mirror = _wetness>.01 and position.y>613.5 and depth<.06
+	_film=0.
+	if _wetness>.01 and depth<.06 and position.y>613.5:
+		var open:=preload("res://world/climate.gd").exposure(m.weather._where,position,m.weather.wind)
+		var runoff:=.53 if m.street.visible else (.15 if m.pier.visible else .045)
+		_film=_wetness*lerpf(runoff,1.,open)
+		if m.pier.visible and position.x>1060.: _film*=.64
+	_mirror = _film>.012
 	_window_power = 0.
 	_window_offset = 0.
 	_window_weight = 0.
@@ -168,14 +195,22 @@ func update_light(m) -> void:
 	_window_power *= shade*(.81+.19*m.weather.visibility)
 	_air = (.032+.046*(1.-m.weather.visibility)) if _exposed else .022*depth
 	if _role!="player": _air+=.011
+	# 入射光先照亮地板，再从下方返回人物。积水保留低角度高光，减少粗糙漫反射。
+	var albedo:=Color("927052")
+	if _exposed: albedo=Color("546977") if not m.pier.visible else Color("756953")
+	elif away: albedo=Color("6b7272") if m.s.harbor.area!="club" else Color("ac7256")
+	elif position.y>655.: albedo=Color("545559")
+	var returned:=(_sky*.35+_key*.91+Color(.49,.67,.83)*_window_power*.41)*albedo
+	_bounce=Vector3(returned.r,returned.g,returned.b)*(.37-.18*_film)*shade
 
 func illuminate(model) -> void:
 	model.lighting(_sky,_key,_side)
 	var blue := Vector4(.59*_window_power,.82*_window_power,_window_power,_window_offset)
 	for mat in [model.surface,model.complexion,model.finish]:
 		mat.set_shader_parameter("window_light",blue)
+		mat.set_shader_parameter("floor_return",Vector4(_bounce.x,_bounce.y,_bounce.z,_film))
 		mat.set_shader_parameter("air",_air)
-		mat.set_shader_parameter("wet",_damp*(.45 if mat==model.complexion else 1.))
+		mat.set_shader_parameter("wet",_damp*.45 if mat==model.complexion else _fabric)
 		if _role!="player": mat.set_shader_parameter("visibility",modulate.a)
 
 func _process(delta: float) -> void:
@@ -208,6 +243,7 @@ func visit(m,delta: float) -> void:
 	if _guest_id=="" and not g.is_empty():
 		setup("trader" if g.seller else "customer")
 		_guest_id = g.id
+		picture_id=preload("res://world/cast_faces.gd").key(g)
 		_visit_number = t.arrived
 		position = DESK if t.serving or (restored and t.patience<59.1) else ENTRY
 	visible = _guest_id!=""

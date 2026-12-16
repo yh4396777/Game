@@ -10,6 +10,7 @@ const PLATES := {"garden":preload("res://art/garden.png"),"brew":preload("res://
 const LAMPS := {"garden":Vector3(273,1277,-900),"brew":Vector3(696,1070,-900),"mill":Vector3(408,1001,1458)}
 const HEIGHT := {"garden":Vector3(99,99,0),"brew":Vector3(117,117,0),"mill":Vector3(311,319,330)}
 const Props = preload("res://world/hall_props.gd")
+const Work = preload("res://world/station_action.gd")
 const FEET := 724.0
 const CYCLE := 297.
 var hall := ""
@@ -162,12 +163,12 @@ func tick(dt: float,axis: int,blocked: bool) -> void:
 	var air=get_parent().world.weather
 	var dusk:=smoothstep(15.,20.,s.day.hour)
 	var sun: float=(1.-.37*air.intensity-.18*(1.-air.visibility))*(1.-.68*dusk)
-	var running: bool=hall=="brew" and s.industry.running(s,"brewery")
+	var running: bool=hall=="brew" and _running("brewery")
 	steam=move_toward(steam,1. if running else 0.,dt*2.)
 	on_line=false
 	if hall=="mill":
 		for key in s.industry.automation:
-			if key!="waterworks" and s.industry.running(s,key): on_line=true
+			if key!="waterworks" and _running(key): on_line=true
 		if on_line: belt+=dt
 	grading.set_shader_parameter("weather",Vector4(air.intensity,air.wetness,air.visibility,air.wind))
 	grading.set_shader_parameter("clock",idle_motion)
@@ -193,7 +194,7 @@ func tick(dt: float,axis: int,blocked: bool) -> void:
 	for mat in [actor.surface,actor.finish,actor.complexion]:
 		mat.set_shader_parameter("window_light",Vector4(.61*window,.85*window,window,side))
 	actor.condition(s)
-	actor.perform("walk" if walking else "idle",gait,facing,0.,s.lit(),false,time)
+	actor.perform("walk" if walking else "idle",gait,facing,0.,s.lit() and not actor.station,false,time)
 	var torch:=Vector3.ZERO
 	if s.lit() and actor.emitter().visible:
 		var bulb:=_project(actor.emitter_tip())
@@ -202,27 +203,52 @@ func tick(dt: float,axis: int,blocked: bool) -> void:
 	layer.queue_redraw()
 	if aim>=0 and not blocked and absf(targets[aim][0]-place)<1.: use()
 
+func _running(id: String) -> bool:
+	var work=get_parent().work_action
+	if work.active and work.clip.t<.55 and work.bench in [id,"automation"]: return false
+	return s.industry.running(s,id)
+
 func _scene() -> void:
 	if not visible: return
 	var c:=layer
+	var work=get_parent().work_action
+	var clip=actor.station
+	var scale_px:float=435./2.04*actor.UNIT
 	c.draw_set_transform(Vector2(pan,0))
 	if hall=="garden":
 		for i in s.industry.fields.size():
 			var x: float=targets[i+1][0]
 			var accent:=1.-smoothstep(30.,490.,minf(absf(x-273.),absf(x-1277.)))
 			var tone:=tint+Color(.18,.13,.075,0.)*accent
-			Props.crop(c,x,s.industry.fields[i],i,tone,idle_motion,glint)
+			var f: Dictionary=s.industry.fields[i]
+			if work.active and work.slot==i and work.clip.t<.46: f=work.previous
+			Props.crop(c,x,f,i,tone,idle_motion,glint)
+			if not f.is_empty() and f.ready.is_empty():
+				Props.control(c,Vector2(x,488),"valve",scale_px,not f.water.is_empty(),clip)
+			if work.active and work.slot==i and work.clip.action=="sow":
+				for j in 8:
+					var fz:=clampf((work.clip.t-.39-.016*j)*6.,0.,1.)
+					if fz>0. and fz<1.:
+						c.draw_circle(Vector2(x+(j-4)*8*fz,502.-sin(fz*PI)*9.+10.*fz),1.68,Color("b08f5c"))
 		if s.day.waterworks:
-			Props.pilot(c,Vector2(1515,407),s.industry.running(s,"waterworks"),idle_motion,glint)
+			Props.pilot(c,Vector2(1515,407),_running("waterworks"),idle_motion,glint)
+			Props.control(c,Work.SUPPLY,"valve",scale_px,_running("waterworks"),clip)
 	elif hall=="brew":
 		Props.brew(c,steam,idle_motion,glint)
+		for at: Vector2 in Work.VALVES:
+			Props.control(c,at,"valve",scale_px,_running("brewery"),clip)
 	else:
 		for i in 4:
 			var key: String=targets[i+1][3].get_slice(":",1)
 			var pos: Vector2=[Vector2(199,440),Vector2(604,442),Vector2(866,270),Vector2(1230,354)][i]
-			Props.pilot(c,pos,s.industry.running(s,key),idle_motion,glint)
+			Props.pilot(c,pos,_running(key),idle_motion,glint)
+			Props.control(c,Work.LEVERS[key],"lever",scale_px,_running(key),clip)
 		if not s.industry.automation.is_empty():
 			Props.conveyor(c,belt,tint,glint,on_line)
+			Props.control(c,Work.LEVERS.automation,"lever",scale_px,on_line,clip)
+	if hall in Work.TRAYS:
+		Props.shelf(c,Work.TRAYS[hall]+Vector2(pan,0),1,scale_px)
+		c.draw_set_transform(Vector2(pan,0))
 	var body:=Rect2(place-147.5,310,295,435)
 	c.draw_texture_rect(glint,Rect2(place-136+cast*66.,702,272,52),false,Color("040607",.64))
 	for tag in ["Boot1","Boot-1"]:
@@ -238,7 +264,7 @@ func _scene() -> void:
 	c.draw_set_transform(Vector2.ZERO,0)
 	Props.foreground(c,pan,hall)
 	var controller=get_parent()
-	if not controller.world.markers or controller.panel.visible: return
+	if not controller.world.markers or controller.panel.visible or work.active: return
 	var id:=_hover if _hover>=0 else (focus if _show>0 else -1)
 	if id<0: return
 	var point:=Vector2(targets[id][0]+pan,targets[id][1]-42)

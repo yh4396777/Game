@@ -7,6 +7,53 @@ const WORN := Color(.48,.30,.145)
 const LIGHT := Color(.63,.65,.58)
 const AXLE := Vector3.BACK
 const ROD := Vector3.UP
+static var eyewear:ArrayMesh
+
+static func _lens(a:float,side:float,radius:float) -> Vector3:
+	var t:=cos(a)*radius
+	return Vector3(-33.+3.8*t+1.4*t*t,35.1+7.8*sin(a)*radius+.45*t,(13.45+10.6*t)*side)
+
+# A pair of curved lenses is necessary when the profile drawing is seen
+# frontally. The bridge sits in front of the nose with arms at ear height.
+static func _glasses(m) -> void:
+	var piece:=MeshInstance3D.new()
+	piece.name="Glasses"
+	m.head.add_child(piece)
+	piece.material_override=m.complexion
+	if eyewear:
+		piece.mesh=eyewear
+		return
+	var mesh:=SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rim:=Color(.14,.10,.058,0.)
+	for side in [-1.,1.]:
+		for i in 24:
+			var a:=TAU*i/24.
+			var b:=TAU*(i+1)/24.
+			var p:=_lens(a,side,1.)
+			var q:=_lens(b,side,1.)
+			var r:=_lens(a,side,1.115)
+			var s:=_lens(b,side,1.115)
+			mesh.set_color(Color(.72,.77,.82,.0))
+			for v:Vector3 in [_lens(0.,side,0.),p,q]:
+				mesh.set_uv(Vector2(.236+(absf(v.z)-13.)*.0023,.355-(v.y-35.)*.0048))
+				mesh.set_normal(Vector3(-1.,(v.y-35.)*.045,v.z*.027).normalized())
+				mesh.add_vertex(v)
+			mesh.set_color(rim)
+			mesh.set_uv(Vector2(-1,0))
+			for v:Vector3 in [p,q,r,r,q,s]:
+				mesh.set_normal(Vector3(-.6,sin(a),side*cos(a)).normalized())
+				mesh.add_vertex(v)
+		for segment in [[Vector3(-36,37,0),Vector3(-35,37,side*4.)],
+				[Vector3(-29,38,side*24.),Vector3(4,40,side*28.)]]:
+			var d:=Vector3.UP*.72
+			var p:Vector3=segment[0]
+			var q:Vector3=segment[1]
+			mesh.set_normal(Vector3(-.6,.5,side).normalized())
+			for v in [p-d,p+d,q+d,q+d,q-d,p-d]: mesh.add_vertex(v)
+	mesh.index()
+	eyewear=mesh.commit()
+	piece.mesh=eyewear
 
 static func _piece(parent: Node3D, m, parts: Array) -> void:
 	var mesh := SurfaceTool.new()
@@ -40,6 +87,7 @@ static func _piece(parent: Node3D, m, parts: Array) -> void:
 	parent.add_child(body)
 
 static func attach(m) -> void:
+	_glasses(m)
 	var arm := [
 		[Vector3(0,0,17),AXLE,5,14,DARK],
 		[Vector3(0,0,20),AXLE,3,11,STEEL],

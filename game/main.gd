@@ -14,6 +14,7 @@ var world = preload("res://world/map.gd").new()
 var audio = preload("res://world/sound.gd").new()
 var beam = preload("res://world/beam.gd").new()
 var halls = preload("res://world/halls.gd").new()
+var work_action = preload("res://world/station_action.gd").new()
 var hud = preload("res://ui/hud.gd").new()
 var opening = preload("res://ui/opening.gd").new()
 var prologue = preload("res://ui/prologue.gd").new()
@@ -215,6 +216,7 @@ func _background(lost: bool) -> void:
 
 func _sync(reset := false) -> void:
 	if reset:
+		if work_action.active: work_action.finish(self,false)
 		_bag_source={}
 		_echo_source={}
 	if reset or not voice.tracked_session: voice.observe(s)
@@ -262,7 +264,10 @@ func step(delta: float, axis := 0) -> void:
 	halls.actor.examining=world.building.keeper.examining
 	world.building.keeper.study_kind=s.inv.items.get(panel.arg,{}).get("kind",panel.page) if world.building.keeper.examining else ""
 	halls.actor.study_kind=world.building.keeper.study_kind
-	if halls.visible:
+	var working: bool=work_action.advance(self,delta)
+	if working:
+		pass # The clip has advanced the hall or the shop actor once.
+	elif halls.visible:
 		halls.tick(delta,axis,panel.visible)
 	elif not panel.visible and not layout.visible:
 		world.navigate(delta,axis,world.quiet)
@@ -311,7 +316,7 @@ func step(delta: float, axis := 0) -> void:
 		hud.refresh(true,panel.page)
 		audio.sync(s,world,panel.page)
 		return
-	world.update_view(delta,not panel.visible and not layout.visible)
+	world.update_view(delta,not panel.visible and not layout.visible and not working)
 	beam.sync(world,delta,panel.visible or layout.visible)
 	audio.exposure(world.closeup.exposure)
 	audio.sync(s,world,panel.page)
@@ -323,6 +328,10 @@ func step(delta: float, axis := 0) -> void:
 func _input(ev: InputEvent) -> void:
 	if not _loaded or focus_lost or not ev is InputEventKey or ev.echo or not ev.pressed: return
 	var key: int = ev.keycode
+	if work_action.active and not panel.visible:
+		if key in [KEY_ESCAPE,KEY_ENTER,KEY_E,KEY_SPACE]: work_action.finish(self,true)
+		get_viewport().set_input_as_handled()
+		return
 	if opening.visible and not panel.visible: return
 	if prologue.visible and not panel.visible and key==KEY_SPACE:
 		_lesson("skip")
@@ -385,6 +394,9 @@ func _input(ev: InputEvent) -> void:
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if opening.visible or panel.visible or layout.visible or not ev is InputEventMouseButton or not ev.pressed: return
+	if work_action.active:
+		if ev.button_index==MOUSE_BUTTON_LEFT: work_action.finish(self,true)
+		return
 	if halls.visible:
 		if ev.button_index==MOUSE_BUTTON_LEFT: halls.click(ev.position)
 		return
@@ -448,7 +460,9 @@ func interact(id: String) -> void:
 		"yard": command("hall/garden")
 		"waterworks": show_page("industry","item:water")
 		"store":
-			if s.inv.built: show_page("pack",id)
+			if s.inv.built:
+				work_action.stock=work_action.inventory(self)
+				show_page("pack",id)
 			elif s.day.hour==22: toast("尚未建仓")
 			else: show_page("project","store")
 		"door":
@@ -543,6 +557,12 @@ func _back() -> void:
 				var source:=_bag_source
 				_bag_source={}
 				show_page(source.page,source.arg)
+				return
+			if panel.arg=="store":
+				panel.clear()
+				work_action.unpack(self)
+				hud.refresh(false)
+				checkpoint()
 				return
 		"echo":
 			if not _echo_source.is_empty():
@@ -723,6 +743,7 @@ func command(id: String) -> void:
 				_next_guest()
 		"hall":
 			if s.away() or paused or layout.visible: return
+			if work_action.active: work_action.finish(self,false)
 			if param=="exit":
 				halls.leave()
 				world.show()
@@ -834,6 +855,7 @@ func command(id: String) -> void:
 			return
 		"work","skill":
 			if panel.page not in ["industry","skills"]: return
+			var beds: Array=work_action.observe(self,param) if op=="work" else []
 			err = s.industry.execute(s,param) if op=="work" else s.skills.execute(s,param)
 			if err!="":
 				_remark("jam" if param.get_slice(":",0) in ["submit","cycle","collect"] else "",err)
@@ -842,7 +864,8 @@ func command(id: String) -> void:
 			s.changed()
 			audio.cue("build")
 			if halls.visible: halls.refresh()
-			show_page(panel.page,panel.arg)
+			if op!="work" or not work_action.start(self,param,beds):
+				show_page(panel.page,panel.arg)
 			checkpoint()
 			return
 		"inspect":

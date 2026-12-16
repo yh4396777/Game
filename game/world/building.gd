@@ -9,12 +9,14 @@ const REAR := -96.0
 const BACK := REAR-48
 const Motion = preload("res://world/actor.gd")
 const LocalLight = preload("res://world/local_light.gd")
+const Ground = preload("res://world/ground_light.gd")
+var _projected := Ground.new()
 const TREADS := Motion.TREADS
 const Keeper = preload("res://world/keeper_3d.gd")
 const RESIDENTS := {
 	"liang":["vendor",Vector2(608,315),1,104.],
 	"lan":["buyer",Vector2(475,315),1,98.],
-	"family":["tao",Vector2(1268,615),-1,96.],
+	"family":["buyer",Vector2(1268,615),-1,96.],
 	"steward":["buyer",Vector2(445,315),1,109.],
 	"dealer":["vendor",Vector2(592,765),1,99.]
 }
@@ -31,7 +33,6 @@ var _shadow := Sprite3D.new()
 var _contacts := [Sprite3D.new(),Sprite3D.new()]
 var _reflected := false
 var _foot := Vector2.ZERO
-var _glint := 0.0
 var _splash := 0.0
 var _wetness := 0.
 var _cast := 1.0
@@ -61,6 +62,7 @@ func setup(map) -> void:
 	camera.current = true
 	view.add_child(_structure)
 	_image.texture = view.get_texture()
+	add_child(_projected)
 	add_child(_image)
 	add_child(_motion)
 	_motion.hide()
@@ -83,7 +85,7 @@ func setup(map) -> void:
 # 控制器保存脚点、光源和步相。人物第一次入镜时才装配关节模型。
 func _actor(actor: Motion) -> void:
 	_motion.add_child(actor)
-	_actors.append({"actor":actor,"model":null,"shade":null,"contacts":[]})
+	_actors.append({"actor":actor,"model":null,"shade":null,"contacts":[],"ground":null})
 
 func _residents_at(m) -> void:
 	var harbor = m.s.harbor
@@ -118,6 +120,9 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	if not row.model:
 		row.model = Keeper.new()
 		view.add_child(row.model)
+		row.ground=Ground.new()
+		add_child(row.ground)
+		move_child(row.ground,_image.get_index())
 		row.shade = _shadow.duplicate()
 		view.add_child(row.shade)
 		for boot in _contacts:
@@ -128,9 +133,10 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	model.visible = shown
 	model.set_process(shown)
 	row.shade.visible = shown
+	if not shown: row.ground.hide()
 	for pad in row.contacts: pad.visible = shown
 	if not shown: return
-	model.as_guest(actor._character(),actor._guest_id)
+	model.as_guest(actor._character(),actor._guest_id,actor.picture_id)
 	var feet := actor.position
 	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
 	var depth := -30.
@@ -163,7 +169,7 @@ func _ground(actor: Motion, model: Keeper, shadow: Sprite3D, contacts: Array,
 	var height := (11. if actor._rain or size>1.25 else 7.8)*size
 	shadow.position = floor_at+Vector3(span*.48,.25,1.)*UNIT
 	shadow.scale = Vector3((58.*size+absf(span)*1.34)*support,height*support,1.)
-	shadow.modulate.a = strength*weight*support
+	shadow.modulate.a = strength*weight*support*.60
 	for i in 2:
 		var boot: Node3D = model.joints["Boot-1" if i==0 else "Boot1"]
 		var pad: Sprite3D = contacts[i]
@@ -199,14 +205,18 @@ func _project(stage: Node2D) -> void:
 func sync(map) -> void:
 	var away: bool = map.s.away()
 	var mode := 2 if not map.house.visible else int(away)
-	if _apartment != mode:
+	if _apartment != mode or _architecture != map.house._area:
 		_apartment = mode
+		_architecture = map.house._area
 		_construct(FLAT if away else SHOP)
 	map.player.update_light(map)
 	if not map.stage.visible: return
 	_project(map.stage)
 	var chamber: bool = map.lens.in_room
-	map.player.cycle_px = Motion.CYCLE_PX*(map.lens.room.SCALE if chamber else 1.)
+	# 远离柜台的快速移动采用跑姿。缩短支撑期并拉大步幅，脚步声仍跟随落地。
+	var moving:bool=map.player._phase=="walk" and not map.quiet and not map.closeup.visible
+	var body:float=map.lens.room.SCALE if chamber else 1.
+	map.player.cycle_px=maxf(154. if moving else 0.,Motion.CYCLE_PX*body)
 	_structure.visible = not chamber
 	for wall: Sprite3D in _walls: wall.visible = not chamber
 	_keeper(map,chamber)
@@ -214,9 +224,11 @@ func sync(map) -> void:
 	for row in _actors: _stage_actor(map,row,chamber)
 	# 所有手部动作到位后再计算瞬时光源，双方看到的闪光在同一帧。
 	LocalLight.apply(keeper,map,map.player.position,map.stair_depth)
+	_projected.sync(map,map.player,keeper,map.stair_depth)
 	for row in _actors:
 		if row.model and row.model.visible:
 			LocalLight.apply(row.model,map,row.actor.position)
+			row.ground.sync(map,row.actor,row.model,0.)
 
 func _keeper(m, chamber: bool) -> void:
 	var actor = m.player
@@ -264,23 +276,13 @@ func _keeper(m, chamber: bool) -> void:
 	var wet: bool = actor._mirror and not chamber
 	if wet or _reflected: queue_redraw()
 	_reflected = wet
-	_wetness = actor._wetness
+	_wetness = actor._film
 	_foot = feet
 	_splash = actor._splash
-	_glint = m.phase
 	_cast = float(m.facing)
 
 func _draw() -> void:
 	if not _reflected: return
-	# 同一视口里的真实步态按横向波纹分层反射，绝不为倒影重算模型与光源。
-	var tex := view.get_texture()
-	var px := 1.0/_image.scale.x
-	var origin := (_foot-_image.position)*px+Vector2(view.size)*0.5
-	for i in 24:
-		var ripple := sin(i*2.36+_glint*8.5)*(0.45+0.055*i)
-		var source := Rect2(origin.x-51*px,origin.y-5*(i+1)*px,102*px,5.0*px)
-		var dest := Rect2(_foot.x-51+ripple,_foot.y+1+i*2,102,-2.0)
-		draw_texture_rect_region(tex,dest,source,Color(0.71,0.8,0.88,0.62*_wetness*(1-i/24.0)))
 	if _splash>0:
 		var t := 1.0-_splash/0.145
 		for j in 12:
@@ -291,6 +293,9 @@ func _beam(x: float,y: float,z: float,w: float,h: float,d: float,color: Color,an
 	var basis := Basis(Vector3.BACK,angle).scaled_local(Vector3(w,h,d)*UNIT)
 	_parts.append(Transform3D(basis,point(x,y,z)))
 	_colors.append(color)
+
+const Frame = preload("res://world/architecture.gd")
+var _architecture := ""
 
 func _construct(stairs: Vector2) -> void:
 	for wall in _walls: wall.queue_free()
@@ -315,6 +320,7 @@ func _construct(stairs: Vector2) -> void:
 		_trim(left,y,right-left,1,Color("393b3c"))
 		if level==0: _floor(left,right,y)
 		if level<3: _flight(stairs,y)
+		if _apartment: Frame.storey(self,_architecture,y,level)
 	# 入口钢框和门槛。门框距镜头轴较远，保持窄侧边以露出玻璃门。
 	for x in [275,334]:
 		_beam(x,556,-5,3,114,8,Color("171d20"))
@@ -381,8 +387,8 @@ func _flight(stairs: Vector2,y: float) -> void:
 		_trim(x+4,start,1,HEIGHT,Color("303637"))
 		for offset in [12,121]:
 			_trim(x-1,start+offset,8,3,Color("0f1213"))
-	var steel := Color("101418")
-	var edge := Color("4c5152") if not _apartment else Color("414c55")
+	var steel := Frame.metal(_architecture)
+	var edge := Frame.trim(_architecture)
 	_beam(center,start+HEIGHT*0.5+9,REAR, length,11,54,steel,pitch)
 	_beam(center,start+HEIGHT*0.5+6,REAR+28,length,3,3,Color("282c30"),pitch)
 	for i in TREADS:
@@ -394,11 +400,21 @@ func _flight(stairs: Vector2,y: float) -> void:
 	# 进出平台与楼梯共面，扶手立柱在演员前方。
 	for side in [0,1]:
 		_beam(stairs[side],start+HEIGHT*side+4,-61,26,8,120,steel)
-	for i in 9:
-		var t := i/8.0
+	var divisions := Frame.sections(_architecture)
+	for i in divisions+1:
+		var t := float(i)/divisions
 		var x := stairs.x+t*run
 		var h := start+t*HEIGHT
 		_beam(x,h-20,REAR+31,2.0 if i%4 else 3.6,46,3,steel)
-		_beam(x+1,h-20,REAR+33,0.9,45,1,Color("353b40"))
+		_beam(x+1,h-20,REAR+33,0.9,45,1,edge.darkened(.24))
+		if _architecture=="club":
+			_beam(x,h-22,REAR+31,4,15,5,steel)
+			_beam(x,h-22,REAR+34,5.5,3,1,edge)
+	if _architecture in ["factory","ferry","fringe","depot","scrapyard","subway"]:
+		_beam(center,start+HEIGHT*.5-22,REAR+30,length,2.1,3,steel,pitch)
+		_beam(center,start+HEIGHT*.5-23,REAR+32,length,1,1,edge.darkened(.32),pitch)
+	elif _architecture=="office":
+		for offset in [11,16,36]:
+			_beam(center,start+HEIGHT*.5-offset,REAR+30,length,1.5,2,edge.darkened(.2),pitch)
 	_beam(center,start+HEIGHT*0.5-43,REAR+31,length+5,4,5,steel,pitch)
 	_beam(center,start+HEIGHT*0.5-45,REAR+31,length+5,1,6,edge,pitch)

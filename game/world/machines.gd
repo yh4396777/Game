@@ -2,6 +2,9 @@ extends Node2D
 const Sites = preload("res://shop/placement.gd")
 const Art = preload("res://ui/icons.gd")
 const T = preload("res://ui/theme.gd")
+const Work = preload("res://world/station_action.gd")
+const Props = preload("res://world/hall_props.gd")
+var _actor
 
 var _s
 var _key: Array = []
@@ -16,6 +19,7 @@ func _ready() -> void:
 
 func sync(map) -> void:
 	_s=map.s
+	_actor=map.building.keeper
 	decor.sync(map)
 	var farm = _s.industry
 	warehouse_count=0
@@ -52,6 +56,11 @@ func _draw() -> void:
 		if k=="waterworks":
 			var tap:=box.get_center()+Vector2(facing*45,-19.)
 			var active: bool=_s.industry.running(_s,k)
+			var knob:=Sites.point(slot)+Vector2(facing*38.,-83.)
+			if _actor.station and _actor.station.anchor==knob and _actor.station.t<.55: active=false
+			draw_line(knob,knob+Vector2(0,14),Color("161817"),3.4,true)
+			draw_line(knob,knob+Vector2(0,14),Color("82684a"),1.9,true)
+			Props.control(self,knob,"valve",108./461.,active,_actor.station)
 			if active:
 				draw_line(tap,tap+Vector2(.3,5),Color("b6e5e8bf"),1.2,true)
 				draw_circle(tap+Vector2(0,7),1.15,Color("a9cedccf"))
@@ -63,6 +72,7 @@ func _draw() -> void:
 			draw_circle(led,2.2,Color("1e1918"))
 			draw_circle(led,1.45,Color("edbc69") if active else Color("605744"))
 		elif k=="store":
+			Props.shelf(self,Sites.point(slot)+Vector2(facing*35.,-61.),-facing,108./461.)
 			for i in warehouse_count:
 				var at:=box.get_center()+Vector2((i%2*39-30)*facing,21.-int(i/2.)*45)
 				draw_rect(Rect2(at,Vector2(9,5)),Color("ccbb95")*daylight)
@@ -162,6 +172,11 @@ func _shelf() -> void:
 	var farm = _s.industry
 	var labels := {"brewery":"wine","leafhouse":"tobacco","clinic":"medicine","crafts":"craft","customs":"custom"}
 	if farm.stations_count()==0: return
+	draw_rect(Rect2(726,375,18,26),Color("181d1d"))
+	draw_texture_rect_region(Art.ATLAS,Rect2(727,376,16,25),Props.IRON,Color("947d63"))
+	for corner in [Vector2(728,377),Vector2(742,399)]:
+		draw_circle(corner,1.,Color("a9957c"))
+	Props.control(self,Work.SWITCH,"lever",108./461.,farm.receipts.get("day",0)==_s.day.day,_actor.station)
 	draw_texture_rect_region(Art.ATLAS,Rect2(553,401,196,5),Rect2(73,541,172,18),Color("958571"))
 	for x in [562,738]:
 		draw_line(Vector2(x,405),Vector2(x,416),Color("1d1a19"),3)

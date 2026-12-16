@@ -1,6 +1,12 @@
-# 雾港杂货铺 · 界面 V3 实机复查
+# 雾港杂货铺 · 全场景美术与动态复查
 
-截图和录像由本地构建生成，未随源码提交。复现方式见[界面规范](FogHarbor-UI-Standard.md)。
+2026-12-16，Windows x64，Godot 4.8 stable，Compatibility / Intel UHD。针对[全局美术与动态表现规范](art-direction.md)执行。界面沿用[界面美术规范](FogHarbor-UI-Standard.md)，经营内容见[设计稿](harbor-design.md)。
+
+**审查结论**　现有主要可玩空间和夜探各层已完成一轮实机检查与修正。部分场景仍共用结构、角色基础网格和动作。没有穷举每种天气、时刻、人物、装修、订单及剧情组合，未按商业成片质量验收。
+
+[约 27 秒实机连帧](../build/cinematic/Walkthrough.mp4) · [柜台人物同机位](../build/visitor-stage/cast.png) · [旧版参照与《银松镇》时间码](scene-review.md)
+
+## 界面 V3 实机复查
 
 [托运到收款，约 20 秒，有声](../build/uiv3/FogHarbor-UI.mp4)。720p、30 帧每秒，用独立测试局从第 15 天开门前开始。柜台、预订和收款使用真实交易代码。录像中从预订确认页返回，陶叔随后买走一瓶水。收定金、回看与第 4 天回访分开验证。
 
@@ -13,3 +19,45 @@
 [本轮 Windows 独立版](../build/uiv3/FogHarbor.exe)单独导出，保留原发行目录。早期构建首次退出时 Windows 记录过 Intel OpenGL 驱动异常。最终构建分别在 60、180、90、120 帧退出，四次返回码均为 0。720p 调试测试曾在退出时报四个对象未释放，随后开启详细日志的 720p、1080p 复测均未复现。
 
 本轮在 Windows 实机复查常规和 150% 文字、鼠标键盘、隐藏键位、减少动效、连续返回及中断。不含 Web 实机与所有存档组合。人物肖像沿用已有表情原画及裁切，员工补绘了头像，尚缺逐句表情变体。纸张、货物和柜台接触声使用合成音，未录制对白或现场拟音。
+
+## 补测与修订 · UI V3 集成版
+
+本节记录切换 design-v0.16.0 之前的可运行版本。下方初检、早期录像及性能测量保留原始日期和条件。
+
+- [九栋楼的屋顶与梁架](../build/interior-depth/roofs.jpg)按用途重构，窗框固定，街坊和远处天际线分别做视差。720p 与 1080p 大字各 91 帧。[逐层复查](interior-review.md)保留了共用结构的说明。
+- 头型、衣身、下摆和头饰按身份调整，仍以共享骨架驱动。[柜台角色](counter-review.md)与[生产触点](hall-review.md)分别核对，普通生产可中断，取消演出不回滚已经提交的货物。
+- [动捕来源](../game/NOTICE.md)为 CMU 02 的步行、跑动和俯身。将 02.asf、02_01.amc、02_03.amc、02_06.amc 放在同一目录，安装 NumPy 后运行 `py -3 tools/bake_gait.py <目录>` 可重新提取曲线。使用关节重定向、足底逆解和抬脚过渡，未逐帧绘制真人转描。30、60、120 Hz 下共 384 组急停与反向，支撑锁定时测的是鞋底中心，离开支点后单帧最大移动约 14.59 逻辑像素。
+- 骨段向地面投影，并按距离软化。地面色、窗光与局部光参与下方反光，积水取样当前三维视口。衣料在避雨后渐干。仍为局部照明近似，未计算完整全局光照与任意遮挡物的阴影。
+- [运行日志](../build/terminal-qa/visual16.log)覆盖 29 个脚本和一次启动。另用 `--script res://tests/stage_matrix.gd -- --shots` 在图形模式复测。[测试日志](../build/terminal-qa/matrix4.log)含 564 次机位设置与 25 个模型入口的 11000 次骨架姿势采样。图形模式另存 15 张图，含[栈道暴雨](../build/performance/stage/street-day16-480.png)、[码头夜雨](../build/performance/stage/pier-day16-60.png)和[晴天](../build/performance/stage/pier-day8-480.png)。计数包括同机位复用与回访身份。未穷举剧情路径和连续天气的全部组合。
+
+## 实际看到的画面
+
+以下路径指向本机复核输出，未将截图和参考游戏画面加入发行包。上方约 27 秒的旧录像为实机无声截帧，按 30 帧每秒编码。拍摄后工作区的界面、柜台和音效脚本有更新，录像保留当时的画面，最终导出包另做启动验证。镜头之间切换测试日期和起始位置，段内移动和互动调用游戏逻辑。不同段落的库存、天气、客流不构成一条连续存档。
+
+| 机位与状态 | 核对与修正 | 实机证据 |
+| --- | --- | --- |
+| 标题、清晨三楼、午夜前卧室 | 窗光和两侧台灯分别影响衣服、脸和地面。修正测试时钟未追上夜间机位的问题。窗口阴天与晴天仍有共用的原画笔触 | [标题](../build/cinematic/title.png) · [早](../build/scene-review/bedroom-am.png) · [暴雨](../build/scene-review/bedroom-storm.png) · [晚](../build/scene-review/bedroom-late.png) |
+| 店铺剖面、楼梯、厨房、储藏层、后院 | 对照层高、临街亮度、前后遮挡、手电与脚点。检查不同楼层过渡、供水位置和货物变化 | [全楼](../build/scene-review/shop-am.png) · [登梯](../build/cinematic/riser.png) · [厨房](../build/scene-review/kitchen.png) · [地下室](../build/scene-review/cellar-lit.png) · [后院](../build/scene-review/sheet-11.png) |
+| 柜台接待、货架与收银机 | 解决快按时人未到、手离开瓶身、收款视线错位。实机检查有无货、普通与重要剧情、取货、提前打烊、继续 | [接待专项](counter-review.md) · [交接](../build/visitor-stage/exchange.png) · [按键](../build/visitor-stage/register.png) |
+| 农田、温室、酒坊、制造间及水务 | 验证走到设备、开机、停机、投产、单次返回、反向穿行和模拟失焦。修正地表、台面和指示灯错位 | [六处生产机位](hall-review.md) |
+| 港湾街地面与高架 | 退潮、街面积水、回程灯和远雾。门面与门槛同速，远港、船、缆桩分别移动。低处灯、湿路和人物灯光共同衰减。机厂窄门对齐实际入口 | [地面](../build/scene-review/street-low.png) · [工厂](../build/cinematic/quay-20.png) · [商场](../build/cinematic/quay-58.png) · [夜市](../build/cinematic/quay-35.png) · [回收铺](../build/cinematic/quay-50.png) · [中继](../build/cinematic/quay-44.png) · [会所](../build/cinematic/quay-38.png) |
+| 渡口、候船室门口、登船板 | 近侧缆桩由等距重复改为两处系缆点，给登船通道留空。检查船灯、门灯、送水、风雨、手电和踏板接地 | [渡口](../build/scene-review/pier.png) · [手电](../build/scene-review/pier-lit.png) · [晚间送水](../build/scene-review/pier-aid.png) · [船边](../build/cinematic/gangway.png) |
+| 夜探九栋建筑 | B1、1F、2F、3F 共 36 层，另看 9 张剖面和 10 张楼梯、状态与交接图。逐层复查 720p，1080p 大字重点看读单与递单 | [逐层对照](interior-review.md) · [进入夜市](../build/cinematic/market-entry.png) · [返回栈桥](../build/cinematic/market-exit.png) |
+| 巡逻遭遇 | 观察义体短脉冲与巡逻者闪光。取点来自三维关节，测试所在楼层、距离衰减、人物高光和熄灭。这里沿用游戏的义体与回声机制，无单独的枪械交火系统 | [之前](../build/cinematic/before.png) · [短脉冲](../build/cinematic/discharge.png) · [消退](../build/cinematic/after.png) |
+| 柜台、背包、近物件、工单和夜结 | 对比默认和大字。核对读完再回应、实收与保留、留货、拨号、撤销和日结。手作台还可看唱片机、收音机、缝纫和拼舱 | [开门](../build/cinematic/open.png) · [对白](../build/cinematic/dialogue.png) · [背包](../build/cinematic/bag.png) · [电话](../build/cinematic/telephone.png) · [结算](../build/cinematic/statement.png) · [唱片机](../build/hands/03-record.png) · [收音机](../build/hands/10b-radio-live.png) · [衣料](../build/stitch/finished.png) · [拼舱](../build/commerce/packed.png) |
+
+## 同机位人物和连续动作
+
+- 老雷、陶叔、在店和门外的顾客、商贩、街坊与巡逻者采用关节驱动的三维模型。室内外通过横版场景与 3D 视口合成。人物贴图投射到各部位网格，照片、背景、部分装饰和静物保留二维。
+- [来客比较图](../build/visitor-stage/cast.png)按行从左向右分别为陶叔、小贩、搬运工、老约翰、酒吧老板，职员、地下商人、工程师、收藏家、港工，港务员、阿岑、面包师、裁缝、邮差，旅店掌柜、港工回访、酒吧老板取货、陶叔取货、未知取货人。共 20 个样本，包含重复人和兜底角色。服装按职业使用九种裁片和不同肩背比例。
+- [步行](../build/decor/walk.png)、[转身](../build/decor/turn.png)、[上楼](../build/decor/climb.png)、[下楼](../build/decor/descend.png)、[闪避](../build/decor/dodge.png)、[受击](../build/decor/hurt.png)、[检视](../build/decor/inspect.png)按连帧复查。稳定步相和楼梯采样的支撑脚最大漂移 0.247 逻辑像素，不外推至急转、刹停或进门。交接检查按屏幕投影估算，收银指尖距按键中心约 2 逻辑像素。
+- 参考《银松镇》中的前景暗部、窗内外亮度关系、短对白留白、人物轮廓和手边物件。当前服装细节与柜台具备更明显的层次。相比参考画面，部分剖面仍显规整，大幅转头时五官投影偏软，主要表情来自眼睑、下颌、肩颈和视线，未制作真人转描或逐人完整面部绑定。
+
+## 性能与复现
+
+本机 1280 × 720、关闭垂直同步、Dummy 音频的短时抽样。首次进入柜台有一帧达到 426.3 ms。改为开场预备常见模型，复用衣身拓扑，并按可见大小分配网格密度。复测入店段 147 帧，P95 为 12.0 ms，最长 18.6 ms。对白 P95 为 13.0 ms，交接 11.7 ms。启动预热最长仍达 83.8 ms。运行环境及缓存会影响结果，仅作定位参考。[调整前](../build/terminal-qa/measure7.log) · [调整后](../build/terminal-qa/measure8.log)
+
+- 在项目根目录执行 `py -3 tools/play.py test`。本次为 27 个脚本与一次启动检查。[日志](../build/terminal-qa/suite9.log)包含各脚本的检查数。另有[场景与来客](../build/terminal-qa/qa-last.log)、[三厅与设备](../build/terminal-qa/hall7.log)、[大字模式](../build/terminal-qa/hall-big7.log)、[七晚内匣](../build/terminal-qa/cases7.log)和[导出启动](../build/terminal-qa/launch9.log)。
+- 实机复查使用 Godot 4.8 的 `--path game --resolution 1280x720 --script res://tests/scene_review.gd`。可换成 `interior_review.gd` 并加 `-- --detail` 复查 1080p 大字。角色和动作使用 `cast_review.gd`、`visitor_input.gd`、`visitor_stage.gd` 和 `motion.gd`，追加 `-- --shots`。连续实机使用 `--path game --resolution 1280x720 --max-fps 30 --disable-vsync --script res://tests/walkthrough.gd -- --frames`，输出从 0000 开始的帧。
+- 仍需专门制作的内容包括街坊独立衣摆和发型剪影、搬箱扳阀和采摘时逐件的手指触点、急停转向全过程足锁、更多独立建筑梁柱和多层远景。部分玻璃、水痕仍在原画内，局部灯光采用空间采样和近似阴影，未覆盖任意遮挡物、全部材质的反射或完整间接光模拟。
+- UI 复核涵盖键鼠、取消、恢复与模拟失焦。实际系统强退、不同显卡、网页发布、多小时压力和所有任务分支与天气的组合未测。参考图、拍摄素材和自动检查都不能替代玩家对整体美感的判断。

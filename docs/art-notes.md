@@ -77,11 +77,89 @@ A stunning wide cinematic hand-painted old harbor in a storm of drizzling rain a
 
 Create a single edge-to-edge original game TITLE SCREEN BACKGROUND PAINTING, wide cinematic horizontal landscape 16:9. No letters, no logo, absolutely no words, no typography. Atmospheric painterly realism, 1970s East Asian saltwater port, quiet working-class noir. Premium hand-painted 2.5D side-on theatrical environment art. Clear broad masses and intentional tapered dry brush shapes with scuffed concrete textures, layered ink washes, restrained patina, believable scale, very subtle analogue film grain. A rainy dawn before the opening of a tiny grocery. Composition critical: the LEFT 42 percent of frame is very dark blue-black low-detail NEGATIVE SPACE for future title, formed by a deeply shadowed out-of-focus iron loading shed and its roof receding to a misty opening over the harbor. A few thin electrical lines sag high across sky. Dark wet foreground bottom with cropped edges of fishing nets. The RIGHT 55% shows the beautiful worn wooden-and-concrete facade of a small old two-storey dockworkers' grocery, straight-on in elevation, adjacent to the rain-silvered water. The brightest patch and heart of the picture is a single small shaded amber lamp under a deep corrugated awning at x=74%, y=44%, with atmospheric mist scattering that light onto closed green double glass-paneled shop doors and a few narrow golden reflections among the dark puddles below. On the right side of those doors there is a big shopfront window with frosted rain streaks and the dark silhouettes of mostly bare shelves, with a few amber tins catching the light. A small unlabeled faded red fabric scrap tied at a window latch. A narrow iron balcony at top right above the store with one faintly warm upstairs window. A lonely elderly dockworker in a dark peaked flat cap, faded old coat, holding a small wicker basket in one hand, stands outside the closed shop door on the quay at x=67%, his back angled towards viewer, in silhouette with slight warm rim, realistically proportioned full length no more than 19% frame height, waiting, quietly compelling. Slightly to the left of him a narrow deep view between buildings reveals industrial cranes, little cabin lights of a trawler, distant tree-covered headlands in soft cold mist, several layers of contrasting atmospheric perspective. Desaturated blue-green charcoal shadows and luminous steel-grey rain sky, a touch of warm rust and pale ochre only around the door, painterly temperature contrast. Side-on camera, not aerial. Leave generous dark bottom margin below the feet. Clarity and restraint. No signage with writing, no readable marks, no HUD or UI, no dramatic flares, no black bars, no illustration outline, no cartoon proportions, no glossy digital look, no sci-fi, no neon.
 
-## 经营插画与员工肖像图集
+
+## 雾港新街区与人物特写
+
+以下素材由内置图像生成工具为本项目新绘。保留原始提示词以便复核构图、取样和角色连续性。手表图块仅为物件研究，游戏中的旧座钟另有图标。各区导航名由地图负责，牌面的字迹已画入材质。招牌的参考照片与用户提供的游戏画面没有打包进游戏。
+
+### 老雷的夹照与头部取样
+
+[vic.png](../game/art/vic.png)
+
+```text
+Original 2D game asset. Square true transparent background cutout portrait, entire head fitting just inside square, centered exact left-facing side profile with nose at left 13%, eyes one third down and ear at 62% across. Base of neck and a little shoulder at the bottom edge. A weathered 52-year old male ex-mercenary in a rain-soaked industrial harbor, Vic Rane. Tousled medium-length black and grey hair, grizzled untrimmed beard, dark black metal-rim sunglasses with a narrow glint, a furrowed brow, handsome but irritable and worn down. Faded oxblood leather biker jacket collar and old rock t-shirt underneath. Distinct angular broken brushwork, muted cinematic graphic novel oil painting, grey-blue rainy window rim light on hair from upper left plus warm countertop light on cheek and beard, realistic anatomy, tactile pigment. No scene, frame, text or lettering.
+```
+
+### 通讯终端
+
+[terminal.png](../game/art/terminal.png)
+
+```text
+Original hand painted cinematic point and click adventure game background plate, widescreen 16:9 landscape, straight-on orthographic wall closeup, full bleed. A weathered industrial public phone in a shadowy shop at a rainy foggy port. To the far left, a sliver of rain streaked glass and blurred port cranes and warm dots of light, bluish haze. A wall mounted 1980s grey steel telephone unit with dark heavy black Bakelite receiver on LEFT side of the unit, hanging vertically with a coiled cable dropping out of frame. The whole machine occupies the center-left half of the composition. On the machine, a blank olive green monochrome backlit LCD display, and below it 12 blank metal keycaps in a regular three-column four-row grid, no text or numbers whatsoever, suitable to add digits later. On the right third of image, a separate open blank vertical aged address book clipped to the wall, book facing us perfectly, unmarked grey cream paper. Low key desaturated steel blue, ice grey and carbon, dirty off white. Subtle oblique window light from top left. Distinct angular brushstrokes, realistic depth and wear, tactile pigment, grounded cinematic noir. No lettering, no numbers, no hands or characters, no interface, no typography.
+```
+
+### 高架沿街的六处入口
+
+[thresholds.png](../game/art/thresholds.png)
+
+```text
+Original 2.5D side-scrolling game set art. Create a tile atlas in EXACTLY three equal columns and two equal rows (total 3:2 landscape): six SQUARE detailed paintings. Straight front orthographic view of six very DIFFERENT building entrances on the same old harbor street at blue hour in overcast weather. Each is a real part of a building filling the whole square (no borders or gaps). Center each opening with its threshold at bottom edge. Layered dark steel blue facade materials, tactile brushstrokes and realistic shadow planes, mature, restrained art direction. Dark rainy Chinese harbor, 1980s industrial heritage in a near-future world. No people, no sky, no horizon, no space below doors, no cars, no UI labels, no posters, no titles over the scene. Buildings are not a row of stores. Entrances from different eras. ONLY two large business names in the ENTIRE image. Other spaces should speak through architecture, objects and light, with negative space. Each square:
+TOP LEFT – an industrial brick wall and high rolling shutter rusted shut and crossed by two crooked wooden planks. Faded iron red raised block characters 东浦机械厂 on stained concrete lintel high above, first character much more faded, one dark missing stroke. An unlit factory lamp drooping to one side. Industrial pipes.
+TOP MIDDLE – a former department store entrance: cold glass double doors with brushed steel handles, recessed canopy with thin cold fluorescent strip, polished blue-gray panels, silver art deco abstract fan emblem off to one side on the fascia, NO TEXT.
+TOP RIGHT – repurposed old subway stairwell entrance descending into black, ivory glazed tile arch, small old blue transit roundel high left with a white 7. A makeshift street food stall to side: single brilliant coral neon outline drawing of a BOWL OF NOODLES, steaming pot, drooping electrical extension cables and two dim amber lightbulbs, torn blue tarpaulin canopy. No words.
+BOTTOM LEFT – repairman's dark green corrugated roll up garage door partly raised, workbench, stacks of old CRT televisions and washing machine drums on sides. Crooked small yellowed scrap of wood wired at an angle to the side with black handwritten Chinese characters 老许回收 like the proprietor painted it himself. Not an overhead sign.
+BOTTOM MIDDLE – utilitarian institutional gray steel service door with triangular vent, heavy cable runs into an old electrical junction box, caged icy blue work lamp mounted to the left, faded stenciled white number 04 on the door. No signage. Concrete.
+BOTTOM RIGHT – secluded entrance to a discreet upscale private club, deep shadow under a black marble portico, thin brass inlay cloud motif, tall mahogany paneled doors, dimly lit honey wall sconce, a slender brass stair railing on one side. Minimal, NO TEXT.
+```
+
+### 罐头、雪茄与手电等随身物件
+
+[pocket.png](../game/art/pocket.png)
+
+```text
+Original painterly realistic game inventory object sheet. A SQUARE 2 by 2 grid of four separate isolated cutout items on a totally transparent background. Each object fits entirely within its own quadrant, centered, with 10% transparent margin on every side, sharp clean edges, no cast shadows. Detailed mature brushwork, restrained vintage palette, cool overcast side light from upper left and slight warm bounce. Real photographed weight and material texture painted by a graphic novel artist, 1980s industrial harbor.
+Upper left: a single squat oblong tin of canned corned beef, almost twice as wide as tall, slightly dented rim and faded brick-red paper label with an old fashioned sepia illustration of an ox, front view with top tin lid slightly visible.
+Upper right: one hand rolled brown cigar, one narrow gold burgundy paper band, long diagonal from bottom left to top right, unlit.
+Lower left: an old industrial blue-green metal tubular electric flashlight, lens at top, worn brass thumb switch, big ribbed bevelled chrome head. Absolute vertical alignment, full object.
+Lower right: a single beautiful warm brown large vintage man's wristwatch stopped at 9:15, cream dial, old cracked leather strap folded underneath it, scuffed silver case.
+No readable text, no logos, no hands, no people, no other objects, no frames, no background.
+```
+
+### 熟客、工人与街坊
+
+[regulars.png](../game/art/regulars.png)
+
+```text
+An original game NPC casting reference texture sheet in a rigorous EXACT four columns by four rows square grid, total sixteen distinct realistic faces, NO gaps and NO borders or text on very dark charcoal backgrounds. SQUARE aspect. All portraits are identical SCALE: Each square is a CLOSE UP head of a different adult human, head fills nearly the entire square height and width, hair just inside the top of each tile at 4%, eyes at 44%, chin at 88%, collar barely visible. All with identical THREE QUARTER view FACING THE VIEWER'S RIGHT and looking slightly right, showing left ear at viewer left, nose near 68%. Hard working Chinese port city people, individual, lived-in, weathered, quiet expressions. Painterly figurative oil studies, BROKEN angular planes of paint and expressive shapes, desaturated brownish grey charcoal, cold rim on hair, directional soft warm key from upper right. Moderate contrast. No outlines, no anime or beauty makeup. All adult humans with natural, realistic anatomical proportions. Four heads in EACH row in following order:
+Row one: OLD JOHN, elderly lined white sailor with white moustache and swept back hair; BAR OWNER stocky 44 year old East Asian woman short tousled black bob; OFFICE CLERK a nearsighted slim man 33, gold rim spectacles and side parted black hair; DEALER gaunt shaven-headed man of 49 with one cut eyebrow.
+Row two: RETIRED ENGINEER elderly Chinese man white crew cut round glasses; COLLECTOR elegant older Chinese woman swept up silver hair jade stud; DOCKWORKER sad tired scruffy 38 year old Chinese man with curly hair and hollow cheeks; PORT OFFICER serious middle aged Chinese woman in a black peak cap.
+Row three: CEN quiet young adult woman mechanic with black pixie cut; LIANG weathered older Chinese man weathered cheeks in frayed wool hat; LAN East Asian woman 35 hair tied back; STEWARD dignified bald thin older man with glasses and thin white goatee.
+Row four: BAKER full cheeked Chinese woman flour in dark curls; TAILOR middle-aged East Asian woman wire glasses greying bun; POSTMAN young adult man with thick brows in worn navy cap; INNKEEPER 56 year old stout man cropped greying hair and heavy jowls.
+Individual portraits, NO separation lines or margins. DO NOT LABEL the people. Make an exact 4 x 4 grid of sixteen.
+```
+
+### 等船家属、旧货商与两种巡逻者
+
+[neighbours.png](../game/art/neighbours.png)
+
+```text
+An original game NPC casting reference texture sheet in a rigorous EXACT two columns by two rows square grid, total four distinct realistic faces, NO gaps and NO borders or text on very dark charcoal backgrounds. SQUARE aspect. All portraits are identical SCALE: Each square is a CLOSE UP head of a different adult human, head fills nearly the entire square height and width, hair just inside the top of each tile at 4%, eyes at 44%, chin at 88%, collar barely visible. All with identical THREE QUARTER view FACING THE VIEWER'S RIGHT and looking slightly right, showing left ear at viewer left, nose near 68%. Hard working Chinese port city people, individual, lived-in, weathered, quiet expressions. Painterly figurative oil studies, BROKEN angular planes of paint and expressive shapes, desaturated brownish grey charcoal, cold rim on hair, directional soft warm key from upper right. Moderate contrast. No outlines, no anime or beauty makeup. Only four close-up head portraits, all looking toward right as specified, all adult humans with real anatomy. TOP LEFT is a tense exhausted 43 year-old woman from a night ferry family, tired eyelids, an ochre and brown checked headscarf tied behind her ears. TOP RIGHT is an elderly lean Chinese flea-market dealer who is squinting, white hair swept back messily in streaks, indigo patched cloth collar. BOTTOM LEFT is a heavyset middle-aged night watchman with a very short buzz cut, broad brows, broken nose, stern but human. BOTTOM RIGHT is his younger colleague, an athletic Chinese woman 34, short hair, navy work cap and a faint raised eyebrow. Very dark charcoal background in every tile, no divisions, no letters or text of any kind, no weapon or props. Cropped around chin and crown, not shoulders. Painted faces in 4 equally sized square tiles of an atlas.
+```
+
+### 九种人物服装裁片
+
+[cuts.png](../game/art/cuts.png)
+
+```text
+Production texture atlas for an original hand-painted realistic mature noir game. Perfect SQUARE. EXACT three by three GRID, nine square tiles edge to edge with no margins, no gutters, no borders. Each square is a macro closeup painted material swatch completely filled from edge to edge with a different historical jacket, photographed flat for texture mapping. NOT clothing silhouettes, NOT people. NO HEADS OR SKIN OR ARMS at all. Show the fabric ONLY. Every material zoomed all the way in, an unrolled single HALF FRONT of a garment: the center-front closure runs vertically near the far LEFT edge of its tile, all the side seam and plainer gently wrinkled fabric towards RIGHT. The shoulder yoke along TOP and few seams going to bottom. Matte diffuse painterly surfaces, broad angular brush strokes, tactile lived in cotton, visible confident oil paint, antique port city. Soft neutral ambient, no deep shadows. Muted earthy smoky hues, no bright colors. Row one: 1. burnt umber canvas port worker coat, one faded horizontal pale tan reflective stripe above the belly, steel zip at left, patched. 2. steel-blue fine pinstripe well tailored suit jacket lapel folded along left, hint of warm offwhite dress shirt at TOP LEFT edge, plain dark cloth at right. 3. wine-red rib knit wool sweater with a wide fold of neckline and patterned knitted diamond yoke along TOP, faded rust. Row two: 4. soot black vintage leather biker jacket with dull diagonal zip on LEFT, subtle dark seams. 5. desaturated eucalyptus green shop apron with leather strap down the middle and a single brass ring on upper third. 6. oatmeal beige quilted working cloth padded jacket with a row of traditional simple brown loop closures near LEFT. Row three: 7. ink navy oilskin work uniform with dark brass snaps along LEFT, stitched shoulder patch along top, slightly scuffed. 8. fine dark peacock blue silk brocade fabric with low contrast swirls embroidered tone on tone, small subtle round brass brooch near upper left quarter. 9. heavy gray green herringbone wool overcoat lapel along LEFT side with a slim plaid scarf border in tobacco and wine stripes along the top left. Quality of 1980s realistic painted film poster, no text, no symbols/logos, no writing. 9 equal sized perfectly square texture swatches, tiled 3 x 3 without gaps.
+```
+
+
+### 经营插画与员工肖像图集
 
 两张无字图集由内置 ImageGen 生成。运行时按格位取样，界面规范见[界面美术规范](FogHarbor-UI-Standard.md)。
 
-### [经营小景](../game/art/ledger.png)
+#### [经营小景](../game/art/ledger.png)
 
 ```text
 Use case: stylized-concept. Asset type: ONE square video game texture atlas. A seamless 3 by 3 contact sheet, 9 equal square cells, fully aligned at exact thirds, no dividers nor borders. Nine original narrative still lifes in one deeply moody noir game art style, realistic industrial port in rain. Expressive finely painted oil and dry brush on a wash of dark ink, describing concrete wear, scuffed textures. Cool blue iron and charcoal, single weak amber tungsten light grazing wet edges, rich near-black masses, a few tiny points of reflection. Each cell contains a SINGLE striking centered, easy-to-read silhouette, painted at a consistent scale filling 70% of its own square; fade irregularly to almost solid #101216 at all edges so neighboring cells are separate. Absolutely no typography, numbers, letters, graphics, logos, people, frames or labels anywhere.
@@ -90,7 +168,7 @@ Middle left: dramatically foreshortened closeup of one old metal spring clip on 
 Bottom left: pool of amber under a mechanic's angled desk lamp on a parts tray with one worn steel pulley. Bottom center: close up wet greenhouse glass and young green seedlings in damp earth. Bottom right: lonely empty cafe at night, one empty enamel cup on the windowsill by a rain-streaked window, out of focus street lamp. Keep exact layout. No grid lines.
 ```
 
-### [员工肖像](../game/art/shifts.png)
+#### [员工肖像](../game/art/shifts.png)
 
 ```text
 Use case: stylized-concept. A single high resolution wide texture atlas for an original game. Landscape aspect 3:2. EXACTLY FIVE COLUMNS BY FOUR ROWS, twenty separate character portraits in perfectly equal-sized cells, NO lines between them. Individual painterly portraits of twenty DIFFERENT Chinese adults in a rain-soaked industrial harbor in the late 20th century. Cropped head, neck, upper shoulders only. Same head size, highlights and alignment in each cell. Each subject's entire head fully inside their own cell including hair. Dramatic side-lit narrative oils and charcoal on coal black. Restricted sepia, raw umber and slate blue grey with sparse warm tungsten highlights on eyes and nose. Bold angular planes of light, deep velvety shadow, smoky ink edges. Heads each in varied 3/4 views; vivid, real everyday characters with stories, strikingly different faces, ages and silhouettes. Clothes dissolve into the dark ink at shoulders. No shared scenery, nothing connects across cells. Each fills their own cell. No text, numbers or labels!

@@ -1,7 +1,6 @@
 extends RefCounted
 ## Anatomical cross-sections: height on the cutting pattern, front and back
 ## extents, half breadth. Each joint carries its own closed indexed surface.
-const N := 48
 const Guests = preload("res://world/guest_tailor.gd")
 static var meshes := {}
 
@@ -10,14 +9,14 @@ static var meshes := {}
 static func _slope(a: float, b: float) -> float:
 	return 0. if a*b<=0. else 2.*a*b/(a+b)
 
-static func _rings(profile: Array) -> Array:
+static func _rings(profile: Array,detail:=.46,limit:=6) -> Array:
 	var result: Array=[]
 	for i in range(profile.size()-1):
 		var a: Array=profile[maxi(0,i-1)]
 		var b: Array=profile[i]
 		var c: Array=profile[i+1]
 		var d: Array=profile[mini(profile.size()-1,i+2)]
-		var steps:=clampi(ceili((c[0]-b[0])*.65),3,9)
+		var steps:=clampi(ceili((c[0]-b[0])*detail),2,limit)
 		for k in steps:
 			var row:=[]
 			var t:=float(k)/steps
@@ -46,13 +45,24 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 	var upper:=String(node.name).begins_with("Arm")
 	var prosthetic:=node.name==&"Sleeve1" or node.name==&"Hand1"
 	var fabric:=belt or bag or leg or upper or sleeve or torso
+	if guest and not patch.has_area():
+		if face: part.name="Skull"
+		elif belt: part.name="Hem"
+		elif torso and light==0.: part.name="Coat"
 	if fabric:
 		part.material_override=m.finish
 	if face: part.material_override=m.complexion
+	if guest and fabric:
+		var pattern: String = "long" if belt and m.role in ["vendor","tao"] else "street"
+		key=pattern+"/"+String(node.name)+"/"+str(node.get_child_count())
 	if meshes.has(key):
 		part.mesh=meshes[key]
 		return
-	rows=_rings(rows)
+	# At counter magnification a finger spans only a few pixels. Reserve the
+	# dense loops for the face and the larger curved coat silhouette.
+	var small:=String(node.name).begins_with("Finger") or (light>0. and not face)
+	var segments:=40 if face else (28 if torso or belt else (10 if small else 18))
+	rows=_rings(rows,.63,6) if face else _rings(rows,.27,3) if small else _rings(rows)
 	var xyz := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -68,8 +78,8 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 		var center: float=r[1]+w
 		var radius: float=r[3]
 		var fraction := (y-y0)/height
-		for j in N:
-			var a := TAU*j/N
+		for j in segments:
+			var a := TAU*j/segments
 			var x := center+w*cos(a)
 			var z := radius*sin(a)
 			if face and cos(a)<0:
@@ -77,8 +87,8 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 				var bridge:=smoothstep(54.,63.,y)*(1.-smoothstep(66.,73.,y))
 				x+=maxf(0.,164-r[1])*smoothstep(.0,.36,absf(sin(a)))*(-cos(a))*bridge
 				var jaw:=smoothstep(66.,81.,y)*(1.-smoothstep(85.,90.,y))
-				x+=jaw*(-cos(a))*(8. if m.role=="patrol" else (4. if guest else 1.5))
-			if face and guest and m.role!="patrol":
+				x+=jaw*(-cos(a))*(4. if guest else 1.5)
+			if face and guest:
 				# Taper the lower jaw towards the ear, rather than extruding
 				# a horizontal ring beneath the mouth. Keep the lips in front.
 				var mandible:=smoothstep(70.,87.,y)
@@ -89,8 +99,18 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 			if patch.has_area():
 				u=patch.position+patch.size*Vector2(.5+.48*cos(a),fraction)
 			var turn:=.5+.488*cos(a)
-			if guest and not fabric and not (face and m.role=="patrol"):
+			if guest and not fabric:
 				uv.append(Guests.sample(m.role,String(node.name),u,turn,fraction,patch,z))
+			elif guest and (torso or belt or sleeve or upper):
+				# Keep trousers, boots and leather bags in the base atlas.
+				# Encode the unwrapped coat separately, front to rear.
+				var seam:=acos(clampf(-cos(a),-1.,1.))/PI
+				var pattern:=Vector2(seam,clampf((y-90.)/181.,0.,1.))
+				if torso and height<80.:
+					pattern=Vector2(.18+.64*seam,fraction*.20)
+				elif sleeve or upper:
+					pattern=Vector2(.54+turn*.44,.18+.81*clampf((y-104.)/163.,0.,1.))
+				uv.append(Vector2(2.,0.)+pattern)
 			elif torso:
 				var seam:=acos(-cos(a))/PI
 				uv.append(Vector2(.025+.46*seam,.012+.478*fraction))
@@ -100,10 +120,14 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 			elif upper: uv.append(Vector2(.511+fraction*.221,.036+.242*turn))
 			elif sleeve: uv.append(Vector2(.725+.086*fraction+.15*turn,.169+.299*fraction))
 			elif face:
+				# The source is a profile. Open up the cheek on either side
+				# of the nose so the frontal view doesn't stretch the bridge.
+				var centerline:=smoothstep(38.,51.,y)*(1.-smoothstep(82.,91.,y))
 				var pixel := (u-Vector2(146,24))/.071
-				if m.role=="patrol":
-					pixel.x=maxf(pixel.x,233.-58.*smoothstep(52.,64.,y)+65.*smoothstep(64.,79.,y))
-					if y>81.: pixel.x=maxf(pixel.x,248.+180.*smoothstep(81.,93.,y))
+				var cheek:=absf(z)*.50
+				pixel.x+=centerline*cheek*maxf(0.,-cos(a))/.071
+				if y>65. and y<89.:
+					z*=1.-.20*smoothstep(66.,84.,y)
 				uv.append(pixel/preload("res://art/vic.png").get_size())
 			else: uv.append(u/Vector2(1536,1024))
 			var shade_local := shade*(.87+.13*absf(sin(a)))
@@ -114,21 +138,21 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 			colors.append(tint)
 			xyz.append(Vector3(x-193,487-y,depth+z)-pivot)
 			if row==0: continue
-			var k := N*row+j
-			var b := N*row+(j+1)%N
-			faces.append_array(PackedInt32Array([k-N,k,b,b,b-N,k-N]))
+			var k := segments*row+j
+			var b := segments*row+(j+1)%segments
+			faces.append_array(PackedInt32Array([k-segments,k,b,b,b-segments,k-segments]))
 	for i in xyz.size():
-		var j := i%N
-		var prev := i-N if i>=N else i
-		var next := i+N if i<xyz.size()-N else i
-		var tangent := xyz[i-j+(j+1)%N]-xyz[i-j+(j+N-1)%N]
+		var j := i%segments
+		var prev := i-segments if i>=segments else i
+		var next := i+segments if i<xyz.size()-segments else i
+		var tangent := xyz[i-j+(j+1)%segments]-xyz[i-j+(j+segments-1)%segments]
 		var normal := tangent.cross(xyz[next]-xyz[prev]).normalized()
 		if face:
 			var point := xyz[i]
 			normal=normal.lerp(Vector3(point.x*.7,(point.y-34.)*.7,point.z).normalized(),.87).normalized()
 		normals.append(normal)
-	for j in range(1,N-1):
-		var end := xyz.size()-N
+	for j in range(1,segments-1):
+		var end := xyz.size()-segments
 		faces.append_array(PackedInt32Array([0,j,j+1,end,end+j+1,end+j]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -139,6 +163,10 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 	arrays[Mesh.ARRAY_INDEX]=faces
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	if guest and part.name in [&"Skull",&"Coat",&"Hem"]:
+		# Keep only the three patterns that need a second fitting. Avoid a
+		# synchronous readback of the GPU buffer on a new customer's arrival.
+		mesh.set_meta("cutting_pattern",arrays)
 	meshes[key]=mesh
 	part.mesh=mesh
 
@@ -150,7 +178,7 @@ static func dress(m) -> void:
 	sew(m,m.spine,[[90,177,205,18],[98,168,222,39],[108,156,231,50],[119,151,233,56],[137,148,231,54],[153,148,229,50],[164,148,226,48],[184,150,225,45],[201,150,223,45],[220,147,228,48],[230,149,226,47],[237,153,224,46]],1.23)
 	sew(m,m.spine,[[76,186,204,14],[83,175,213,20],[94,173,215,24],[101,166,209,27],[111,165,191,20],[118,163,174,7]],1.06,Rect2(),0,.52)
 	sew(m,m.head,[
-		[25,183,201,8],[28,175,207,15],[34,166,214,22],[41,164,219,26],
+		[24,190,194,2],[25,183,201,8],[28,175,207,15],[34,166,214,22],[41,164,219,26],
 		[47,161,224,28],[52,159,225,28],[55,160,226,27],[57,161,227,27],
 		[63,159,226,26],[65,157,225,25],[67,158,225,25],[69,161,224,25],
 		[71,158,223,26],[73,158,221,26],[75,159,218,25],[77,159,216,25],

@@ -1,5 +1,5 @@
 extends RefCounted
-## 四层共用承重结构，改造临街大厅和设备所在房间。所有陈列从现场容器取样。
+## 这里负责临街大厅和设备所在房间。柱网与楼梯由 3D 建筑层绘制。
 const City = preload("res://raid/districts.gd")
 const Annex = preload("res://world/annex.gd")
 const Art = preload("res://ui/icons.gd")

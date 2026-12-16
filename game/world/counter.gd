@@ -46,6 +46,7 @@ var _person := ""
 var _visit := -1
 var _visit_day := -1
 var speaking:=false
+var _picture_id:=""
 var _leaving := false
 var _exchange := 0.0
 var _incoming := false
@@ -301,11 +302,11 @@ func initialize() -> void:
 	caster.name="Keeper"
 	set3.add_child(caster)
 	caster.scale=Vector3.ONE*282.*_unit(AISLE)/1.7
-	visitor = Keeper.new()
+	visitor = Keeper.new("tao")
 	visitor.visible = false
 	set3.add_child(visitor)
 	for n in 3:
-		var walker := Keeper.new()
+		var walker := Keeper.new(["buyer","vendor","patrol"][n])
 		walker.visible = false
 		_waiting.append(walker)
 		set3.add_child(walker)
@@ -582,7 +583,7 @@ func _touch(side: String,key: Vector3,reach: float,actor: Keeper=caster) -> void
 
 func _cast(role: String, phase: String, x: float, y: float, depth: float, facing: int) -> void:
 	if not visitor.visible: return
-	visitor.as_guest(role,_person)
+	visitor.as_guest(role,_person,_picture_id)
 	visitor.position=_point(x,y,depth)
 	visitor.scale=Vector3.ONE*285.*_unit(STREET)/1.7
 	var lamp:=1.-smoothstep(72.,430.,absf(x-898.))
@@ -606,7 +607,7 @@ func _line_up() -> void:
 		actor.visible = _s.day.shop=="open" and i+1<t.queue.size()
 		if not actor.visible: continue
 		var g: Dictionary=t.queue[i+1]
-		actor.as_guest("vendor" if g.seller else ("tao" if g.id=="tao" else "buyer"),g.id)
+		actor.as_guest("vendor" if g.seller else ("tao" if g.id=="tao" else "buyer"),g.id,preload("res://world/cast_faces.gd").key(g))
 		var x := 306.-i*79.-smoothstep(0.,.66,_life._step)*56.
 		var depth := 16.2+i*.68
 		actor.position=_point(x,614.,depth)
@@ -659,6 +660,7 @@ func present_speaker(map) -> void:
 
 func _enter(code: String) -> void:
 	_person = code
+	_picture_id=preload("res://world/cast_faces.gd").key(_s.trade.current())
 	_visit = _s.trade.arrived
 	_visit_day = _s.day.day
 	guest_x = 300.

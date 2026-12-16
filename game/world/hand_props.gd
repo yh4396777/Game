@@ -64,7 +64,48 @@ static func _make(m,body: Node3D,kind: String) -> void:
 			boxes.append([Vector3.ZERO,Vector3(28,3,28),DARK])
 			boxes.append([Vector3.ZERO,Vector3(3,23,28),DARK])
 	if rods: Fittings._piece(body,m,rods)
-	if boxes.is_empty(): return
+	if boxes: _boxes(body,m,boxes)
+
+# These meshes live in the same space as the hand joints. The crate is
+# carried at two handles, so its pivot is between them, not at either wrist.
+static func batch(m,kind: String) -> Node3D:
+	var body:=Node3D.new()
+	body.name="Dispatch"
+	m.add_child(body)
+	var rods: Array=[]
+	var boxes: Array=[]
+	var oak:=Color(.32,.206,.126)
+	if kind=="crate":
+		boxes.append([Vector3(0,-5,0),Vector3(76,45,76),oak.darkened(.25)])
+		for j in 4:
+			for n in [-1.,1.]:
+				var y: float=13.-j*12.
+				boxes.append([Vector3(0,y,n*41),Vector3(82,11,3),oak.lightened(j*.017)])
+				boxes.append([Vector3(n*41,y,0),Vector3(3,11,82),oak.darkened(.07*j)])
+		for n in [-1.,1.]:
+			for x in [-35.,35.]:
+				boxes.append([Vector3(x,-4,n*43),Vector3(9,55,4),oak.lightened(.09)])
+				for y in [-24.,14.]: rods.append([Vector3(x,y,n*46),Vector3.BACK,2,1.9,STEEL])
+			boxes.append([Vector3(0,-4,n*43),Vector3(33,14,3),DARK])
+			rods.append([Vector3(0,0,n*48),Vector3.RIGHT,35,4,BRASS])
+			boxes.append([Vector3(0,21,n*39),Vector3(83,7,8),oak])
+	else:
+		if kind=="grape":
+			rods.append([Vector3(6.,-8.,4.),Vector3(-.43,1.,-.32).normalized(),32.,1.8,Color(.34,.33,.15)])
+			for i in 11:
+				var r:float=9.-i*.62
+				var p:=Vector3(13.+r*cos(i*2.4),-16.-2.1*i,11.+r*sin(i*2.4))
+				rods.append([p,Vector3.UP,9.,5.2,Color(.24,.12,.22).lightened(.025*(i%3))])
+		else:
+			for i in 6:
+				var tilt:=Vector3(sin(i*3.7)*.4,1.,cos(i*5.)*.4).normalized()
+				rods.append([tilt*11.,tilt,52.,1.,Color(.39,.36,.16)])
+				rods.append([tilt*32.,tilt,17.,3. if kind=="grain" else 5.,Color(.75,.55,.26) if kind=="grain" else Color(.32,.37,.14)])
+	if rods: Fittings._piece(body,m,rods)
+	if boxes: _boxes(body,m,boxes)
+	return body
+
+static func _boxes(body: Node3D,m,boxes: Array) -> void:
 	var mesh:=SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_uv(Vector2(-1.,0.))

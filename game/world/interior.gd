@@ -38,6 +38,7 @@ var _raid := false
 var _night := false
 var _age := 0.0
 var _glass: Node2D
+var _outlook := preload("res://world/outlook.gd").new()
 var _panes: Array[Rect2] = []
 var _tint := Color.WHITE
 var _area := ""
@@ -93,6 +94,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 		_lighting.gradient = Gradient.new()
 		_lighting.gradient.colors = PackedColorArray([Color.WHITE,Color("ffffff6a"),Color("ffffff20"),Color("ffffff00")])
 		_lighting.gradient.offsets = PackedFloat32Array([0,0.23,0.59,1])
+		_outlook.install(self)
 		_glass = Node2D.new()
 		add_child(_glass)
 		_glass.draw.connect(_rain_on_glass)
@@ -106,6 +108,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 			if _area not in ["ferry","depot"] or row!=2 or pane.position.x>360: continue
 		_panes.append(_project(pane,row))
 	if _raid: Annex.panes(_area,_panes)
+	_outlook.change(_area,_panes)
 	_glass.queue_redraw()
 	queue_redraw()
 
@@ -130,6 +133,7 @@ func _draw() -> void:
 	if _area in ["ferry","depot"]: _rooms()
 	if District.City.SITES.has(_area): District.walls(self,_area)
 	if _raid: Annex.east(self,_area)
+	if _raid: _outlook.backdrop(self)
 	if _late:
 		# 收工后隔壁人家的灯也已经熄了。
 		draw_rect(Rect2(220,165,1090,303),Color("07142740"))
@@ -498,6 +502,7 @@ func _process(delta: float) -> void:
 	if _glass and is_visible_in_tree():
 		_rain = _air.intensity
 		_dusk = smoothstep(13.,19.,_air.hour)
+		if _raid: _outlook.track(to_local(Vector2(800,450))-Vector2(800,450),_air.visibility,_air.hour)
 		_glass.queue_redraw()
 
 
@@ -621,7 +626,7 @@ func _quay() -> void:
 func _roof() -> void:
 	var metal := Color("202b33") if _night else Color("303c43")
 	var rim := Color("48545d") if _night else Color("68757a")
-	# 公寓的平屋面和店铺的斜脊在同一片港雾中产生两种轮廓。
+	# 只在住宅留电视天线，屋顶轮廓回应楼内的实际用途。
 	if _raid:
 		draw_rect(Rect2(207,133,1116,33),INK)
 		draw_rect(Rect2(211,137,1108,17),metal)
@@ -646,6 +651,74 @@ func _roof() -> void:
 					draw_colored_polygon(PackedVector2Array([Vector2(x+21,133),Vector2(x+207,63),Vector2(x+263,133)]),metal)
 					for j in 4: _line(x+201+j*13,75+j*15,x+185+j*13,121+j*3,Color("304357"),8)
 					_line(x-3,133,x+210,51,rim,1.8)
+			"factory":
+				# 两道排烟管从车间的竖井升到屋顶。
+				for pair:Vector2 in [Vector2(451,34),Vector2(519,63)]:
+					var x:=pair.x
+					var y:=pair.y
+					draw_rect(Rect2(x,y,27,138-y),INK)
+					draw_rect(Rect2(x+3,y,8,134-y),metal)
+					for h in range(int(y)+15,131,29): _line(x-2,h,x+29,h,INK,4)
+					_line(x-3,y,x+30,y,INK,8)
+					_line(x-3,y-4,x+30,y-4,rim,1.2)
+				draw_rect(Rect2(409,110,177,26),INK)
+				_line(708,104,1213,104,INK,8)
+				for x in range(721,1200,79):
+					_line(x,105,x,134,INK,8)
+					_line(x,105,x+23,134,INK,4)
+			"scrapyard":
+				# 空吊具收在轨道尽头，屋脊留下搬运通道。
+				for x in [373,846]:
+					_line(x,42,x,135,INK,10)
+					for side:int in [-1,1]: _line(x,44,x+side*64,133,INK,5)
+				draw_rect(Rect2(261,35,792,13),INK)
+				_line(260,36,1054,36,rim,1.6)
+				draw_rect(Rect2(927,29,54,26),INK)
+				for x in [937,971]: _line(x,54,954,101,INK,2)
+				_line(937,102,971,102,INK,8)
+				draw_arc(Vector2(954,101),14.,.0,PI,14,INK,5.,true)
+			"office":
+				# 退台的电梯机房和风井。
+				for r:Rect2 in [Rect2(781,72,346,62),Rect2(913,35,146,38),Rect2(365,108,217,25)]:
+					draw_rect(r,INK)
+					draw_rect(r.grow(-5),metal)
+					_line(r.position.x-3,r.position.y,r.end.x+3,r.position.y,rim,1.3)
+					for x in range(int(r.position.x)+17,int(r.end.x)-12,16): _line(x,r.position.y+6,x,r.end.y-6,INK,5)
+			"club":
+				# 会所缓坡金属屋面，檐口保留一道氧化铜色。
+				var cap:=PackedVector2Array([Vector2(211,135),Vector2(332,61),Vector2(1202,61),Vector2(1319,135)])
+				draw_colored_polygon(cap,Color("172227"))
+				draw_polyline(cap,INK,6.,true)
+				_line(327,57,1205,57,Color("5f5847"),1.4)
+				for i in 25: _line(344+i*35,64,261+i*42,135,INK,1.5)
+				for x in [406,731,1154]:
+					draw_rect(Rect2(x-41,87,82,46),INK)
+					draw_rect(Rect2(x-33,91,66,38),metal)
+					_line(x,87,x,133,INK,4)
+					_line(x-50,87,x,64,INK,8)
+					_line(x,64,x+50,87,INK,8)
+			"fringe":
+				for x in [416,724]:
+					for side:int in [-1,1]:
+						_line(x+side*33,134,x,22,INK,5)
+						_line(x+side*183,134,x,40,INK,1.4)
+						for i in 5:
+							_line(x+side*(5-i)*6.6,134-i*22.4,x-side*(4-i)*6.6,134-(i+1)*22.4,INK,2.)
+					_line(x,9,x,65,INK,3)
+					draw_circle(Vector2(x,10),2.2,Color("bd6140") if _relay_started>=0. else Color("65382f"))
+				draw_rect(Rect2(919,97,186,40),INK)
+				_line(913,97,1109,97,rim,1.9)
+			"subway":
+				# 旧站的长跨拱顶，拱脚落在两侧柱列。
+				var vault:=PackedVector2Array()
+				for j in 41:
+					var angle:=PI*j/40.
+					vault.append(Vector2(765.-544.*cos(angle),136.-85.*sin(angle)))
+				draw_colored_polygon(vault,metal)
+				draw_polyline(vault,INK,7.,true)
+				for i in range(4,38,2): _line(vault[i].x,vault[i].y,vault[i].x,134.,INK,4.)
+				_line(319,88,1211,88,INK,3.)
+				_line(241,113,1289,113,INK,3.)
 			_:
 				draw_rect(Rect2(263,92,187,48),INK)
 				draw_rect(Rect2(267,95,171,36),metal)
@@ -671,15 +744,16 @@ func _roof() -> void:
 		_line(263,108,1252,108,rim)
 		_line(185,157,264,110,INK,4)
 		_line(1250,111,1341,157,INK,4)
-	for x in [440,1022]:
-		_line(x,127,x,63,INK,2)
-		_line(x-16,75,x+37,75,INK,1.4)
-		for i in range(4):
-			_line(x-10+i*10,69,x-10+i*10,80,INK)
-	var wire := PackedVector2Array()
-	for j in range(33):
-		wire.append(Vector2(440+j*582/32.0,90+26*sin(PI*j/32.0)))
-	draw_polyline(wire,INK,1.3,true)
+	if not _raid or _area=="apartment":
+		for x in [440,1022]:
+			_line(x,136,x,63,INK,2)
+			_line(x-16,75,x+37,75,INK,1.4)
+			for i in range(4):
+				_line(x-10+i*10,69,x-10+i*10,80,INK)
+		var wire := PackedVector2Array()
+		for j in range(33):
+			wire.append(Vector2(440+j*582/32.0,90+26*sin(PI*j/32.0)))
+		draw_polyline(wire,INK,1.3,true)
 	draw_rect(Rect2(184,156,1158,9),INK)
 	_line(184,157,1342,157,rim,1.3)
 	for x in [206,1324]:

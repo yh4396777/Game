@@ -4,6 +4,46 @@ const ATLAS=preload("res://art/fixtures.png")
 const IRON=Rect2(465,471,163,114)
 const CRATE=Rect2(778,931,106,84)
 
+# A wall-mounted dispatch shelf. Both ends of the lift need a resting
+# surface; keep the brackets in the room even when the order is gone.
+static func shelf(c:Node2D,pt:Vector2,dir:int,pixel:float) -> void:
+	c.draw_set_transform(pt+Vector2(0.,31.*pixel),0.,Vector2(dir*pixel,pixel))
+	for x in [-67.,36.]:
+		var brace:=PackedVector2Array([Vector2(x,6),Vector2(x,48),Vector2(x+22,6)])
+		c.draw_polyline(brace,Color("161716"),6.,true)
+		c.draw_polyline(brace,Color("47423a"),2.,true)
+		c.draw_circle(Vector2(x,40),2.6,Color("8b785c"))
+	c.draw_rect(Rect2(-89,0,161,10),Color("191a18"))
+	c.draw_texture_rect_region(ATLAS,Rect2(-88,1,159,7),Rect2(73,541,172,18),Color("a3886c"))
+	c.draw_line(Vector2(-89,.5),Vector2(72,.5),Color("84694e"),1.7)
+	c.draw_set_transform(Vector2.ZERO,0.)
+
+static func control(c: Node2D,at: Vector2,tool: String,pixel: float,lit: bool,pose=null) -> void:
+	var moving: bool=pose!=null and pose.anchor==at and pose.action==tool
+	var valve:=tool=="valve"
+	var d:=18.*pixel if valve else 34.*pixel
+	var angle: float=(-.46 if lit else -2.4) if valve else (-.87 if lit else -2.18)
+	var handle: Vector2=pose.knob() if moving else at+Vector2.from_angle(angle)*d
+	var r:=d if valve else 11.*pixel
+	var ink:=Color("171918")
+	var steel:=Color("594534") if valve else Color("38413f")
+	var edge:=Color("ab916b") if valve else Color("847a65")
+	c.draw_circle(at+Vector2.ONE*pixel*3.,r+pixel*3.,Color("06070994"),true,-1.,true)
+	c.draw_circle(at,r,ink,true,-1.,true)
+	c.draw_arc(at,r,-PI*.95,-.76,21,edge,maxf(1.,1.9*pixel),true)
+	if valve:
+		c.draw_arc(at,r,0,TAU,34,steel,maxf(1.,4.*pixel),true)
+		for i in 4:
+			var axis:=Vector2.from_angle((handle-at).angle()+i*PI*.5)*d
+			c.draw_line(at,at+axis,edge,maxf(.9,2.5*pixel),true)
+	else:
+		c.draw_line(at,handle,ink,6.*pixel,true)
+		c.draw_line(at,handle,edge,2.8*pixel,true)
+	c.draw_circle(at,pixel*4.,steel,true,-1.,true)
+	c.draw_circle(handle,7.*pixel,ink,true,-1.,true)
+	c.draw_circle(handle,5.6*pixel,Color("693321"),true,-1.,true)
+	c.draw_arc(handle,4.5*pixel,-2.75,-1.1,8,Color("cc915e"),1.7*pixel,true)
+
 static func pilot(c: Node2D,p: Vector2,on: bool,t: float,glint: Texture2D) -> void:
 	c.draw_circle(p,7,Color("161619"),true,-1.,true)
 	c.draw_arc(p,6,-2.8,-.25,14,Color("958473"),1.3,true)
