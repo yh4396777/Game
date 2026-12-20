@@ -7,6 +7,8 @@ var n:=0
 var fail:=0
 var store=Store.new("trial_016_"+str(Time.get_ticks_usec()))
 var snap:=false
+var clip:=""
+var frames:=0
 var bells:=false
 
 func _initialize() -> void:
@@ -29,8 +31,9 @@ func travel(id:String,page:="") -> void:
 func key(code:Key) -> void:
 	var e:=InputEventKey.new()
 	e.keycode=code
-	e.pressed=true
-	g._input(e)
+	for down in [true,false]:
+		e.pressed=down
+		root.push_input(e,true)
 
 func savepoint(label:String) -> void:
 	var data:Dictionary=g._snapshot()
@@ -45,9 +48,22 @@ func shot(label:String) -> void:
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OS.get_environment("APPDATA")+"/"+label+".png")
 
+# Optional real-time study. Every recorded frame advances the same two
+# 60 Hz animation steps. Files are isolated from saves and release exports.
+func film() -> void:
+	if clip=="": return
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var path:=clip.path_join("cast%04d.png"%frames)
+	if root.get_texture().get_image().save_png(path)!=OK: fail+=1
+	frames+=1
+
 func play() -> void:
 	bells=OS.get_cmdline_user_args().has("--bells")
 	snap=DisplayServer.get_name()!="headless"
+	if snap and "--reel" in OS.get_cmdline_user_args():
+		clip=OS.get_environment("APPDATA").path_join("frames")
+		DirAccess.make_dir_recursive_absolute(clip)
 	g=Game.new()
 	g.sandbox=true
 	root.add_child(g)
@@ -58,9 +74,20 @@ func play() -> void:
 	ok(s.inv.owned().is_empty() and s.day.cash==0 and s.trade.total==0 and s.wearing_glasses(),"empty shop")
 	ok(s.enter()!="" and s.close_day()!="","intro gates")
 	savepoint("start")
-	for i in 90: g.step(1./60.)
+	for i in 90:
+		g.step(1./60.)
+		if i%2 and clip: await film()
+	await shot("ash016")
+	for i in 84:
+		g.step(1./60.)
+		if i%2 and clip: await film()
 	ok(g.world._focus_id=="closet_home","local first hint")
 	await shot("first016")
+	if clip:
+		for axis in [1,0,-1,0]:
+			for i in (18 if axis else 10):
+				for k in 2: g.step(1./60.,axis)
+				await film()
 	travel("closet_home","pack")
 	key(KEY_ESCAPE)
 	key(KEY_TAB)
@@ -71,7 +98,19 @@ func play() -> void:
 	ok(s.away() and s.flow.stage=="walk","walk")
 	travel("well")
 	ok(not s.wearing_glasses(),"lost")
+	for i in 134:
+		g.step(1./60.)
+		if i%2 and clip: await film()
+		if i==50: await shot("well016")
+		if i==82: savepoint("well")
+	ok(not s.wearing_glasses() and g.world.building.opening.scene=="","loss is committed before animation ends")
 	travel("stall")
+	for i in 36: g.step(1./60.)
+	var neighbour:bool=false
+	for row in g.world.building._actors:
+		if row.actor._guest_id=="neighbour" and row.model:
+			neighbour=is_instance_valid(row.model.parcel) and row.model.parcel.visible and row.model.parcel.name=="water"
+	ok(neighbour,"witness holds one physical water prop")
 	await shot("street016")
 	travel("opening_box","pack")
 	ok(s.inv.list_at("opening_box").size()==8,"kit")
@@ -93,6 +132,20 @@ func play() -> void:
 	travel("shelf","tutorial_build")
 	g.command("lesson/shelf")
 	travel("shelf","pack")
+	var stock=g.panel.pack
+	var initial:String=stock._focus_id()
+	ok(initial!="" and stock._primary(initial)=="display","default display selection")
+	var paints:=[0]
+	stock.draw.connect(func():paints[0]+=1)
+	if snap: await RenderingServer.frame_post_draw
+	var count:int=paints[0]
+	key(KEY_E)
+	ok(s.inv.items[initial].loc=="shelf","one keystroke displays the selected goods")
+	if snap:
+		await shot("display016")
+		ok(paints[0]>count,"keyboard repaints without mouse motion")
+	key(KEY_E)
+	ok(s.inv.items[initial].loc=="bag","second stroke returns goods")
 	for item in s.inv.list_at("bag"):
 		if item.kind=="beef" or (not bells and item.kind in ["water","cup"]): ok(s.inv.move(item.id,"shelf")=="","display "+item.kind)
 	key(KEY_ESCAPE)
@@ -117,30 +170,85 @@ func play() -> void:
 	await shot("supply016")
 	key(KEY_ESCAPE)
 	g.command("phone_close")
+	if clip:
+		g.world.request("sign")
+		for i in 720:
+			g.step(1./60.)
+			if g.world.goal=="": break
+		g.panel.clear()
+		for i in 48: g.step(1./60.)
+		await shot("window016")
+		var model=g.world.closeup.caster
+		for age in [5.,12.]:
+			model._idle_time=age-.25
+			for i in 15: g.step(1./60.)
+			await shot("stomach016" if age==5. else "dry016")
+		for i in 90: g.step(1./60.)
 	travel("sign","gate")
 	await shot("sign016")
 	ok(g.world.closeup.target(g.world.closeup._pins.sign)=="sign","window sign hit")
+	var counter=g.world.closeup
+	ok(counter.PLATE_AREA.end.x<=353. and counter.PLATE_AREA.position.x>0.,"fixed pane left of hinge")
+	ok(counter.target(counter._pins.door)=="door","sign does not mask the door")
 	g.command("open")
 	ok(s.day.shop=="open" and s.trade.current().get("id")=="first","first")
 	g.step(.05)
 	await shot("open016")
-	for i in 20:
+	for i in 53:
 		g.step(1./60.)
-		if i in [4,12,19]:
+		if i%2==1 and clip: await film()
+		if i in [34,44,52]:
 			var stage=g.world.closeup
 			ok(stage.visitor.position.z>stage.aperture.position.z and stage.aperture.rotation.y<=0,"guest clears door")
 			await shot("door016_"+str(i))
 	ok(s.enter()!="" and s.close_day()!="","open gates")
 	s.trade.tick(s.day,1800)
 	ok(s.trade.current().get("id")=="first","never times out")
-	travel("till","dialog")
+	ok(g.world.goal=="till","flip sign leads to first guest")
+	if clip:
+		for i in 240:
+			g.step(1./60.)
+			if i%2: await film()
+			if g.world.goal=="": break
+		ok(g.panel.page=="dialog","serve after approach")
+	else:
+		for i in 240:
+			g.step(1./60.)
+			if g.world.goal=="": break
+		ok(g.panel.page=="dialog","walk from window to service")
+	await shot("greet016")
+	for frame in (150 if clip else 32):
+		g.step(1./60.)
+		if frame%2 and clip: await film()
+	ok(g.world.closeup._seals==(0 if bells else 1) and "beef" in g.world.closeup._shown,"only displayed goods project onto shelf")
+	if not bells:
+		var bottle:Dictionary=s.inv.list_at("shelf").filter(func(v):return v.kind=="water").front()
+		ok(s.inv.move(bottle.id,"bag")=="","move bottle off shelf")
+		g.step(1./60.)
+		ok(g.world.closeup._seals==0 and "beef" in g.world.closeup._shown,"no bottle projected from bag")
+		ok(s.inv.move(bottle.id,"shelf")=="","return bottle")
+		g.step(1./60.)
+	if s.flow.modern:
+		for other in g.world.closeup._waiting: ok(not other.visible,"future visitors not visible")
+		var opening:Dictionary=g._snapshot().reading
+		ok(opening.get("page")=="dialog" and opening.get("guest")=="first","speaking visit saved")
+		g.panel.clear()
+		g.panel.reopen_speech(opening,g.show_page)
+		ok(g.panel.page=="dialog" and s.trade.serving,"resume exact speech")
 	await shot("dialog016")
 	g.panel.advance_line()
 	g.command("goods")
 	ok(g.panel.page=="retail","first sale panel")
+	if clip:
+		for frame in 35:
+			for k in 2: g.step(1./60.)
+			await film()
+	else:
+		for frame in 44: g.step(1./60.)
 	await shot("sale016")
 	var beef:String=s.inv.list_at("shelf")[0].id
 	g.panel.sale_ids.assign([beef,beef])
+	g.panel.set_meta("sale_versions",{beef:s.trade.snapshot(s.inv,beef)})
 	g.command("sell_group")
 	g.command("sell_group")
 	if bells and s.day.shop=="open":
@@ -151,6 +259,19 @@ func play() -> void:
 		travel("till","dialog")
 		g.show_page("shutter")
 		g.command("shut")
+	if g._closing:
+		key(KEY_ESCAPE)
+		g.command("ack")
+		ok(not g.panel.visible and not s.flow.report.is_empty(),"no early report or ack")
+		var saw_drop:=false
+		for i in 180:
+			g.step(1./60.)
+			if i%2 and clip: await film()
+			if g.world.closeup._lift>0. and g.world.closeup._lift<1.:
+				saw_drop=true
+				ok(not g.world.closeup.visitor.visible,"visitor outside before drop")
+			if not g._closing: break
+		ok(saw_drop and g.world.closeup.shutter_down(),"shutter shut before report")
 	ok(g.panel.page=="report" and s.enter()!="" and s.close_day()!="","report gates")
 	key(KEY_ESCAPE)
 	ok(g.panel.page=="report","esc report")
@@ -177,6 +298,7 @@ func play() -> void:
 		await shot("first_bell")
 		key(KEY_E)
 		ok(lines.collected.has("apartment"),"collect from actual opening")
+	for i in 36: g.step(1./60.)
 	key(KEY_TAB)
 	var before:float=s.run.elapsed_trip
 	var start:Vector2=s.feet
@@ -192,7 +314,7 @@ func play() -> void:
 	if bells: ok(s.harbor.lines.requested.has("tools"),"resupply requested on safe return")
 	travel("bed","sleep")
 	g.command("settle")
-	ok(s.day.day==3 and s.day.pressure==1,"survival")
+	ok(s.day.day==3 and s.body.hunger==200 and s.body.thirst==3000 and s.body.pace()==0.8,"survival")
 	savepoint("morning")
 	print("Opening 016 ",n," checks, ",fail," failed")
 	g.queue_free()

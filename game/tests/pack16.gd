@@ -79,7 +79,12 @@ func _pack(host) -> void:
 	pack._take_all()
 	inv.finish_run(true)
 	check(s.flow.complete(s),"kit fits the starter bag")
-	for piece in inv.list_at("bag"): inv.remove(piece.id)
+	var original_id:=""
+	for piece in inv.list_at("bag"):
+		if piece.kind=="open_plate":
+			original_id=piece.id
+			check(inv.move(original_id,"kitchen")=="","keep the original sign")
+		else: inv.remove(piece.id)
 	var raw:String=inv.add("raw","bag",45,"河")
 	var cap:String=inv.add("cap","bag",51,"街")
 	check(inv.items[cap].x==1 and inv.items[cap].y==0,"L notch")
@@ -116,12 +121,13 @@ func _pack(host) -> void:
 	check(pack._can_restock(),"upper floor")
 	check(pack._windows.bag.scale==1. and not pack._windows.bag.pin,"scene layout isolation")
 	check(inv.hold(cap)=="" and inv.equip(cap)=="" and inv.held=="" and not inv.owned().any(func(i):return i.id==cap),"real equipment")
-	for kind in ["boots","raincoat","gloves","shades"]:
+	check(s.wearing_glasses() and inv.add("shades","bag",42,"港口")=="","the opening pair cannot be duplicated")
+	for kind in ["boots","raincoat","gloves","compass"]:
 		check(inv.equip(inv.add(kind,"bag",42,"港口"))=="","wear "+kind)
 	for k in ["coffee","fitting","electronic","energy","filter","pipe","seal","distilled","rainwater","disc_night"]: inv.add(k,"bag",42,"街")
 	inv.hold(raw)
-	var card:String=inv.add("chem","bag",51,"旧街")
-	var b:String=inv.add("chem","bag",51,"旧街")
+	var card:String=inv.add("card","bag",51,"旧街")
+	var b:String=inv.add("card","bag",51,"旧街")
 	inv.items[card].cost=35
 	check(inv.merge_stack(card,b)=="" and inv.stack(card).size()==2,"merge")
 	var copied=JSON.parse_string(JSON.stringify(inv.dump()))
@@ -142,7 +148,7 @@ func _pack(host) -> void:
 	check(inv.transfer([raw],"kitchen",true,s,"bag").moved==0 and inv.held==raw,"restock leaves an order tag alone")
 	check(inv.move(raw,"shelf")=="" and inv.held=="","manual placement overrides soft mark")
 	check(inv.move(raw,"bag")=="" and inv.hold(raw)=="" and inv.discard(raw)=="" and inv.held=="","discard soft mark")
-	var original_id:String=inv.add("open_plate","bag",22,"街边")
+	check(inv.move(original_id,"bag")=="" and inv.add("open_plate","bag",22,"街边")=="","retrieve same sign")
 	check(inv.discard(original_id)!="" and inv.items.has(original_id),"story original")
 	inv.hold(card)
 	pack._batch=[card,original_id]
@@ -183,7 +189,7 @@ func _restock(host) -> void:
 	pack.connect_actions(s,Callable())
 	var ids:=[]
 	for i in 12: ids.append(inv.add("seal","bag",50,"到货"))
-	for i in 15: inv.add("energy","kitchen",50,"存货")
+	for i in 15: inv.add("card","kitchen",50,"存货")
 	inv.rename_bin("私人柜")
 	check(inv.bin_name()=="私人柜" and inv.can_restock(s,"bag"),"a title cannot change location permissions")
 	for dest in ["bag","shelf","store"]:
@@ -204,7 +210,7 @@ func _restock(host) -> void:
 	pack._menu_action("stock")
 	check(pack._hint.contains("成功放入 9 件，剩余 3 件") and inv.list_at("kitchen").size()==24 and inv.list_at("shelf").is_empty(),"partial restock goes only to the ordinary cabinet")
 	check(inv.items[ids.back()]==last and inv.held==ids.back() and inv.list_at("bag").size()==3,"rejected items and hand unchanged")
-	var one:String=inv.add("energy","bag",50,"余券")
+	var one:String=inv.add("card","bag",50,"通行卡")
 	check(inv.transfer([one],"kitchen",true,s,"bag").moved==1 and inv.occupied("kitchen").size()==24,"merge before searching free cells")
 	check(inv.restore(JSON.parse_string(JSON.stringify(inv.dump()))) and inv.bin_name()=="私人柜","bin title survives load")
 	inv.set_mark([ids.back()],"personal",true)
@@ -217,20 +223,23 @@ func _sale(host,budget:int) -> void:
 	s.flow.fresh(s)
 	var inv=s.inv
 	T.large=budget==350
-	var guest:={"id":"test","name":"缝纫师","budget":budget,"seller":false,"story":false,
-		"qty":1,"kind":"patch","purpose":"补旅行袋","min_q":1,"line":"旅客的行李袋开了线，得找点结实的料补上。"}
+	var guest:={"id":"test","name":"街坊","budget":budget,"seller":false,"story":false,
+		"qty":1,"kind":"beef","food_or_drink":true,"min_q":1,"rate":105,"preference":1.25/1.1,"line":"吃的喝的都成。"}
 	s.day.shop="open"
 	s.trade.queue=[guest]
 	s.trade.event_driven=true
 	s.trade.serving=true
 	s.trade.patience=59
 	host.sale_ids.clear()
-	inv._catalog.patch.price=105 if budget==500 else 95
-	inv._catalog.cloth.price=95
-	inv._catalog.oilskin.price=115
+	inv._catalog.beef.price=80 if budget==500 else 72
+	inv._catalog.bread.price=72
+	inv._catalog.juice.price=97
 	var ids:=[]
-	for row in [["patch","bag"],["cloth","shelf"],["patch","shelf"],["oilskin","kitchen"]]:
+	var stock:=[["beef","bag"],["juice","bag"],["bread","shelf"],["beef","kitchen"]] if budget==500 else [["beef","bag"],["bread","shelf"],["beef","shelf"],["juice","kitchen"]]
+	for row in stock:
 		ids.append(inv.add(row[0],row[1],28,"店内"))
+	inv.items[ids[0]].cost=55
+	check(inv.purchase_price(ids[0])==55 and inv.purchase_price(ids[3 if budget==500 else 2])==-1,"T09 only the bought can has a cost")
 	inv.hold(ids[0])
 	var before:int=s.day.cash
 	var commands:=[]
@@ -270,13 +279,16 @@ func _warnings(host) -> void:
 	s.flow.stage="trading"
 	s.day.shop="open"
 	s.trade.patience=s.trade.WAIT
-	s.trade.queue=[{"id":"keeper","name":"旅店掌柜","kind":"meal","budget":500,"seller":false,"story":false,"line":"有吃的和水吗？"}]
+	s.trade.event_driven=true
+	s.trade.queue=[{"id":"keeper","name":"旅店掌柜","kind":"meal","both":true,"budget":500,"seller":false,"story":false,"line":"有吃的和水吗？"}]
 	check(s.trade.start_service()=="","serve food and water")
 	var meal:String=s.inv.add("meal","bag",50,"旧街")
 	var bottle:String=s.inv.add("water","shelf",50,"送货")
 	var spare:String=s.inv.add("water","kitchen",50,"备用")
 	s.inv.items[meal].personal=true
-	s.inv.items[bottle].order="water"
+	s.inv.items[bottle].order_tags=["water"]
+	s.inv.items[bottle].proof=2
+	s.inv.items[spare].proof=1
 	s.market.orders={
 		"water":{"id":"water","kind":"water","name":"陶叔","min_q":1,"qty":1,"due":4,"deposit":10,"total":40},
 		"meal":{"id":"meal","kind":"meal","name":"食堂","min_q":1,"qty":1,"due":3,"deposit":25,"total":75}}
@@ -286,16 +298,16 @@ func _warnings(host) -> void:
 	grid._select([bottle])
 	check(grid._quote.notice=="订单标记 1 件","spare covers the order")
 	grid._select([spare])
-	check(grid._quote.notice.contains("陶叔") and grid._quote.notice.contains("10 G") and grid._quote.notice.contains("今晚缺水"),"order shortage and tonight's water")
+	check(grid._quote.notice=="订单标记 1 件" and grid._quote.items.size()==2,"only the tag is shown, without a projected shortage")
 	await shot("sale-one-risk")
 	grid._select([meal])
-	check(grid._quote.error=="" and grid._quote.notice.contains("2 笔") and grid._quote.notice.contains("35 G") and grid._quote.notice.contains("自留 1 件") and grid._quote.notice.contains("今晚缺餐缺水"),"all cabinets contribute to one warning")
+	check(grid._quote.error=="" and grid._quote.items.size()==3 and grid._quote.notice=="订单标记 1 件　·　自留 1 件","only soft marks from all cabinets")
 	await shot("sale-mixed-risk")
 	grid._select([spare],true)
-	check(not grid._quote.notice.contains("缺水") and grid._quote.notice.contains("25 G"),"deselect releases the risk")
+	check(grid._quote.items.size()==2 and not host.sale_ids.has(spare),"deselect releases the spare")
 	var can:String=s.inv.add("beef","bag",50,"晚餐")
 	grid._requote()
-	check(can!="" and not grid._quote.notice.contains("缺餐"),"canned food can cover supper")
+	check(can!="" and grid._quote.items.size()==2 and not host.sale_ids.has(can),"unselected food is not automatically added")
 	check(s.trade.sell_group(s,host.sale_ids)=="" and s.inv.items.has(spare) and s.market.orders.size()==2,"soft sale leaves both contracts open")
 	grid.free()
 

@@ -67,7 +67,7 @@ func run():
 	w.stairs(1)
 	await roll(22)
 	snap("riser")
-	await roll(35)
+	await roll(72)
 	verify(s.level==2,"stair")
 	place(524,1)
 	game.interact("till")

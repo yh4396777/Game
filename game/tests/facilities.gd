@@ -141,6 +141,9 @@ func _production() -> void:
 	for design in C.PLANS:
 		var s=session()
 		var f=s.facilities
+		if design=="tailor":
+			check(f.buy(s,design)!="" and not f.known.has(design),"retired sewing plan unavailable")
+			continue
 		check(f.buy(s,design)=="","buy "+design)
 		check(f.place(s,design,goods(s,C.PLANS[design][3]),1160,1,1,false)=="","install "+design)
 		walk(s,"unit_1")
@@ -164,8 +167,11 @@ func _supplies() -> void:
 	s.inv.upgrade_bag()
 	s.inv.upgrade_bag()
 	s.level=1
-	s.feet=Vector2(977,615)
+	s.feet=Vector2(preload("res://shop/supplies.gd").DELIVERY_X,615)
 	var reachable:Dictionary=Stock.STOCK.duplicate()
+	# The recycler takes real empty cans from food and drink consumption.
+	if reachable.has("soda"): reachable.empty_can=true
+	if reachable.has("beef"): reachable.empty_beef=true
 	for pass_id in C.LINES.size():
 		for recipe in C.LINES.values():
 			if reachable.has_all(recipe[0].keys()): reachable.merge(recipe[1])
@@ -178,7 +184,7 @@ func _supplies() -> void:
 		for kind in need:
 			for part in need[kind]:
 				check(Stock.order(s,kind,s.flow.supply_serial)=="","purchase "+kind)
-		s.day.day+=1
+		s.day.day+=2
 		for row in s.flow.deliveries.duplicate():
 			check(Stock.collect(s,row.uid)=="","delivery "+row.kind)
 		var picked:Array=s.facilities.available(s,need)

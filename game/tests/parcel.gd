@@ -93,9 +93,11 @@ func parcels() -> void:
 			s.inv.set_mark([staged],"personal",true)
 			check(q.post(s)!="" and s.inv.items.has(staged),"protect personal originals")
 			s.inv.set_mark([staged],"personal",false)
-			s.inv.items[staged].lock=true
-			check(q.post(s)!="" and s.inv.items.has(extra) and not q.due,"no silent substitution")
-			s.inv.items[staged].lock=false
+			# The held item is not available to the packing table. A position
+			# lock only limits sorting and must not block explicit dispatch.
+			check(s.inv.hold(staged)=="","reserve the chosen UID in hand")
+			check(q.post(s)!="" and s.inv.items.has_all([staged,extra]) and not q.due,"no silent substitution")
+			check(s.inv.hold("")=="" and s.inv.set_mark([staged],"lock",true)=="","position lock permits dispatch")
 		var money:int=s.day.cash
 		check(q.post(s)=="" and q.post(s)!="","post once")
 		check( not s.inv.items.has(staged) and (extra=="" or s.inv.items.has(extra)),"consume specific uid")
@@ -103,11 +105,9 @@ func parcels() -> void:
 		s=reload_game(s)
 		q=s.parcel
 		for n in 2:
-			s.inv.add("meal","kitchen",60,"食物")
-			s.inv.add("water","kitchen",60,"饮水")
+			s.body.consume(100,1500)
 			s.day.shop="closed"
 			s.flow.acknowledged=s.day.day
-			if s.day.day%5==0: money-=50 # 第十日另付铺租。
 			check(s.close_day()=="","advance")
 			q.morning(s)
 			if n==0: check(not q.unread and s.day.cash==money,"in transit")

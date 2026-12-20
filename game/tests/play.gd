@@ -118,13 +118,16 @@ func _accessibility() -> bool:
 	game.command("pause")
 	game.command("access")
 	var panel=game.panel
+	_check(panel.speaker,"dialogue names enabled by default")
 	for k in panel.OPTIONS:
 		game.command("option/"+k)
+	_check(not panel.speaker,"a player may hide names")
+	game.command("option/speaker")
 	_check(panel.instant and panel.speaker and panel.captions and panel.quiet_motion,"independent assistance settings")
 	_check(not game.world.show_keys and game.world.large_type and game.world.deep_ink and not game.world.auto_zoom,"linked view settings")
 	var state: Dictionary=game._snapshot()
 	game._apply_access({})
-	_check(not panel.speaker and game.world.auto_zoom,"older settings defaults")
+	_check(panel.speaker and game.world.auto_zoom,"defaults when settings are absent")
 	game._apply_access(state.settings)
 	_check(panel.speaker and not game.world.auto_zoom and game.saves.save(state),"save and restore settings")
 	_key(KEY_ESCAPE)
@@ -345,7 +348,7 @@ func _last_water() -> bool:
 	lines.clear()
 	for label in game.panel.find_children("*", "Label", true, false):
 		lines.append(label.text.replace(" ", "").replace("　",""))
-	_check("饮用水1→0" in lines and "余额60→68G" in lines, "actual water and balance change")
+	_check("瓶装水1→0" in lines and "余额60→68G" in lines, "actual water and balance change without asserting untested quality")
 	game.command("breakdown")
 	_check(not game.panel.expanded and s.inv.count_kind("water")==1, "review is read only")
 	_key(KEY_ESCAPE)

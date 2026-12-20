@@ -59,6 +59,14 @@ func _test() -> void:
 	s.flow.adopt(s)
 	s.harbor.shortcuts.ferry=true
 	_check(s.enter("ferry")=="","enter ferry")
+	# The arrival window starts once the curtain has cleared.
+	g._sync(true)
+	for frame in 30:
+		if g.world._fade<=0. and not g.world._curtain.visible: break
+		_advance(1)
+	var arrival:float=s.run.grace
+	_advance(ceili(arrival*60.))
+	_check(s.run.health==3 and s.run.grace<.001,"safe arrival expires")
 	s.feet.x=557
 	g.world.facing=1
 	s.run.patrols[0].x=632.

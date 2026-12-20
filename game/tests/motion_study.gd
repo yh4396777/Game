@@ -118,6 +118,28 @@ func capture() -> void:
 	g.queue_free()
 	await process_frame
 
+func idle_study(k) -> void:
+	k._hungry=true
+	k._dry=true
+	k._idle_time=0.
+	k.previous_time=0.
+	var hand:Node3D=k.joints["Hand-1"]
+	var before:=Vector3.ZERO
+	for i in 795:
+		k.perform("idle",0.,1,0.,false,false,float(i)/60.)
+		var pos:Vector3=k.spine.to_local(hand.to_global(Vector3(0.,-17.,0.)))
+		if i>0: check(pos.distance_to(before)<12.,"no idle jump")
+		before=pos
+		if i==300: check(pos.distance_to(Vector3(-48.,30.,-16.))<4.,"stomach")
+		if i==720: check(k.head.to_local(k.spine.to_global(pos)).distance_to(Vector3(-37.,11.,0.))<10.,"mouth")
+	k._idle_time=11.93
+	k.perform("idle",0.,1,0.,false,false,13.25)
+	var held:Vector3=hand.global_position
+	k.perform("walk",.1,1,0.,false,false,13.266)
+	check(held.distance_to(hand.global_position)<.08,"soft gesture interruption")
+	k.perform("idle",0.,1,0.,true,false,14.)
+	check(k._rest_arm.is_empty() and k._idle_time==0.,"torch frees the wrist")
+
 func run() -> void:
 	var k:=Rig.new()
 	root.add_child(k)
@@ -130,6 +152,7 @@ func run() -> void:
 	check(launch_slip<.25 and pinned>42,"planted launch")
 	check(worst_dip>-.35 and rest_drift<.1 and idle_flip<3.,"ground contact")
 	check(minimum_gap>7.5,"boots clear one another")
+	idle_study(k)
 	k.free()
 	if DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args(): await capture()
 	print("Motion study ",checks," checks, ",failures," failed")

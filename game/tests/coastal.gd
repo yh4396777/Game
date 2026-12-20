@@ -69,7 +69,7 @@ func advance()->void:
 	s.flow.acknowledged=s.day.day
 	for kind in ["meal","water"]:
 		if s.inv.count_kind(kind)==0: s.inv.add(kind,"kitchen",48,"店内")
-	s.day.pressure=0
+	s.body.consume(100,1500)
 	check(s.close_day()=="","真实跨日")
 
 func run()->void:
@@ -101,6 +101,7 @@ func run()->void:
 	hit("page/shop_rank")
 	hit("coast")
 	check(g.panel.page=="coast" and g.panel.arg=="local","Lv1 entry")
+	check(not g.panel._choices.any(func(b):return b.get_meta("intent","") in ["voyage/sea","voyage/flags"]),"一级店只展示街坊")
 	await shot("local")
 	hit("voyage/sample:L")
 	await shot("sample-list")
@@ -125,13 +126,12 @@ func run()->void:
 	check(diner.local_trade.supper(diner,false)==38,"缺餐缺水真实报价")
 	var cash:int=diner.day.cash
 	check(diner.close_day(false,10)!="" and diner.day.cash==cash and diner.day.day==2,"过期餐费拒收")
-	check(diner.close_day(false,38)=="" and diner.day.day==3 and diner.day.cash==cash-38 and diner.day.pressure==0,"仅补今晚且只扣一次")
-	check(diner.close_day(false,38)!="" and diner.day.cash==cash-38,"拒绝重复夜结")
+	check(diner.close_day(false,38)!="" and diner.day.day==2 and diner.day.cash==cash,"不再自动购买晚餐")
+	check(diner.close_day()=="" and diner.close_day()!="" and diner.day.cash==cash,"拒绝重复夜结")
 	key(KEY_ESCAPE)
 	check(g.panel.page=="shop_rank","返回手机")
 	g.panel.clear()
-	var real_pressure:int=s.day.pressure
-	s.day.pressure=4
+	s.body.thirst=4500
 	s.day.shop="closed"
 	s.flow.acknowledged=s.day.day
 	var before_night:Dictionary=s.dump()
@@ -139,23 +139,27 @@ func run()->void:
 	check(root.gui_get_focus_owner().get_meta("intent","")=="back","入睡离港默认取消")
 	await shot("sleep-risk")
 	key(KEY_ESCAPE)
-	check(s.day.pressure==4 and s.day.day==2 and s.day.cash==money,"睡前预览不结算")
+	check(s.body.thirst==4500 and s.day.day==2 and s.day.cash==money,"睡前预览不结算")
 	var preview=Session.new()
-	check(preview.restore(before_night) and preview.close_day()=="" and preview.day.pressure==5,"离港预警吻合结算")
-	s.day.pressure=real_pressure
+	check(preview.restore(before_night) and preview.close_day()=="" and preview.ending.causes==["长期缺水"],"离港预警吻合结算")
+	s.body.consume(100,1500)
 	advance()
 	s.day.cash=999
 	s.market.misses.push_front({"id":"2:7","day":2,"name":"柯太","kind":"cloth","qty":1,"q":50,"need":1,"declined":0,"reason":"缺货"})
-	g.show_page("counter_stock")
+	g.show_page("shop_rank")
 	hit("coast")
-	hit("voyage/sample:M")
-	hit("voyage/send:M:"+cloth)
-	hit("voyage/deal:M")
-	check(not s.inv.items.has(cloth) and not s.local_trade.missed(s),"缺货补送")
-	snapshot("miss")
+	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="voyage/sample:M"),"旧缺货单不能变成补送入口")
+	g.command("voyage/sample:M")
+	check(g.panel.arg=="local" and s.local_trade.stock(s,"M").is_empty(),"旧缺货信息不可交易")
+	hit("voyage/sample:R")
+	hit("voyage/send:R:"+cloth)
+	var offer:int=s.local_trade.quote(s,"R",s.inv.items[cloth])
+	hit("voyage/deal:R")
+	check(not s.inv.items.has(cloth) and s.day.cash==999+offer and not s.local_trade.missed(s),"普通街坊交易扣货并仅结算一次")
+	snapshot("local")
 	g.panel.clear()
 	s.flow.rank=2
-	g.show_page("counter_stock")
+	g.show_page("shop_rank")
 	hit("coast")
 	hit("voyage/sample:L")
 	hit("voyage/shop:L")
@@ -163,7 +167,7 @@ func run()->void:
 	hit("add_cart/bulb")
 	await shot("sourcing")
 	hit("remove_cart/bulb")
-	check(g.panel.get_meta("cart")==["bulb"] and s.day.cash==999+s.local_trade.quote(s,"M",{"kind":"cloth","q":62}),"可调数量不扣款")
+	check(g.panel.get_meta("cart")==["bulb"] and s.day.cash==999+offer,"可调数量不扣款")
 	hit("remove_cart/bulb")
 	check(g.panel.get_meta("cart").is_empty(),"最后一件移除")
 	g.panel.clear()
@@ -174,7 +178,7 @@ func run()->void:
 	var ids:={}
 	var goods:={"L":"lantern","T":"glass_ship","R":"wine"}
 	for k in goods: ids[k]=s.inv.add(goods[k],"shelf",86,"自制")
-	g.show_page("counter_stock")
+	g.show_page("shop_rank")
 	hit("coast")
 	await shot("empty-ship")
 	var code:String=c.tide(s,s.day.day)
@@ -240,7 +244,7 @@ func run()->void:
 		snapshot("arrival"+str(i))
 	check(c.trips==1 and c.best==expected and c.pennants==[code] and c.receipt.won,"得旗")
 	check(s.trade.queue.any(func(v): return v.id.begins_with("coast_")) and s.trade.total<=10,"来客名额")
-	g.show_page("counter_stock")
+	g.show_page("shop_rank")
 	hit("coast")
 	await shot("return")
 	hit("voyage/claim:L")

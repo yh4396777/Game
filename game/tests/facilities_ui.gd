@@ -222,7 +222,11 @@ func roof() -> void:
 	key(KEY_ESCAPE)
 	await capture("roof-water")
 	click(Vector2(C.PAD_X+g.halls.pan,537))
-	for n in 75: g.step(1./30.)
+	check(not g.panel.visible and g.halls.aim<0,"outside sales area needs walking and E")
+	for n in 160:
+		if absf(g.halls.place-C.PAD_X)<=6: break
+		g.step(1./30.,int(signf(C.PAD_X-g.halls.place)))
+	key(KEY_E)
 	check(f.roof_station==2 and g.panel.arg=="roof","click and approach the mount")
 	hit("facility/fit:purifier")
 	hit("facility/mount:purifier")
@@ -235,8 +239,8 @@ func roof() -> void:
 	var copy=preload("res://shop/facilities.gd").new()
 	check(copy.restore(JSON.parse_string(JSON.stringify(f.dump()))) and copy.roof_device()=="unit_2","roof reload")
 	check(not copy.near(s,"unit_2"),"no remote access after load")
-	key(KEY_E)
-	hit("facility/manage:unit_2")
+	click(Vector2(C.PAD_X+g.halls.pan,537),MOUSE_BUTTON_RIGHT)
+	check(g.panel.arg=="manage:unit_2","right click roof management")
 	hit("facility/stow:unit_2")
 	check(f.roof_device()=="" and f.units.unit_2.level<0,"store rooftop unit")
 	key(KEY_E)
@@ -263,11 +267,19 @@ func roof() -> void:
 	g.step(.4)
 	key(KEY_E)
 	click(Vector2(C.GUTTER_X+g.halls.pan,525))
-	for n in 42: g.step(1./30.)
+	check(not g.panel.visible and g.halls.aim<0,"outside sales area needs walking and E")
+	for n in 160:
+		if absf(g.halls.place-C.GUTTER_X)<=6: break
+		g.step(1./30.,int(signf(C.GUTTER_X-g.halls.place)))
+	key(KEY_E)
 	hit("facility/claim:intake")
-	check(s.inv.count_kind("rainwater")==2,"claim rainwater")
+	check(s.inv.count_kind("rainwater")==4,"storm fills both halves of the gutter")
 	key(KEY_ESCAPE)
 	await capture("roof-night")
 	click(Vector2(158+g.halls.pan,503))
-	for n in 46: g.step(1./30.)
+	check(not g.panel.visible and g.halls.aim<0,"outside sales area needs walking and E")
+	for n in 160:
+		if absf(g.halls.place-158)<=6: break
+		g.step(1./30.,int(signf(158-g.halls.place)))
+	key(KEY_E)
 	check(not g.halls.visible and s.level==2,"ladder returns to same floor")

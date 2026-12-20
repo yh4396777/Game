@@ -204,7 +204,7 @@ func _stock_projection() -> bool:
 	s.market.reserve.water=2
 	s.market.history=[{"water:80":1}]
 	s.level=1
-	s.feet=Vector2(977,615)
+	s.feet=Vector2(preload("res://shop/supplies.gd").DELIVERY_X,615)
 	for uid in [1,2]:
 		_check(s.inv.add("water","shelf",80,"优质水")!="","stock premium water")
 		s.flow.deliveries.append({"uid":uid,"kind":"water","eta":s.day.day,"cost":14})

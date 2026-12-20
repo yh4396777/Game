@@ -245,7 +245,7 @@ func _construction() -> bool:
 	for part in I.COSTS.store:
 		for i in I.COSTS.store[part]: s.inv.add(part,"store",50,"parts")
 	_check(a.execute(s,"build:store")=="" and s.inv.capacity("store")==192 and s.day.hour==9,"page expansion")
-	var bottle: String = s.inv.add("water","store",85,"test")
+	var bottle: String = s.inv.add("water_large","store",85,"test")
 	_check(s.inv.move(bottle,"store",0,7)!="" and s.inv.move(bottle,"store",0,8)=="","page boundary")
 	s.inv.shelves = 6
 	var cup: String = s.inv.add("cup","shelf",60,"test")
@@ -255,7 +255,9 @@ func _construction() -> bool:
 func _capacity() -> bool:
 	var inv := Inventory.new()
 	for i in 8: inv.add("metal","bag",50,"heavy")
-	inv.add("water","bag",50,"drink")
+	var drink:=inv.add("water_large","shelf",50,"drink")
+	inv.items[drink].ml=950
+	_check(inv.move(drink,"bag")=="","950 mL plus 50 g bottle")
 	inv._catalog.screw.grams = 1
 	_check(inv.weight()==65000 and inv.add("screw","bag",30,"one gram")=="" and inv.weight()==65000,"65001 g refused")
 	inv = Inventory.new()
@@ -277,7 +279,7 @@ func _capacity() -> bool:
 
 func _exchange() -> bool:
 	var inv := Inventory.new()
-	var a := inv.add("water","shelf",30,"test")
+	var a := inv.add("water_large","shelf",30,"test")
 	var b := inv.add("cup","bag",55,"test")
 	var c := inv.add("screw","bag",40,"test")
 	var before := inv.dump()
@@ -632,7 +634,9 @@ func _bag_layout() -> bool:
 	p.free()
 	var inv:=Inventory.new()
 	for j in 8: inv.add("metal","bag",40,"test")
-	inv.add("water","bag",24,"test")
+	var drink:=inv.add("water_large","shelf",24,"test")
+	inv.items[drink].ml=950
+	_check(inv.move(drink,"bag")=="","last kilogram of cargo")
 	inv._catalog.screw.grams=1
 	_check(inv.room_for("screw","bag")=="超出 1 克","one gram exact")
 	var raw:=Inventory.new()

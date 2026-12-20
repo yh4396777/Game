@@ -94,16 +94,14 @@ func review() -> void:
 	check(pack._page==1 and pack._held==bottle,"turn page during preview")
 	key(KEY_ESCAPE)
 	check(pack._page==0 and pack._held=="" and pack._selected==bottle,"cancel restores source")
-	var mass:int=inv._catalog.water.grams
-	inv._catalog.water.grams=mass+floori((65001-inv.weight()-mass)*.5)
+	var mass:int=inv.grams_of(inv.items[bottle])
 	var old_food:int=inv._catalog.beef.grams
-	inv._catalog.beef.grams+=65001-inv.weight()-inv._catalog.water.grams
+	inv._catalog.beef.grams+=inv.limit()+1-inv.weight()-mass
 	pack._pick(bottle)
 	pack._pointer=pack._grids.bag.area.position+Vector2(7.5,4.5)*pack.CELL
 	check(pack._placement_error("bag",Vector2i(7,4))=="超出 1 克","exact 1g excess")
 	await frame("limit")
 	pack.cancel_move()
-	inv._catalog.water.grams=mass
 	inv._catalog.beef.grams=old_food
 	pack._pick(bottle)
 	pack._pointer=pack._grids.bag.area.position+Vector2(.5,.5)*pack.CELL

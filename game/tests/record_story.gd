@@ -21,6 +21,36 @@ func _visit(area:="depot") -> void:
 	s.level=2
 	s.feet=Vector2(699 if area=="ferry" else 602,465)
 
+func _show_and_give(uid:String) -> void:
+	var gift=Session.new()
+	_check(gift.restore(JSON.parse_string(JSON.stringify(s.dump()))),"gift branch snapshot")
+	_check(gift.inv.items[uid].loc=="bag","bring the original in person")
+	var stub:=Holder.new()
+	root.add_child(stub)
+	stub.s=gift
+	var desk=preload("res://ui/record_desk.gd").new()
+	stub.add_child(desk)
+	desk.setup(stub)
+	desk.open()
+	var original:Dictionary=gift.inv.items[uid].duplicate(true)
+	_check("show_record" in desk.allowed and not "claim:gift" in desk.allowed,"no transfer from the greeting")
+	desk._act("show_record")
+	_check("claim:gift" in desk.allowed and gift.inv.items[uid]==original and gift.records.route=="","showing preserves custody")
+	var esc:=InputEventKey.new()
+	esc.keycode=KEY_ESCAPE
+	esc.pressed=true
+	root.push_input(esc,true)
+	desk._act("claim:gift")
+	_check(desk.visible and gift.inv.items[uid]==original and gift.records.route=="","cancel blocks stale confirmation")
+	desk._act("show_record")
+	desk._act("claim:gift")
+	desk._act("claim:gift")
+	_check(not gift.inv.items.has(uid) and gift.records.route=="gift" and gift.records.deposit.id==uid and gift.records.custody=="announcer","confirmed transfer once")
+	var after=Session.new()
+	_check(after.restore(JSON.parse_string(JSON.stringify(gift.dump()))) and after.records.deposit.id==uid and after.inv.add("disc_seat","bag",65,"试样")=="","gift persists and cannot be reissued")
+	desk.close()
+	stub.free()
+
 func _run() -> void:
 	var b:=Beat.new()
 	var combinations:={}
@@ -78,6 +108,7 @@ func _run() -> void:
 	r.transfer(s,"redeem")
 	_check(s.inv.items.has(id) and r.custody=="shop" and s.day.cash==cash-260,"same serial buyback")
 	_visit()
+	_show_and_give(id)
 	var branch=Session.new()
 	_check(branch.restore(JSON.parse_string(JSON.stringify(s.dump()))),"claim branch snapshot")
 	branch.records.announce(branch)

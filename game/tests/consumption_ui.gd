@@ -1,0 +1,342 @@
+extends SceneTree
+## Real PackPanel menus and modal controls, with a throwaway session and no disk saves.
+const Session=preload("res://core/session.gd")
+const Pack=preload("res://ui/pack_panel.gd")
+const T=preload("res://ui/theme.gd")
+const Main=preload("res://main.gd")
+const Sale=preload("res://ui/sale_grid.gd")
+const KeyMap=preload("res://ui/keymap.gd")
+var s:=Session.new()
+var panel:=Pack.new()
+var checks:=0
+var failed:=0
+var commits:=0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func check(ok:bool,note:String) -> void:
+	checks+=1
+	if not ok:
+		failed+=1
+		push_error(note)
+
+func _tap(at:Vector2,button:=MOUSE_BUTTON_LEFT) -> void:
+	for down in [true,false]:
+		var event:=InputEventMouseButton.new()
+		event.position=at
+		event.pressed=down
+		event.button_index=button
+		panel._gui_input(event)
+
+func _menu(uid:String,op:String) -> void:
+	panel._center_on(uid)
+	_tap(panel._pointer,MOUSE_BUTTON_RIGHT)
+	var row:=panel._menu.find_custom(func(entry):return entry[0]==op)
+	check(row>=0,"menu "+op)
+	if row>=0: _tap(panel._menu_origin+Vector2(87,24+48*row))
+
+func _escape() -> void:
+	var key:=InputEventKey.new()
+	key.pressed=true
+	key.keycode=KEY_ESCAPE
+	panel._input(key)
+
+func _key(code:Key) -> void:
+	var key:=InputEventKey.new()
+	key.keycode=code
+	for down in [true,false]:
+		key.pressed=down
+		root.push_input(key,true)
+
+func _shot(label:String) -> void:
+	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var path:="user://pack-"+label+".png"
+	check(root.get_texture().get_image().save_png(path)==OK,"capture "+label)
+	print(root.size," ",ProjectSettings.globalize_path(path))
+
+func _layout(dialog:Control) -> void:
+	var visible:Array[Rect2]=[]
+	var fits:=true
+	for child in dialog.get_children():
+		if not child is Control or not child.visible: continue
+		var rect:Rect2=child.get_rect()
+		if not dialog._sheet.encloses(rect): fits=false
+		for other in visible:
+			if other.intersects(rect): fits=false
+		visible.append(rect)
+	check(fits,"modal controls fit without overlap: "+dialog._op)
+	check(dialog.is_ancestor_of(root.gui_get_focus_owner()),"modal owns keyboard focus")
+
+func _opening() -> void:
+	var state:=Session.new()
+	state.new_game(31)
+	state.flow.walk(state)
+	var view:=Pack.new()
+	root.add_child(view)
+	view.setup(state.inv,"opening_box","旧街木箱",T.FONT)
+	view.connect_actions(state,Callable())
+	await process_frame
+	await _shot("opening")
+	var unit:Dictionary=state.inv.list_at("opening_box").front()
+	view._center_on(unit.id)
+	view._show_menu(unit.id)
+	check(view._menu==[["move","拿取"]],"unowned goods only offer pickup")
+	_key(KEY_ESCAPE)
+	_key(KEY_F)
+	check(state.flow.complete(state) and state.inv.list_at("opening_box").is_empty(),"one keyboard action for opening kit")
+	state.inv.finish_run(true)
+	state.flow.stage="setup"
+	view.setup(state.inv,"shelf","薄柜",T.FONT)
+	view.connect_actions(state,Callable())
+	# The physical desktop cursor may overlap the test window at some sizes.
+	view.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	check(view._primary(view._focus_id())=="display","first shelf selects a sale item")
+	await _shot("shelf")
+	_key(KEY_E)
+	check(state.inv.list_at("shelf").size()==1,"display selected item")
+	view.free()
+
+func _gear() -> void:
+	var state:=Session.new()
+	state.new_game(32)
+	state.flow.stage="trading"
+	state.inv.opening_kit=false
+	var gun:String=state.inv.add("slug_pistol","bag",55,"商贩")
+	var water:String=state.inv.add("water","bag",55,"商贩")
+	check(state.inv.equip(gun)=="","initial weapon")
+	var prior:=panel
+	panel=Pack.new()
+	root.add_child(panel)
+	panel.setup(state.inv,"bag","随身包",T.FONT)
+	panel.connect_actions(state,Callable())
+	await process_frame
+	_menu(water,"hold")
+	check(not panel._replacement.is_empty() and state.inv.held=="" and state.inv.equipped["武器"]==gun,"hand requires explicit replacement")
+	_escape()
+	check(panel._replacement.is_empty() and state.inv.items[gun].loc=="worn","escape keeps weapon equipped")
+	while state.inv.add("document","bag",40,"街角")!="": pass
+	_menu(water,"hold")
+	_tap(panel._menu_origin+Vector2(70,72))
+	check(state.inv.held=="" and state.inv.equipped.get("武器","")==gun and panel._hint.contains("背包"),"full bag swap: %s / %s / %s"%[state.inv.held,state.inv.equipped,panel._hint])
+	for item in state.inv.list_at("bag"):
+		if item.kind=="document": state.inv.remove(item.id)
+	_menu(water,"hold")
+	_tap(panel._menu_origin+Vector2(70,72))
+	check(state.inv.held==water and state.inv.items[gun].loc=="bag" and not state.inv.equipped.has("武器"),"confirmed swap returns weapon")
+	_menu(gun,"wear")
+	check(state.inv.held=="" and state.inv.equipped["武器"]==gun,"real weapon clears temporary reference")
+	var before:Dictionary=state.inv.items.duplicate(true)
+	for side in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
+		var original:Rect2=panel._windows.gear.rect
+		var at:Vector2=original.get_center()+side*(original.size*.5-Vector2(12,12))
+		var down:=InputEventMouseButton.new()
+		down.position=at
+		down.button_index=MOUSE_BUTTON_LEFT
+		down.pressed=true
+		panel._gui_input(down)
+		var move:=InputEventMouseMotion.new()
+		move.position=at+side*26
+		panel._gui_input(move)
+		down.position=move.position
+		down.pressed=false
+		panel._gui_input(down)
+		var win:Dictionary=panel._windows.gear
+		check(win.open and win.rect.size.y>original.size.y and win.rect.size==panel._windows.bag.rect.size,"resize grip "+str(side))
+		down.pressed=true
+		down.double_click=true
+		down.position=win.rect.position+Vector2(80,30)
+		down.shift_pressed=side==Vector2(1,1)
+		panel._gui_input(down)
+		check(win.scale==1. and panel._windows.bag.scale==1.,"title reset")
+	check(state.inv.items==before and not panel._snap,"resize does not change possessions")
+	panel.setup(state.inv,"bag","随身包",T.FONT)
+	panel._snap=true
+	panel.connect_actions(state,Callable())
+	check(not panel._snap,"snapping preference survives reopening")
+	var locked:String=state.inv.add("fitting","kitchen",40,"街角")
+	var loose:String=state.inv.add("apple","kitchen",40,"街角")
+	state.inv.move(locked,"kitchen",5,3)
+	state.inv.move(loose,"kitchen",4,3)
+	state.inv.set_mark([locked],"lock",true)
+	panel.setup(state.inv,"kitchen","副柜",T.FONT)
+	panel.connect_actions(state,Callable())
+	_tap(panel._sort_area("kitchen").get_center())
+	check(state.inv.items[locked].x==5 and state.inv.items[locked].y==3 and state.inv.items[loose].x==0 and state.inv.items[loose].y==0,"cabinet sort preserves locked goods")
+	panel.free()
+	panel=prior
+
+func _counter() -> void:
+	var saved:=KeyMap.dump()
+	var game:=Main.new()
+	game.sandbox=true
+	root.add_child(game)
+	game.set_process(false)
+	game.command("new")
+	KeyMap.restore({})
+	var state=game.s
+	state.flow.stage="trading"
+	state.flow.rank=2
+	state.day.day=3
+	state.day.cash=100
+	state.market.flags.shop_rank=2
+	state.level=1
+	state.feet=Vector2(624,615)
+	game._sync(true)
+	state.body.hunger=300
+	state.body.thirst=3000
+	state.body.water=1300
+	var a:String=state.inv.add("water","bag",44,"商贩")
+	var b:String=state.inv.add("water","shelf",44,"商贩")
+	var instrument:String=state.inv.add("tester_pro","bag",44,"商贩")
+	state.inv.add("test_cell","bag",44,"商贩")
+	for uid in [a,b]:
+		state.inv.items[uid].quality=70
+		state.inv.items[uid].proof=1
+	state.trade.generate(state.day,state.draw_seed,state.market.flags,state.market.orders)
+	state.trade.queue=[{"id":"keeper","name":"街坊","kind":"water","story":false,"seller":false,
+		"line":"家里断水了。","more":"能喝的。","offers":[],"rate":100,"water_min":60,"budget":100}]
+	check(state.trade.open(state.day,state.market.orders)=="" and state.trade.start_service()=="","visit")
+	game.show_page("dialog")
+	game.panel._responses_view()
+	_key(KEY_TAB)
+	check(game.panel.page=="pack","Tab during conversation")
+	_key(KEY_TAB)
+	check(game.panel.page=="dialog" and game.panel._responses,"return to replies")
+	game.show_page("retail")
+	var grid=game.panel.get_children().filter(func(node):return node is Sale).front()
+	grid._select([a,b])
+	check(grid._quote.price==80,"quote before drink")
+	_key(KEY_TAB)
+	check(game.panel.page=="pack","Tab during sale")
+	panel=game.panel.pack
+	await process_frame
+	check(panel._windows.gear.open and state.body.status().contains("饥饿") and state.body.status().contains("口渴"),"gear status")
+	_menu(a,"measure")
+	panel._consumption._set_amount(200)
+	panel._consumption._ok.pressed.emit()
+	check(state.body.status()=="饥饿" and state.inv.items[a].ml==300,"thirst clears immediately")
+	_menu(instrument,"cell")
+	panel._consumption._ok.pressed.emit()
+	check(KeyMap.rebind(KEY_TAB,KEY_Y)=="","remap")
+	_key(KEY_Y)
+	check(game.panel.page=="retail" and game.panel.sale_ids==[b],"revoke consumed bottle only")
+	grid=game.panel.get_children().filter(func(node):return node is Sale).front()
+	grid._select([a])
+	check(grid._quote.price==64,"partial drink repriced")
+	_key(KEY_TAB)
+	check(game.panel.page=="retail","former binding disabled")
+	_key(KEY_Y)
+	check(game.panel.page=="pack","remapped opening")
+	panel=game.panel.pack
+	await process_frame
+	_menu(a,"test")
+	_key(KEY_Y)
+	check(game.panel.page=="pack" and state.inv.items[a].proof==1,"remapped cancel stays in pack")
+	_menu(a,"test")
+	panel._consumption._ok.pressed.emit()
+	_key(KEY_Y)
+	check(game.panel.page=="retail" and game.panel.sale_ids==[b] and state.inv.items[a].proof==3,"revoke retested bottle only")
+	check(state.trade.serving and state.trade.current().budget==100 and state.day.cash==100,"preserve visit and budget")
+	game.queue_free()
+	await process_frame
+	await create_timer(.25).timeout
+	KeyMap.restore(saved)
+
+func _run() -> void:
+	if DisplayServer.get_name()!="headless" and OS.get_cmdline_user_args().has("--shots"):
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--capture-size="):
+				var sizes:=arg.trim_prefix("--capture-size=").split("x")
+				root.borderless=true
+				root.size=Vector2i(int(sizes[0]),int(sizes[1]))
+	await _opening()
+	await _gear()
+	s.new_game(42)
+	s.flow.stage="trading"
+	root.add_child(panel)
+	panel.setup(s.inv,"bag","随身包",T.FONT)
+	panel.connect_actions(s,Callable())
+	panel.changed.connect(func():commits+=1)
+	var water:String=s.inv.add("water_large","bag",55,"商贩")
+	var soup:String=s.inv.add("soup","bag",55,"商贩")
+	var bottle:String=s.inv.add("bottle","bag",55,"商贩")
+	var instrument:String=s.inv.add("tester_pro","bag",55,"商贩")
+	var cell:String=s.inv.add("test_cell","bag",55,"商贩")
+	T.large=true
+	panel._large=true
+	await process_frame
+	panel._selected=water
+	check(panel._primary(water)=="drink","uncharged instrument does not hide drinking")
+	_key(KEY_E)
+	await process_frame
+	_layout(panel._consumption)
+	check(root.gui_get_focus_owner()==panel._consumption._cancel,"risky action is opt-in")
+	await _shot("risk")
+	_key(KEY_ESCAPE)
+	check(root.gui_get_focus_owner()==panel and panel._focus_id()==water,"cancel returns keyboard focus to water")
+	_menu(water,"measure")
+	await process_frame
+	_layout(panel._consumption)
+	await _shot("measure")
+	check(panel._consumption._ok.text=="还是喝" and panel._consumption._risk.text.contains("没测过"),"unknown warning")
+	panel._consumption._slider.value=700
+	check(panel._consumption._qty.value==700 and panel._consumption._preview.text.contains("800 mL"),"amount and projection")
+	_escape()
+	check(not is_instance_valid(panel._consumption) and s.inv.items[water].ml==1500 and commits==0,"cancel does not consume")
+	_menu(instrument,"cell")
+	await process_frame
+	_layout(panel._consumption)
+	panel._consumption._ok.pressed.emit()
+	check(not s.inv.items.has(cell) and commits==1,"battery replacement")
+	check(panel._primary(water)=="test","charged instrument gives a test action for unknown water")
+	_menu(water,"test")
+	var modal:=panel._consumption
+	await process_frame
+	_layout(modal)
+	await _shot("test")
+	modal._ok.pressed.emit()
+	modal._ok.pressed.emit()
+	check(s.inv.items[water].proof==3 and s.inv.items[instrument].battery.charge==9 and commits==2,"one sample, one charge")
+	_menu(water,"measure")
+	panel._consumption._set_amount(700)
+	panel._consumption._ok.pressed.emit()
+	check(s.inv.items[water].ml==800 and s.body.water==700 and commits==3,"measured consumption")
+	_menu(water,"pour")
+	_key(KEY_RIGHT)
+	for step in 5:
+		if panel._focus_id()==bottle: break
+		_key(KEY_RIGHT)
+	_key(KEY_ENTER)
+	await process_frame
+	_layout(panel._consumption)
+	check(panel._consumption._qty.max_value==800,"limit")
+	panel._consumption._set_amount(310)
+	panel._consumption._ok.pressed.emit()
+	check(s.inv.items[bottle].ml==310 and s.inv.items[water].ml==490 and commits==4,"choose bottle")
+	_menu(water,"pour")
+	panel._center_on(bottle)
+	_tap(panel._pointer)
+	check(panel._consumption._risk.text.contains("失效"),"mixing reminder")
+	_escape()
+	check(s.inv.items[bottle].proof==3 and commits==4,"cancel retains proof")
+	panel._batch=[soup,water]
+	_menu(soup,"eat")
+	await process_frame
+	_layout(panel._consumption)
+	panel._consumption._ok.pressed.emit()
+	check(not s.inv.items.has(soup) and s.inv.items[water].ml==490 and commits==5,"only requested food")
+	_menu(water,"drink")
+	s.flow.report={"date":1}
+	panel._consumption._ok.pressed.emit()
+	check(s.inv.items[water].ml==490 and commits==5,"report gate checked at commit")
+	panel._show_menu(water)
+	check(not panel._menu.any(func(entry):return entry[0] in ["drink","test","measure","pour"]),"report hides options")
+	await process_frame
+	panel.free()
+	T.large=false
+	await _counter()
+	print("背包弹窗：%d / %d"%[checks-failed,checks])
+	quit(1 if failed or checks<80 else 0)

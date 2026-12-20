@@ -33,11 +33,11 @@ func _contacts() -> bool:
 	var copy := Inventory.new()
 	_check(copy.restore(JSON.parse_string(JSON.stringify(inv.dump()))) and Chords.strike(copy)==seam,"镜像格位读档")
 	inv.remove(ship)
-	var water := inv.add("water","fridge",50,"公寓冰箱")
+	var water := inv.add("water_large","fridge",50,"公寓冰箱")
 	_check(inv.move(water,"bag",0,1,1)=="","水瓶横放")
 	var before := inv.dump()
 	var contact := Chords.strike(inv)
-	_check(contact.notes=="gm" and is_equal_approx(contact.power,200.),"水瓶与杯的单边冲击")
+	_check(contact.notes=="gm" and is_equal_approx(contact.power,1550.*250./1800.),"水瓶与杯的单边冲击")
 	_check(Chords.strike(inv,-1).notes=="mg" and inv.dump()==before,"转身倒序，库存与退货位不变")
 	var cloth := inv.add("cloth","bag",50,"衣柜")
 	_check(inv.move(cloth,"bag",1,2)=="" and Chords.strike(inv).is_empty(),"下方垫布")
@@ -48,12 +48,14 @@ func _contacts() -> bool:
 	inv.finish_run(false)
 	_check(Chords.strike(inv).is_empty() and inv.items[water].loc=="fridge","归还后无残响")
 	# 故意先放右边的瓶子。重量相同、接触边相同，不能按发号先后选音。
-	var right := inv.add("water","bag",50,"试摆")
+	var right := inv.add("water_large","bag",50,"试摆")
 	_check(inv.move(right,"bag",3,2)=="","右瓶")
-	var left := inv.add("water","bag",50,"试摆")
+	var left := inv.add("water_large","bag",50,"试摆")
 	_check(inv.move(left,"bag",1,2)=="" and Chords.strike(inv).left==left,"等强度按格位裁决")
 	_check(inv.move(cup,"bag",4,0)=="" and inv.move(right,"bag",2,2)=="","瓶身贴齐")
-	_check(is_equal_approx(Chords.strike(inv).power,500.*sqrt(2.)),"两条接边共同传振")
+	_check(is_equal_approx(Chords.strike(inv).power,775.*sqrt(2.)),"两条接边共同传振")
+	inv.items[left].ml=700
+	_check(is_equal_approx(Chords.strike(inv).power,750.*1550./2300.*sqrt(2.)),"余量改变撞击重量，不改变接边")
 	return true
 
 func _retune() -> bool:
@@ -62,7 +64,7 @@ func _retune() -> bool:
 	_check(inv.starter_bag()=="","试音用旧挎包")
 	var board := inv.add("wood","bag",60,"试摆")
 	_check(inv.move(board,"bag",2,0,1)=="","木板竖在中间")
-	var water := inv.add("water","bag",60,"试摆")
+	var water := inv.add("water_large","bag",60,"试摆")
 	_check(inv.move(water,"bag",1,1)=="","水瓶靠左")
 	var cup := inv.add("cup","bag",60,"试摆")
 	_check(inv.move(cup,"bag",3,1)=="","杯子靠右")
@@ -90,7 +92,7 @@ func _poses(inv:Inventory, kind:String) -> Array[Vector3i]:
 
 func _search() -> bool:
 	# 每种材质取两件常见替代品。所有位置都经 move 判定，旋转、镜像同形只计一次。
-	var kinds := {"cup":"m","screw":"m","water":"g","lens":"g","wood":"w","plank":"w"}
+	var kinds := {"cup":"m","screw":"m","water_large":"g","lens":"g","wood":"w","plank":"w"}
 	var inv := Inventory.new()
 	_check(inv.starter_bag()=="","装上旧挎包")
 	for a:String in kinds:

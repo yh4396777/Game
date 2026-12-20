@@ -105,11 +105,46 @@ func required_pickup(refund:bool)->void:
 	await capture("refund-required" if refund else "pickup-required")
 	key(KEY_1)
 	game.command("collect_order")
+	check(game.panel.arg.begins_with("pickup:") and s.market.orders.has("test") and s.day.cash==cash,"opening a draft is free")
+	var cmd:="order_decline/test" if refund else "order_submit/test"
+	for item in s.market.locked(s,s.market.orders.test): game.command("order_item/"+item.id)
+	var draft:Dictionary=game.panel.get_meta("order_items").duplicate(true)
+	key(KEY_TAB)
+	check(game.panel.page=="pack" and s.trade.serving and s.day.cash==cash,"checking inventory during pickup")
+	key(KEY_TAB)
+	check(game.panel.page=="market" and game.panel.arg.begins_with("pickup:") and game.panel.get_meta("order_items")==draft,"return to exact pickup draft")
+	if refund:
+		game.command("order_submit/test")
+		check(s.market.orders.has("test") and s.day.cash==cash,"partial draft cannot collect")
+	game.command(cmd)
+	game.command(cmd)
 	check(not s.market.orders.has("test") and s.day.cash==cash+(-3 if refund else 11),"only deliberate resolution pays once")
 	game.queue_free()
 	await process_frame
 
+func worker_offer() -> void:
+	setup(3)
+	game.s.flow.modern=true
+	game.s.flow.stage="trading"
+	game.s.flow.rank=1
+	game.s.trade.event_driven=true
+	key(KEY_E)
+	key(KEY_SPACE)
+	game.step(1.95)
+	key(KEY_E)
+	game.step(.44)
+	options()
+	check(game.s.trade.current().get("id")=="dockworker" and "worker_order" not in game.panel._active_answers.actions,"wait for worker story")
+	click(0)
+	options()
+	check(game.s.trade.worker_heard and game.panel._active_answers.actions[2]=="worker_order","hearing the story opens next-day commission")
+	click(2)
+	check(game.s.market.orders.has("worker") and game.s.market.orders.worker.due==4,"accept meal order once")
+	game.queue_free()
+	await process_frame
+
 func run():
+	await worker_offer()
 	await required_pickup(false)
 	await required_pickup(true)
 	setup(1,0.)

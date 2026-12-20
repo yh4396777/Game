@@ -44,8 +44,9 @@ func full_test()->void:
 	s.harbor.referral=true
 	s.harbor.driver_found=true
 	check("病人转船" in Routes._need(s,"ferry") and "老梁" in Routes._need(s,"depot"),"缺餐水也应先展示当地剧情")
-	check("收音机" in Routes._need(s,"apartment") and Routes._need(s,"office")=="缺餐缺水","无当地线索时才提示备货")
+	check("收音机" in Routes._need(s,"apartment") and "样品柜" in Routes._need(s,"office"),"地图按当地物资指引")
 	s.harbor.registered=true
+	s.harbor._ship(s)
 	s.day.day=4
 	check("补给船" in Routes._need(s,"depot"),"未领补给跨日保留")
 	s.day.day=3
@@ -124,7 +125,7 @@ func run()->void:
 		check(restored.day.raid=="returned" and restored.day.hour==22 and restored.seek_aid()!="","读档保留机会消耗")
 		check(restored.inv.count_kind("meal")==1 and restored.inv.count_kind("water")==1 and restored.market.flags.get("aid",false),"读档保留餐水及事件")
 		check(restored.close_day()=="" and restored.day.day==4 and restored.day.raid=="fresh","次日重置夜探")
-		check(restored.inv.count_kind("meal")==0 and restored.inv.count_kind("water")==0,"晚餐正确消耗")
+		check(restored.inv.count_kind("meal")==1 and restored.inv.count_kind("water")==1 and restored.body.thirst==1500,"睡眠不替玩家吃喝")
 	var dir:=DirAccess.open("user://"+folder)
 	for file in dir.get_files(): dir.remove(file)
 	DirAccess.remove_absolute("user://"+folder)

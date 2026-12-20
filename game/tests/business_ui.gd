@@ -138,15 +138,45 @@ func shared_orders(s)->void:
 		for b in game.panel._choices:
 			var cmd:String=b.get_meta("intent","")
 			if cmd.begins_with("market/counter:"): allocation[cmd]=b.accessibility_name
-		check("可配 2/2" in allocation.get("market/counter:a","") and "可配 1/2" in allocation.get("market/counter:b",""),"one lot cannot satisfy two orders twice")
+		check("3 / 2" in allocation.get("market/counter:a","") and "3 / 2" in allocation.get("market/counter:b",""),"both contracts see the same physical stock, neither has been submitted")
 		hit("market/counter:b")
-		hit("deal/lock:b")
-		hit("deal/lock:b")
-		check(s.market.locked(s,s.market.orders.b).size()==2,"explicit marks can change the allocation")
-		hit("deal/free:b")
+		hit("market/tags:b")
+		await view("market/tags:b:0:0","tag-order")
+		hit("order_item/"+lot[0])
+		hit("order_item/"+lot[1])
+		check(s.market.locked(s,s.market.orders.b).size()==2,"mark selected IDs")
+		hit("order_item/"+lot[1])
 		check(s.market.locked(s,s.market.orders.b).size()==1,"undo one mark at a time")
-		hit("deal/free:b")
+		hit("order_item/"+lot[0])
+		check(s.market.locked(s,s.market.orders.b).is_empty() and s.inv.items.has(lot[0]),"removing marks leaves stock")
+		key(KEY_ESCAPE)
+		check(game.panel.arg=="counter","return to order board")
 	for uid in lot: s.inv.remove(uid)
+	var date:int=s.day.day
+	s.market.orders={}
+	for d in [14,18,22]:
+		s.day.day=d
+		var o:Dictionary=s.market.offer(s)
+		s.market.orders[o.id]=o
+	var water:String=s.inv.add("water_large","bag",52,"供水台")
+	check(water!="","water detail fixture")
+	s.inv.items[water].quality=100.
+	s.inv.items[water].proof=3
+	for large in [false,true]:
+		game.panel.large_type=large
+		await view("market/counter:lab","order-board")
+		await view("market/tags:lab:0:0","order-raw")
+		hit("market/tags:lab:0:1")
+		check(game.panel.arg=="tags:lab:0:1","water pagination")
+		await view("market/tags:lab:0:1","order-volume")
+		hit("order_item/"+water)
+		check(s.market.locked(s,s.market.orders.lab).size()==1,"mark water by vessel")
+		hit("order_item/"+water)
+		await view("market/tags:clinic:0:0","order-multiple")
+		hit("market/tags:clinic:1:0")
+		check(game.panel.arg=="tags:clinic:1:0","second line selected")
+	s.day.day=date
+	s.inv.remove(water)
 	s.market.orders=saved
 	s.flow.modern=modern
 	game.panel.large_type=was_large

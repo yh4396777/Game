@@ -77,7 +77,9 @@ func _cargo() -> bool:
 	var inv := Inventory.new()
 	for i in 8:
 		inv.add("metal", "bag", 33, "tools")
-	inv.add("water", "bag", 40, "tank")
+	var bottle:=inv.add("water_large", "shelf", 40, "tank")
+	inv.items[bottle].ml=950
+	_check(inv.move(bottle,"bag")=="","partially filled bottle fits at exact limit")
 	_check(inv.weight() == 65000, "65 kg exactly fits")
 	var before := inv.dump()
 	_check(inv.add("screw", "bag", 30, "tools") == "", "reject 150 g excess")
@@ -215,7 +217,9 @@ func _quotes() -> bool:
 	trd.open(d)
 	var clue: String = inv.list_at("locker")[0].id
 	_check(trd.quote(inv, clue) == 0, "outside items cannot be sold")
-	var offer: String = inv.add("clue", "bag", 33, "test")
+	_check(inv.add("clue","bag",33,"test")=="" and inv.move(clue,"bag")=="","only the original clue can be retrieved")
+	inv.finish_run(true)
+	var offer: String = clue
 	_check(trd.sell(d, inv, offer) != "", "no sale before service")
 	trd.start_service()
 	var snapshot: Dictionary = inv.dump()

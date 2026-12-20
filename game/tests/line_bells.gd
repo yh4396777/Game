@@ -2,6 +2,7 @@ extends SceneTree
 ## 独立沙盒。-- --shots 记录画面和两声样本，-- --play 从第一次打烊后直接试走。
 const Game=preload("res://main.gd")
 const Session=preload("res://core/session.gd")
+const Demo=preload("res://tests/wharf_demo.gd")
 var g
 var checks:=0
 var errors:=0
@@ -132,11 +133,17 @@ func start() -> void:
 	check(s.enter("street")=="" and s.run.health==3,"no pressure wounds")
 	g._sync(true)
 	walk(50)
+	# The shop is now in the middle of the street. Cross the D2 flood on
+	# the upper walkway and descend near the west bell, without warping.
+	check(Demo.flight(g,2),"onto the upper walkway")
+	check(Demo.west_landing(g),"west side of the flooded street")
+	check(s.level==1 and not g.world.stair,"lower street")
+	walk(11,-1)
 	if OS.get_cmdline_user_args().has("--reel"):
 		await reel(cup)
 		return
 	if OS.get_cmdline_user_args().has("--play"):
-		preload("res://tests/wharf_demo.gd").arrange(inv,cup)
+		Demo.arrange(inv,cup)
 		g.toast("街坊　「往右走，听见两声，照着回。轻响捎小件，重响捎大件。」")
 		g.set_process(true)
 		return
@@ -153,14 +160,15 @@ func start() -> void:
 	normal.market.targets={"screw":1}
 	check(normal.inv.items[l._cargo(normal,"apartment",200.)].kind=="screw","unmet demand before mass")
 	check(s.inv.items[lines._cargo(s,"apartment",200.)].kind=="metal","heavy signal")
-	walk(22,1)
-	walk(64)
+	walk(15,1)
+	walk(84)
 	check(lines.cargo(s,"apartment").get("kind")=="metal","answer on real footfall")
 	await shot("automatic")
-	walk(29,-1)
+	check(Demo.leave_rope(g),"return along upper walkway")
 	check(lines.lowered.is_empty() and lines.collected.is_empty(),"walk away without claiming")
 	w.quiet=true
-	walk(68,1)
+	check(Demo.west_landing(g),"quiet return to west side")
+	check(s.level==1 and not g.world.stair,"silent lower landing")
 	walk(10)
 	check(w.nearby()=="rope_apartment" and lines.lowered.is_empty(),"silent walk to bell")
 	await shot("quiet")
@@ -198,7 +206,9 @@ func start() -> void:
 	check(w.at_pointer(w.stage.to_local(point))=="rope_apartment","click bounds")
 	click(point)
 	walk(10)
-	check(inv.items[id].loc=="bag" and inv.items[id].home=="tools" and lines.collected.size()==1,"mouse pickup")
+	check(inv.items[id].loc=="tools" and lines.collected.is_empty(),"offsite mouse click cannot take item")
+	key(KEY_E)
+	check(inv.items[id].loc=="bag" and inv.items[id].home=="tools" and lines.collected.size()==1,"nearby E pickup")
 	key(KEY_E)
 	check(inv.items.size()==count and lines.cargo(s,"apartment").is_empty() and s.day.cash==shop_cash,"no duplicate")
 	await shot("taken")
@@ -209,7 +219,7 @@ func start() -> void:
 	snap.harbor.erase("lines")
 	snap.flow.design="design-v0.16.0"
 	var old=Session.new()
-	check(old.restore(snap) and old.harbor.lines.bells.is_empty() and old.dump().flow.design=="design-v0.17.0","legacy save")
+	check(old.restore(snap) and old.harbor.lines.bells.is_empty() and old.dump().flow.design=="design-v0.19.0","legacy save")
 	snap.flow.design="future"
 	check(not Session.new().restore(snap),"unknown version")
 	var bad:Dictionary=branch.dump()
@@ -243,7 +253,7 @@ func start() -> void:
 	check(branch.inv.items[id].home=="" and rig.requested.get("tools")==original.kind,"arrived")
 	var tomorrow=copy(branch)
 	var h=tomorrow.harbor
-	check(h.searched.get("supply:apartment")==2,"first supply date from actual pickup")
+	check(tomorrow.inv.field.cycles.tools.first==2,"first supply date from actual pickup")
 	for day in [3,4,5]:
 		# 用餐、结算、报告、次日名单和补给互相独立。为试验每天备足餐水。
 		tomorrow.inv.add("meal","kitchen",35,"过夜试验")
@@ -251,9 +261,15 @@ func start() -> void:
 		check(tomorrow.close_day()=="" and tomorrow.day.day==day,"real sleep "+str(day))
 		check(tomorrow.trade.open(tomorrow.day)=="","day opens")
 		check(tomorrow.trade.early_close(tomorrow.day)=="","regular close")
+		while tomorrow.trade.current().get("important",false):
+			tomorrow.trade.start_service()
+			if tomorrow.trade.current().id=="rain": check(tomorrow.trade.answer_rain(tomorrow.day,0)=="","required rain visitor")
+			var reason:String=tomorrow.trade.conclude(tomorrow.day)
+			check(reason=="","finish required story")
+			if reason!="": break
 		tomorrow.flow.close(tomorrow)
 		check(tomorrow.flow.ack(tomorrow),"report")
-		check(tomorrow.enter("street")=="" and h.lines.requested.get("tools")==original.kind,"no refill on sleep or street")
+		check(tomorrow.enter("street")=="" and (h.lines.requested.get("tools")==original.kind if day<5 else h.lines.requested.is_empty()),"refill on due morning only")
 		if day==3: tomorrow.finish(true)
 		else:
 			tomorrow.feet.x=362
@@ -266,7 +282,7 @@ func start() -> void:
 	h._arrive(tomorrow,"apartment",true)
 	check(tomorrow.inv.list_at("tools").size()==n and h.lines.requested.is_empty(),"one slot only")
 	check(tomorrow.inv.list_at("tools").filter(func(it):return it.origin.ends_with("第 5 日补货")).size()==1,"one replacement")
-	check(tomorrow.inv.list_at("tools").back().kind==original.kind,"replacement matches")
+	check(tomorrow.inv.list_at("tools").front().kind==original.kind,"replacement matches")
 	check(tomorrow.inv.items[id].loc=="bag","original still in bag")
 	for date in [1,16]:
 		tomorrow.day.day=date

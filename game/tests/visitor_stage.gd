@@ -54,7 +54,7 @@ func _camera() -> void:
 	check(not m.lens.in_room and m.player.cycle_px==85.,"normal walking cycle")
 	m.player.planted.connect(_stair_sound)
 	m.stairs(1)
-	for n in 110:
+	for n in 204:
 		m.navigate(1./60.,0,false)
 		m.update_view(1./60.,true)
 		if n==33:
@@ -63,7 +63,7 @@ func _camera() -> void:
 		if not m.stair: break
 	check(s.level==2 and stair_steps==13,"one sound per upward tread")
 	m.stairs(-1)
-	for n in 110:
+	for n in 204:
 		m.navigate(1./60.,0,false)
 		m.update_view(1./60.,true)
 		if not m.stair: break

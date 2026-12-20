@@ -1,0 +1,220 @@
+extends SceneTree
+## Real input in an isolated shop. Add -- --shots to capture the order drawer.
+const Main=preload("res://main.gd")
+const Session=preload("res://core/session.gd")
+const Supply=preload("res://shop/supplies.gd")
+const Cabinet=preload("res://ui/delivery.gd")
+var g
+var checks:=0
+var failed:=0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok:bool,why:String) -> void:
+	checks+=1
+	if not ok:
+		failed+=1
+		push_error(why)
+
+func press(at:Vector2,state:bool,button:=MOUSE_BUTTON_LEFT,ctrl:=false) -> void:
+	var e:=InputEventMouseButton.new()
+	e.position=at
+	e.global_position=at
+	e.pressed=state
+	e.button_index=button
+	e.ctrl_pressed=ctrl
+	root.push_input(e,true)
+
+func key(code:int,ctrl:=false) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=code
+	event.pressed=true
+	event.ctrl_pressed=ctrl
+	root.push_input(event,true)
+
+func move(at:Vector2) -> void:
+	var e:=InputEventMouseMotion.new()
+	e.position=at
+	e.global_position=at
+	root.push_input(e,true)
+
+func tap(at:Vector2,button:=MOUSE_BUTTON_LEFT,ctrl:=false) -> void:
+	press(at,true,button,ctrl)
+	press(at,false,button,ctrl)
+
+func drag(a:Vector2,b:Vector2) -> void:
+	press(a,true)
+	move(b)
+	press(b,false)
+
+func hit(box,key:String) -> void:
+	var b:Button=box.buttons[key]
+	check(b.is_visible_in_tree() and not b.disabled,key+" enabled")
+	tap(b.get_global_rect().get_center())
+
+func shot(label:String,hover_box:Cabinet=null) -> void:
+	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
+	await process_frame
+	if hover_box:
+		move(point(hover_box,1))
+		hover_box._process(.16)
+	await RenderingServer.frame_post_draw
+	check(root.get_texture().get_image().save_png(OS.get_environment("APPDATA")+"/delivery-"+label+".png")==OK,"capture "+label)
+
+func point(box:Cabinet,id:int) -> Vector2:
+	var item:Dictionary=box.rows[id]
+	return box.clip.position+box._origin(item)+(Vector2(box._cells(item)[0])+Vector2(.5,.5))*box.step-Vector2(0,box.top)
+
+func run() -> void:
+	g=Main.new()
+	g.sandbox=true
+	root.add_child(g)
+	g.set_process(false)
+	g.command("new")
+	g.panel.quiet_motion=true
+	var s=g.s
+	var f=s.flow
+	f.stage="trading"
+	f.rank=3
+	s.market.flags.shop_rank=3
+	s.day.day=9
+	s.day.cash=5000
+	s.level=1
+	s.feet=Vector2(preload("res://shop/supplies.gd").DELIVERY_X,615)
+	check(Supply.checkout(s,["water_small","milk","water_small"],0)=="","order one")
+	check(Supply.checkout(s,["bread","juice"],3)=="","same date, separate order")
+	check(Supply.checkout(s,["tester"],5)=="","longer lead time")
+	s.day.day=10
+	s.market.morning(s)
+	s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders)
+	g._sync(true)
+	g.interact("delivery")
+	await process_frame
+	var box:Cabinet=g.panel.get_node_or_null("DeliveryBox")
+	check(box!=null and box.orders.size()==2 and box.rows.keys()==[1,2,3],"only two arrived boxes")
+	if not box: quit(1); return
+	check(box.orders.has("4") and not box.orders.has("6"),"in transit excluded")
+	check(root.gui_get_focus_owner()==box,"grid initially focused")
+	await shot("normal")
+	key(KEY_RIGHT)
+	check(box.cursor==2 and box.hover==2,"keyboard inspects second parcel")
+	key(KEY_SPACE)
+	key(KEY_SPACE)
+	check(box.cursor==-1 and not box.buttons.bag.visible,"empty selection cannot collect")
+	key(KEY_RIGHT)
+	key(KEY_MENU)
+	check(box.menu.has_area(),"keyboard menu on water")
+	key(KEY_DOWN)
+	check(box.point.y-box.menu.position.y>=52,"keyboard menu stock focus")
+	key(KEY_ESCAPE)
+	check(not box.menu.has_area() and g.panel.visible,"escape closes menu first")
+	key(KEY_PAGEDOWN)
+	check(box.rows.keys()==[4,5],"keyboard next order")
+	key(KEY_PAGEUP)
+	check(box.rows.keys()==[1,2,3],"keyboard previous order")
+	move(point(box,1))
+	box._process(.16)
+	check(box.hover==1 and box.elapsed>=.15,"water details after hover")
+	await shot("bottle",box)
+	move(box.clip.position+Vector2(400,100))
+	hit(box,"next")
+	check(box.rows.keys()==[4,5],"second box")
+	g.command("receive/1")
+	check(f.deliveries.size()==6,"cannot collect previous box by stale command")
+	hit(box,"prev")
+	check(box.rows.keys()==[1,2,3],"previous box")
+	var initial:Dictionary=f.deliveries[1].duplicate(true)
+	for i in 23: check(s.inv.add("water_small","kitchen",50,"店内")!="","fill ordinary cabinet")
+	var begin:=box.clip.position+Vector2(1,1)
+	var finish:=begin+Vector2(3*box.step-2,box.step-2)
+	drag(begin,finish)
+	check(box.selected==[1,2,3],"box select actual cells")
+	await shot("selection")
+	hit(box,"stock")
+	check(f.deliveries.size()==5 and s.inv.list_at("kitchen").size()==24,"first item fits")
+	check("已放入 1 件" in g.notice.text and "剩余 2 件" in g.notice.text,"partial receipt counts")
+	await shot("partial")
+	check(s.inv.list_at("shelf").is_empty() and s.inv.list_at("bag").is_empty(),"no display or bag auto-fill")
+	check(f.deliveries[0]==initial and box.selected==[2,3],"remaining items keep cells and selection")
+	var clone:=Session.new()
+	check(clone.restore(JSON.parse_string(JSON.stringify(s.dump()))) and clone.flow.deliveries.front()==initial,"partial box reload")
+	s.feet.x=500
+	g.command("receive/2,3")
+	check(f.deliveries.size()==5,"remote receipt blocked")
+	s.feet.x=preload("res://shop/supplies.gd").DELIVERY_X
+	hit(box,"bag")
+	check(s.inv.list_at("bag").size()==2 and f.deliveries.size()==3 and box.order=="4","finished box removed, next shown")
+	check(not box.buttons.next.visible and not box.buttons.prev.visible,"hide navigation on final arrived box")
+	var min_corner:=box.window.end
+	drag(min_corner-Vector2(5,5),min_corner-Vector2(170,220))
+	check(box.window.size==Vector2(568,330),"resize from corner")
+	g.panel.large_type=true
+	g.show_page("delivery")
+	box=g.panel.get_node("DeliveryBox")
+	check(box.window.size==Vector2(568,330),"remembered layout")
+	g.step(4.)
+	await shot("large")
+	var pos:=point(box,4)
+	tap(pos,MOUSE_BUTTON_RIGHT)
+	check(box.menu.has_area(),"context menu")
+	await shot("menu")
+	tap(box.menu.position+Vector2(42,23))
+	check(box.rows.keys()==[5] and s.inv.count_kind("bread")==1,"context pickup")
+	for item in s.inv.list_at("kitchen"): s.inv.remove(item.id)
+	tap(point(box,5),MOUSE_BUTTON_RIGHT,true)
+	check(s.inv.list_at("kitchen").size()==1 and s.inv.list_at("kitchen").front().kind=="juice","T11 Ctrl right-click restock")
+	check(not g.panel.visible and f.deliveries.size()==1 and f.deliveries[0].uid==6,"all arrived boxes empty")
+	g.command("receive_stock/5")
+	check(s.inv.count_kind("juice")==1,"one transfer only")
+	check(Supply.checkout(s,["fish","apple"],6)=="","one-day and four-day shelf lives")
+	s.day.day=12
+	s.market.morning(s)
+	s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders)
+	g._sync(true)
+	g.interact("delivery")
+	await process_frame
+	box=g.panel.get_node_or_null("DeliveryBox")
+	check(box!=null and box.orders.size()==2,"reopen for newly arrived perishables")
+	if not box: quit(1); return
+	hit(box,"next")
+	check(box.rows.keys()==[7,8] and not box.buttons.stock.visible,"expired fish cannot be restocked")
+	tap(point(box,7),MOUSE_BUTTON_RIGHT)
+	check(box.menu.size.y==52,"only take expired goods")
+	tap(box.clip.position+Vector2(450,125))
+	drag(box.clip.position+Vector2(1,1),box.clip.position+Vector2(box.step*6,box.step*2))
+	check(box.selected==[7,8] and box.buttons.stock.visible,"partial mixed stock possible")
+	hit(box,"stock")
+	check(box.selected==[7] and not box.buttons.stock.visible and s.inv.count_kind("apple")==1,"only fresh apple moved")
+	check("变质" in g.notice.text and not s.inv.count_kind("fish"),"explain expired remainder")
+	hit(box,"bag")
+	check(s.inv.count_kind("fish")==1 and box.rows.keys()==[6],"take spoiled food without selling")
+	key(KEY_ENTER)
+	check(not g.panel.visible and f.deliveries.is_empty() and s.inv.count_kind("tester")==1,"enter collects last item and closes")
+	check(Supply.checkout(s,["packaging","packaging"],8)=="","manual transfer order")
+	s.day.day+=1
+	g._sync(true)
+	g.interact("delivery")
+	await process_frame
+	box=g.panel.get_node("DeliveryBox")
+	check(box.bag_visible,"detached bag")
+	key(KEY_TAB)
+	check(not box.bag_visible,"independent close")
+	key(KEY_TAB)
+	check(box.bag_visible,"independent reopen")
+	for item in s.inv.list_at("bag"): s.inv.remove(item.id)
+	var cell:=box.bag_grid.position+Vector2(3.5,2.5)*box.bag_step
+	drag(point(box,9),cell)
+	check(s.inv.list_at("bag").size()==1 and box.rows.keys()==[10],"drag one unit")
+	if s.inv.list_at("bag"):
+		var item:Dictionary=s.inv.list_at("bag")[0]
+		check(item.x==3 and item.y==2 and item.cost==8,"drag to exact selected cell")
+	var before:Dictionary=s.inv.dump()
+	drag(point(box,10),cell)
+	check(s.inv.dump()==before and box.rows.keys()==[10],"occupied cell refuses manual drop")
+	drag(point(box,10),cell+Vector2(0,box.bag_step))
+	check(not g.panel.visible and s.inv.count_kind("packaging")==2,"last hand-carried item closes box")
+	g.queue_free()
+	await process_frame
+	print("Delivery 019 ",checks," checks, ",failed," failed")
+	quit(int(failed>0 or checks<72))

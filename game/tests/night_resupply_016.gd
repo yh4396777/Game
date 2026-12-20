@@ -1,5 +1,5 @@
 extends SceneTree
-## 夜探的补货、跨区和寄售。每一项都用带来源预留的正式库存。
+## 夜探的补货、跨区和寄售。v0.19 每只箱子的三日轮次在早晨更新。
 const Session=preload("res://core/session.gd")
 var errors:=0
 var checks:=0
@@ -32,6 +32,7 @@ func advance(s,day:int,area:String) -> void:
 	s.day.hour=18
 	s.day.raid="fresh"
 	s.flow.acknowledged=day
+	s.harbor.morning(s)
 	check(s.enter(area)=="","enter "+area)
 
 func through(s,id:String,x:int,level:int) -> void:
@@ -51,22 +52,22 @@ func routes() -> void:
 	through(s,"to_apartment",1100,1)
 	check(s.harbor.area=="street" and s.day.hour==18,"failed crossing unchanged")
 	through(s,"to_apartment",362,1)
-	check(s.day.hour==19 and s.harbor.area=="apartment","crossing moves clock")
+	check(s.day.hour==18 and s.harbor.area=="apartment","crossing keeps current phase")
 	s.run.patrols[0].merge({"started":true,"marks":2,"points":0,"safe":true,"tracks":["seat","night"]},true)
 	var item=s.inv.list_at("fridge")[0]
 	check(s.inv.move(item.id,"bag")=="","carried tray")
 	var snap:Dictionary=s.inv.dump()
 	through(s,"to_street",1250,1)
-	check(s.day.hour==20 and s.run.shaken==.12 and s.run.rest==1.4,"return retains fatigue")
+	check(s.day.hour==18 and s.run.shaken==.12 and s.run.rest==1.4,"return retains fatigue")
 	s=copy(s)
 	through(s,"to_apartment",362,1)
-	check(s.day.hour==21 and s.inv.dump()==snap,"saved crossing preserves reservations")
+	check(s.day.hour==18 and s.inv.dump()==snap,"saved crossing preserves return addresses")
 	check(s.run.health==2 and s.run.cleared==1 and s.run.elapsed_trip==2.7 and not s.run.forewarn,"trip state preserved")
 	var patrol:Dictionary=s.run.patrols[0]
 	check(patrol.marks==2 and patrol.safe and patrol.points==0,"same opponent already used opening")
 	through(s,"to_street",1250,1)
 	through(s,"to_apartment",362,1)
-	check(s.day.hour==21 and s.inv.dump()==snap,"clock capped and no repeated loot")
+	check(s.day.hour==18 and s.inv.dump()==snap,"no clock or repeated loot")
 	s.finish(false)
 	check(s.inv.items[item.id]==item,"retreat returns same tray")
 
@@ -75,9 +76,12 @@ func district_supply() -> void:
 		var s=make()
 		advance(s,1,area)
 		var plan:Array=s.harbor.SUPPLIES[area]
+		var changed:=[]
 		for row in plan:
-			for it in s.inv.list_at(row[0]):
-				if it.kind in row: s.inv.remove(it.id)
+			var it:Dictionary=s.inv.list_at(row[0])[0]
+			check(s.inv.move(it.id,"bag")=="","pick a real item from "+row[0])
+			changed.append(row[0])
+		s.finish(true)
 		var old:Dictionary=s.inv.items.duplicate(true)
 		advance(s,3,area)
 		if area!="depot": check(s.inv.items==old,area+" no supply before date")
@@ -85,7 +89,9 @@ func district_supply() -> void:
 		advance(s,4,area)
 		advance(other,4,area)
 		check(s.inv.dump()==other.inv.dump(),area+" same seed and saved state")
-		for id in old: check(s.inv.items.get(id)==old[id],area+" retained "+id)
+		for id in old:
+			if old[id].loc in changed: check(not s.inv.items.has(id),area+" cleared "+id)
+			else: check(s.inv.items.get(id)==old[id],area+" retained "+id)
 		for row in plan:
 			var refill:Array=s.inv.list_at(row[0]).filter(func(it):return it.origin.ends_with("第 4 日补货"))
 			check(refill.size()==1 and refill[0].kind in row,area+" ordinary refill in "+row[0])
@@ -97,7 +103,7 @@ func district_supply() -> void:
 	while full.inv.add("screw","tools",53,"临时寄存")!="": pass
 	var tools:Array=full.inv.list_at("tools")
 	advance(full,4,"apartment")
-	check(tools==full.inv.list_at("tools"),"no overwriting stored objects")
+	check(tools==full.inv.list_at("tools"),"unactivated bin unchanged")
 	full.inv.remove(tools.back().id)
 	full.harbor._arrive(full,"apartment")
 	check(full.inv.list_at("tools").size()==tools.size()-1,"no reroll after a full container")
@@ -111,14 +117,14 @@ func tide() -> void:
 	s.finish(false)
 	s=copy(s)
 	advance(s,4,"street")
-	check(s.inv.items.has(id) and s.inv.items.get(first.id)==first,"low tide leaves returned and stored items intact")
+	check(not s.inv.items.has(id) and not s.inv.items.has(first.id),"low tide bin clears both returns and deposits")
 	advance(s,6,"depot")
 	var crates:Array=s.inv.list_at("shipment")
-	var unsealed:String=s.inv.add("coil","shipment",70,"自带寄存件")
-	check(unsealed!="","room for stored item")
+	var unsealed:String=s.inv.add("coil","bag",70,"自带寄存件")
+	check(unsealed!="" and s.inv.move(unsealed,"shipment")=="","room for stored item")
 	advance(s,9,"depot")
-	check(s.inv.items.has(unsealed),"shipment keeps unrelated property")
-	for it in crates: check(s.inv.items.get(it.id)==it,"shipment original retained "+it.id)
+	check(not s.inv.items.has(unsealed),"shipment clears stored item")
+	for it in crates: check(not s.inv.items.has(it.id),"shipment clears "+it.id)
 
 func coffee() -> void:
 	var s=make(16)

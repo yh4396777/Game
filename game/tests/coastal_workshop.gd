@@ -45,11 +45,12 @@ func sleep(s)->void:
 	for i in 15:
 		if s.day.shop!="open": break
 		s.trade.start_service()
+		if s.trade.current().get("id")=="rain": s.trade.answer_rain(s.day,0)
 		if s.trade.current().get("important",false): s.trade.conclude(s.day)
 		else: s.trade.dismiss(s.day)
 	s.flow.close(s)
 	check(s.flow.ack(s),"确认日结")
-	for kind in ["meal","water"]: goods(s,kind,"kitchen")
+	s.body.consume(100,1500)
 	done(s.close_day(),"跨天")
 
 func ship_local(s,k:String,id:String)->void:
@@ -71,12 +72,15 @@ func till(group:bool)->void:
 	done(s.trade.open(s.day,s.market.orders),"接单")
 	while s.day.shop=="open":
 		s.trade.start_service()
+		if s.trade.current().get("id")=="rain": s.trade.answer_rain(s.day,0)
 		var g:Dictionary=s.trade.current()
 		if g.get("important",false): s.trade.conclude(s.day)
 		elif g.get("priority",6)==6 and not g.seller and not g.story and not g.has("purpose"):
 			s.trade.queue.front().merge({"kind":"cup","budget":500,"qty":1},true)
 			var uid:=goods(s,"cup","shelf")
-			var error:String=s.trade.sell_group(s,[uid]) if group else s.sell(uid)
+			if not group:
+				check(s.sell(uid)!="" and s.inv.items.has(uid),"不能绕过售货栏直接成交")
+			var error:String=s.trade.sell_group(s,[uid])
 			done(error,"柜台成交 "+str(group))
 			check(s.local_trade.stage("L")==1 and not s.inv.items.has(uid),"正式销售推动广播室")
 			return
@@ -257,6 +261,7 @@ func returning_buyer()->void:
 	while s.day.shop=="open":
 		var g:Dictionary=s.trade.current()
 		s.trade.start_service()
+		if s.trade.current().get("id")=="rain": s.trade.answer_rain(s.day,0)
 		if g.id=="coast_L":
 			var cell:=goods(s,"cell")
 			done(s.trade.sell_group(s,[cell]),"守灯人采购电池")

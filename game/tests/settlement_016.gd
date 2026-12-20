@@ -1,4 +1,5 @@
 extends SceneTree
+const Lines=preload("res://shop/order_lines.gd")
 const Session=preload("res://core/session.gd")
 const Stock=preload("res://shop/supplies.gd")
 const Climate=preload("res://world/climate.gd")
@@ -40,8 +41,10 @@ func coffee(path:String) -> void:
 		check(s.market.execute(s,"lock:coffee")=="","mark "+place)
 	s.trade.generate(s.day,23,s.market.flags,s.market.orders)
 	check(s.trade.open(s.day,s.market.orders)=="","open")
-	while not s.trade.current().is_empty() and s.trade.current().id!="coffee_rush":
+	for i in 10:
+		if s.trade.current().is_empty() or s.trade.current().id=="coffee_rush": break
 		s.trade.start_service()
+		if s.trade.current().id=="rain": check(s.trade.answer_rain(s.day,0)=="","rain story")
 		if s.trade.current().get("important",false): s.trade.conclude(s.day)
 		else: s.trade.dismiss(s.day)
 	check(s.trade.current().get("id")=="coffee_rush","buyer")
@@ -72,7 +75,16 @@ func coffee(path:String) -> void:
 	check(s.close_day()=="" and s.day.day==17,"morning")
 	check(s.trade.queue.any(func(g):return g.get("pickup")=="coffee"),"customer arrived")
 	var order:Dictionary=s.market.orders.coffee
-	check(s.market.resolve_due(s,order)==(path in ["keep","replace"]),"resolve "+path)
+	check(s.trade.open(s.day,s.market.orders)=="","pickup day")
+	check(s.trade.early_close(s.day)=="" and s.trade.current().get("pickup")=="coffee","early close retains pickup")
+	s.trade.start_service()
+	var selection:={}
+	for item in s.inv.owned():
+		if item.kind=="coffee": check(Lines.choose(s.inv,order,selection,0,item.id)=="","submit "+item.id)
+	var amount:int=s.day.cash
+	check(s.market.submit(s,"coffee",{})!="" and s.day.cash==amount,"empty draft never dispatches marked goods")
+	check(s.market.submit(s,"coffee",selection,path in ["refund","debt"])=="","resolve "+path)
+	check(s.market.submit(s,"coffee",selection,true)!="","duplicate refund blocked")
 	s=reload_game(s)
 	check(not s.market.resolve_due(s,order) and not s.market.orders.has("coffee"),"once")
 	check(s.day.cash=={"keep":860,"replace":1100,"refund":1040,"debt":0}[path],"balance "+path+" "+str(s.day.cash))
@@ -93,25 +105,34 @@ func held_pickup() -> void:
 	s.market.orders.water=o
 	var guest:String=s.inv.add("water","bag",41,"旧街")
 	var personal:String=s.inv.add("water","shelf",42,"自用")
-	check(s.trade.hold(s.inv,guest,"bar")=="" and s.market.pickup_notice(s,o)=="含给酒吧老板留的 1 件","only regular stock available")
+	check(s.trade.hold(s.inv,guest,"bar")=="","hold for regular")
 	s.inv.set_mark([personal],"personal",true)
 	var weak:String=s.inv.add("water","kitchen",32,"低品质")
 	var better:String=s.inv.add("water","kitchen",82,"好货")
 	var ordinary:String=s.inv.add("water","shelf",75,"现货")
+	for id in [guest,personal,better,ordinary]: s.inv.items[id].proof=2
+	s.inv.items[weak].quality=28.
+	s.inv.items[weak].proof=2
+	check(s.market.toggle_tag(s,"water",ordinary)=="" and s.market.tagged(s.inv.items[ordinary],"water"),"mark explicit unit")
+	s.market.flags.shop_rank=1
+	s.trade.generate(s.day,24,s.market.flags,s.market.orders)
+	check(s.trade.open(s.day,s.market.orders)=="" and s.trade.start_service()=="","pickup starts")
 	s=reload_game(s)
-	check(s.market.pickup_ready(s,o) and s.market.pickup_notice(s,o)=="","ordinary stock first even at higher quality")
-	check(s.market.execute(s,"lock:water")=="" and s.inv.items[ordinary].order=="water","manual order mark prefers unheld stock")
+	check(Lines.stock(s.inv,o)==4 and s.market.locked(s,o).size()==1,"quality evidence and tags are independent")
 	var branch=reload_game(s)
-	check(s.market.resolve_due(s,o) and s.inv.items.has(guest) and s.inv.items.has(personal) and s.inv.items.has(weak) and not s.inv.items.has(better),"fulfil without consuming holds")
+	var selected:={}
+	for id in [ordinary,better]: check(Lines.choose(s.inv,o,selected,0,id)=="","explicit selection")
+	check(s.market.submit(s,"water",selected)=="" and s.inv.items.has(guest) and s.inv.items.has(personal) and s.inv.items.has(weak) and not s.inv.items.has(better),"fulfil without consuming holds")
 	branch.inv.remove(better)
 	branch.inv.remove(ordinary)
-	var note:String=branch.market.pickup_notice(branch,o)
-	check(note.contains("酒吧老板") and note.contains("自留") and branch.market.locked(branch,o).is_empty(),"preview combined holds without moving stock")
+	check(Lines.stock(branch.inv,o)==2 and branch.market.locked(branch,o).is_empty(),"live count updates when stock disappears")
 	var missing=reload_game(branch)
 	missing.inv.remove(personal)
-	check(not missing.market.pickup_ready(missing,o) and missing.market.pickup_notice(missing,o)=="","no hold warning for a refund")
-	check(not missing.market.resolve_due(missing,o) and missing.trade.held_for(guest)!="" and missing.inv.items.has(guest),"refund preserves held unit")
-	check(branch.market.resolve_due(branch,o) and not branch.inv.items.has(guest) and not branch.inv.items.has(personal) and branch.trade.held_for(guest)=="","soft holds fulfil a contract when necessary")
+	check(Lines.stock(missing.inv,o)==1 and missing.market.submit(missing,"water",selected)!="","stale delivery cannot pay")
+	check(missing.market.submit(missing,"water",{},true)=="" and missing.trade.held_for(guest)!="" and missing.inv.items.has(guest),"refund preserves held unit")
+	selected.clear()
+	for id in [guest,personal]: check(Lines.choose(branch.inv,o,selected,0,id)=="","explicit alternate")
+	check(branch.market.submit(branch,"water",selected)=="" and not branch.inv.items.has(guest) and not branch.inv.items.has(personal) and branch.trade.held_for(guest)=="","soft holds fulfil a contract when chosen")
 	reload_game(branch)
 
 func weather() -> void:
@@ -129,9 +150,9 @@ func weather() -> void:
 	s.day.day=16
 	s.flow.stage="trading"
 	s.flow.rank=2
-	s.day.cash=14
-	check(Stock.checkout(s,["water","meal"],0)!="" and s.flow.deliveries.is_empty() and s.day.cash==14,"basket atomic")
-	check(Stock.checkout(s,["water"],0)=="" and s.flow.deliveries[0].eta==18,"port delay")
+	s.day.cash=64
+	check(Stock.checkout(s,["water","meal"],0)!="" and s.flow.deliveries.is_empty() and s.day.cash==64,"basket atomic")
+	check(Stock.checkout(s,["water"],0)=="" and s.day.cash==0 and s.flow.deliveries[0].eta==18,"port delay and one 50 G freight fee")
 	var data:Dictionary=s.dump()
 	data.flow.serial=0
 	check(not Session.new().restore(data),"reject duplicate delivery")

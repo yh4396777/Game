@@ -11,7 +11,7 @@ func _initialize() -> void:
 	if DirAccess.make_dir_absolute("user://"+folder)!=OK:
 		quit(1)
 		return
-	for test in [_roundtrip,_manual,_recovery,_upgrade,_generation,_interrupted]:
+	for test in [_roundtrip,_manual,_recovery,_upgrade,_generation,_repair,_interrupted]:
 		if test.call()!=true: _check(false,"test did not finish")
 	var dir := DirAccess.open("user://"+folder)
 	for file in dir.get_files(): dir.remove(file)
@@ -112,6 +112,36 @@ func _upgrade() -> bool:
 	data = JSON.stringify({"state":old,"sequence":4,"schema":999})
 	_raw(store.prefix+"0.json",JSON.stringify({"payload":data,"digest":data.sha256_text()}))
 	_check(store.load_latest().day.cash==60 and not store.save(game.dump()),"future format protected")
+	return true
+
+func _repair()->bool:
+	var game:=Session.new()
+	game.new_game(17)
+	var store:=Store.new(folder+"/repair")
+	_check(store.save(game.dump()) and store.save(game.dump()),"modern slots")
+	var broken:=store.prefix+"0.json"
+	var original:String=FileAccess.get_file_as_string(broken)
+	var payload:Dictionary=JSON.parse_string(JSON.parse_string(original).payload)
+	payload.state.facilities.known.wrong=true
+	var data:=JSON.stringify(payload)
+	var incorrect:=JSON.stringify({"payload":data,"digest":data.sha256_text()})
+	_raw(broken,incorrect)
+	_check(not store.load_latest().is_empty() and "wrong" in store.warning and store.auto_blocked(),"identify missing blueprint")
+	_check(not store.recover("different") and FileAccess.get_file_as_string(broken)==incorrect,"wrong run cannot archive")
+	_raw(broken,"{")
+	_check(not store.recover(game.run_id),"do not repair a changed file")
+	_check(not store.load_latest().is_empty() and store.recover(game.run_id),"explicit repair")
+	_check(store.save(game.dump()) and not store.auto_blocked(),"continue after recovery")
+	var saved:=false
+	for path in DirAccess.open("user://"+folder).get_files():
+		if path.begins_with("repair0.json.damaged-"): saved=FileAccess.get_file_as_string("user://"+folder+"/"+path)=="{"
+	_check(saved,"preserve bad bytes")
+	_raw(store.prefix+".ending.pending","{")
+	_check(store.load_latest().is_empty() and not store.recover(game.run_id),"broken ending blocks resurrection")
+	_check(store.recover("",true) and store.load_latest().is_empty(),"confirmed restart does not revive a prior run")
+	var fresh:=Session.new()
+	fresh.new_game(8)
+	_check(store.save(fresh.dump()) and store.load_latest().run_id==fresh.run_id,"fresh after broken ending")
 	return true
 
 func _interrupted() -> bool:

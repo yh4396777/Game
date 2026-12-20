@@ -5,10 +5,10 @@ extends SceneTree
 const Session=preload("res://core/session.gd")
 const Supply=preload("res://shop/supplies.gd")
 const SEEDS:=[23,1,2,3,4,5,6,7,8,9,111,222,333,444,555,678]
-const TRIPS:={2:"ferry",3:"depot",6:"depot"}
-const ROOMS:={"ferry":["cold","galley","office"],"depot":["shipment","manifest","unload","sealed"]}
-const LOOT:=["meal","water","cell","cord","tin","spring","cloth","grain","wood","wire","cup","lens","umbrella","scrap_radio","coil"]
-const FOOD_COST:=Supply.STOCK.meal+Supply.STOCK.water
+const TRIPS:={2:"ferry",3:"depot",4:"apartment",5:"ferry",6:"depot",7:"apartment",8:"ferry"}
+const ROOMS:={"apartment":["tank","tools","closet","fridge","locker"],"ferry":["cold","galley","office"],"depot":["shipment","manifest","unload","sealed"]}
+const LOOT:=["tin","spring","water_large","water","water_small","meal","milk","juice","cell","cord","cloth","grain","clock","screw","wire","cup","lens","scrap_radio","coil","wood"]
+const FOOD_COST:=Supply.STOCK.meal+Supply.STOCK.water_large+Supply.FREIGHT
 var failures:=0
 var reloads:=0
 var context:=""
@@ -65,40 +65,44 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 	var upgrade:=0
 	for day in range(2,9):
 		date=day
+		for unit in s.inv.owned():
+			if unit.kind.begins_with("empty_") or s.inv.fresh_factor(unit)==0:
+				if unit.loc!="bag" and s.inv.move(unit.id,"bag")!="": continue
+				success(s.inv.discard(unit.id))
 		if s.day.day!=date:
 			check(false,"未能进入营业日")
 			return {}
 		if s.flow.deliveries:
 			s.level=1
-			s.feet.x=977
+			s.feet.x=preload("res://shop/supplies.gd").DELIVERY_X
 			for row in s.flow.deliveries.duplicate(): success(Supply.collect(s,row.uid))
 			unload(s)
-		if date==2: sample(s)
-		counter(s)
-		if date in [3,4]:
-			var kind:="bulb" if date==3 else "lamp"
-			var old:int=s.inv.count_kind(kind)
-			var message:String=s.neighbours.buy(s,kind)
-			check(s.inv.count_kind(kind)==old+1,"旧街摊 "+message)
+		counter(s,commissions)
+		if date==4: street_buy(s,"lamp")
 		if commissions: commission(s)
-		sample(s)
+		if date!=3: sample(s) # D3 先去机厂取线圈
 		unload(s)
 		if TRIPS.has(date): resupply(s,TRIPS[date])
 		sample(s)
-		if s.flow.rank==1 and s.day.cash>=s.flow.COST[2]+FOOD_COST:
+		if s.flow.rank==1 and s.day.cash>=s.flow.COST[2]:
 			success(s.flow.upgrade(s))
 			check(s.flow.rank==2,"升级未生效")
 			upgrade=date
-		if s.flow.rank>=2 and s.day.cash>=FOOD_COST:
-			var cart:=["meal","water"]
-			if s.day.cash>122: cart.append_array(["raincoat","gloves","beer","beer"])
+		if s.flow.rank>=2 and s.day.cash>=FOOD_COST and s.inv.count_kind("water_large")==0 and date<8:
+			var cart:=["meal","water_large"]
+			if s.day.cash>FOOD_COST+96: cart.append_array(["raincoat","gloves","beer","beer"])
 			success(Supply.checkout(s,cart,s.flow.supply_serial))
+		var goods=preload("res://pack/consumables.gd")
+		for kind in ["meal","water_large","water","water_small","milk","juice"]:
+			for item in s.inv.owned():
+				if item.kind!=kind or s.inv.fresh_factor(item)<=0: continue
+				if kind=="meal" and s.body.food<80: success(goods.eat(s.inv,s.body,item.duplicate(true)))
+				elif kind!="meal" and s.body.water<1500: success(goods.drink(s.inv,s.body,item.duplicate(true)))
 		var meals:int=s.inv.count_kind("meal")
 		var drinks:int=s.inv.count_kind("water")
-		check(meals>=1 and drinks>=1,"睡前缺餐水")
 		success(s.close_day())
-		check(s.day.day==date+1 and s.day.pressure<5,"跨日或压力异常")
-		check(s.inv.count_kind("meal")==meals-1 and s.inv.count_kind("water")==drinks-1,"每晚扣一餐一水")
+		check(s.day.day==date+1 and s.ending.is_empty(),"主动吃喝并生还")
+		check(s.inv.count_kind("meal")==meals and s.inv.count_kind("water")==drinks,"不再自动扣餐水")
 		var clone:=Session.new()
 		if not clone.restore(JSON.parse_string(JSON.stringify(s.dump()))):
 			check(false,"读取跨日存档")
@@ -113,9 +117,11 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 	if commissions:
 		check(s.foley.delivered>0 and s.parcel.unread,"录音交付与包裹签收")
 		check(upgrade in [4,5],"完成委托后应在 D4 或 D5 升级")
+	else:
+		check(not s.foley.accepted and not s.parcel.accepted,"送样路线未接额外委托")
 	return {"upgrade":upgrade,"cash":s.day.cash}
 
-func counter(s:Session) -> void:
+func counter(s:Session,commissions:bool) -> void:
 	var t=s.trade
 	success(t.open(s.day,s.market.orders))
 	s.market.opened(s)
@@ -126,31 +132,37 @@ func counter(s:Session) -> void:
 			return
 		success(t.start_service())
 		if g.get("important",false):
+			if g.id=="rain": success(t.answer_rain(s.day,0))
 			success(t.conclude(s.day))
 			continue
-		if g.has("keepsake"): s.neighbours.accept(s,g.keepsake)
-		if g.has("pickup"):
-			success(t.collect(s))
+		if g.has("keepsake"):
+			if commissions and g.keepsake in ["foley","parcel"]: s.neighbours.accept(s,g.keepsake)
+			success(t.dismiss(s.day))
 			continue
+		if g.has("pickup"):
+			check(false,"未签约的路线出现取货来客")
+			return
 		if g.seller:
 			success(t.dismiss(s.day))
 			continue
 		# D4、D7 距下一班补给船还有两夜，只出售余量。
 		var reserve:=2 if date in [4,7] else 1
-		var spare:={"meal":s.inv.count_kind("meal")-reserve,"water":s.inv.count_kind("water")-reserve}
+		var spare:={"water_large":0,"water_small":0,"milk":0,"juice":0,"meal":s.inv.count_kind("meal")-reserve,"water":s.inv.count_kind("water")-reserve}
 		var choices:Array=s.inv.owned()
 		choices.sort_custom(func(a,b):return t.unit_offer(s.inv,a.id)>t.unit_offer(s.inv,b.id))
 		var picks:=[]
 		var total:=0
 		for item in choices:
 			var price:int=t.unit_offer(s.inv,item.id)
-			if price<1 or total+price>g.budget: continue
+			if price<1: continue
+			var bundle:Dictionary=t.selection(s.inv,picks+[item.id])
+			if bundle.price>g.budget: continue
 			if item.kind in spare:
 				if spare[item.kind]<=0 or price<9: continue
 				spare[item.kind]-=1
-			total+=price
+			total=bundle.price
 			picks.append(item.id)
-			if picks.size()>=int(g.get("qty",1)): break
+
 		if picks and t.selection(s.inv,picks).error=="":
 			var before:int=s.day.cash
 			success(t.sell_group(s,picks))
@@ -161,16 +173,33 @@ func counter(s:Session) -> void:
 	s.flow.close(s)
 	check(s.flow.ack(s),"打烊报告")
 
+func street_buy(s:Session,kind:String) -> void:
+	var old:int=s.inv.count_kind(kind)
+	var price:int=s.neighbours.STOCK[kind]
+	var balance:int=s.day.cash
+	var message:String=s.neighbours.buy(s,kind)
+	check(s.inv.count_kind(kind)==old+1 and s.day.cash==balance-price,"旧街摊 "+message)
+
 func sample(s:Session) -> void:
 	var t=s.local_trade
 	for k in t.BONDS:
-		if t.progress.has(k) and not t.claimed.has(k): success(t.gift(s,k))
+		if t.progress.has(k) and not t.claimed.has(k):
+			var result:String=t.gift(s,k)
+			if result!="": check(result=="先腾出空位。" and not t.claimed.has(k),"满包保留样料")
 	if t.remaining(s)==0: return
+	if date==3 and t.stock(s,"L").is_empty(): street_buy(s,"bulb")
+	if date>=5 and t.stage("T") in [0,2] and t.stock(s,"T").is_empty():
+		var source:="tin" if t.stage("T")==0 else "desk_fan"
+		if s.neighbours.stock_day.get(source,0)!=date and s.day.cash>=s.neighbours.STOCK[source]:
+			street_buy(s,source)
 	var best:=0
 	var target:=""
 	var uid:=""
-	for k in ["L","R","T","M"]:
+	# 先完成广播室和旅店的三次递进送样，再给邮局送样。
+	var inn:bool=date>=5 and t.stage("T")<3 and not t.stock(s,"T").is_empty()
+	for k in ["L","R","T"]:
 		if date==2 and k!="L": continue # 牛肉留给开门首客
+		if inn and k!="T": continue
 		for item in t.stock(s,k):
 			var value:int=t.quote(s,k,item)
 			if value>best:
@@ -185,26 +214,46 @@ func sample(s:Session) -> void:
 func unload(s:Session) -> void:
 	# 存放不下就留在包里，下次搜集继续受格数与重量限制。
 	for item in s.inv.list_at("bag"):
-		if item.kind in ["meal","water"] and s.inv.move(item.id,"kitchen")=="": continue
+		if (item.kind in ["meal","water"] or s.inv.fresh_factor(item)==0) and s.inv.move(item.id,"kitchen")=="": continue
 		s.inv.move(item.id,"shelf")
 	s.changed()
 
+func travel_to(s:Session,target:String) -> void:
+	s.harbor.marked=target
+	for n in s.harbor.ROUTES.size():
+		if s.harbor.area==target: return
+		var id:String=s.harbor.next_gate(s)
+		var place:Array=preload("res://world/locations.gd").get_map(s).get(id,[])
+		if place.is_empty(): break
+		s.level=place[1]
+		s.feet=Vector2(place[0],765-s.level*150)
+		success(s.harbor.cross(s,id))
+	check(s.harbor.area==target,"路线可达 "+target)
+
 func resupply(s:Session,area:String) -> void:
-	success(s.enter("street"))
+	success(s.enter("walk_"+area))
 	var h=s.harbor
-	s.level=h.street_level(area)
-	s.feet.x=h.STREET_DOORS[area]
-	success(h.cross(s,"to_"+area))
+	travel_to(s,area)
 	check(h.area==area,"前往补给点")
+	if area=="depot" and s.local_trade.stage("T")<3 and s.inv.count_kind("desk_fan")==0:
+		travel_to(s,"factory")
+		for item in s.inv.list_at("lathe"):
+			if item.kind in ["desk_fan","coil"] and s.inv.count_kind(item.kind)==0: s.inv.move(item.id,"bag")
+		travel_to(s,area)
 	for kind in LOOT:
 		var cap:=3 if kind in ["meal","water"] else 1
+		if kind=="meal": cap=mini(cap,4-s.inv.count_kind("meal"))
+		if kind in ["screw","cord","cloth"]: cap=3
+		if kind not in ["meal","water","water_small","water_large","milk","juice"]: cap-=s.inv.count_kind(kind)
 		for room in ROOMS[area]:
-			for item in s.inv.list_at(room):
+			if cap<=0: break
+			var candidates:Array=s.inv.list_at(room)
+			if kind not in ["water_large","water_small","water"]: # 未检测水质不参与挑选
+				candidates.sort_custom(func(a,b):return a.q>b.q)
+			for item in candidates:
 				if item.kind==kind and cap>0 and s.inv.move(item.id,"bag")=="": cap-=1
 	s.changed()
-	s.level=1
-	s.feet.x=h.BACK_DOORS[area]
-	success(h.cross(s,"to_street"))
+	travel_to(s,"street")
 	s.finish(true)
 	check(not s.away() and h.last_return.get("success",false),"成功带货回店")
 	unload(s)

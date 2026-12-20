@@ -7,6 +7,32 @@ static func arrange(inv,cup:String) -> void:
 	var screw:String=inv.add("screw","bag",50,"试音 · 螺丝")
 	inv.move(screw,"bag",3,3)
 
+# Cross the D2 flood from the central shop and return along the same
+# walkway to release a lowered basket. Walking west through the alley now
+# changes rooms, so the old straight-line demo would miss the bell.
+static func flight(game,target:int) -> bool:
+	var ev:=InputEventKey.new()
+	ev.keycode=KEY_W if target==2 else KEY_S
+	ev.pressed=true
+	game._input(ev)
+	for i in 420:
+		game.step(1./60.)
+		if game.s.level==target and not game.world.stair: return true
+	return false
+
+static func west_landing(game) -> bool:
+	for i in 300:
+		if game.s.feet.x<332: break
+		game.step(1./60.,-1)
+	return flight(game,1) and game.s.feet.x<450 and game.s.harbor.area=="street"
+
+static func leave_rope(game) -> bool:
+	if not flight(game,2): return false
+	for i in 90:
+		if game.s.feet.x>581: return true
+		game.step(1./60.,1)
+	return false
+
 func _ready() -> void:
 	sandbox=true
 	super._ready()
@@ -30,6 +56,11 @@ func _ready() -> void:
 	s.enter("street")
 	arrange(s.inv,cup)
 	_sync(true)
+	if not flight(self,2) or not west_landing(self):
+		push_error("试走未到达西巷吊篮")
+		get_tree().quit(1)
+		return
+	for i in 11: step(1./60.,-1)
 	toast("街坊　「往右走，听见两声，照着回。轻响捎小件，重响捎大件。」")
 	if OS.get_cmdline_user_args().has("--verify-demo"): _verify.call_deferred()
 
@@ -54,8 +85,10 @@ func _verify() -> void:
 			get_tree().quit(1)
 			return
 		if row[3]!="metal":
-			for i in 29: step(1./60.,-1)
-			for i in 29: step(1./60.,1)
+			if not leave_rope(self) or not west_landing(self):
+				push_error("试走未能返回吊篮")
+				get_tree().quit(1)
+				return
 	interact("rope_apartment")
 	var ok:bool=lines.collected.has("apartment") and s.day.cash==205
 	print("Demo 3 cargo weights, collected=",ok)

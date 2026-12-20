@@ -67,10 +67,11 @@ func trial(seed_value:int,ask:bool,power:float) -> Dictionary:
 	s.flow.acknowledged=5
 	s.day.raid="fresh"
 	s.day.hour=18
+	s.harbor.morning(s)
 	check(s.enter("apartment")=="","revisit")
 	var fresh:Array=s.inv.list_at("tools").filter(func(i):return i.origin.ends_with("第 5 日补货"))
 	check(fresh.size()==1 and (not ask or fresh[0].kind==kind),"one ordinary slot")
-	for old in prior: check(s.inv.items.get(old.id)==old,"keeps old serial and location")
+	for old in prior: check(not s.inv.items.has(old.id),"retired serial not reused")
 	return {"kind":fresh[0].kind,"value":s.inv.info(fresh[0].kind).price}
 
 func _initialize() -> void:
