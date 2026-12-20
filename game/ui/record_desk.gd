@@ -30,6 +30,7 @@ var original_focus:Control
 var hidden_overlays:=[]
 var first_row:=0
 var selected:={}
+var _shown_record:={}
 
 func setup(main) -> void:
 	host=main
@@ -39,6 +40,7 @@ func setup(main) -> void:
 	theme=T.controls()
 	hide()
 	sound=AudioStreamPlayer.new()
+	sound.bus=&"HarborMotion"
 	add_child(sound)
 	sound.finished.connect(func():
 		if model: model.playing=false)
@@ -48,6 +50,7 @@ func setup(main) -> void:
 
 func open() -> void:
 	if visible: return
+	_shown_record={}
 	s=host.s
 	r=s.records
 	original_focus=get_viewport().gui_get_focus_owner()
@@ -146,7 +149,9 @@ func _viewer() -> void:
 func _input(ev:InputEvent) -> void:
 	if not visible: return
 	if ev is InputEventKey and ev.pressed:
-		if ev.keycode==KEY_ESCAPE: close()
+		if ev.keycode==KEY_ESCAPE:
+			if _shown_record: _act("keep_record")
+			else: close()
 		elif model and ev.keycode in [KEY_Q,KEY_E,KEY_W,KEY_S]:
 			model.angle({KEY_Q:-.12,KEY_E:.12}.get(ev.keycode,0.),{KEY_W:.085,KEY_S:-.085}.get(ev.keycode,0.))
 		else: return
@@ -203,7 +208,7 @@ func _refresh() -> void:
 	if page not in ["port","broker"]:
 		for i in 3:
 			_btn(["唱机","旧物与来信","试演"][i],["deck","shop","trial"][i],655+i*194,49,175)
-	_btn("返回   Esc" if T.hints else "返回","close",1364,49,160)
+	_btn("返回   Esc" if T.hints else "返回","keep_record" if _shown_record else "close",1364,49,160)
 	match page:
 		"broker": _broker()
 		"port": _port()
@@ -224,23 +229,44 @@ func _broker() -> void:
 		var title:String="卖出" if row.amount>0 else ("回购" if counter.lots.has(row.id) else "买入")
 		if row.id.begins_with("coffee-"): title="补货  ·  余 %d 袋"%counter.coffee_left(s)
 		if row.get("order","")!="": title+="  ·  订单"
-		_btn("%s   %s   品质 %d    %+d G"%[title,s.inv.info(row.kind).name,row.q,row.amount],"quote:"+str(i),85,219+(i-first_row)*62,690)
+		var description:String
+		if row.has("plan"): description=row.name+"  ·  永久"
+		elif row.get("liquid","")=="water": description="水  %d mL  %s"%[row.ml,counter.Goods.proof(row)]
+		else: description="%s   品质 %d"%[s.inv.info(row.kind).name,row.q]
+		_btn("%s   %s    %+d G"%[title,description,row.amount],"quote:"+str(i),85,219+(i-first_row)*62,690)
 	if rows.size()>7: _btn("下一页","more",85,684,273)
 	if selected.is_empty():
 		_label("「"+counter.hint(s)+"」",800,220,620,86,26)
-		_label("第 %d 日换货。卖出后三天内可回购。"%((counter.cycle(s)+1)*counter.SPAN+1),807,458,625,108,21,T.SOFT)
+		if s.flow.flags.has("glasses_lost") and not s.market.flags.get("glasses_witness",false):
+			_btn("请拾得人作证","testify",810,440,540,true)
+		return
+	if selected.has("plan"):
+		_label(selected.name,810,180,530,55,28,T.GOLD)
+		_label("永久解锁",810,265,612,100,23)
+		_btn("确认买入    %+d G"%selected.amount,"deal",810,622,540,true)
 		return
 	var item:Dictionary=s.inv.info(selected.kind)
-	_label(item.name,810,180,530,55,28,T.GOLD)
-	_label("%d 克     品质 %d"%[item.grams,selected.q],810,246,597,61,22)
-	_label(Stock.source(selected.origin)+"\n"+item.description,810,335,612,142,21,T.SOFT)
-	var terms:="撤回时不退货。" if selected.amount>0 else "放入背包，撤回仍保留。"
+	if selected.get("liquid","")=="water":
+		_label("水",810,180,530,55,28,T.GOLD)
+		_label("%d 克    %d mL"%[s.inv.grams_of(selected),selected.ml],810,246,597,61,22)
+		_label(counter.Goods.proof(selected),810,335,612,142,21,T.SOFT)
+	else:
+		_label(item.name,810,180,530,55,28,T.GOLD)
+		_label("%d 克     品质 %d"%[item.grams,selected.q],810,246,597,61,22)
+		_label(Stock.source(selected.origin),810,335,612,142,21,T.SOFT)
+	var terms:="三日内可回购。" if selected.amount>0 else "装入背包，撤回保留。"
 	if selected.get("order","")!="": terms+="解除标记，订单仍须交货。"
 	if counter.lots.has(selected.id): terms+="回购截止第 %d 日。"%(counter.lots[selected.id].day+counter.SPAN)
 	_label(terms,810,488,599,96,21)
 	_btn("%s    %+d G"%["确认卖出" if selected.amount>0 else ("确认回购" if counter.lots.has(selected.id) else "确认买入"),selected.amount],"deal",810,622,540,true)
 
 func _port() -> void:
+	if _shown_record:
+		_label("报幕人把纸套翻过来。「这儿有我的笔迹。原件留给我，我就把那天的事写下来。」",103,492,737,145,29)
+		_label("交出后，《空座》原件由报幕人保管。",984,240,494,74,21,T.SOFT)
+		_btn("先收回唱片","keep_record",984,338,460,true)
+		_btn("确认交出原件，换取证词","claim:gift",984,408,460)
+		return
 	var line:=Stock.source(r.intro(s))
 	if r.can_claim(s) and r.flags.has("hearing"): line="报幕人翻过唱片。「这声音是我的。原件由你保管。往后谁能放它？」"
 	_label(line,103,492,737,129,29)
@@ -252,6 +278,7 @@ func _port() -> void:
 		return
 	if not r.flags.has("heard"):
 		if r.serial=="": _btn("掀开空餐票，擦去盐灰","wipe",984,260,460,true)
+		elif r.custody=="lost": _btn("核对留下的七张票","wipe",984,260,460,true)
 		var y:=328
 		var kinds:={}
 		for it in s.inv.list_at("manifest"):
@@ -268,7 +295,9 @@ func _port() -> void:
 			return
 		_btn("拿出旧回条","claim:receipt",984,212)
 		_btn("请小满来作证","claim:witness",984,273)
-		if r.custody=="shop": _btn("交出原件，换报幕人证词","claim:gift",984,334)
+		if r.custody=="shop" and r.owns(s,"seat"):
+			if s.inv.items[r.serial].loc=="bag": _btn("给他看《空座》原件","show_record",984,334)
+			else: _label("这趟没带《空座》原件。",984,334,460,46,20,T.SOFT)
 		if r.flags.has("lost"): _btn("核对老梁的口供","claim:voices",984,394)
 		_btn("约当事人来店里听完","claim:invite",984,469)
 		_btn("到楼道和报幕人对证","announce",984,537)
@@ -397,6 +426,7 @@ func _act(cmd:String) -> void:
 	var arg:=cmd.get_slice(":",1)
 	notes=""
 	match action:
+		"testify": notes=r.counter.testify(s)
 		"quote":
 			var rows:Array=r.counter.quotes(s)
 			if int(arg)<rows.size(): selected=rows[int(arg)].duplicate()
@@ -404,7 +434,7 @@ func _act(cmd:String) -> void:
 			selected={}
 			first_row+=7
 		"deal":
-			if not selected.is_empty(): notes=r.counter.deal(s,selected.id,int(selected.amount))
+			if not selected.is_empty(): notes=r.counter.deal(s,selected.id,int(selected.amount),int(selected.get("revision",0)))
 			selected={}
 		"invite": notes=r.invite(s)
 		"announce":
@@ -432,7 +462,16 @@ func _act(cmd:String) -> void:
 				step+=1
 		"wipe": notes=r.wipe(s)
 		"take": notes=r.take(s,arg)
-		"claim": notes=r.claim(s,arg)
+		"show_record":
+			var record:Dictionary=s.inv.items.get(r.serial,{})
+			if r.can_claim(s) and r.custody=="shop" and record.get("loc")=="bag" and r.owns(s,"seat"):
+				_shown_record=record.duplicate(true)
+		"keep_record": _shown_record={}
+		"claim":
+			if arg=="gift" and (not _shown_record or _shown_record!=s.inv.items.get(r.serial,{})):
+				notes="原件已经移走，请重新确认。"
+			else: notes=r.claim(s,arg)
+			_shown_record={}
 		"venue": notes=r.service(s,arg)
 		"reserve":
 			r.booked_for=arg

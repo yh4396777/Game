@@ -15,6 +15,10 @@ func _ready()->void:
 	tick.stream=Cue
 	tick.volume_db=-11.
 
+func suspend(value:bool)->void:
+	song.stream_paused=value
+	tick.stream_paused=value
+
 static func loop_track(player:AudioStreamPlayer)->void:
 	if player.stream is AudioStreamWAV:
 		var stream:AudioStreamWAV=player.stream.duplicate()

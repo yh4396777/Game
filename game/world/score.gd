@@ -1,10 +1,12 @@
 extends RefCounted
 ## One transport at 72 BPM for all parts. The clock is musical time, not
-## world time. Muting the bus leaves phase intact. Packing freezes the band.
+## world time. Muting leaves phase intact. If a pack does not stop a
+## patrol, it must not stop the approaching footfalls or musical pulse.
 const BEAT := 60.0 / 72.0
 const BAR := 4.0 * BEAT
 signal struck(key: String,pitch: int,level: float)
 const SCENES := {
+	"quay":[4,-3.], "sign":[2,-2.],
 	"morning":[6,-2.0], "shop":[16,0.0], "yard":[8,-3.0], "night":[24,-4.0],
 	"question":[1,-2.0], "reply":[2,-2.0], "safe":[1.5,-2.0], "lost":[0.9,-5.0]
 }
@@ -46,6 +48,9 @@ var _canteen := false
 var _resume := {}
 var _tension_release := 0.0
 var _answer_page := ""
+var _last_stage:=""
+var _well:=false
+var _day_step:=0
 var _sound
 
 func setup(audio) -> void:
@@ -103,7 +108,8 @@ func _voice(key: String, hz: int) -> PackedFloat32Array:
 		match key:
 			"felt":
 				body = exp(-t*1.5)*(sin(phase)*0.62+sin(phase*1.002)*0.25+
-						exp(-t*3.0)*(sin(phase*2.005)*0.22+sin(phase*3.008)*0.13))
+						exp(-t*2.)*(sin(phase*2.005)*.31+sin(phase*3.008)*.21+sin(phase*5.025)*.08))
+				body+=rng.randf_range(-.045,.045)*exp(-t*58.)
 			"bow","reed":
 				var v := phase+0.058*sin(TAU*4.8*t)
 				body = (0.81*sin(v)+0.24*sin(2*v)+0.09*sin(3*v))*exp(-0.21*t)
@@ -115,7 +121,8 @@ func _voice(key: String, hz: int) -> PackedFloat32Array:
 			"nylon":
 				body = exp(-t*1.67)*(sin(phase)*.69+sin(phase*1.996)*.3+sin(phase*3.01)*.19)
 			"guitar":
-				body = exp(-t*1.21)*(sin(phase+.04*sin(TAU*4.*t))*.74+sin(phase*2.004)*.22)
+				body = exp(-t*1.21)*(sin(phase+.04*sin(TAU*4.*t))*.74+sin(phase*2.004)*.32)
+				body+=exp(-t*5.)*(.24*sin(phase*3.01)+.15*sin(phase*4.03)+rng.randf_range(-.016,.016))
 				if t>.34: body+=.23*samples[i-roundi(.34*hz)]/.14
 			"box","brush":
 				var grain_next:=rng.randf_range(-1.,1.)
@@ -172,6 +179,9 @@ func sync(audio, s, map, page: String) -> void:
 	if _session_id != s.get_instance_id() or _last_day != day.day:
 		_session_id = s.get_instance_id()
 		_last_day = day.day
+		_last_stage=s.flow.stage
+		_well=s.flow.flags.has("lost")
+		_day_step=(day.day-1)*3%ROOTS.size() if s.flow.modern else 0
 		_last_shop = day.shop
 		_last_raid = day.raid
 		_last_query = s.tao
@@ -187,14 +197,14 @@ func sync(audio, s, map, page: String) -> void:
 		_morning = false
 		_duck.clear()
 		_play("")
-	var freeze := away and page in ["pack","inspect","echo"]
+	var freeze:bool = away and (page in ["inspect","echo"] or (page=="pack" and not s.run.untimed))
 	if held!=freeze:
 		held = freeze
 		suspend(false)
-	talking = page in ["dialog","more","supper"]
+	talking = page in ["dialog","talk","more","supper"]
 	if talking: _hold_line=.3
 	radio = audio._radio_target >= 0
-	urgent = away and s.run.remaining <= 60
+	urgent = away and not s.run.untimed and s.run.remaining <= 60
 	danger = false
 	if away and not map.stair:
 		for actor in s.run.patrols:
@@ -206,10 +216,22 @@ func sync(audio, s, map, page: String) -> void:
 	_quiet_shop=day.shop=="open" and (_length==0 or s.trade.patience<=0)
 	if map is Node and day.shop=="open" and map.closeup.departing(): _quiet_shop=true
 	if not _canteen and s.market.flags.get("canteen",false): audio.cue("lid")
-	if away:
+	if s.flow.stage=="walk":
+		# The first walk is a daylight errand. Once the glasses fall into
+		# the well the street is allowed to carry the scene on its own.
+		if s.flow.flags.has("lost"):
+			if not _well: audio.cue("well")
+			_well=true
+			_play("")
+		elif _last_stage=="intro": _play("quay",.45)
+	elif s.flow.stage=="setup":
+		_play("")
+	elif s.flow.stage=="ready":
+		if _last_stage=="setup": _play("sign",.38)
+	elif away:
 		_room = s.harbor.area
 		_play("night",0.35)
-		if not held:
+		if not held and not s.run.untimed:
 			for boundary in [60,15]:
 				if _last_timer>boundary and s.run.remaining<=boundary:
 					audio.cue("limit")
@@ -238,6 +260,7 @@ func sync(audio, s, map, page: String) -> void:
 	elif day.hour>=18 and scene not in ["safe","lost"]:
 		_play("")
 	_last_shop = day.shop
+	_last_stage=s.flow.stage
 	_last_raid = day.raid
 	_last_query = s.tao
 	_reunion = s.market.flags.get("reunion",false)
@@ -249,7 +272,7 @@ func advance(delta: float) -> void:
 	if held: return
 	_hold_line=maxf(_hold_line-delta,0.)
 	_crowd=maxf(_crowd-delta,0.)
-	var atten := -8.0 if (talking or _hold_line>0) and scene=="shop" else 0.0
+	var atten := -8.0 if (talking or _hold_line>0) and scene not in ["question","reply"] else 0.0
 	for event in _duck.keys():
 		var env: Array = _duck[event]
 		env[1] -= delta
@@ -303,9 +326,17 @@ func advance(delta: float) -> void:
 func _play_step(step: int) -> void:
 	var bar := step >> 3
 	var half := step%8
-	var index := (bar+round_id*3)%ROOTS.size()
+	var index := (bar+round_id*3+_day_step)%ROOTS.size()
 	var root: int = ROOTS[index]
 	match scene:
+		"quay":
+			if half==0: _note("bow",[38,36,34,38][bar],.19)
+			if step in [2,5,11,16,20,27]:
+				_note("guitar",{2:57,5:62,11:60,16:53,20:55,27:57}[step],.34)
+		"sign":
+			if step==0: _note("nylon",50,.38)
+			if step in [1,4,7,8]: _note("felt",{1:57,4:62,7:64,8:65}[step],.38)
+			if step==8: _note("reed",57,.16)
 		"question","reply":
 			if step in [0,2,4]: _note("felt",[62,65,64][step>>1],0.71)
 			if step==12 and scene=="reply": _note("reed",57,0.38)
@@ -325,7 +356,7 @@ func _play_step(step: int) -> void:
 			if round_id%2==0 and bar<6 and half in [0,1,4]:
 				_note("guitar",root+[24,31,29][[0,1,4].find(half)],0.25)
 			if bar%4==2 and half==6 and _sound.get_ref()!=null:
-				_sound.get_ref().cue({"apartment":"pipe","ferry":"plate","depot":"rope","pier":"rope"}.get(_room,"wire"))
+				_sound.get_ref().cue({"apartment":"pipe","ferry":"plate","depot":"rope","pier":"rope","factory":"pipe","subway":"plate"}.get(_room,"wire"))
 			if half==0 or (half==4 and not urgent): _note("drum",38,0.46*_tension)
 		"safe":
 			if step==0 and _sound.get_ref()!=null: _sound.get_ref().cue("keys")
