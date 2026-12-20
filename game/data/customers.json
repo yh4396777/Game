@@ -1,0 +1,87 @@
+{
+  "tao": {
+    "name": "陶叔",
+    "line": "水就一瓶。饭还得留两份。",
+    "more": "老梁。跟我搭班的。食堂说留到今天。\n你这儿明天开吗？",
+    "again": "上回的水帮了大忙。饭还得留两份。"
+  },
+  "vendor": {
+    "name": "挑担小贩",
+    "line": "担子里就这几样。你先挑，我等你腾出地方。",
+    "more": "桥那头的粮车还没进港。我走一趟，只能捎点小铺里用得着的货。"
+  },
+  "dockworker": {
+    "name": "失业的港口工人",
+    "line": "我女儿已经两天没吃东西了。我知道这些钱不多，但是……",
+    "more": "货场把临工都辞了。还剩5 G，能匀一份口粮吗？\n「先让丫头吃上饭。工头那张破嘴，别信。」"
+  },
+  "dockreturn": {
+    "name": "港口工人",
+    "line": "老雷，丫头托我道谢。昨晚我又上了夜班。",
+    "more": "她说等我下工一起吃早饭。这回我要个搪瓷杯，给她装热牛奶。"
+  },
+  "notice": {
+    "name": "港务员",
+    "line": "老雷，明晚复航。接下来三天，酒吧老板每天都得收两瓶葡萄酒。",
+    "more": "船员们要庆祝。老板拨了375 G一天，酒得有四十分。他说，路过这儿就进来。"
+  },
+  "cen": {
+    "name": "阿岑",
+    "line": "老雷，你把那道压痕对着灯看。五字上头，压了个四。",
+    "more": "是老梁的笔迹。他替小满早跑了一班。南堤的安置点，去问问接车的人。"
+  },
+  "regulars": {
+    "john": {
+      "name": "老约翰", "budget": 155, "minimum": 1, "percent": 100,
+      "likes": ["tobacco", "spirits", "beer", "wine", "cigar"],
+      "more": "我认得这张柜台。你那只停了的表，跟它一样老了。"
+    },
+    "bar": {
+      "name": "酒吧老板", "budget": 260, "minimum": 1, "percent": 110,
+      "likes": ["water", "beer", "spirits", "wine", "beef"],
+      "more": "夜班一下工，吧台的凳子就不够坐。酒得常备，下酒的罐头也要。"
+    },
+    "office": {
+      "name": "企业职员", "budget": 310, "minimum": 80, "percent": 130,
+      "likes": ["flask", "wine", "travel_set", "raincoat", "compass", "beef"],
+      "more": "上回连杯底的一点划痕都被挑出来了。这回挑好的，价钱能商量。"
+    },
+    "broker": {
+      "name": "地下商人", "budget": 500, "minimum": 1, "percent": 62,
+      "likes": ["medicine", "custom", "relic", "craft", "star_tide", "cigar"],
+      "more": "钱我带足了。至于价钱嘛，过了桥还得再倒两手。"
+    },
+    "engineer": {
+      "name": "退休工程师", "budget": 185, "minimum": 1, "percent": 120,
+      "likes": ["receiver", "scrap_radio", "echo", "clock", "flashlight"],
+      "more": "电台停播十年了。那台老机器还能收到海风，听着像有人在换台。"
+    },
+    "collector": {
+      "name": "收藏家", "budget": 610, "minimum": 1, "percent": 160,
+      "likes": ["musicbox", "glass_ship", "craft", "custom", "star_tide", "star_legacy", "star_night"],
+      "more": "有人挑成色，我挑来路。要是带着旧港落款，就值这个价。"
+    }
+  },
+  "prices": {
+    "porter": [180, 500, 85, 110],
+    "broker": [500, 1600, 65, 90],
+    "office": [450, 1800, 100, 140],
+    "collector": [800, 3500, 115, 180],
+    "john": [155, 480, 92, 110],
+    "bar": [260, 1250, 104, 132],
+    "engineer": [185, 880, 108, 132]
+  },
+  "buyers": [
+    {"id": "porter", "name": "码头搬运工", "more": "码头歇了好几天，连麻绳上都生了青苔。"},
+    {"id": "baker", "name": "面包师", "more": "今早炉子没点，省下的柴火还能再撑两天。"},
+    {"id": "tailor", "name": "裁缝", "more": "这阵子来改衣裳的少了，倒有不少人来补行囊。"},
+    {"id": "clerk", "name": "邮差", "more": "信送到门口都洇了。还好，收信人一眼就认出了笔迹。"},
+    {"id": "keeper", "name": "旅店掌柜", "more": "客房里晾满了雨衣，窗户开了一夜也没干。"}
+  ],
+  "requests": {
+    "water": "赶了半天路，想买一瓶饮用水。",
+    "cloth": "还有一块布料吗？想补一下旧包。",
+    "wood": "我需要一块木板，家里窗框松了。",
+    "screw": "螺丝还有吗？我只要一份。"
+  }
+}

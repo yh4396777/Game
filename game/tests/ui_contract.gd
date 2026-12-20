@@ -1,0 +1,66 @@
+extends SceneTree
+## Player text must stay separate from identity. Previewing a decision never spends a resource.
+const Session=preload("res://core/session.gd")
+const Copy=preload("res://tests/visible_copy.gd")
+const Stock=preload("res://core/stock_text.gd")
+const T=preload("res://ui/theme.gd")
+
+var checks:=0
+var failures:=0
+
+func _initialize()->void:
+	run.call_deferred()
+
+func check(ok:bool,reason:String)->void:
+	checks+=1
+	if not ok:
+		failures+=1
+		push_error(reason)
+
+func run()->void:
+	var card:=Button.new()
+	root.add_child(card)
+	card.text="试收 93.6"
+	card.set_meta("intent","sell/P00025")
+	check(Copy.leak(root)=="","commands retain real identifiers")
+	for field in ["text","tooltip_text","accessibility_name","accessibility_description"]:
+		for value in ["P00025","旧灯 · R10256","来自 P00025-AB","unit_17"]:
+			card.set(field,value)
+			check(Copy.leak(root)!="",field+" misses "+value)
+		card.set(field,"")
+	card.text="P00101"
+	card.hide()
+	check(Copy.leak(root)=="","hidden controls are not player text")
+	card.free()
+	for pair in [
+		["城南旧货行 · fan_a","城南旧货行 · 南楼客房"],
+		["港口配送 · #93","港口配送"],
+		["回收站 · P00025 · R12345","回收站"],
+		["拆下 P00025-AB\n原水 P10003","拆下 配件\n原水"],
+		["PR30000 · 573-0914 · 93.6","PR30000 · 573-0914 · 93.6"]]:
+		check(Stock.source(pair[0])==pair[1],"legacy source "+pair[0])
+	check(T.money(0,true)=="0 G" and T.money(1250,true)=="+1,250 G" and T.money(-500)=="−500 G","cash directions")
+	for temp in [9,10]:
+		for ate in [false,true]:
+			for drank in [false,true]:
+				for doctor in [false,true]:
+					var s=Session.new()
+					var d=s.day
+					var a=s.industry
+					d.hour=22
+					d.pressure=4
+					d.temperature=temp
+					if ate: s.inv.add("meal","kitchen",55,"厨房")
+					if drank: s.inv.add("water","kitchen",55,"厨房")
+					if doctor:
+						a.crew.legend_doctor={"traits":[]}
+						a.duty.doctor="legend_doctor"
+					var uid:String=s.inv.add("medicine","shelf",50,"药坊")
+					a.medicine=uid
+					var expected:int=d.night_pressure(s.inv,a,ate,drank)
+					check(d.night_pressure(s.inv,a,ate,drank)==expected and a.weekly_rescue==-1 and a.medicine==uid and s.inv.items.has(uid) and d.pressure==4,"repeated preview is read only")
+					check(d.settle(s.inv,a)=="" and d.pressure==expected,"pressure preview agrees with settlement")
+					check(s.inv.items.has(uid)!=(ate and drank),"medicine consumed only after a full meal")
+					check((a.weekly_rescue==0)==(doctor and not (ate and drank)),"rescue consumed only when needed")
+	print("UI contract %d checks, %d failed"%[checks,failures])
+	quit(int(failures>0))

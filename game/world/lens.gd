@@ -1,0 +1,204 @@
+extends RefCounted
+## 走廊用稍有余量的固定机位。人物走出留白再跟随，镜头在楼梯上单独跟踪垂直运动。
+var in_room := false
+var room
+var _still := 0.0
+var _last := Vector2.ZERO
+var _aim := 0.0
+var _velocity := Vector2.ZERO
+var _focus_x := INF
+var _protected := []
+var _front: Node2D
+var _shop
+var _dark := 0.0
+var _previous := false
+var _enable := true
+var _foreground := 0.0
+var _texture: GradientTexture2D
+var _planes := ShaderMaterial.new()
+
+func reset() -> void:
+	_last = Vector2.ZERO
+	_still = 0.
+
+# 同一楼层两人对话时给双方留出空间，远处的路人与巡逻不会把镜头拖走。
+func _subjects(m, feet: Vector2) -> void:
+	_protected.clear()
+	_protected.append(feet)
+	_focus_x = INF
+	if m.stair or m.closeup.visible: return
+	var extent := 184. if m.s.harbor.city.preview!="" else 156.
+	for row in m.building._actors:
+		var person = row.actor
+		if not person.visible or absf(person.position.y-feet.y)>8.: continue
+		var delta: float = absf(person.position.x-feet.x)
+		if delta<282.: _protected.append(person.position)
+		if person._role=="patrol" or delta>extent: continue
+		_focus_x = (feet.x+person.position.x)*.5
+	if m._objects.has(m.goal):
+		var point: Vector2 = m.pin(m.goal)
+		if absf(point.y-feet.y)<136. and absf(point.x-feet.x)<250.:
+			_protected.append(point)
+			if is_inf(_focus_x): _focus_x=lerpf(feet.x,point.x,.38)
+
+func _track_feet(m, delta: float, accepts: bool) -> void:
+	var feet: Vector2 = m.player.position
+	var reset := _last==Vector2.ZERO or _last.distance_to(feet)>300.
+	var speed := 0. if reset else (feet.x-_last.x)/maxf(.001,delta)
+	var walking := absf(speed)>5.
+	_still = 0. if walking else _still+delta
+	_last = feet
+	_subjects(m,feet)
+	var together: bool = not is_inf(_focus_x) and (not walking or m.goal!="")
+	var lead := _aim
+	if together:
+		lead = _focus_x-feet.x
+	elif m.stair:
+		lead = -m.stair*25.
+	elif walking:
+		lead = clampf(speed*.30,-101.,101.)
+	elif _still>.53 and accepts:
+		lead = m.facing*19.
+	if reset:
+		_aim = lead if together else 0.
+		_velocity = Vector2.ZERO
+	else:
+		var ease := 6.2 if walking or m.stair or together else 2.9
+		_aim = lerpf(_aim,lead,1.-exp(-delta*ease))
+	var headroom := 76. if not m.s.away() else 82.
+	if m.s.harbor.city.preview!="": headroom=56.
+	elif together: headroom=68.
+	var target := Vector2(clampf(feet.x+_aim,398.,1340.),feet.y-headroom)
+	if reset:
+		m._tracked = target
+		return
+	# 临界阻尼的解析步进，短促转身时保留留白。上下楼时底板移动不会牵动视线。
+	var free := 6. if m.stair or together else 22.
+	var error: Vector2 = m._tracked-target
+	error.x -= clampf(error.x,-free,free)
+	var rate := 13.8 if walking or m.stair else 10.2
+	var decay := exp(-rate*delta)
+	var change := (_velocity+error*rate)*delta
+	m._tracked += (error+change)*decay-error
+	_velocity = (_velocity-change*rate)*decay
+
+func track(m, delta: float, accepts_input: bool) -> void:
+	if not _front:
+		_shop = weakref(m)
+		_planes.shader=preload("res://world/planes.gdshader")
+		m.house.material=_planes
+		room = preload("res://world/room.gd").new()
+		m.stage.add_child(room)
+		room.setup(m)
+		_front = Node2D.new()
+		m.add_child(_front)
+		m.move_child(_front,m.closeup.get_index())
+		_front.draw.connect(_draw)
+		_texture = m._pool([Color.TRANSPARENT, Color("03060922"), Color("000104fa")])
+	var feet: Vector2 = m.player.position
+	_track_feet(m,delta,accepts_input)
+	m._elapsed = minf(0.62,m._elapsed+delta)
+	var t := smoothstep(0.0,0.62,m._elapsed)
+	var center: Vector2 = m._tracked if m.follow else m.CENTER
+	var chamber: bool = not m.s.away() and m.s.level==3 and not m.stair and m.follow and m.machines.picking=="" and feet.x<(938 if in_room else 922)
+	if chamber!=in_room:
+		m._fade = 0.24
+		in_room = chamber
+	room.visible = chamber
+	var shot: float = m.zoom * (m.FOLLOW_SCALE if m.follow else 1.0)
+	if m.s.flow.modern and m.follow and m.auto_zoom and m.s.away() and m.house.visible:
+		# Hold the same lens across adjacent landings. Manual zoom remains available.
+		shot*=1.34
+	if chamber and m.auto_zoom: shot = maxf(2.38,shot*1.18)
+	var z := exp(lerpf(log(m._from_scale),log(shot),t))
+	if chamber:
+		center.y = 225.
+		var half_width := minf(room.AREA.size.x*.5,800./z)
+		center.x = lerpf(center.x,568.,.49)
+		center.x = clampf(center.x,room.AREA.position.x+half_width,room.AREA.end.x-half_width)
+		center.x = clampf(center.x,feet.x-half_width+24.,feet.x+half_width-24.)
+	m.stage.scale = Vector2.ONE*z
+	m.stage.position = m.CENTER - m._from_center.lerp(center,t)*z
+	if chamber: room.sync(m)
+	m.weather.position = m.stage.position*0.22
+	m.weather.scale = Vector2.ONE*(1+(z-1)*0.22)
+	_foreground = smoothstep(1.25,1.88,z)
+	_planes.set_shader_parameter("subject",Vector2(feet.x if is_inf(_focus_x) else _focus_x,feet.y-75.))
+	_planes.set_shader_parameter("depth",_foreground*(.3 if m.stair else 1.))
+	_front.visible = not m.closeup.visible and not m.street.visible and not m.pier.visible and not in_room and _foreground>0 and m.machines.picking==""
+	if _front.visible: _front.queue_redraw()
+
+func cut(m, delta: float, focused: bool) -> void:
+	# Do not dissolve one actor into another. The doorway briefly occludes the cut.
+	if focused!=_previous and _enable:
+		_dark = 0.27
+	_previous = focused
+	_enable = true
+	if m.closeup.visible and not focused and m.closeup.view:
+		m.closeup.view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	m.closeup.update_stage(m,delta,focused)
+	m._blend = float(focused)
+	m.closeup.modulate.a = 1.0
+	m.stage.visible = not focused
+	m.weather.visible = not focused
+	m._fade = maxf(0,m._fade-delta)
+	_dark = maxf(0,_dark-delta)
+	m._curtain.visible = m._fade>0 or _dark>0
+	m._curtain.modulate.a = maxf(smoothstep(0,0.30,m._fade),0.82*smoothstep(0,0.27,_dark))
+
+func _clearance(m, x: float, radius: float) -> float:
+	var distance := INF
+	for p: Vector2 in _protected:
+		distance = minf(distance,absf(m.stage.position.x+p.x*m.stage.scale.x-x))
+	return smoothstep(radius,radius+145.,distance)
+
+func _draw() -> void:
+	var m = _shop.get_ref()
+	if not m: return
+	var c := _front
+	var z: float = m.stage.scale.x
+	var feet: Vector2 = m.stage.position + m.player.position*z
+	var floor_y := feet.y
+	var weight: float = _foreground*(1.-smoothstep(.0,.88,m.stair_depth))
+	var shadow := Color("03070b",0.82*weight)
+	# Close ceiling and floor silhouettes move faster than the main plane.
+	var x: float = 800+(m.stage.position.x-800)*1.29
+	var pitch := 688.0*z*1.29
+	var edge := floor_y + 12.0
+	var head := floor_y-151.0*z
+	var left: float = m.stage.position.x+218.*z
+	var right: float = m.stage.position.x+1312.*z
+	c.draw_texture_rect(_texture,Rect2(-87,-14,1774,928),false,Color(1,1,1,0.52*weight))
+	for i in range(-1,2):
+		var post := fposmod(x+pitch*0.43,pitch) + i*pitch
+		if post < -400 or post>2000: continue
+		if post>right or post<left: continue
+		var fade := _clearance(m,post,84.)
+		fade*=smoothstep(0.,143.,minf(right-post,post-left))
+		var tint := Color(shadow,shadow.a*fade)
+		c.draw_rect(Rect2(post-15,head-4,29,edge-head+4),Color(tint,tint.a*.25))
+		c.draw_rect(Rect2(post-11,head-4,21,edge-head+4),tint)
+		c.draw_rect(Rect2(post-9,head+16,1.6,edge-head-37),Color("353230",tint.a*.36))
+		c.draw_rect(Rect2(post-17,head-4,34,24),tint)
+		c.draw_rect(Rect2(post-15,edge-28,30,33),tint)
+		c.draw_line(Vector2(post,head+63),Vector2(post+84,head+5),tint,12,true)
+		for base in [head+10,edge-14]:
+			for sign_id in [-1.,1.]:
+				c.draw_circle(Vector2(post+sign_id*6.,base),2.7,Color("574d41",tint.a*.32),true,-1.,true)
+		var wires := PackedVector2Array()
+		for n in 33:
+			var u := n/32.0
+			wires.append(Vector2(post+u*minf(right-post,437.),head+4+115*u*(1-u)))
+		c.draw_polyline(wires,tint,3,true)
+		for n in 2:
+			var bx := post-220.+n*122.
+			var alpha := weight*_clearance(m,bx+62,112.)*smoothstep(-4.,108.,bx-left)
+			if alpha<.01: continue
+			var h := 72. if n==0 else 55.
+			var source := Rect2(981,394,142,73)
+			var art: Texture2D = m.house.SHOP
+			if m.s.away() and n==0:
+				source=m.street.CARGO
+				art=m.street.QUAY
+				h=98.
+			c.draw_texture_rect_region(art,Rect2(bx,edge-h,126,h),source,Color("424958",alpha))

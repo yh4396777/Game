@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#364846"/><stop offset="1" stop-color="#111d20"/>
+    </linearGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#efc883" stop-opacity="0"/><stop offset="1" stop-color="#ffe5ad"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="48" fill="url(#sea)" stroke="#111819" stroke-width="5"/>
+  <rect x="18" y="18" width="220" height="220" rx="37" stroke="#b7a583" stroke-width="3" fill="none"/>
+  <path d="M19 56l110 21v15L19 119z" fill="url(#beam)"/>
+  <path d="M114 68l32-22V34h6v12l32 22zm4 32h62v9h-62zm14 14h34l10 75h-54z" fill="#e5d3ac"/>
+  <path d="M130 74h38v20h-38z" fill="#ffc16a"/>
+  <path d="M140 114h26l10 75h-14z" fill="#af5942"/>
+  <path d="M78 191h35v-12H78v12m-10-17l28-20 24 20z" fill="#bdac8a"/>
+  <path d="M43 198q15-9 29 0t29 0 29 0 29 0 29 0 25-2m-149 15q15-8 29 0t29 0 29 0 29 0 16-3" fill="none" stroke="#d7c6a4" stroke-width="5"/>
+</svg>

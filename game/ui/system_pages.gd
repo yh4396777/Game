@@ -1,0 +1,178 @@
+extends RefCounted
+## System pages use the same type, focus and paper surface as the shop.
+const T=preload("res://ui/theme.gd")
+const KeyMap=preload("res://ui/keymap.gd")
+const HELP=[
+	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
+	["背包",[["Tab / B","背包与装备"],["右键","物品操作"],["R / 滚轮","拖动时旋转"],["F / Shift + F","拖动时镜像"],["Ctrl + 右键","快捷补货"],["Ctrl + A","全选当前容器"],["P / J","手机 / 日志"],["V","查看物品"],["Esc","放回 / 关闭"]]],
+	["对白",[["E / 左键","补全 / 下一句"],["1 — 4","选择回应"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C","提前打烊"]]],
+	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击（耗弹）"]]]
+]
+
+static func render(p) -> void:
+	var big:bool=p.large_type
+	var px:=T.px(T.BODY)
+	match p.page:
+		"pause":
+			var w:=778 if big else 640
+			p._card("雾港杂货铺",w,620,false)
+			p._btn("继续","back",42,117,w-84,true,64,T.px(24))
+			var entries:={"help":"操作","sound":"声音","journal":"日志","keymap":"场景键位","access":"显示与辅助","license":"制作与许可"}
+			var i:=0
+			var half:=int((w-100)*.5)
+			for cmd in entries:
+				p._btn(entries[cmd],cmd,42+i%2*(half+16),198+(i>>1)*79,half,false,64,px)
+				i+=1
+			p._line(471)
+			p._btn("重新开始","reset",42,507,w-84,false,63,T.px(20))
+		"settings":
+			var w:=644 if big else 560
+			p._card("设置",w,516)
+			p.card.position=Vector2(76,192)
+			var entries:={"access":"显示与辅助","sound":"声音","help":"操作","keymap":"场景键位","license":"制作与许可"}
+			var i:=0
+			for cmd in entries:
+				p._btn(entries[cmd],cmd,46,113+i*74,w-92,false,62,px)
+				i+=1
+		"access":
+			var w:=852 if big else 704
+			p._card("显示与辅助",w,716)
+			var index:=0
+			for key in p.OPTIONS:
+				var opt:Array=p.OPTIONS[key]
+				var enabled:=bool(p.get(opt[0]))
+				var y:=109+69*index+(18 if index>=6 else 0)
+				var b:Button=p._btn("","option/"+key,45,y,w-90,false,64)
+				var state:String=("开" if enabled else "关") if opt.size()==3 else opt[3 if enabled else 4]
+				p._label(opt[1],64,y,w-320,64,px)
+				T.label(p.card,state,Rect2(w-284,y,220,64),px,T.PAPER if enabled else T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+				b.accessibility_name=opt[1]+"　"+state
+				if key==p.arg: b.grab_focus()
+				index+=1
+			p._line(528)
+		"slots","load_menu":
+			var w:=1096 if big else 860
+			p._card("读取存档" if p.page=="load_menu" else "存档",w,486)
+			for n in range(1,4):
+				var y:=127+98*(n-1)
+				var title:String=p.store.slot_info(n)
+				var blocked:=title in ["空档","损坏或版本不兼容"]
+				p._label("%02d"%n,44,y,55,62,T.px(20),T.SOFT)
+				p._label(title,110,y,w-475,62,T.px(20) if blocked else px,T.SOFT if blocked else T.PAPER)
+				var read:Button=p._btn("读取","slot_read/"+str(n),w-354,y,146,false,62,px)
+				read.disabled=blocked
+				read.focus_mode=Control.FOCUS_NONE if blocked else Control.FOCUS_ALL
+				if p.page=="slots": p._btn("写入","slot_write/"+str(n),w-191,y,149,false,62,px).disabled=p.s.day.pressure>=5
+			if p.page=="slots" and p.s.day.pressure>=5: p._label("已离港，无法写入。",44,415,w-88,48,T.px(20),T.RUST)
+		"save_error":
+			var w:=908 if big else 704
+			var h:=maxi(342,ceili(T.FONT.get_multiline_string_size(p.arg,0,w-90,px).y)+238)
+			p._card("这次没存上。",w,h,false)
+			p._paragraph(p.arg,44,114,w-90,h-210,px,T.SOFT)
+			p._btn("返回","back",44,h-100,160,false,60,px).grab_focus()
+			if not p.s.flow.modern: p._btn("另存","slots",int(w*.5)-80,h-100,160,false,60,px)
+			if not p.store.auto_blocked(): p._btn("重试","retry",w-204,h-100,160,true,60,T.px(24))
+			elif p.s.flow.modern and p.store.can_repair(): p._btn("保留坏档并续存","retry",w-341,h-100,297,true,60,px)
+		"keymap": KeyMap.new().setup(p)
+		"sound": _sound(p)
+		"help": _help(p)
+		"license": _license(p)
+
+static func _sound(p) -> void:
+	var w:=850 if T.large else 704
+	p._card("声音",w,660)
+	var thumb:=GradientTexture1D.new()
+	thumb.width=9
+	thumb.gradient=Gradient.new()
+	thumb.gradient.colors=PackedColorArray([T.SOFT,T.FOCUS])
+	var sliders:Array[HSlider]=[]
+	for i in p.sound.LABELS.size():
+		var y:int=114+i*83
+		var value:float=p.sound.levels[i]
+		p._label(p.sound.LABELS[i],44,y,153,58,T.px(22))
+		var digits:=T.label(p.card,"%d%%"%roundi(value*100.),Rect2(w-148,y,104,58),T.px(20),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+		var slider:=HSlider.new()
+		p.card.add_child(slider)
+		sliders.append(slider)
+		slider.accessibility_name=p.sound.LABELS[i]
+		slider.position=Vector2(206 if T.large else 167,y)
+		slider.size=Vector2(w-slider.position.x-165,58)
+		slider.max_value=1.
+		slider.step=.01
+		slider.value=value
+		for k in ["grabber","grabber_highlight","grabber_disabled"]: slider.add_theme_icon_override(k,thumb)
+		for state in ["slider","grabber_area","grabber_area_highlight"]:
+			var track:=T.box(T.RULE if state=="slider" else T.SOFT)
+			track.content_margin_top=2
+			track.content_margin_bottom=1
+			slider.add_theme_stylebox_override(state,track)
+		slider.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+		slider.draw.connect(func():
+			var x:float=5+(slider.size.x-10.)*slider.value
+			slider.draw_line(Vector2(x,19),Vector2(x,39),T.FOCUS,3.)
+			if slider.has_focus(): T.pointer(slider,Vector2(-13,29),T.FOCUS,4.))
+		slider.focus_entered.connect(p._focus_tick)
+		slider.value_changed.connect(func(v):
+			p.sound.volume(i,v)
+			digits.text="%d%%"%roundi(v*100.))
+		slider.drag_ended.connect(func(changed):
+			if changed and i==2: p.sound.focus_tick())
+	for i in sliders.size():
+		sliders[i].focus_neighbor_top=sliders[i].get_path_to(sliders[wrapi(i-1,0,sliders.size())])
+		sliders[i].focus_neighbor_bottom=sliders[i].get_path_to(sliders[(i+1)%sliders.size()])
+	sliders.front().grab_focus()
+
+static func _help(p) -> void:
+	var page:=clampi(int(p.get_meta("help_section",0)),0,HELP.size()-1)
+	var w:=1020 if T.large else 908
+	p._card("操作",w,782)
+	for i in HELP.size():
+		var b:=T.button(p.card,HELP[i][0],Rect2(48+i*(w-96)*.25,98,(w-120)*.25,58),_section.bind(p,i),false,T.px(20))
+		p._choices.append(b)
+		if i==page:
+			b.grab_focus()
+			b.draw.connect(func():
+				var x:=b.size.x*.5
+				b.draw_line(Vector2(x-20,56),Vector2(x+20,56),T.PAPER,2.))
+	var keys:Array=HELP[page][1].duplicate(true)
+	if page==0:
+		keys[0][0]=KeyMap.label(KEY_A)+"  "+KeyMap.label(KEY_D)
+		keys[1][0]=KeyMap.label(KEY_W)+"  "+KeyMap.label(KEY_S)
+		for pair in [[2,KEY_E],[4,KEY_H],[6,KEY_T],[8,KEY_F1]]: keys[pair[0]][0]=KeyMap.label(pair[1])
+		keys[5][0]=KeyMap.label(KEY_C)+" / 滚轮"
+	elif page==1:
+		keys[0][0]=KeyMap.label(KEY_TAB)+" / "+KeyMap.label(KEY_B)
+		keys[6][0]=KeyMap.label(KEY_P)+" / "+KeyMap.label(KEY_J)
+	elif page==3:
+		for pair in [[0,KEY_SHIFT],[2,KEY_R],[3,KEY_Q],[4,KEY_SPACE],[5,KEY_K]]: keys[pair[0]][0]=KeyMap.label(pair[1])
+		keys[1][0]=KeyMap.label(KEY_F)+" / "+KeyMap.label(KEY_L)
+	for n in keys.size():
+		var y:=180+n*61
+		p._label(keys[n][0],72,y,412,54,T.px(20),T.SOFT)
+		p._label(keys[n][1],int(w*.52),y,int(w*.46),54,T.px(22))
+
+static func _section(p,section:int) -> void:
+	p.set_meta("help_section",section)
+	p.view("help",p.arg)
+
+static func _license(p) -> void:
+	var w:=1312 if T.large else 1080
+	p._card("制作与许可",w,742)
+	var text:=TextEdit.new()
+	p.card.add_child(text)
+	text.position=Vector2(44,112)
+	text.size=Vector2(w-88,590)
+	text.editable=false
+	text.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	text.add_theme_font_override("font",T.FONT)
+	text.add_theme_font_size_override("font_size",T.px(20))
+	for key in ["normal","read_only","focus"]: text.add_theme_stylebox_override(key,StyleBoxEmpty.new())
+	text.add_theme_color_override("font_readonly_color",T.PAPER)
+	var sections:=PackedStringArray(["雾港杂货铺",Engine.get_license_text()])
+	for path in ["OFL.txt","Serif-OFL.txt"]:
+		sections.append(FileAccess.get_file_as_string("res://fonts/"+path))
+	var licenses:=Engine.get_license_info()
+	for k in licenses: sections.append(str(k)+"\n"+str(licenses[k]))
+	for entry in Engine.get_copyright_info(): sections.append(str(entry))
+	text.text="\n\n".join(sections)
+	text.grab_focus()

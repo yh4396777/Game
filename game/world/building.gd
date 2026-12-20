@@ -1,0 +1,511 @@
+extends Node2D
+## 横剖面的通道在 z=0，脚点与存档、地标共用 1600×900 坐标。
+## 楼梯在后排，扶手在演员和镜头之间，平地行走则从扶手前方经过。
+
+const MID := Vector2(800,450)
+const UNIT := 0.01
+const FOCAL := 1040.0
+const REAR := -96.0
+const BACK := REAR-48
+const Motion = preload("res://world/actor.gd")
+const LocalLight = preload("res://world/local_light.gd")
+const Ground = preload("res://world/ground_light.gd")
+var _projected := Ground.new()
+const TREADS := Motion.TREADS
+const Keeper = preload("res://world/keeper_3d.gd")
+var opening=preload("res://world/opening_performance.gd").new()
+const RESIDENTS := {
+	"stallholder":["vendor",Vector2(643,615),-1,105.],
+	"neighbour":["buyer",Vector2(584,615),1,97.],
+	"liang":["vendor",Vector2(608,315),1,104.],
+	"lan":["buyer",Vector2(475,315),1,98.],
+	"family":["buyer",Vector2(1268,615),-1,96.],
+	"steward":["buyer",Vector2(445,315),1,109.],
+	"dealer":["vendor",Vector2(592,765),1,99.],
+	"xiaoman":["buyer",Vector2(499,615),1,97.]
+}
+const HEIGHT := 150.0
+const SHOP := Vector2(959,1089)
+const FLAT := Vector2(896,1065)
+const WALL := preload("res://art/facade.png")
+
+var view := SubViewport.new()
+var camera := Camera3D.new()
+var player_body := Node3D.new()
+var keeper = preload("res://world/keeper_3d.gd").new()
+var _shadow := Sprite3D.new()
+var _contacts := [Sprite3D.new(),Sprite3D.new()]
+var _reflected := false
+var _foot := Vector2.ZERO
+var _splash := 0.0
+var _wetness := 0.
+var _cast := 1.0
+var _image := Sprite2D.new()
+var _structure := MultiMeshInstance3D.new()
+var _motion := Node2D.new()
+var _actors: Array[Dictionary] = []
+var _residents := [Motion.new(),Motion.new(),Motion.new(),Motion.new()]
+var _walls: Array[Sprite3D] = []
+var _apartment := -1
+var _parts: Array[Transform3D] = []
+var _colors: Array[Color] = []
+var _pixels := Vector2i.ZERO
+var _handover
+
+static func point(x: float,y: float,z: float) -> Vector3:
+	return Vector3(x-MID.x,MID.y-y,z)*UNIT
+
+func setup(map) -> void:
+	view.size = Vector2i(1600,900)
+	view.msaa_3d = Viewport.MSAA_4X
+	view.transparent_bg = true
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	add_child(view)
+	view.add_child(camera)
+	camera.position.z = FOCAL*UNIT
+	camera.current = true
+	view.add_child(_structure)
+	_image.texture = view.get_texture()
+	add_child(_projected)
+	add_child(_image)
+	add_child(_motion)
+	_motion.hide()
+	_actor(map.guest)
+	for i in map.watchers.size():
+		map.watchers[i]._guest_id = "patrol%d" % (i+1)
+		_actor(map.watchers[i])
+	for person in _residents: _actor(person)
+	# 行动步相、脚步声和灯光仍共享一个控制器。主角只由当前世界的三维模型成像。
+	_motion.add_child(map.player)
+	view.add_child(player_body)
+	player_body.add_child(keeper)
+	var pool: Texture2D = map._pool([Color("03060aef"),Color("03060ab5"),Color("03060a00")])
+	for patch in [_shadow,_contacts[0],_contacts[1]]:
+		patch.texture = pool
+		patch.pixel_size = UNIT/256.0
+		patch.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		view.add_child(patch)
+
+# 控制器保存脚点、光源和步相。人物第一次入镜时才装配关节模型。
+func _actor(actor: Motion) -> void:
+	_motion.add_child(actor)
+	_actors.append({"actor":actor,"model":null,"shade":null,"contacts":[],"ground":null})
+
+func _residents_at(m) -> void:
+	var harbor = m.s.harbor
+	var ids := []
+	if m.s.flow.stage=="walk": ids=["stallholder","neighbour"]
+	elif m.s.away():
+		match harbor.area:
+			"depot":
+				ids.append("liang")
+				if m.s.flow.modern and m.s.records.flags.has("rack"): ids.append("xiaoman")
+			"ferry":
+				if m.s.neighbours.father_ready(m.s): ids.append("liang")
+				if not harbor.boarded:
+					ids.append("lan")
+					if harbor.informed: ids.append("family")
+				if m.s.flow.modern and m.s.flow.stage=="trading": ids.append("xiaoman")
+			"club": ids.append("steward")
+			"subway": ids.append("dealer")
+	for i in _residents.size():
+		var resident: Motion = _residents[i]
+		resident.visible = i<ids.size()
+		if not resident.visible: continue
+		var spec: Array = RESIDENTS[ids[i]]
+		if resident._guest_id!=ids[i]:
+			resident.setup(spec[0])
+			resident._guest_id = ids[i]
+		resident.position = spec[1]
+		resident.pose(spec[2],false)
+		if ids[i]=="liang" and harbor.area=="ferry":
+			resident.position=Vector2(832,615)
+			resident.pose(-1,false)
+		if ids[i]=="xiaoman":
+			if harbor.area=="depot": resident.position=Vector2(551,465)
+			else:
+				resident.position=Vector2(610,615)
+				resident.pose(-1,false)
+				if m.s.run.carrying(): resident.travel("reach",0)
+		if ids[i] in ["dealer","steward"] and harbor.city.preview!="":
+			resident.travel("reach",0)
+		# Only the stationary witness gives way. Patrol hit positions remain
+		# at the real simulation coordinates, even in a narrow galley.
+		var shift:=0.
+		for guard in m.watchers:
+			if not guard.visible or absf(guard.position.y-resident.position.y)>50.: continue
+			var gap:float=guard.position.x-resident.position.x
+			shift=maxf(shift,1.-smoothstep(5.,80.,absf(gap)))
+		if not m.s.run.carrying() and absf(m.player.position.y-resident.position.y)<50.:
+			shift=maxf(shift,1.-smoothstep(7.,49.,absf(m.player.position.x-resident.position.x)))
+		if shift>0.:
+			var step:=1. if resident.position.x<800. else -1.
+			if absf(m.player.position.y-resident.position.y)<35. and m.player.position.x>resident.position.x: step=-1.
+			resident.position.x+=shift*step*38.
+			resident.travel("reach",0.)
+		resident.update_light(m)
+
+func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
+	var actor: Motion = row.actor
+	var shown := actor.visible and not chamber
+	if not shown and not row.model: return
+	if not row.model:
+		row.model = Keeper.new()
+		view.add_child(row.model)
+		row.ground=Ground.new()
+		add_child(row.ground)
+		move_child(row.ground,_image.get_index())
+		row.shade = _shadow.duplicate()
+		view.add_child(row.shade)
+		for boot in _contacts:
+			var pad: Sprite3D = boot.duplicate()
+			row.contacts.append(pad)
+			view.add_child(pad)
+	var model: Keeper = row.model
+	model.visible = shown
+	model.set_process(shown)
+	row.shade.visible = shown
+	if not shown: row.ground.hide()
+	for pad in row.contacts: pad.visible = shown
+	if not shown: return
+	var look:String=actor.picture_id
+	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
+		look="announcer"
+	model.as_guest(actor._character(),actor._guest_id,look)
+	model.speaking=actor._guest_id in ["stallholder","neighbour"]
+	model.examining=(actor._guest_id=="liang" and m.s.harbor.area=="ferry") or actor._guest_id=="neighbour"
+	model.study_kind="water" if actor._guest_id=="neighbour" else ""
+	var feet := actor.position
+	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
+	var gap:Vector2=actor.position-m.player.position
+	var closing:bool=actor._role=="patrol" and actor._phase=="walk" and absf(gap.y)<32. and gap.x*actor._direction<0.
+	model.approaching=.82*(1.-smoothstep(155.,241.,absf(gap.x))) if closing else 0.
+	var passing:float=(1.-smoothstep(18.,72.,absf(gap.x)))*(1.-smoothstep(45.,115.,absf(gap.y)))
+	# A walker yields towards the back landing before the keeper turns
+	# onto a stair. One foot plane is retained at both ends of the change.
+	var depth:=lerpf(-30.,-119.,passing*float(m.stair_depth))
+	var k := 1.-depth/FOCAL
+	var x := MID.x+(feet.x-MID.x)*k-camera.position.x/UNIT*(k-1.)
+	# Downstairs the floor's upper face is visible. Stand on the rear edge,
+	# never push a boot through that face to match the front edge's screen Y.
+	var y := minf(feet.y,MID.y+(feet.y-MID.y)*k+camera.position.y/UNIT*(k-1.))
+	model.position = point(x,y-.65,depth)
+	var ray := camera.position-model.position
+	var yaw := atan2(ray.x,ray.z)
+	var height := 103.
+	if actor._guest_id in RESIDENTS:
+		height = RESIDENTS[actor._guest_id][3]
+	height*=1.-.07*passing
+	model.basis = Basis(Vector3.UP,yaw).scaled_local(Vector3(cos(yaw),1,1)*height*UNIT*k/1.7)
+	var reach := .67 if actor._phase=="reach" else 0.
+	model.set_stride(actor.cycle_px,height)
+	model.condition(m.s,false,actor._exposed,m.weather.temperature)
+	model.perform(actor._phase,actor.stride,actor._direction,reach,false,actor._rain,m.phase)
+	actor.illuminate(model,passing)
+	_ground(actor,model,row.shade,row.contacts,point(x,y,depth),height*k/108.)
+
+# 鞋底和投影使用同一个关节姿势。横向投影由主灯和窗光决定，近处的阴影随抬脚收淡。
+func _ground(actor: Motion, model: Keeper, shadow: Sprite3D, contacts: Array,
+		floor_at: Vector3, size: float, depth := 0.) -> void:
+	var span := actor._cast*(1.-depth)*size
+	var weight := actor.modulate.a
+	var support := 1.-.68*depth
+	var strength := clampf(.43+.19*actor._power+.13*actor._window_power,.43,.78)
+	var height := (11. if actor._rain or size>1.25 else 7.8)*size
+	shadow.position = floor_at+Vector3(span*.48,.25,1.)*UNIT
+	shadow.scale = Vector3((58.*size+absf(span)*1.34)*support,height*support,1.)
+	shadow.modulate.a = strength*weight*support*.60
+	for i in 2:
+		var boot: Node3D = model.joints["Boot-1" if i==0 else "Boot1"]
+		var pad: Sprite3D = contacts[i]
+		var sole := boot.to_global(Vector3(-13,-20,0))
+		var rise := maxf(0.,(sole.y-floor_at.y)/(UNIT*size))
+		var alpha := 1.-smoothstep(1.,9.,rise)
+		# 台阶上的每个鞋底都在不同高度。脚跟随着踏板上下移动，不在楼层间留黑斑。
+		var cast_y := lerpf(floor_at.y,sole.y,depth)
+		pad.position = Vector3(sole.x,cast_y+.24*UNIT,sole.z+.7*UNIT)
+		pad.scale = Vector3(24.+(1.-alpha)*9.,4.6+(1.-alpha)*2.,1.)*size
+		pad.modulate.a = weight*(.19+.81*alpha)*support
+
+func _resize() -> void:
+	var window := get_window().size
+	if window==_pixels: return
+	_pixels = window
+	var density := minf(window.x/1600.0,window.y/900.0)
+	# 只渲染可见的 16:9 区域。拉近镜头时不重新分配显存。
+	view.size = Vector2i(16,9)*maxi(100,ceili(density*107.0))
+
+func _project(stage: Node2D) -> void:
+	_resize()
+	var center := stage.to_local(MID)
+	var shift := (center-MID)*Vector2(1,-1)
+	var pan := shift*0.09
+	var near := 0.1
+	# 偏轴视锥裁切到屏幕，避免把整栋建筑放大再截取中间一块。
+	camera.position = Vector3(pan.x,pan.y,FOCAL)*UNIT
+	camera.set_frustum(900.0*near/(FOCAL*stage.scale.x),(shift-pan)*near/FOCAL,near,30.0)
+	_image.position = center
+	_image.scale = Vector2.ONE*900.0/(view.size.y*stage.scale.x)
+
+func sync(map) -> void:
+	var away: bool = map.s.away()
+	var mode := 2 if not map.house.visible else int(away)
+	if _apartment != mode or _architecture != map.house._area:
+		_apartment = mode
+		_architecture = map.house._area
+		_construct(FLAT if away else SHOP)
+	map.player.update_light(map)
+	if not map.stage.visible: return
+	_project(map.stage)
+	var chamber: bool = map.lens.in_room
+	# 远离柜台的快速移动采用跑姿。缩短支撑期并拉大步幅，脚步声仍跟随落地。
+	var moving:bool=map.player._phase=="walk" and not map.quiet and not map.closeup.visible
+	var body:float=map.lens.room.SCALE if chamber else 1.
+	var base_cycle:=maxf(154. if moving else 0.,Motion.CYCLE_PX*body)
+	var pace:float=map.s.body.pace() if map.s.flow.modern else 1.
+	map.player.cycle_px=keeper.steps.walking_cycle(base_cycle,pace,map.s.body.thirst>0.)
+	_structure.visible = not chamber
+	for wall: Sprite3D in _walls: wall.visible = not chamber
+	_keeper(map,chamber)
+	_residents_at(map)
+	for row in _actors: _stage_actor(map,row,chamber)
+	# 所有手部动作到位后再计算瞬时光源，双方看到的闪光在同一帧。
+	LocalLight.apply(keeper,map,map.player.position,map.stair_depth)
+	_projected.sync(map,map.player,keeper,map.stair_depth)
+	for row in _actors:
+		if row.model and row.model.visible:
+			LocalLight.apply(row.model,map,row.actor.position)
+			row.ground.sync(map,row.actor,row.model,0.)
+
+func _keeper(m, chamber: bool) -> void:
+	var actor = m.player
+	var depth: float = m.stair_depth
+	var z := REAR*depth
+	var scale_factor: float = m.lens.room.SCALE if chamber else 1.0
+	var factor := scale_factor*108.0*UNIT/1.7
+	var feet: Vector2 = actor.position
+	# 踏板和脚底使用同一高度；模型的抬腿由 IK 处理。
+	var lift := 0.8
+	player_body.position = point(feet.x,feet.y-lift,z)
+	# 消去偏轴镜头的横向放大，人物转身由角色骨架完成。
+	var ray := camera.position-player_body.position
+	var yaw := atan2(ray.x,ray.z)
+	var facing := Basis(Vector3.UP,yaw)
+	player_body.basis = facing.scaled_local(Vector3(cos(yaw),1,1)*factor)
+	var lean: float = m.reach
+	var phase: String = actor._phase
+	var look: int = m.facing
+	var stride: float = actor.stride
+	keeper.condition(m.s,m.quiet,actor._exposed,m.weather.temperature)
+	var dispatch:bool=m.s.away() and m.s.run.carrying() and not m.stair
+	if _handover and not dispatch:
+		_handover.release(keeper)
+		_handover=null
+	if dispatch:
+		if not _handover:
+			_handover=preload("res://world/station_pose.gd").new()
+			_handover.action="crate"
+			_handover.plane=self
+			m.facing=-1
+			look=m.facing
+			_handover.facing=m.facing
+			_handover.pixel=108./461.
+			_handover.sole=feet
+			_handover.anchor=feet+Vector2(m.facing*23.,-61.)
+			_handover.into_store=true
+			keeper.station=_handover
+		_handover.t=clampf(m.s.run.encounter.time/m.s.run.encounter.SPAN.carry,0.,1.)
+		phase="idle"
+		lean=0.
+	if phase in ["up","down"]:
+		var track:=FLAT if m.s.away() and not m.street.visible else SHOP
+		keeper.set_stride(2.*(track.y-track.x)/TREADS,108.*scale_factor,HEIGHT*(1. if phase=="up" else -1.)/TREADS)
+	else:
+		keeper.set_stride(actor.cycle_px,108.*scale_factor)
+	if m.s.away():
+		var run = m.s.run
+		if run.slip>0:
+			phase="evade"
+			lean=sin(PI*run.slip/run.SLIP)
+		elif run.shaken>0:
+			phase="hurt"
+			lean=sin(PI*run.shaken/0.26)
+		elif run.untimed and run.encounter.cycle=="shot":
+			phase="pulse"
+			var shot:float=run.encounter.time
+			lean=smoothstep(0.,.085,shot)*(1.-smoothstep(.17,.55,shot))
+			look=run.pulse_dir
+		elif run.untimed and run.encounter.cycle=="hit":
+			phase="pulse"
+			var beat:float=run.encounter.time/run.encounter.SPAN.hit
+			lean=smoothstep(.03,.35,beat)*(1.-smoothstep(.45,.97,beat))
+			look=run.pulse_dir
+		elif run.flare>0 and not run.untimed:
+			phase="pulse"
+			var t: float = 1.-run.flare/run.FLASH
+			lean=smoothstep(0.,.25,t)*(1.-smoothstep(.36,1.,t))
+			look=run.pulse_dir
+		elif run.echo>0:
+			phase="call"
+			lean=sin(PI*run.echo/run.FADE)
+	opening.prepare(self)
+	if opening.scene!="" and phase!="walk":
+		look=1
+		phase="idle"
+		if opening.scene=="well": lean=.38*sin(PI*clampf(opening.seconds/2.12,0.,1.))
+	keeper.perform(phase,stride,look,lean,m.s.lit(),actor._rain,m.phase)
+	opening.pose(self)
+	actor.illuminate(keeper)
+	_ground(actor,keeper,_shadow,_contacts,point(feet.x,feet.y,z),scale_factor,depth)
+	var wet: bool = actor._mirror and not chamber
+	if wet or _reflected: queue_redraw()
+	_reflected = wet
+	_wetness = actor._film
+	_foot = feet
+	_splash = actor._splash
+	_cast = float(m.facing)
+
+func _draw() -> void:
+	if not _reflected: return
+	if _splash>0:
+		var t := 1.0-_splash/0.145
+		for j in 12:
+			var p := _foot+Vector2(_cast*(11-14*t)+(j-6)*3.6*t,-4*t*(1.0-t)*(3+j%6))
+			draw_line(p,p+Vector2(0.22,-1.1),Color("adcede",0.72*_wetness*(1.0-t)),0.72,true)
+
+func _beam(x: float,y: float,z: float,w: float,h: float,d: float,color: Color,angle := 0.0) -> void:
+	var basis := Basis(Vector3.BACK,angle).scaled_local(Vector3(w,h,d)*UNIT)
+	_parts.append(Transform3D(basis,point(x,y,z)))
+	_colors.append(color)
+
+const Frame = preload("res://world/architecture.gd")
+var _architecture := ""
+
+func _construct(stairs: Vector2) -> void:
+	for wall in _walls: wall.queue_free()
+	_walls.clear()
+	_parts.clear()
+	_colors.clear()
+	if _apartment==2:
+		_structure.multimesh = null
+		return
+	var left := stairs.x-13
+	var right := stairs.y+23
+	if not _apartment:
+		# 顶层原画残留的旧扶手。两块不同高度的灰泥绕开窗框和行李。
+		_panel(Rect2(987,243,94,72),Rect2(939,124,70,106),Color("eff0f0"))
+		_panel(Rect2(1081,279,38,36),Rect2(939,177,54,53),Color("e4e6e5"))
+	for level in 4:
+		var y := 765.0-level*HEIGHT
+		# 梯井留出贯通的净空，前通道的两端与梯口有实际的进深。
+		_floor(218,left,y)
+		_floor(right,1312,y)
+		_trim(left,y,right-left,9,Color("0b0e11"))
+		_trim(left,y,right-left,1,Color("393b3c"))
+		if level==0: _floor(left,right,y)
+		if level<3: _flight(stairs,y)
+		if _apartment: Frame.storey(self,_architecture,y,level)
+	# 商店钢框和门槛。外出时每种门自带框体，避免横梁截断玻璃门冠饰。
+	if not _apartment:
+		for x in [275,334]:
+			_beam(x,556,-5,3,114,8,Color("171d20"))
+			_beam(x+1,556,-1,1,111,1,Color("42494b"))
+		_beam(304,499,-5,62,3,8,Color("14181a"))
+		_beam(304,615,-9,62,3,16,Color("48494a"))
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.vertex_color_use_as_albedo = true
+	var box := BoxMesh.new()
+	box.material = material
+	box.size = Vector3.ONE
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = box
+	batch.instance_count = _parts.size()
+	for i in _parts.size():
+		batch.set_instance_transform(i,_parts[i])
+		batch.set_instance_color(i,_colors[i])
+	_structure.multimesh = batch
+	_parts.clear()
+	_colors.clear()
+
+func _floor(left: float,right: float,y: float) -> void:
+	var middle := (left+right)*0.5
+	_beam(middle,y+4,-17,right-left,8,31,Color("0e1114"))
+	_beam(middle,y+0.8,-1,right-left,1.6,2,Color("343638"))
+	_beam(middle,y+7,-2,right-left,2,3,Color("070a0e"))
+
+# 以背墙深度反投影墙面和收边，正对镜头时与原画相接。
+func _panel(rect: Rect2,source: Rect2,tint: Color) -> void:
+	var panel := Sprite3D.new()
+	panel.texture = WALL
+	panel.region_enabled = true
+	panel.region_rect = source
+	panel.modulate = tint
+	if _architecture=="ferry" and rect.size.x>150:
+		panel.texture=preload("res://art/below_deck.png")
+		source=Rect2(595,260,334,244)
+		panel.region_rect=source
+		panel.modulate=Color("9babae")
+	var k := 1.0-BACK/FOCAL
+	var at := MID+(rect.get_center()-MID)*k
+	panel.pixel_size = UNIT
+	panel.scale = Vector3(k*rect.size.x/source.size.x,k*rect.size.y/source.size.y,1)
+	panel.position = point(at.x,at.y,BACK)
+	view.add_child(panel)
+	_walls.append(panel)
+
+func _trim(x: float,y: float,w: float,h: float,color: Color) -> void:
+	var z := BACK+8
+	var k := 1.0-z/FOCAL
+	var at := MID+(Vector2(x+w/2,y+h/2)-MID)*k
+	_beam(at.x,at.y,z,w*k,h*k,3,color)
+
+func _flight(stairs: Vector2,y: float) -> void:
+	var run := stairs.y-stairs.x
+	var start := y-HEIGHT
+	var pitch := -atan2(HEIGHT,run)
+	var length := Vector2(run,HEIGHT).length()
+	var center := stairs.x+run*0.5
+	var left := stairs.x-13
+	var right := stairs.y+28
+	var plaster := Rect2(939,20,62,212) if y==615 else Rect2(910,251,80,213)
+	_panel(Rect2(left,start,right-left,HEIGHT),plaster,Color("8396ac") if _apartment else Color("b3b5b6"))
+	for x in [left,right-5]:
+		_trim(x,start,5,HEIGHT,Color("161c20"))
+		_trim(x+4,start,1,HEIGHT,Color("303637"))
+		for offset in [12,121]:
+			_trim(x-1,start+offset,8,3,Color("0f1213"))
+	var steel := Frame.metal(_architecture)
+	var edge := Frame.trim(_architecture)
+	_beam(center,start+HEIGHT*0.5+9,REAR, length,11,54,steel,pitch)
+	_beam(center,start+HEIGHT*0.5+6,REAR+28,length,3,3,Color("282c30"),pitch)
+	for i in TREADS:
+		var t := (i+0.5)/TREADS
+		var x := stairs.x+run*t
+		var h := start+HEIGHT*t
+		_beam(x,h+3,REAR,run/TREADS+1,6,56,Color("171b1e"))
+		_beam(x,h+0.7,REAR,run/TREADS+2,1.4,58,edge)
+	# 进出平台与楼梯共面，扶手立柱在演员前方。
+	for side in [0,1]:
+		_beam(stairs[side],start+HEIGHT*side+4,-61,26,8,120,steel)
+	var divisions := Frame.sections(_architecture)
+	for i in divisions+1:
+		var t := float(i)/divisions
+		var x := stairs.x+t*run
+		var h := start+t*HEIGHT
+		_beam(x,h-20,REAR+31,2.0 if i%4 else 3.6,46,3,steel)
+		_beam(x+1,h-20,REAR+33,0.9,45,1,edge.darkened(.24))
+		if _architecture=="club":
+			_beam(x,h-22,REAR+31,4,15,5,steel)
+			_beam(x,h-22,REAR+34,5.5,3,1,edge)
+	if _architecture in ["factory","ferry","fringe","depot","scrapyard","subway"]:
+		_beam(center,start+HEIGHT*.5-22,REAR+30,length,2.1,3,steel,pitch)
+		_beam(center,start+HEIGHT*.5-23,REAR+32,length,1,1,edge.darkened(.32),pitch)
+	elif _architecture=="office":
+		for offset in [11,16,36]:
+			_beam(center,start+HEIGHT*.5-offset,REAR+30,length,1.5,2,edge.darkened(.2),pitch)
+	_beam(center,start+HEIGHT*0.5-43,REAR+31,length+5,4,5,steel,pitch)
+	_beam(center,start+HEIGHT*0.5-45,REAR+31,length+5,1,6,edge,pitch)
