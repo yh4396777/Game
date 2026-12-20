@@ -16,7 +16,7 @@ const BUILD := {
 	"clerk":Vector3(.93,1.04,.98), "keeper":Vector3(1.1,1.03,1.08),
 	"liang":Vector3(1.04,.99,1.06), "lan":Vector3(.91,.95,.92),
 	"family":Vector3(.95,.95,.91), "steward":Vector3(.97,1.02,.97),
-	"dealer":Vector3(.92,.95,.94), "patrol1":Vector3(1.05,1.03,1.1),
+	"dealer":Vector3(.92,.95,.94), "patrol1":Vector3(1.01,1.,1.035),
 	"patrol2":Vector3(.94,1.,.94),
 	"xiaoman":Vector3(.94,.97,.90),"announcer":Vector3(.98,1.03,.96)
 }

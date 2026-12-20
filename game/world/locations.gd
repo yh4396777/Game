@@ -45,10 +45,11 @@ const OBJECTS := {
 static func object_rect(s, id: String) -> Rect2:
 	if id=="roof_access": return s.facilities.Catalog.LADDER
 	if id.begins_with("unit_"): return s.facilities.bounds(id)
+	if id=="till" and s.inv.sale_locations(true).size()>3: return Rect2(448,502,264,61)
 	if not s.away() and s.flow.modern and not s.flow.legacy:
 		if id=="bed": return Rect2(225,401,119,64)
 		if id=="book": return Rect2(304,360,42,33)
-	if id=="exit" and s.harbor.area=="street": return Rect2(195,496,94,119)
+	if id=="exit" and s.harbor.area=="street": return Rect2(s.run.exit_x-47,496,94,119)
 	if id=="exit": return Rect2(s.run.exit_x-35,765-150*s.run.exit_level-112,70,112)
 	if id=="sail": return Rect2(1117,369,209,246)
 	if id=="to_street" and s.harbor.area=="pier": return Rect2(501,441,148,174)
@@ -57,12 +58,18 @@ static func object_rect(s, id: String) -> Rect2:
 		var site:=id.trim_prefix("rope_")
 		return Rect2(s.harbor.lines.SITES[site].x+s.harbor.lines.REACH-33,479,66,114)
 	if id=="shore": return Rect2(s.harbor.FORESHORE-45,554,90,61)
+	if id.begins_with("via_"):
+		var gate:Dictionary=s.harbor.Passages.gates(s).get(id,{})
+		if gate.is_empty(): return Rect2()
+		return Rect2(gate.pos[0]-38,765-gate.pos[1]*150-120,76,120)
+	if id=="shortcut_home": return Rect2(s.harbor.BRIDGES[s.harbor.area]-37,525,74,90)
 	if id=="to_street": return Rect2(s.harbor.BACK_DOORS[s.harbor.area]-32,512,64,103)
 	if id.begins_with("to_"):
 		var dest := id.trim_prefix("to_")
-		if City.SITES.has(dest): return Rect2(s.harbor.STREET_DOORS[dest]-44,333,88,132)
-		return Rect2(s.harbor.STREET_DOORS[dest]-48,470,96,145)
+		var point:Array=s.harbor.Passages.entrance(s,dest)
+		return Rect2(point[0]-45,645-point[1]*150,90,120)
 	if id.begins_with("fix_"): return Rect2(s.harbor.BRIDGES[s.harbor.area]-37,537,74,78)
+	if id.begins_with("vertical_"): return s.harbor.Vertical.bounds(s,id)
 	if s.away() and City.SITES.has(s.harbor.area): return City.bounds(s.harbor.area,id)
 	var kind := "waterworks" if id=="yard" and s.day.waterworks and Sites.site(s,"waterworks")=="pier" else id
 	if kind in ["waterworks","store"] and Sites.built(s,kind):
@@ -76,9 +83,11 @@ static func get_map(s) -> Dictionary:
 			"pier":
 				return {"to_street":[s.harbor.BACK_DOORS.pier,1,"返回港湾街"],"sail":[s.harbor.BOW,1,"登船　→　南堤仓库"]}
 			"street":
-				map = {"exit":[245,1,"回店"]}
+				map = {"exit":[s.run.exit_x,1,"回店"]}
 				for key: String in s.harbor.STREET_DOORS:
-					map["to_"+key] = [s.harbor.STREET_DOORS[key],s.harbor.street_level(key),s.harbor.ROUTES[key].name]
+					if not s.harbor.Passages.street(s,key): continue
+					var point:Array=s.harbor.Passages.entrance(s,key)
+					map["to_"+key] = [point[0],point[1],s.harbor.Passages.NAMES[key] if s.flow.modern else s.harbor.ROUTES[key].name]
 				if s.flow.stage=="trading":
 					for site in s.harbor.lines.bells:
 						map["rope_"+site]=[s.harbor.lines.SITES[site].x,1,"吊篮"]
@@ -96,9 +105,22 @@ static func get_map(s) -> Dictionary:
 				elif s.day.day>7: map.erase("relief")
 		var area: String = s.harbor.area
 		if area!="street":
-			map.to_street = [s.harbor.BACK_DOORS[area],1,"回到港湾街"]
+			if s.flow.modern:
+				map.erase("exit")
+				map.merge(s.harbor.Vertical.places(s))
+			if s.harbor.Passages.street(s,area):
+				map.to_street = [s.harbor.BACK_DOORS[area],1,"回到港湾街"]
+			var gates:Dictionary=s.harbor.Passages.gates(s)
+			for key in gates:
+				var gate:Dictionary=gates[key]
+				if not gate.usable: continue
+				var word:String=s.harbor.Passages.name_of(area,gate.dest)
+				if not gate.open: word="开闩 · "+word
+				map[key]=[gate.pos[0],gate.pos[1],word]
 			if not s.harbor.can_start(area):
 				map["fix_"+area] = [s.harbor.BRIDGES[area],1,"修近路 · 木板 1　螺丝 1"]
+			elif s.flow.modern:
+				map.shortcut_home=[s.harbor.BRIDGES[area],1,"近路回店"]
 	else:
 		map.clock[2] = "第 %d 日   %02d:00" % [s.day.day,s.day.hour]
 		if s.inv.built:
@@ -125,6 +147,7 @@ static func get_map(s) -> Dictionary:
 		for id in s.facilities.units:
 			var u:Dictionary=s.facilities.units[id]
 			if u.level not in range(4): continue
-			map[id]=[s.facilities.approach(u),u.level,u.name+" · "+s.facilities.state(id)]
+			map[id]=[s.facilities.approach(u),u.level,u.name+" · "+s.facilities.state(id,s)]
+			if s.inv.is_bin(id): map[id][2]=s.inv.bin_name(id)
 			if u.level==1 and u.x>1380: map.yard[0]=1480
 	return map

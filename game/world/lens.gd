@@ -106,6 +106,9 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		in_room = chamber
 	room.visible = chamber
 	var shot: float = m.zoom * (m.FOLLOW_SCALE if m.follow else 1.0)
+	if m.s.flow.modern and m.follow and m.auto_zoom and m.s.away() and m.house.visible:
+		# Hold the same lens across adjacent landings. Manual zoom remains available.
+		shot*=1.34
 	if chamber and m.auto_zoom: shot = maxf(2.38,shot*1.18)
 	var z := exp(lerpf(log(m._from_scale),log(shot),t))
 	if chamber:

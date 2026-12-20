@@ -5,9 +5,12 @@ signal planted
 
 const CYCLE_PX := 85.0
 const TREADS := 13
+const ASCEND := .185
+const DESCEND := .175
 const ENTRY := Vector2(305,615)
 const DESK := Vector2(435,615)
 const City = preload("res://raid/districts.gd")
+const Decor = preload("res://world/district_decor.gd")
 const HOME := [Vector3(364,315,150),Vector3(718,315,165),Vector3(752,465,203),
 	Vector3(609,615,192),Vector3(1253,315,134),Vector3(1253,465,134),Vector3(1253,615,134)]
 const DESK_LIGHTS := {
@@ -20,6 +23,11 @@ const DESK_LIGHTS := {
 var stride := 0.25
 var cycle_px := CYCLE_PX
 var _riser := 0.
+var _flight_start := Vector2.ZERO
+var _flight_time := 0.
+var _flight_part := 0.
+var _turn_phase := 0.
+var _leading_foot := 0.
 var _role := "player"
 var _guest_id := ""
 var picture_id:=""
@@ -86,7 +94,7 @@ func _interior(m, away: bool, dusk: float, rain: float) -> void:
 	var late: bool = m.s.day.hour>=22
 	_sky = Color(.72,.78,.82).lerp(Color(.50,.61,.73),dusk)
 	if late: _sky=Color(.42,.51,.63)
-	if away: _sky=Color(.48,.59,.71)
+	if away: _sky=Color(.59,.69,.76)
 	var power := .25 if away or late else (.85-.39*dusk)*(1.-.22*rain)
 	for glass: Rect2 in m.house._panes:
 		var at := glass.get_center()
@@ -106,6 +114,10 @@ func _interior(m, away: bool, dusk: float, rain: float) -> void:
 		return
 	var area: String = m.s.harbor.area
 	_lamp(m.s.run.exit_x,765.-m.s.run.exit_level*150.,132.,Color(.50,1.,.84),.32)
+	if Decor.LIGHTS.has(area):
+		for source: Array in Decor.LIGHTS[area]:
+			var point: Vector3 = source[0]
+			_lamp(point.x,Decor.floor_at(point.y),point.z,source[1],source[2])
 	if area in DESK_LIGHTS:
 		var lamp: Array = DESK_LIGHTS[area]
 		var p: Vector3 = lamp[0]
@@ -113,9 +125,9 @@ func _interior(m, away: bool, dusk: float, rain: float) -> void:
 		_lamp(p.x,p.y,p.z,lamp[1],intensity)
 	if area in City.SITES:
 		var site: Dictionary = City.SITES[area]
-		_lamp(site.stock[0],615.,142.,site.lamp,.56)
+		_lamp(site.stock[0],615.,142.,Decor.tone(area,site.lamp),.56)
 		if area not in DESK_LIGHTS:
-			_lamp(site.event[0]-40.,765.-site.event[1]*150.,126.,site.lamp,.42)
+			_lamp(site.event[0]-40.,765.-site.event[1]*150.,126.,Decor.tone(area,site.lamp),.42)
 	elif area=="apartment":
 		_lamp(586.,465.,113.,Color("ffb76a") if m.s.broadcast else Color("e97250"),.31)
 		_lamp(754.,315.,166.,Color("bfddee"),.27)
@@ -218,11 +230,16 @@ func update_light(m) -> void:
 	var returned:=(_sky*.35+_key*.91+Color(.49,.67,.83)*_window_power*.41)*albedo
 	_bounce=Vector3(returned.r,returned.g,returned.b)*(.37-.18*_film)*shade
 
-func illuminate(model) -> void:
+func illuminate(model,passing:=0.) -> void:
 	model.lighting(_sky,_key,_side)
 	var blue := Vector4(.59*_window_power,.82*_window_power,_window_power,_window_offset)
+	var lead:=float(_role=="player")
+	var patrol:=float(_role=="patrol")
+	var clarity:=.44+.43*lead+.18*_damp-.23*passing+.14*patrol
 	for mat in [model.surface,model.complexion,model.finish]:
 		mat.set_shader_parameter("window_light",blue)
+		mat.set_shader_parameter("patrol_fill",patrol)
+		mat.set_shader_parameter("relief",Vector3(clarity,lead,passing))
 		mat.set_shader_parameter("floor_return",Vector4(_bounce.x,_bounce.y,_bounce.z,_film))
 		mat.set_shader_parameter("air",_air)
 		mat.set_shader_parameter("wet",_damp*.45 if mat==model.complexion else _fabric)
@@ -285,7 +302,23 @@ func pose(facing: int, walking: bool) -> void:
 			return
 	if not walking: travel("idle",0)
 
-func travel(phase: String, distance: float) -> void:
+func begin_flight(at:Vector2) -> void:
+	_flight_start=at
+	_flight_time=0.
+	_flight_part=0.
+	_riser=0.
+	_turn_phase=stride
+	_leading_foot=ceilf((stride+.18)*2.)*.5
+
+func climb(delta:float,landing:Vector2,sneak:bool,pace:float) -> Vector2:
+	# 三种梯段跨度不同，每个踏板仍由一次落脚跨过。首尾两步略缓，转身时不抢拍。
+	var step_time:=ASCEND if landing.y<_flight_start.y else DESCEND
+	if sneak: step_time*=1.23
+	_flight_time=minf(1.,_flight_time+delta*pace/(TREADS*step_time))
+	_flight_part=lerpf(_flight_time,smoothstep(0.,1.,_flight_time),.16)
+	return landing if _flight_part>=1. else _flight_start.lerp(landing,_flight_part)
+
+func travel(phase: String, distance: float, depth:=0.) -> void:
 	var previous := _phase
 	_phase = phase
 	if _phase == "idle":
@@ -293,16 +326,22 @@ func travel(phase: String, distance: float) -> void:
 			stride = 0.25
 		return
 	if distance <= 0: return
+	# 进出平台只转身收脚，不能因横向速度变更额外触发楼梯脚步。
+	if phase=="in":
+		stride=fposmod(lerpf(_turn_phase,_leading_foot,depth),1.)
+		return
+	if phase=="out":
+		stride=fposmod(_leading_foot+TREADS*.5+.5*(1.-depth),1.)
+		return
 	var before := stride
 	var at := before+distance/cycle_px
 	if phase in ["up","down"]:
-		# 楼梯斜长各异，脚步和画面都用本趟已跨过的踏板数。
-		var progress := fposmod((765.-position.y)/150.*(1. if phase=="up" else -1.),1.)
-		before = _riser if previous==phase else 0.
-		at = (1. if is_zero_approx(progress) else progress)*TREADS*.5
+		# 中途开背包会切到站姿，恢复时只计算新踩到的台阶。
+		before = _riser
+		at = _flight_part*TREADS*.5
 		_riser = at
 	var landings := floori(2*at) - floori(2*before)
-	stride = fposmod(at,1.0)
+	stride = fposmod(at+(_leading_foot if phase in ["up","down"] else 0.),1.0)
 	if landings>0 and _mirror: _splash = .145
 	for i in landings: planted.emit()
 

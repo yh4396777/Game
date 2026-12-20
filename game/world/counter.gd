@@ -3,7 +3,7 @@ extends Node2D
 ## Every point is expressed in the neutral 1600x900 camera, then placed
 ## at its own physical depth. Click targets are projected back by Camera3D.
 const ROOM = preload("res://art/grocer.png")
-const PORT = preload("res://art/far.png")
+const PORT = preload("res://art/pier.png")
 const DESK = preload("res://art/till.png")
 const LENS = preload("res://world/counter_light.gdshader")
 const Keeper = preload("res://world/keeper_3d.gd")
@@ -11,15 +11,32 @@ const FRONT = preload("res://art/fixtures.png")
 const T = preload("res://ui/theme.gd")
 const Icons = preload("res://ui/icons.gd")
 const MID := Vector2(800,450)
+signal rolling
+var _shutter:Sprite3D
+var _lift:=-1.
+var _rolling:=false
+const SHUTTER:=Rect2(236,535,94,178)
 var _glazing: Sprite3D
-const V_ANGLE := 44.0
+# At the 14 m back wall the lintel-to-floor span is 3.49 m. The lens
+# also sets the pixel scale of both actors, the desk and the glass.
+const V_ANGLE := 28.0
 const GLASS := 14.0
+const ROOM_EDGES:=Rect2(168,170,1124,450)
+const ROOM_DEPTH:=4.0
+const FLOOR_OFFSET:=(ROOM_EDGES.end.y-MID.y)*GLASS
+const KEEPER_HEIGHT:=291.
+const PLATE_AREA:=Rect2(216,233,96,72)
+const PLATE_DEPTH:=13.81
+const CASE_FACE:=Rect2(662,264,548,310)
+const CASE_Z:=GLASS-.30
 const AISLE := 11.6
 const TABLE := 10.9
 const STREET := 10.4
 const DOOR := 13.95
 const FIRST_KEY := Vector2(1010,445)
 const REGISTER_Z := 10.83
+const DRAWER_Z := 10.84
+const DRAWER_FACE := Rect2(785,527,342,86)
 var view: SubViewport
 var camera: Camera3D
 var set3: Node3D
@@ -34,6 +51,7 @@ var signage: Node2D
 var window_plate:Node2D
 var plate_mesh:Sprite3D
 var plate_state:=-1
+var _turn_plate:=0.
 var layer: Sprite2D
 var item: Sprite3D
 var light: Sprite3D
@@ -53,7 +71,16 @@ var _leaving := false
 var _exterior: Sprite3D
 var _overlay: Node2D
 var _shade: GradientTexture2D
+var _phone:Sprite3D
+var _notice_board:Sprite3D
+const NOTICE_RECT:=Rect2(578,304,63,121)
+const NOTICE_Z:=13.46
+const PHONE_ZONE:=Rect2(1111,424,54,67)
+var _bays:=[]
 var _stock: Node2D
+var _drawers: Node2D
+var _drawer_mesh: Sprite3D
+var _drawer_state: Dictionary={}
 var _decor: Node2D
 var _display: Sprite3D
 var _shown: Array = []
@@ -78,7 +105,7 @@ var _column_goal:=0.
 # conversation. Scroll position, changing sentences and focus never drive it.
 func reading_space(column: bool, big: bool, instant: bool, retail:=false) -> void:
 	_column_goal=-183. if retail else ((313. if big else 128.) if column else 0.)
-	if instant and visible and camera:
+	if (instant or retail or _column_shift<0.) and visible and camera:
 		camera.position.x+=_rail(_column_goal-_column_shift)
 		_column_shift=_column_goal
 
@@ -142,9 +169,20 @@ func _wall(rect: Rect2, z: float, order: int) -> Sprite3D:
 	var rate := ROOM.get_size() / (MID*2)
 	return _plane(ROOM,rect,z,order,Rect2(rect.position*rate,rect.size*rate))
 
-func _floor() -> void:
-	# Real ground plane. Subdivide depth so the painted wet threshold projects
-	# continuously onto the cement while the camera travels.
+func _slab(mesh:SurfaceTool,lo:Vector3,hi:Vector3,rows:int) -> void:
+	# The mural is a perspective painting. Reproject it onto the concrete
+	# at the neutral camera angle so the ceiling and floor survive a dolly.
+	var corners := [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(0,1),Vector2(1,0),Vector2(1,1)]
+	var cols:=ceili((hi.x-lo.x)/.36)
+	for n in rows:
+		for i in cols:
+			for v:Vector2 in corners:
+				var p:=Vector3(lerpf(lo.x,hi.x,(i+v.x)/cols),lo.y,lerpf(lo.z,hi.z,(n+v.y)/rows))
+				var plane:=MID+Vector2(p.x,-p.y)/_unit(-p.z)
+				mesh.set_uv(plane/(MID*2.))
+				mesh.add_vertex(p)
+
+func _room_mesh() -> SurfaceTool:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var mat := StandardMaterial3D.new()
@@ -152,19 +190,53 @@ func _floor() -> void:
 	mat.albedo_texture = ROOM
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.set_material(mat)
-	var corners := [Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(0,1),Vector2(1,0),Vector2(1,1)]
-	for n in 40:
-		for i in 36:
-			for v: Vector2 in corners:
-				var y: float = 619.0 + (n + v.y)*7.05
-				var u := (i+v.x)/36.0
-				var depth := GLASS * (620-450.0)/(y-450.0)
-				mesh.set_uv(Vector2(u,y/900))
-				mesh.add_vertex(_point(1600*u,y,depth))
+	return mesh
+
+func _floor() -> void:
+	var left:=_point(ROOM_EDGES.position.x,ROOM_EDGES.end.y,GLASS)
+	var right:=_point(ROOM_EDGES.end.x,ROOM_EDGES.end.y,GLASS)
+	var ceiling:=Vector3.UP*(ROOM_EDGES.size.y*_unit(GLASS))
+	var near:=Vector3.BACK*ROOM_DEPTH
+	var mesh:=_room_mesh()
+	_slab(mesh,left,right+near,24)
+	_slab(mesh,left+ceiling,right+ceiling+near,24)
+	var room:=MeshInstance3D.new()
+	room.name="SalesRoom"
+	room.mesh=mesh.commit()
+	set3.add_child(room)
+	# Continue through the two side passages and into the foreground.
+	mesh=_room_mesh()
+	var width:=MID.x*_unit(GLASS)
+	_slab(mesh,Vector3(-width,left.y,left.z),left+near,24)
+	_slab(mesh,right,Vector3(width,right.y,right.z)+near,24)
+	_slab(mesh,Vector3(-width,left.y,left.z)+near,Vector3(width,left.y,-5.3),40)
 	var floor_mesh := MeshInstance3D.new()
 	floor_mesh.mesh = mesh.commit()
 	floor_mesh.name = "WetThreshold"
 	set3.add_child(floor_mesh)
+
+func _cabinet(shelf:Texture2D) -> void:
+	# Recess the walnut carcass all the way to the rear wall. Its open
+	# face is the live inventory projection, including the closed bottom.
+	var extent:=CASE_FACE.size*_unit(CASE_Z)
+	var block:=BoxMesh.new()
+	block.size=Vector3(extent.x,extent.y,GLASS-CASE_Z)
+	var wood:=StandardMaterial3D.new()
+	wood.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	wood.albedo_texture=preload("res://art/walnut_case.png")
+	wood.uv1_scale=Vector3(.16,.066,1.)
+	wood.uv1_offset=Vector3(.055,.875,0.)
+	wood.albedo_color=Color("817368")
+	block.material=wood
+	var frame:=MeshInstance3D.new()
+	frame.mesh=block
+	frame.name="DisplayCase"
+	var center:=CASE_FACE.get_center()
+	frame.position=_point(center.x,center.y,CASE_Z)+Vector3.FORWARD*(block.size.z*.5)
+	set3.add_child(frame)
+	var front:=_plane(shelf,CASE_FACE,CASE_Z,5)
+	front.position.z+=.003
+	front.name="DisplayBays"
 
 var window_film:Node2D
 var window_layer:Sprite3D
@@ -184,7 +256,10 @@ func _shopfront() -> void:
 		Rect2(0,233,550,24),Rect2(351,172,17,449),
 		Rect2(179,172,18,379),Rect2(364,250,20,362),Rect2(535,251,15,369),Rect2(360,607,192,15)]:
 		_wall(rect,GLASS,3)
-	_exterior = _plane(PORT,Rect2(-430,-74,1270,724),26,0)
+	_exterior = _plane(PORT,Rect2(-169,149,874,492),40,-4)
+	_life.quay(self)
+	_shutter=_plane(preload("res://art/thresholds.png"),Rect2(361,252,190,361),15.,1,SHUTTER)
+	_shutter.modulate=Color("a1b5bf")
 	# Leave some of the filmed texture of the windows over the moving harbor.
 	_glazing = _wall(Rect2(0,173,353,376),14.65,1)
 	_glazing.modulate=Color(1,1,1,0.81)
@@ -209,10 +284,10 @@ func _shopfront() -> void:
 	_solid(-174,0,5,356,DOOR,Color("16191b"),0.05,aperture)
 	_solid(-165,193,25,4,DOOR,Color("645e56"),0.06,aperture)
 	_solid(549,170,9,449,13.87,Color("1c2022"))
-	# The hook stays on the fixed pane to the left of the moving door.
+	# The hook stays on the fixed pane to the left of the door, within arm’s reach.
 	window_plate=Node2D.new()
 	var tex:=_surface(Vector2i(320,240),window_plate,_paint_plate,false)
-	plate_mesh=_plane(tex,Rect2(242,275,96,72),13.81,4)
+	plate_mesh=_plane(tex,PLATE_AREA,PLATE_DEPTH,4)
 	plate_mesh.rotation.z=.036
 	plate_mesh.hide()
 	window_film=Node2D.new()
@@ -221,30 +296,14 @@ func _shopfront() -> void:
 	window_layer.hide()
 
 func _paint_plate() -> void:
-	var c:=window_plate
-	c.draw_circle(Vector2(160,12),8,Color("564937"))
-	c.draw_circle(Vector2(158,10),3,Color("b49e70"))
-	if plate_state<=0: return
-	c.draw_polyline(PackedVector2Array([Vector2(49,113),Vector2(160,12),Vector2(271,113)]),Color("635641"),5,true)
-	var r:=Rect2(15,91,290,132)
-	c.draw_rect(r.grow(5),Color("191c1d"))
-	c.draw_texture_rect_region(preload("res://art/fixtures.png"),r,Rect2(8,482,354,138),Color("827666"))
-	c.draw_rect(r.grow(-6),Color("1e2929dd"))
-	c.draw_rect(r.grow(-10),Color("8f8267"),4)
-	for x in [39,280]: c.draw_circle(Vector2(x,113),5,Color("bfaf8d"))
-	if plate_state==1:
-		# Painted diagonal stripe across the reverse of the enamel board.
-		c.draw_line(Vector2(71,185),Vector2(249,131),Color("a2583b"),17,true)
-		c.draw_line(Vector2(81,187),Vector2(191,154),Color("c98f68"),3,true)
+	const SIGNS:=preload("res://art/shop_signs.png")
+	if plate_state<=0:
+		# Leave both anchor studs in the jamb before the player hangs the sign.
+		for x in [70,223]:
+			window_plate.draw_texture_rect_region(SIGNS,Rect2(x,4,28,28),Rect2(159,17,71,70))
 		return
-	# Bent tube lettering, mounted in the same plane as the metalwork.
-	for strip in [[58,128,91,128,96,134,96,184,91,189,58,189,53,183,53,133,58,128],
-			[120,190,120,127,152,127,158,133,158,152,152,158,121,158],
-			[211,128,178,128,178,189,211,189],[181,157,204,157],[232,189,232,127,268,189,268,127]]:
-		var path:=PackedVector2Array()
-		for j in range(0,strip.size(),2): path.append(Vector2(strip[j],strip[j+1]))
-		c.draw_polyline(path,Color("ef833e51"),19,true)
-		c.draw_polyline(path,Color("f5cd8a"),8,true)
+	var face:=Rect2(42,10 if plate_state>=2 else 618,690,602)
+	window_plate.draw_texture_rect_region(SIGNS,Rect2(24,1,272,238),face)
 
 func _resize_view() -> void:
 	var pixels := get_viewport().get_final_transform().get_scale().abs()
@@ -336,7 +395,7 @@ func initialize() -> void:
 	caster = Keeper.new()
 	caster.name="Keeper"
 	set3.add_child(caster)
-	caster.scale=Vector3.ONE*282.*_unit(AISLE)/1.7
+	caster.scale=Vector3.ONE*KEEPER_HEIGHT*_unit(AISLE)/1.7
 	visitor = Keeper.new("tao")
 	visitor.visible = false
 	set3.add_child(visitor)
@@ -350,7 +409,12 @@ func initialize() -> void:
 	_stock = Node2D.new()
 	var shelf := _surface(Vector2i(912,534),_stock,_restock,false)
 	_stock.scale=Vector2.ONE*3
-	_plane(shelf,Rect2(770,288,304,178),13.65,5)
+	_cabinet(shelf)
+	_drawers=Node2D.new()
+	_drawers.scale=Vector2.ONE*2.
+	var drawers:=_surface(Vector2i(DRAWER_FACE.size*2.),_drawers,_draw_cabinets,false)
+	_drawer_mesh=_plane(drawers,DRAWER_FACE,DRAWER_Z,8)
+	_drawer_mesh.hide()
 	var umbrella := Node2D.new()
 	var wet := _surface(Vector2i(206,406),umbrella,_umbrella.bind(umbrella),false)
 	_plane(wet,Rect2(539,428,103,203),13.3,5)
@@ -359,6 +423,16 @@ func initialize() -> void:
 	_plane(objects,Rect2(1080,422,200,74),10.80,8)
 	var im := _surface(Vector2i(112,112),signage,_product)
 	item = _plane(im,Rect2(0,0,53,53),10.78,8)
+	_notice_board=_plane(preload("res://art/shop_signs.png"),NOTICE_RECT,NOTICE_Z,5,Rect2(734,126,507,973))
+	_notice_board.hide()
+	_phone=_plane(preload("res://art/terminal.png"),PHONE_ZONE,10.76,9,Rect2(323,57,649,804))
+	_phone.rotation.y=-.34
+	_phone.rotation.x=-.17
+	_phone.modulate=Color("bba78e")
+	var contact:=_plane(soft,Rect2(1097,481,95,16),10.79,8)
+	contact.modulate=Color("070706b9")
+	_phone.visibility_changed.connect(func(): contact.visible=_phone.visible)
+	_phone.hide()
 	_foreground()
 
 func _worktop(soft: Texture2D) -> void:
@@ -403,27 +477,15 @@ func _foreground() -> void:
 		crate.modulate = Color("404448")
 
 func _umbrella(c: Node2D) -> void:
-	# A tucked umbrella against the column, handle above the rail. The last
-	# few drops on the slab pick up the same cold reflection as the threshold.
-	for i in 9:
-		var at := Vector2(43+sin(i*2.63)*36,387+i%4*4)
-		c.draw_line(at,at+Vector2(18+i%5,0),Color("9bb4bf46"),1.2,true)
-	c.draw_line(Vector2(126,31),Vector2(56,386),Color("0c1114"),8,true)
-	c.draw_line(Vector2(129,31),Vector2(59,386),Color("695442"),3,true)
-	c.draw_arc(Vector2(103,27),23,PI,TAU+0.21,28,Color("100f0f"),12,true)
-	c.draw_arc(Vector2(103,27),25,PI,TAU,28,Color("705946"),5,true)
-	c.draw_arc(Vector2(103,27),27,PI,PI*1.67,16,Color("b5976a"),2,true)
-	var folds := [Vector2(71,103),Vector2(78,91),Vector2(91,99),Vector2(101,83),
-			Vector2(119,92),Vector2(137,104),Vector2(143,91),Vector2(150,108)]
-	for j in folds.size()-1:
-		var p := Vector2(51+j*2,359)
-		var q: Vector2 = folds[j]
-		var r: Vector2 = folds[j+1]
-		c.draw_colored_polygon(PackedVector2Array([q,r,p+Vector2(2,0),p]),Color("151b1d") if j%2 else Color("263034"))
-		c.draw_line(q,p,Color("4f606284"),1.6,true)
-	c.draw_line(Vector2(65,208),Vector2(116,218),Color("0e1315"),16,true)
-	c.draw_line(Vector2(65,201),Vector2(116,211),Color("48565b"),2,true)
-	c.draw_circle(Vector2(88,214),4.5,Color("766a51"))
+	# The brass ferrule is the pivot. The handle leans against the door jamb.
+	var foot:=Vector2(60,390)
+	var art:=Rect2(Vector2(-151,-1234)*.302,Icons.UMBRELLA.size*.302)
+	_contact_shadow(c,foot,32)
+	c.draw_set_transform(foot,.191)
+	c.draw_texture_rect_region(Icons.WET_GOODS,art,Icons.UMBRELLA,Color("03080bc2"))
+	c.draw_set_transform(foot,.167)
+	c.draw_texture_rect_region(Icons.WET_GOODS,art,Icons.UMBRELLA,Color("b6c0be"))
+	c.draw_set_transform(Vector2.ZERO,0.)
 
 func _on_counter() -> void:
 	var c := _keepsakes
@@ -494,33 +556,73 @@ func _rain() -> void:
 		spray.draw_line(Vector2(x,y),Vector2(x-x_speed*0.5,y-8-i%16),Color("d2e5ed31"),1.0)
 		spray.draw_circle(Vector2(x,y),0.9,Color("dbe9ed89"))
 
+func _sync_cabinets() -> void:
+	# Each installed cabinet retains its physical space irrespective of its
+	# sales priority. A private cabinet can still be opened by the keeper.
+	var next:={}
+	for id in _s.inv.sale_locations(true).slice(2):
+		if id==_s.inv.SALES_BIN: continue
+		var u:Dictionary=_s.facilities.units[id]
+		var column:=preload("res://shop/facility_catalog.gd").drawer_index(u.x)
+		if column<0: continue
+		var rect:=Rect2(DRAWER_FACE.position+Vector2(column*118,0),Vector2(106,86))
+		next[id]={"rect":rect,"tier":u.tier,"dir":u.dir,"mirror":u.mirror,"plan":u.plan}
+		if u.plan in _s.facilities.Catalog.COLD:
+			var cold:Dictionary=_s.facilities.cold_display(_s,id)
+			next[id].contents=cold.contents
+			next[id].outage=cold.outage
+	if _drawer_state==next: return
+	_drawer_state=next
+	_drawer_mesh.visible=not next.is_empty()
+	if _drawer_mesh.visible:
+		_drawers.get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
+		_drawers.queue_redraw()
+
+func _draw_cabinets() -> void:
+	for u in _drawer_state.values():
+		var rect:Rect2=u.rect
+		rect.position-=DRAWER_FACE.position
+		preload("res://world/facilities.gd").paint(_drawers,u,rect,Color("c5c1b2"))
+
 func _restock() -> void:
-	# Every visible bottle and ration comes from the store. Empty bays retain
-	# the plaster and the wooden shelf in the original background.
-	for i in range(mini(2,_seals),2):
-		_stock.draw_set_transform(Vector2(21+i*28,57),0.,Vector2(1.,.18))
-		_stock.draw_arc(Vector2.ZERO,10.0,.11,5.5,24,Color("b7b19985"),1.4,true)
-		_stock.draw_set_transform(Vector2.ZERO,0.)
-	for i in mini(5,_seals):
-		_contact_shadow(_stock,Vector2(21+i*28,57),16)
-		Icons.draw_item(_stock,"water",Rect2(6+i*28,10,30,49),Color("90968f"))
-	for i in mini(6,_tins):
-		var x := i%3*51+2
-		var y := 117-floori(i/3.0)*20
-		_contact_shadow(_stock,Vector2(x+21,y),24)
-		_stock.draw_set_transform(Vector2(x+21,y-9),.12)
-		_stock.draw_texture_rect_region(FRONT,Rect2(-19,-12,38,24),Icons.CROPS.meal,Color("968e7c"))
-		_stock.draw_set_transform(Vector2.ZERO,0)
-	for n in _shown.size():
-		var x := (n%3)*47+160
-		var y := 16+floori(n/3.0)*60
-		_contact_shadow(_stock,Vector2(x+21,y+41),21)
-		Icons.draw_item(_stock,_shown[n],Rect2(x,y,42,42),Color("c3c5c4"))
+	var bays:=_bays
+	if bays.is_empty():
+		# A preview outside the campaign has no facility layout. Use the same
+		# eight bays and timber as the live shop, even with no stock.
+		var symbols:=[]
+		for i in mini(_seals,5): symbols.append("饮水")
+		for i in mini(_tins,6): symbols.append("加工")
+		for kind in _shown: symbols.append(_s.inv.info(kind).tags.front())
+		bays=[]
+		for i in 8:
+			var group:=symbols.slice(i*3,i*3+3)
+			bays.append({"x":i%2,"y":i>>1,"cols":2,"symbols":group,"density":group.size(),
+				"tag":group.front() if group else ""})
+	# Keep lower stock in the sight lines on either side of the register.
+	# Only this camera needs the offset. Never mutate the inventory view.
+	bays=bays.duplicate(true)
+	for b in bays:
+		if b.y<1: continue
+		if b.cols==3 and b.x==1:
+			b.anchor=.24
+			b.pitch=.7
+		elif b.y>=2 and b.x==b.cols-1:
+			b.anchor=.785 if b.cols==2 else .68
+			b.pitch=.66
+	# Reserve the part below the worktop for the closed drawer. All four
+	# open shelves stay above the desk, even in the wide shot. Extend the
+	# wood above and below the handles without stretching the brass grips.
+	preload("res://world/facilities.gd").display_goods(_stock,bays,Rect2(0,0,304,146),.73)
+	const WOOD:=preload("res://art/walnut_case.png")
+	_stock.draw_texture_rect_region(WOOD,Rect2(0,124,304,21),Rect2(0,800,1672,45))
+	_stock.draw_texture_rect_region(WOOD,Rect2(0,145,304,11),Rect2(0,845,1672,58))
+	_stock.draw_texture_rect_region(WOOD,Rect2(0,156,304,22),Rect2(0,903,1672,38))
 
 func _product() -> void:
 	if held_kind != "":
-		if held_kind=="water": _contact_shadow(signage,Vector2(56,106),30)
-		Icons.draw_item(signage,held_kind,Rect2(0,0,112,112))
+		var slim:=held_kind in ["water","bottle","raw","water_small","water_large","rainwater","distilled"]
+		_contact_shadow(signage,Vector2(56,105),24 if slim else 40)
+		Icons.draw_item(signage,held_kind,Rect2(4,1,104,104),Color.WHITE,false,0,true)
 
 func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	var dx := 898.-x
@@ -528,16 +630,21 @@ func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	var glow := (1.-smoothstep(64,410,absf(dx)))*.73
 	var sky := Color(.73,.80,.90).lerp(Color(.60,.73,.88),smoothstep(14,20,_s.day.hour))
 	var lamp := Color(glow,glow*.84,glow*.64)
-	caster.position = _point(x,642,depth)
+	var foot:=MID.y+FLOOR_OFFSET/depth
+	caster.position = _point(x,foot-1.,depth)
 	caster.lighting(sky.darkened(openness*_life.rain*.09),lamp,clampf(dx/119.,-1,1))
 	caster.examining=_shop.building.keeper.examining
 	for mat in [caster.surface,caster.complexion,caster.finish]:
 		mat.set_shader_parameter("window_light",Vector4(.09,.13,.17,-.92)*(1.-smoothstep(350.,879.,x)))
-	caster.set_stride(2.04*_shop.player.CYCLE_PX,282.)
+	var pace:float=_s.body.pace() if _s.flow.modern else 1.
+	var cycle:float=caster.steps.walking_cycle(2.04*_shop.player.CYCLE_PX,pace,_s.body.thirst>0.)
+	caster.set_stride(cycle,KEEPER_HEIGHT)
 	caster.condition(_s)
 	caster.study_kind=_shop.building.keeper.study_kind
+	caster.speaking=visitor.visible and _s.trade.serving
+	caster.receiving=caster.speaking
 	caster.perform(phase,stride,facing,0.,false,x<516 and openness>.12,clock)
-	merchant_shadow.position = _point(x,645,depth+.05)
+	merchant_shadow.position = _point(x,foot-4.,depth+.05)
 
 func _cast(role: String, phase: String, x: float, y: float, depth: float, facing: int) -> void:
 	if not visitor.visible: return
@@ -549,6 +656,8 @@ func _cast(role: String, phase: String, x: float, y: float, depth: float, facing
 	var sky:=Color(.75,.82,.91).lerp(Color(.53,.66,.79),smoothstep(14.,20.,_s.day.hour))
 	visitor.lighting(sky.darkened(damp*.11),Color(1.,.84,.64)*lamp*.70,clampf((898.-x)/120.,-1.,1.))
 	visitor.set_stride(180.,285.)
+	visitor.speaking=_s.trade.serving
+	visitor.receiving=visitor.speaking
 	visitor.perform(phase,(x-449.)*facing/180.,facing,0.,false,damp>.33,clock)
 	for mat in [visitor.surface,visitor.finish,visitor.complexion]:
 		mat.set_shader_parameter("wet",damp)
@@ -561,7 +670,7 @@ func _line_up() -> void:
 	var t = _s.trade
 	for i in _waiting.size():
 		var actor: Keeper=_waiting[i]
-		actor.visible = _s.day.shop=="open" and i+1<t.queue.size()
+		actor.visible = not _s.flow.modern and _s.day.shop=="open" and i+1<t.queue.size()
 		if not actor.visible: continue
 		var g: Dictionary=t.queue[i+1]
 		actor.as_guest("vendor" if g.seller else ("tao" if g.id=="tao" else "buyer"),g.id,preload("res://world/cast_faces.gd").key(g))
@@ -622,7 +731,32 @@ func _enter(code: String) -> void:
 	guest_x = 300.
 	visitor.initialized = false
 
+func shutter_down()->bool:
+	return not visible or (_lift==0. and not visitor.visible and openness<=.01 and (not plate_mesh.visible or (plate_state!=2 and _turn_plate<=.001)))
+
+func _roll(delta:float) -> void:
+	# Start closing only after both heels and the swinging glass door have cleared.
+	var opened:bool=not _s.flow.modern or _s.day.shop=="open" or _person!="" or openness>.01
+	var target_lift:=float(opened)
+	if _lift<0. or T.reduced or _s.trade.serving:
+		_lift=target_lift
+	if _lift!=target_lift and not _rolling:
+		rolling.emit()
+	_rolling=_lift!=target_lift
+	_lift=move_toward(_lift,target_lift,delta*1.72)
+	_shutter.visible=_lift<1.
+	if _shutter.visible:
+		var fraction:=1.-smoothstep(0.,1.,_lift)
+		var h:=SHUTTER.size.y*fraction
+		_shutter.region_rect=Rect2(SHUTTER.position.x,SHUTTER.end.y-h,SHUTTER.size.x,h)
+		_shutter.position=_point(456,252+180.5*fraction,15.)
+
 func _visitor_tick(delta: float) -> void:
+	_roll(delta)
+	if _lift<.97 and _person=="":
+		visitor.visible=false
+		customer_shadow.visible=false
+		return
 	var g: Dictionary = _s.trade.current()
 	var code := str(g.get("id",""))
 	var changed: bool = _person!=code or _visit!=_s.trade.arrived or _visit_day!=_s.day.day
@@ -655,7 +789,7 @@ func _visitor_tick(delta: float) -> void:
 	var cx:=_guest_position()
 	# The inside edge of the sill is clear of the heel even on a long stride.
 	var cy:=lerpf(628,677,smoothstep(425,626,cx))
-	var z:=2380.0/(cy-450.0)
+	var z:=FLOOR_OFFSET/(cy-MID.y)
 	_cast(role,pose,cx,cy-1,z,-1 if _leaving and moving else 1)
 	customer_shadow.position = _point(cx,cy-6,z)
 
@@ -667,6 +801,8 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_column_shift=0.
 		_column_goal=0.
 		_person = ""
+		_lift=-1.
+		_rolling=false
 		_visit = -1
 		_visit_day = -1
 		_leaving = false
@@ -678,6 +814,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	spray.get_viewport().render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_shop = map
 	_s = map.s
+	_sync_cabinets()
 	window_layer.visible=not _s.display.placements.is_empty()
 	if window_layer.visible:
 		var signature:=str(hash(_s.display.placements))+str(_s.display.light)+str(_s.neighbours.flags.has("night"))
@@ -687,11 +824,15 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 			window_film.queue_redraw()
 	plate_mesh.visible=_s.flow.modern and map.places.has("sign")
 	if plate_mesh.visible:
-		var state:=0 if _s.flow.stage=="setup" else (2 if _s.day.shop=="open" else 1)
+		var state:=0 if _s.flow.stage=="setup" else (2 if _s.day.shop=="open" or _lift>0. else 1)
 		if plate_state!=state:
+			if not T.reduced and plate_state>0: _turn_plate=.31
 			plate_state=state
 			window_plate.get_viewport().render_target_update_mode=SubViewport.UPDATE_ONCE
 			window_plate.queue_redraw()
+		_turn_plate=move_toward(_turn_plate,0.,delta)
+		plate_mesh.rotation.y=1.46*smoothstep(0.,.31,_turn_plate)
+		plate_mesh.rotation.z=.036+.08*sin(_turn_plate*22.)*_turn_plate/.31
 	var prior: int=_decor.tick
 	_decor.sync(map)
 	_display.visible=_decor.visible
@@ -708,35 +849,46 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_keepsakes.queue_redraw()
 	_bench_display.sync(self,delta)
 	_steamer.sync(_s.coast)
-	var tins: int = _s.inv.count_kind("meal")
-	var seals: int = _s.inv.count_kind("water")
-	var next := chosen if _s.trade.serving else ""
-	var buyer: Dictionary = _s.trade.current()
-	if next=="" and _s.trade.serving and buyer.get("id","")=="tao" and seals>0:
+	var tins:=0
+	var seals:=0
+	var kinds:Array=[]
+	for entry in _s.inv.list_at("shelf"):
+		if entry.get("order","")!="": continue
+		match entry.kind:
+			"water": seals+=1
+			"meal": tins+=1
+			_:
+				if kinds.size()<9: kinds.append(entry.kind)
+	if not _s.flow.modern:
+		tins=_s.inv.count_kind("meal")
+		seals=_s.inv.count_kind("water")
+	var next:=chosen if _s.trade.serving else ""
+	var buyer:Dictionary=_s.trade.current()
+	if not _s.flow.modern and next=="" and _s.trade.serving and buyer.get("id","")=="tao" and seals>0:
 		next="water"
-	# One physical stock unit can be on the counter or on the shelf.
 	if not buyer.get("seller",false):
 		if next=="water": seals=maxi(0,seals-1)
 		if next=="meal": tins=maxi(0,tins-1)
-	var kinds: Array = []
-	for entry in _s.inv.list_at("shelf"):
-		if entry.kind in ["water","meal"] or entry.get("order","")!="": continue
-		kinds.append(entry.kind)
-		if kinds.size()==9: break
-	if kinds != _shown or _tins!=tins or _seals!=seals:
+	var bays:Array=_s.facilities.sections(_s.inv) if _s.flow.modern else []
+	if kinds != _shown or _tins!=tins or _seals!=seals or bays!=_bays:
+		_bays=bays
 		_tins = tins
 		_seals = seals
 		_shown = kinds
 		_stock.get_viewport().render_target_update_mode = SubViewport.UPDATE_ONCE
 		_stock.queue_redraw()
 	clock += delta
+	# The dialogue shot shares one composition even for a stockroom click.
+	# No floor movement or saved location change for same-zone service.
 	var px: float = map.player.position.x-map.places.till[0]+470
+	if _s.flow.modern and _s.trade.serving: px=470.
 	var walking := absf(px-_prev_x)>0.01
 	_prev_x = px
 	var land := 936.0+(px-470)*2.04
 	_visitor_tick(delta)
 	var phase := "walk" if walking else "idle"
-	var facing := 1 if not _s.trade.serving and map.facing>0 and absf(px-470)>5 else -1
+	var meeting:bool=visitor.visible and (map.goal=="till" or _s.trade.serving) and absf(px-470)<56.
+	var facing := 1 if not meeting and not _s.trade.serving and map.facing>0 and absf(px-470)>5 else -1
 	_keeper(phase,land,facing,map.player.stride)
 	if next!=held_kind:
 		held_kind = next
@@ -744,7 +896,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	item.visible = held_kind!=""
 	var tx := 794.0 if _person=="vendor" else 870.0
 	item.position = _point(tx,467,10.78)
-	var arriving: bool = (visitor.visible and guest_x<480) or px<322
+	var arriving: bool = (visitor.visible and guest_x<480) or (px<322 and _s.flow.report.is_empty() and _lift>=.97)
 	openness = move_toward(openness,float(arriving),delta*3.2)
 	# Swing out onto the landing. An inward swing sweeps straight across the guest's hips.
 	aperture.rotation.y = -smoothstep(0,1,openness)*1.42
@@ -758,7 +910,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	var daylight := smoothstep(7.,12.,map.weather.hour)
 	_exterior.modulate = Color("a8bac8").lerp(Color("cad8e4"),daylight).lerp(Color("557598"),dusk).darkened(night*.27)
 	var sky := Color.WHITE.lerp(Color("627c97"),dusk)
-	var fog := clampf(.18+.31*_life.chill*map.weather.humidity+.22*(1.-map.weather.visibility),.18,.62)
+	var fog := clampf(.15+.21*_life.chill*map.weather.humidity+.17*(1.-map.weather.visibility),.15,.46)
 	_glazing.modulate = Color(sky,fog)
 	_pane.modulate = Color(sky,fog*(1.0-openness))
 	light.modulate = Color(1,0.89,0.73,0.058*(1.0-night))
@@ -768,7 +920,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	var talking: bool = visitor.visible and _s.trade.serving
 	_approach = move_toward(_approach,float(talking),delta*(2.5 if talking else 1.82)) if map.auto_zoom else 0.
 	var progress := smoothstep(0.,1.,_approach)
-	camera.position = Vector3(clampf((px-470)*.005,-.43,.52),0,0).lerp(Vector3(.31,.03,-5.89),progress)
+	camera.position = Vector3(clampf((px-470)*.0031,-.265,.32),0,0).lerp(Vector3(.19,.019,-5.89),progress)
 	camera.fov = V_ANGLE / lerpf(clampf(map.zoom,.8,1.30),clampf(map.zoom,.94,1.06),progress)
 	_column_shift=lerpf(_column_shift,_column_goal,1.-exp(-19.*delta))
 	camera.position.x+=_rail(_column_shift)
@@ -780,12 +932,21 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	_lens.set_shader_parameter("night",night)
 	_pins = {"till":projected(_point(1025,403,TABLE)),
 		"door":projected(_point(457,404,DOOR)),
-		"shelf":projected(_point(1115,365,GLASS))}
+		"shelf":projected(_point(CASE_FACE.end.x-47,CASE_FACE.position.y+72,CASE_Z))}
+	_phone.visible=map.places.has("counter_phone")
+	if _phone.visible:
+		_pins.counter_phone=projected(_point(PHONE_ZONE.get_center().x,PHONE_ZONE.get_center().y,10.76))
+	for id in _drawer_state:
+		var centre:Vector2=_drawer_state[id].rect.get_center()
+		_pins[id]=projected(_point(centre.x,centre.y,DRAWER_Z))
 	_overlay.queue_redraw()
 
 	if _s.flow.modern:
-		_pins.sign=projected(_point(290,321,13.81))
-		_pins.board=projected(_point(672,347,DOOR))
+		_pins.sign=projected(plate_mesh.global_position)
+	_notice_board.visible=map.places.has("board")
+	if _notice_board.visible:
+		_notice_board.modulate=Color("fff3d4") if map._hover_id=="board" else Color("bfb5a3")
+		_pins.board=projected(_notice_board.global_position)
 
 func _local_point(screen: Vector2, depth: float) -> Vector2:
 	# Camera3D takes the distance from the current lens. The painted
@@ -794,13 +955,22 @@ func _local_point(screen: Vector2, depth: float) -> Vector2:
 	return MID + Vector2(pos.x,-pos.y)/_unit(depth)
 
 func target(screen: Vector2) -> String:
+	if plate_mesh.visible and PLATE_AREA.has_point(_local_point(screen,PLATE_DEPTH)): return "sign"
+	if _notice_board.visible and NOTICE_RECT.has_point(_local_point(screen,NOTICE_Z)): return "board"
+	if _pins.has("counter_phone") and PHONE_ZONE.has_point(_local_point(screen,10.76)): return "counter_phone"
+	if _drawer_state:
+		var local:=_local_point(screen,DRAWER_Z)
+		for id in _drawer_state:
+			if _drawer_state[id].rect.has_point(local): return id
 	for k in _pins:
-		if screen.distance_to(_pins[k])<38: return k
+		if not _drawer_state.has(k) and screen.distance_to(_pins[k])<38: return k
 	if visitor.visible and not _leaving and Rect2(_guest_position()-59,368,118,316).has_point(_local_point(screen,STREET)): return "till"
 	if Rect2(986,401,92,97).has_point(_local_point(screen,REGISTER_Z)): return "till"
 	if Rect2(777,484,514,173).has_point(_local_point(screen,TABLE)): return "till"
 	if Rect2(359,244,197,377).has_point(_local_point(screen,DOOR)): return "door"
-	if Rect2(900,292,314,182).has_point(_local_point(screen,GLASS)): return "shelf"
+	if CASE_FACE.has_point(_local_point(screen,CASE_Z)): return "shelf"
+	# The original painted cupboards on either side also open shelf stock.
+	if Rect2(664,267,579,198).has_point(_local_point(screen,GLASS)): return "shelf"
 	return ""
 
 func _prompt() -> void:
@@ -808,14 +978,22 @@ func _prompt() -> void:
 	_overlay.draw_texture_rect(_shade,Rect2(0,0,1600,900),false)
 	if not visible or not _shop or not _shop.active or not _shop.markers: return
 	var hot: String = _shop._hover_id
+	var near:String=_shop.nearby()
+	if _s.flow.modern and not _pins.has(hot) and _shop.goal=="": hot=near
 	if not _shop.places.has(hot) or not _pins.has(hot) or (hot=="till" and between_guests()): return
 	var p: Vector2 = _pins[hot]
+	if hot=="sign": p+=Vector2(63.,1.)
+	if hot=="board": p+=Vector2(42.,-36.)
 	var name_id: String = _shop.places[hot][2]
-	if hot==_shop.nearby(): name_id = "E   "+name_id
-	var w := T.FONT.get_string_size(name_id,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+30
+	if _drawer_state.has(hot): name_id=_s.inv.bin_name(hot)
+	if hot==near:
+		if _s.flow.modern and hot in ["sign","till","door"]: name_id=_shop._verb(hot,false,false)
+		name_id=preload("res://ui/keymap.gd").hint(KEY_E,name_id,_shop.show_keys)
+	var px:=T.px(20)
+	var w := T.FONT.get_string_size(name_id,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+30
 	_overlay.draw_circle(p,13,Color("0e111493"))
 	_overlay.draw_arc(p,10,0,TAU,32,T.PAPER,1.5,true)
 	_overlay.draw_circle(p,3.0,T.PAPER)
 	var x := p.x+20 if p.x+20+w<1580 else p.x-20-w
-	T.carbon(_overlay,Rect2(x,p.y-19,w,38))
-	T.text(_overlay,name_id,x+15,p.y+7,20)
+	T.carbon(_overlay,Rect2(x,p.y-px*.5-9,w,px+18))
+	T.text(_overlay,name_id,x+15,p.y+px*.35,px)

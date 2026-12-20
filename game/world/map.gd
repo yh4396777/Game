@@ -71,6 +71,11 @@ var _focus_rect := Rect2()
 var _arriving := ""
 var _last_cursor := Vector2.ZERO
 var _objects := {}
+var _next_exit:=""
+var cross_guard:=""
+
+const Cutaway=preload("res://world/cutaway.gd")
+var _cutaway:=Cutaway.new()
 
 func setup(session) -> void:
 	s = session
@@ -94,6 +99,8 @@ func setup(session) -> void:
 	marks.draw.connect(_symbols)
 	stage.add_child(details)
 	stage.move_child(details,building.get_index())
+	stage.add_child(_cutaway)
+	stage.move_child(_cutaway,building.get_index())
 	details.draw.connect(func(): preload("res://world/threshold.gd").draw(details,self))
 
 	_vignette = _pool([Color.TRANSPARENT,Color("07090c13"),Color("020408ca")])
@@ -106,6 +113,8 @@ func setup(session) -> void:
 func refresh(reset := false) -> void:
 	var place: String = s.harbor.area if s.away() else "shop"
 	if _place != place:
+		cross_guard=""
+		if s.flow.modern and place=="shop" and _place!="": quiet=false
 		if _place!="":
 			_fade = 0.30
 			_blend = 0.0
@@ -129,14 +138,15 @@ func refresh(reset := false) -> void:
 		_tracked = _focus()
 		lens.reset()
 	places = Places.get_map(s)
+	_next_exit=s.harbor.next_gate(s) if s.away() and s.flow.modern else ""
 	if s.flow.modern: preload("res://world/threshold.gd").places(self)
 	_objects.clear()
 	for id: String in places:
 		_objects[id] = Places.object_rect(s,id)
 		if not _objects[id].has_area():
 			_objects[id]=Rect2(places[id][0]-23,765-150*places[id][1]-67,46,65)
-	if places.has("sign"): _objects.sign=Rect2(337,507,52,59)
-	if places.has("board"): _objects.board=Rect2(408,484,42,57)
+	if places.has("sign"): _objects.sign=Rect2(223,498,52,46)
+	if places.has("board"): _objects.board=preload("res://world/threshold.gd").BOARD
 	if places.has("store") and not s.away() and not s.inv.built:
 		_objects.store = Rect2(places.store[0]-68,685,136,80)
 	if reset:
@@ -167,6 +177,7 @@ func refresh(reset := false) -> void:
 	_sync()
 	machines.sync(self)
 	building.sync(self)
+	_cutaway.sync(self)
 
 func _sync(delta := 0.0) -> void:
 	for i in watchers.size():
@@ -195,12 +206,17 @@ func _fit() -> void:
 		var p: Vector3 = lamp[0]
 		fixtures.draw_texture_rect(_bloom,Rect2(p.x-76,p.y-9,152,14),false,Color(lamp[1],.16))
 	if s.away(): return
+	if s.flow.modern:
+		if places.has("shelf") and (s.flow.stage=="trading" or s.flow.flags.has("shelf")):
+			preload("res://world/facilities.gd").display_goods(fixtures,s.facilities.sections(s.inv),Rect2(718,501,94,104))
+		return
 	var displayed: Array = s.inv.list_at("shelf")
 	for i in mini(displayed.size(),9):
 		var p := Vector2(721+27*(i%3),503+24*floori(i/3.0))
 		preload("res://ui/icons.gd").draw_item(fixtures,displayed[i].kind,Rect2(p,Vector2(24,24)))
 
 func stairs(dir: int) -> void:
+	if s.flow.modern and s.flow.stage=="walk": return
 	if not s.flow.floor_open(s,s.level+dir): return
 	if pier.visible or (s.away() and (s.run.slip>0 or s.run.shaken>0)): return
 	if street.visible and s.level+dir not in [1,2]: return
@@ -213,24 +229,35 @@ func guide() -> String:
 		var guide_id:String=preload("res://world/threshold.gd").guide(s)
 		if places.has(guide_id): return guide_id
 	if s.away():
+		if s.flow.modern and s.harbor.marked!="":
+			var next:String=s.harbor.next_gate(s)
+			if places.has(next): return next
 		if pier.visible: return "sail" if s.run.remaining>=90 else "to_street"
-		if s.run.remaining < 90: return "exit"
+		if not s.run.untimed and s.run.remaining < 90: return "exit"
 		if street.visible:
-			if s.harbor.marked!="": return "to_"+s.harbor.marked
+			if s.harbor.marked!="" and places.has("to_"+s.harbor.marked): return "to_"+s.harbor.marked
 			if places.has("shore") and not s.inv.list_at("shore").is_empty(): return "shore"
 			if places.has("boat"): return "boat"
 			for key: String in s.harbor.STREET_DOORS:
+				if not places.has("to_"+key): continue
 				if not s.harbor.visited.has(key): return "to_"+key
-			return "to_ferry" if s.inv.count_kind("water")==0 else "to_depot"
+			return "to_ferry" if s.inv.count_kind("water")==0 or not places.has("to_depot") else "to_depot"
+		var home:="exit"
+		if s.flow.modern:
+			if places.has("shortcut_home"): home="shortcut_home"
+			elif places.has("to_street"): home="to_street"
+			else:
+				var path:Array=s.harbor.path_to(s,s.harbor.area,"street")
+				if path.size()>1: home="via_"+path[1]
 		if Places.City.SITES.has(s.harbor.area):
 			var stock: String = Places.City.SITES[s.harbor.area].room
 			if not s.inv.list_at(stock).is_empty(): return stock
 			if not Places.City.available(s) or (s.harbor.area=="fringe" and s.harbor.searched.has("relay_lit")):
-				return "exit"
+				return home
 			return "district_event"
 		for id in ["shipment","cold","tools","unload","office","sealed","fridge","tank","galley","manifest","locker"]:
 			if places.has(id) and not s.inv.list_at(id).is_empty(): return id
-		return "exit"
+		return home
 	if s.day.hour >= 22: return "bed"
 	if s.day.hour >= 18: return "door"
 	if s.day.shop == "open": return "till"
@@ -248,6 +275,10 @@ func nearby() -> String:
 		var a: Array = places[k]
 		if a[1]!=s.level: continue
 		var delta: float = a[0]-player.position.x
+		# The counter is several steps long. During setup all of the visible
+		# worktop accepts the installation action, including the clock end.
+		if k=="till" and not s.away() and s.flow.stage=="setup" and not s.flow.flags.has("till"):
+			delta=clampf(player.position.x,448.,702.)-player.position.x
 		if absf(delta)>47: continue
 		if k==_arriving or k==goal: return k
 		if k==_hover_id and active: return k
@@ -260,6 +291,8 @@ func nearby() -> String:
 	return closest
 
 func pin(id: String) -> Vector2:
+	if id.begins_with("vertical_ferry_"):
+		return Vector2(places[id][0]+40,765.-150.*places[id][1]-62)
 	if id=="district_event" and s.harbor.area=="fringe":
 		# 圆标贴在显示器旁，不挡下方七盏回执灯。
 		return _objects[id].get_center()-Vector2(0,22)
@@ -316,7 +349,8 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 	if axis:
 		goal = ""
 		destination = -1
-	var speed := (138.0 if sneak else 332.0) * delta
+	var pace:float=s.body.pace() if s.flow.modern else 1.
+	var speed := (138.0 if sneak else 332.0) * delta*pace
 	if dodge: speed = 520.0*minf(delta,s.run.slip)
 	if closeup.visible: speed *= 0.47
 	if stair:
@@ -327,7 +361,7 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 				if stair_depth == 1.0: stair_phase = "up" if stair>0 else "down"
 			"up","down":
 				var landing := Vector2(track.x if stair>0 else track.y,765-(s.level+stair)*150)
-				player.position = player.position.move_toward(landing,minf(speed,288.0*delta))
+				player.position = player.climb(delta,landing,sneak,pace)
 				if player.position == landing: stair_phase = "out"
 			"out":
 				stair_depth = move_toward(stair_depth,0.0,delta/0.22)
@@ -351,6 +385,7 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 				s.feet = player.position
 				stair = dir
 				stair_phase = "in"
+				player.begin_flight(player.position)
 		elif goal != "":
 			var x := int(places[goal][0])
 			player.position.x = move_toward(player.position.x,x,speed)
@@ -372,7 +407,7 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 	var distance := before.distance_to(player.position)+absf(depth_before-stair_depth)*44.0
 	_moving = distance>0.0
 	player.pose(facing,distance>0.0)
-	if distance>0.0: player.travel(movement,distance)
+	if distance>0.0: player.travel(movement,distance,stair_depth)
 
 func camera(amount := 0.0) -> void:
 	if closeup.visible:
@@ -404,10 +439,11 @@ func _transition(delta: float, focused: bool) -> void:
 
 func update_view(delta: float, accepts_input: bool) -> void:
 	phase += delta
+	building.opening.tick(self,delta)
 	reach = move_toward(reach,0.0,delta*3.4)
 	active = accepts_input
 	_sync(delta)
-	var available: bool = (not s.flow.modern or s.flow.stage=="trading") and not s.away() and s.level==1 and not stair and player.position.x<620 and machines.picking==""
+	var available: bool = (not s.flow.modern or s.flow.stage=="trading") and not s.away() and s.level==1 and not stair and (player.position.x<620 or (s.flow.modern and s.trade.serving and player.position.x<=820)) and machines.picking==""
 	if not available:
 		at_desk = false
 	if available and (goal=="till" or s.trade.serving):
@@ -431,6 +467,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	_update_focus(delta)
 	machines.sync(self)
 	building.sync(self)
+	_cutaway.sync(self)
 	marks.queue_redraw()
 
 func _update_focus(delta: float) -> void:
@@ -441,6 +478,7 @@ func _update_focus(delta: float) -> void:
 		_label_time = 2.2
 	else:
 		_label_time = maxf(0,_label_time-delta)
+	var on_board:=_hover_id=="board"
 	var cursor := get_global_mouse_position()
 	if cursor.distance_squared_to(_last_cursor)>1.0:
 		_last_cursor = cursor
@@ -454,6 +492,7 @@ func _update_focus(delta: float) -> void:
 			var teaching:bool=s.flow.modern and s.flow.stage!="trading" and here!="" and here==guide()
 			if _label_time>0 or teaching: target=here
 		if not _objects.has(target) or not _on_screen(pin(target)): target=""
+	if on_board!=(_hover_id=="board"): details.queue_redraw()
 	if _focus_id!=target:
 		_focus_rect=Rect2()
 		if not T.reduced and target=="" and active and markers and _objects.has(_focus_id) and _on_screen(pin(_focus_id)):
@@ -496,6 +535,8 @@ func _atmosphere() -> void:
 			view.size.x*0.15,view.size.y*0.10),false,Color(1,1,1,0.57+0.43*strength))
 
 func _symbols() -> void:
+	building.opening.foreground(marks,self)
+	Cutaway.foreground(marks,self)
 	preload("res://world/local_light.gd").draw(self)
 	var floor_focus: float = (765.0-player.position.y)/150.0
 	var emphasis := smoothstep(1.0,1.85,stage.scale.x)
@@ -504,7 +545,7 @@ func _symbols() -> void:
 			var shade := smoothstep(0.0,1.0,absf(i-floor_focus))
 			if stair and i in [s.level,s.level+stair]: shade*=1.-.78*stair_depth
 			if shade>0.0:
-				marks.draw_rect(Rect2(218,617-150*i,1094,150),Color("080c11",(0.17+0.44*emphasis)*shade))
+				marks.draw_rect(Rect2(218,617-150*i,1094,150),Color("05080b",(0.17+(.65 if s.away() and s.flow.modern else .44)*emphasis)*shade))
 		_atmosphere()
 	_focus_rect = Rect2()
 	if not active or closeup.visible: return
@@ -527,6 +568,7 @@ func _symbols() -> void:
 			return
 		if not stair and _encounter(): return
 	if not markers: return
+	if _next_exit!="": preload("res://world/passage_signs.gd").guide(self,_next_exit)
 	var here := nearby()
 	var id := _focus_id
 	if street.visible and id=="" and s.level==1 and not stair and destination<0:
@@ -545,14 +587,20 @@ func _symbols() -> void:
 	var tint := Color(T.SOFT if empty else T.FOCUS,_focus_opacity)
 	var face := stage.to_global(player.position-Vector2(0,92))
 	var screen := stage.to_global(pos)
-	if screen.distance_to(face)<46.0:
+	if id.begins_with("vertical_ferry_") and absf(pos.x-player.position.x)<24.:
+		var endpoint:=pos
+		pos.x=player.position.x+33.
+		marks.draw_line(endpoint,pos,Color(tint,.65*_focus_opacity),1.3/stage.scale.x,true)
+	elif id=="closet_home" and absf(pos.x-player.position.x)<31.:
+		pos.x=player.position.x+38.
+	elif screen.distance_to(face)<46.0:
 		pos.x+=_focus_side*44.0/stage.scale.x
 	marks.draw_set_transform(pos,0,Vector2.ONE/stage.scale.x)
 	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608",0.65*_focus_opacity),4.5,true)
 	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,tint,1.65,true)
 	if empty: marks.draw_line(Vector2(-3,0),Vector2(3,0),tint,1.6)
 	marks.draw_set_transform(Vector2.ZERO,0)
-	if not close_by and not id.begins_with("to_") and id not in ["exit","boat","sail"]: return
+	if not close_by and not id.begins_with("to_") and not id.begins_with("via_") and id not in ["exit","boat","sail"]: return
 	var label := _verb(id,locked,empty)
 	if label!="":
 		var actionable := close_by or id==_hover_id or id==goal
@@ -580,12 +628,15 @@ func _offer() -> void:
 	marks.draw_set_transform(Vector2.ZERO,0)
 
 func _verb(id: String, locked: bool, empty: bool) -> String:
+	if id.begins_with("via_") or id.begins_with("vertical_"): return places[id][2]
 	if id.begins_with("rope_"): return s.harbor.lines.sign(s,id.trim_prefix("rope_"))
 	if s.flow.modern:
 		match id:
 			"closet_home":
 				if s.flow.stage=="intro": return "查看旧柜"
 			"door": return "出门"
+			"counter_phone": return "拨号"
+			"clock": return "查看目标"
 			"sign": return "挂上" if s.flow.stage=="setup" else ("翻牌" if s.day.shop!="closed" else "已打烊")
 			"till","shelf":
 				if s.flow.stage=="setup" and not s.flow.flags.has(id): return "安装"
@@ -616,7 +667,7 @@ func _verb(id: String, locked: bool, empty: bool) -> String:
 	return places[id][2]
 
 func _encounter() -> bool:
-	if s.flow.modern: return false
+	if s.flow.modern: return s.run.danger(s)
 	var run = s.run
 	var foot: Vector2 = player.position
 	if run.shaken>0:

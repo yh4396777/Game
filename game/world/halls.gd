@@ -14,6 +14,7 @@ const Props = preload("res://world/hall_props.gd")
 const Work = preload("res://world/station_action.gd")
 const FEET := 724.0
 const CYCLE := 297.
+const CAMERA_SIZE := 2.04
 var hall := ""
 var place := 260.0
 var pan := 0.0
@@ -51,11 +52,10 @@ func _ready() -> void:
 	view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	var cam:=Camera3D.new()
 	cam.projection=Camera3D.PROJECTION_ORTHOGONAL
-	cam.size=2.04
+	cam.size=CAMERA_SIZE
 	cam.position=Vector3(0,.92,3.)
 	view.add_child(cam)
 	view.add_child(actor)
-	actor.set_stride(CYCLE,435.*1.7/cam.size)
 	plate.material=grading
 	grading.shader=preload("res://world/worklight.gdshader")
 	add_child(plate)
@@ -133,6 +133,16 @@ func click(pos: Vector2) -> void:
 	aim=_nearest(pos.x-pan,156)
 	_hover=aim
 
+func manage(pos:Vector2) -> void:
+	if hall!="roof" or not visible or get_parent().panel.visible: return
+	var id:String=s.facilities.roof_device()
+	if id=="" or not Rect2(1040,278,380,435).has_point(pos-Vector2(pan,0)): return
+	if not s.facilities.near(s,id):
+		get_parent().toast("请靠近设施")
+		return
+	aim=-1
+	get_parent().show_page("facilities","manage:"+id)
+
 func use() -> void:
 	if proximity<0: return
 	aim=-1
@@ -144,17 +154,20 @@ func use() -> void:
 func tick(dt: float,axis: int,blocked: bool) -> void:
 	time+=dt
 	var old:=place
+	var pace:float=get_parent().s.body.pace()
+	var cycle:float=actor.steps.walking_cycle(CYCLE,pace,s.body.thirst>0.)
+	actor.set_stride(cycle,435.*1.7/CAMERA_SIZE)
 	if not blocked:
 		if axis:
 			aim=-1
-			place=clampf(place+axis*dt*318,95,1510)
+			place=clampf(place+axis*dt*318*pace,95,1510)
 		elif aim>=0:
-			place=move_toward(place,targets[aim][0],dt*318)
+			place=move_toward(place,targets[aim][0],dt*318*pace)
 	var walking:=absf(place-old)>.01 and not (aim>=0 and absf(place-targets[aim][0])<1.)
 	if walking:
 		facing=1 if place>old else -1
 		var prev:=floori(gait*2)
-		gait+=absf(place-old)/CYCLE
+		gait+=absf(place-old)/cycle
 		if floori(gait*2)!=prev: footfall.emit()
 	var quiet: bool=get_parent().panel.quiet_motion
 	if not quiet: idle_motion+=dt
@@ -232,7 +245,7 @@ func _scene() -> void:
 	var c:=layer
 	var work=get_parent().work_action
 	var clip=actor.station
-	var scale_px:float=435./2.04*actor.UNIT
+	var scale_px:float=435./CAMERA_SIZE*actor.UNIT
 	c.draw_set_transform(Vector2(pan,0))
 	if hall=="garden":
 		for i in s.industry.fields.size():

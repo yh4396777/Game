@@ -171,7 +171,8 @@ func _scene(c:Node2D,distant:bool,begin:int,end:int) -> void:
 						for col in 5:
 							var key:=posmod((a+floor_y)*73+col*51+floor_y*col,39)
 							if key>14: continue
-							c.draw_rect(Rect2(a+12+col*19,-floor_y,11,8),lamp if key<4 else edge)
+							if tower and key<4: _light(c,a+17+col*19,-floor_y+4,lamp)
+							else: c.draw_rect(Rect2(a+12+col*19,-floor_y,11,8),lamp if key<4 else edge)
 			"factory","depot":
 				var shed:=h*.48
 				c.draw_rect(Rect2(x,-shed,step+1,shed+52),shade)

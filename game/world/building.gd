@@ -13,7 +13,10 @@ const Ground = preload("res://world/ground_light.gd")
 var _projected := Ground.new()
 const TREADS := Motion.TREADS
 const Keeper = preload("res://world/keeper_3d.gd")
+var opening=preload("res://world/opening_performance.gd").new()
 const RESIDENTS := {
+	"stallholder":["vendor",Vector2(643,615),-1,105.],
+	"neighbour":["buyer",Vector2(584,615),1,97.],
 	"liang":["vendor",Vector2(608,315),1,104.],
 	"lan":["buyer",Vector2(475,315),1,98.],
 	"family":["buyer",Vector2(1268,615),-1,96.],
@@ -92,7 +95,8 @@ func _actor(actor: Motion) -> void:
 func _residents_at(m) -> void:
 	var harbor = m.s.harbor
 	var ids := []
-	if m.s.away():
+	if m.s.flow.stage=="walk": ids=["stallholder","neighbour"]
+	elif m.s.away():
 		match harbor.area:
 			"depot":
 				ids.append("liang")
@@ -120,9 +124,26 @@ func _residents_at(m) -> void:
 			resident.pose(-1,false)
 		if ids[i]=="xiaoman":
 			if harbor.area=="depot": resident.position=Vector2(551,465)
-			elif m.s.run.carrying(): resident.travel("reach",0)
+			else:
+				resident.position=Vector2(610,615)
+				resident.pose(-1,false)
+				if m.s.run.carrying(): resident.travel("reach",0)
 		if ids[i] in ["dealer","steward"] and harbor.city.preview!="":
 			resident.travel("reach",0)
+		# Only the stationary witness gives way. Patrol hit positions remain
+		# at the real simulation coordinates, even in a narrow galley.
+		var shift:=0.
+		for guard in m.watchers:
+			if not guard.visible or absf(guard.position.y-resident.position.y)>50.: continue
+			var gap:float=guard.position.x-resident.position.x
+			shift=maxf(shift,1.-smoothstep(5.,80.,absf(gap)))
+		if not m.s.run.carrying() and absf(m.player.position.y-resident.position.y)<50.:
+			shift=maxf(shift,1.-smoothstep(7.,49.,absf(m.player.position.x-resident.position.x)))
+		if shift>0.:
+			var step:=1. if resident.position.x<800. else -1.
+			if absf(m.player.position.y-resident.position.y)<35. and m.player.position.x>resident.position.x: step=-1.
+			resident.position.x+=shift*step*38.
+			resident.travel("reach",0.)
 		resident.update_light(m)
 
 func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
@@ -152,10 +173,18 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
 		look="announcer"
 	model.as_guest(actor._character(),actor._guest_id,look)
-	model.examining=actor._guest_id=="liang" and m.s.harbor.area=="ferry"
+	model.speaking=actor._guest_id in ["stallholder","neighbour"]
+	model.examining=(actor._guest_id=="liang" and m.s.harbor.area=="ferry") or actor._guest_id=="neighbour"
+	model.study_kind="water" if actor._guest_id=="neighbour" else ""
 	var feet := actor.position
 	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
-	var depth := -30.
+	var gap:Vector2=actor.position-m.player.position
+	var closing:bool=actor._role=="patrol" and actor._phase=="walk" and absf(gap.y)<32. and gap.x*actor._direction<0.
+	model.approaching=.82*(1.-smoothstep(155.,241.,absf(gap.x))) if closing else 0.
+	var passing:float=(1.-smoothstep(18.,72.,absf(gap.x)))*(1.-smoothstep(45.,115.,absf(gap.y)))
+	# A walker yields towards the back landing before the keeper turns
+	# onto a stair. One foot plane is retained at both ends of the change.
+	var depth:=lerpf(-30.,-119.,passing*float(m.stair_depth))
 	var k := 1.-depth/FOCAL
 	var x := MID.x+(feet.x-MID.x)*k-camera.position.x/UNIT*(k-1.)
 	# Downstairs the floor's upper face is visible. Stand on the rear edge,
@@ -164,15 +193,16 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	model.position = point(x,y-.65,depth)
 	var ray := camera.position-model.position
 	var yaw := atan2(ray.x,ray.z)
-	var height := 110. if actor._role=="patrol" else 103.
+	var height := 103.
 	if actor._guest_id in RESIDENTS:
 		height = RESIDENTS[actor._guest_id][3]
+	height*=1.-.07*passing
 	model.basis = Basis(Vector3.UP,yaw).scaled_local(Vector3(cos(yaw),1,1)*height*UNIT*k/1.7)
 	var reach := .67 if actor._phase=="reach" else 0.
 	model.set_stride(actor.cycle_px,height)
 	model.condition(m.s,false,actor._exposed,m.weather.temperature)
 	model.perform(actor._phase,actor.stride,actor._direction,reach,false,actor._rain,m.phase)
-	actor.illuminate(model)
+	actor.illuminate(model,passing)
 	_ground(actor,model,row.shade,row.contacts,point(x,y,depth),height*k/108.)
 
 # 鞋底和投影使用同一个关节姿势。横向投影由主灯和窗光决定，近处的阴影随抬脚收淡。
@@ -232,7 +262,9 @@ func sync(map) -> void:
 	# 远离柜台的快速移动采用跑姿。缩短支撑期并拉大步幅，脚步声仍跟随落地。
 	var moving:bool=map.player._phase=="walk" and not map.quiet and not map.closeup.visible
 	var body:float=map.lens.room.SCALE if chamber else 1.
-	map.player.cycle_px=maxf(154. if moving else 0.,Motion.CYCLE_PX*body)
+	var base_cycle:=maxf(154. if moving else 0.,Motion.CYCLE_PX*body)
+	var pace:float=map.s.body.pace() if map.s.flow.modern else 1.
+	map.player.cycle_px=keeper.steps.walking_cycle(base_cycle,pace,map.s.body.thirst>0.)
 	_structure.visible = not chamber
 	for wall: Sprite3D in _walls: wall.visible = not chamber
 	_keeper(map,chamber)
@@ -253,7 +285,8 @@ func _keeper(m, chamber: bool) -> void:
 	var scale_factor: float = m.lens.room.SCALE if chamber else 1.0
 	var factor := scale_factor*108.0*UNIT/1.7
 	var feet: Vector2 = actor.position
-	var lift := 0.8+depth*3.4
+	# 踏板和脚底使用同一高度；模型的抬腿由 IK 处理。
+	var lift := 0.8
 	player_body.position = point(feet.x,feet.y-lift,z)
 	# 消去偏轴镜头的横向放大，人物转身由角色骨架完成。
 	var ray := camera.position-player_body.position
@@ -298,6 +331,11 @@ func _keeper(m, chamber: bool) -> void:
 		elif run.shaken>0:
 			phase="hurt"
 			lean=sin(PI*run.shaken/0.26)
+		elif run.untimed and run.encounter.cycle=="shot":
+			phase="pulse"
+			var shot:float=run.encounter.time
+			lean=smoothstep(0.,.085,shot)*(1.-smoothstep(.17,.55,shot))
+			look=run.pulse_dir
 		elif run.untimed and run.encounter.cycle=="hit":
 			phase="pulse"
 			var beat:float=run.encounter.time/run.encounter.SPAN.hit
@@ -311,7 +349,13 @@ func _keeper(m, chamber: bool) -> void:
 		elif run.echo>0:
 			phase="call"
 			lean=sin(PI*run.echo/run.FADE)
+	opening.prepare(self)
+	if opening.scene!="" and phase!="walk":
+		look=1
+		phase="idle"
+		if opening.scene=="well": lean=.38*sin(PI*clampf(opening.seconds/2.12,0.,1.))
 	keeper.perform(phase,stride,look,lean,m.s.lit(),actor._rain,m.phase)
+	opening.pose(self)
 	actor.illuminate(keeper)
 	_ground(actor,keeper,_shadow,_contacts,point(feet.x,feet.y,z),scale_factor,depth)
 	var wet: bool = actor._mirror and not chamber
@@ -362,12 +406,13 @@ func _construct(stairs: Vector2) -> void:
 		if level==0: _floor(left,right,y)
 		if level<3: _flight(stairs,y)
 		if _apartment: Frame.storey(self,_architecture,y,level)
-	# 入口钢框和门槛。门框距镜头轴较远，保持窄侧边以露出玻璃门。
-	for x in [275,334]:
-		_beam(x,556,-5,3,114,8,Color("171d20"))
-		_beam(x+1,556,-1,1,111,1,Color("42494b"))
-	_beam(304,499,-5,62,3,8,Color("14181a"))
-	_beam(304,615,-9,62,3,16,Color("48494a"))
+	# 商店钢框和门槛。外出时每种门自带框体，避免横梁截断玻璃门冠饰。
+	if not _apartment:
+		for x in [275,334]:
+			_beam(x,556,-5,3,114,8,Color("171d20"))
+			_beam(x+1,556,-1,1,111,1,Color("42494b"))
+		_beam(304,499,-5,62,3,8,Color("14181a"))
+		_beam(304,615,-9,62,3,16,Color("48494a"))
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.vertex_color_use_as_albedo = true
@@ -399,6 +444,11 @@ func _panel(rect: Rect2,source: Rect2,tint: Color) -> void:
 	panel.region_enabled = true
 	panel.region_rect = source
 	panel.modulate = tint
+	if _architecture=="ferry" and rect.size.x>150:
+		panel.texture=preload("res://art/below_deck.png")
+		source=Rect2(595,260,334,244)
+		panel.region_rect=source
+		panel.modulate=Color("9babae")
 	var k := 1.0-BACK/FOCAL
 	var at := MID+(rect.get_center()-MID)*k
 	panel.pixel_size = UNIT

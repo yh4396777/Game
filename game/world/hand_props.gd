@@ -10,7 +10,9 @@ const ENAMEL=Color(.17,.22,.22)
 
 static func hold(m,kind: String,side: int) -> void:
 	if kind=="":
-		if m.parcel: m.parcel.hide()
+		if m.parcel:
+			m.parcel.hide()
+			m.complexion.set_shader_parameter("held_size",Vector2.ZERO)
 		return
 	var palm: Node3D=m.joints["Hand"+str(side)]
 	if m.parcel and m.parcel.name!=kind:
@@ -24,8 +26,35 @@ static func hold(m,kind: String,side: int) -> void:
 		_make(m,m.parcel,kind)
 	if m.parcel.get_parent()!=palm: m.parcel.reparent(palm,false)
 	m.parcel.show()
-	m.parcel.position=Vector3(-11,-16,-12*side)
-	m.parcel.rotation=Vector3(-.16*side,.12*sin(m.clock*2.6),1.67+.033*sin(m.clock*4.))
+	# The transverse grip passes beneath all four knuckles. Scale the prop,
+	# not the fingers. A ledger extends past the thumb on the reading side.
+	var radius:=Vector2(6.,6.)
+	var scale:=Vector3(.62,.54,.44)
+	var shift:=-4.
+	match kind:
+		"echo","receiver","radio":
+			radius=Vector2(8.,4.8)
+			scale=Vector3(.425,.86,.51)
+			shift=-6.
+		"water","raw","beer","wine":
+			scale=Vector3(.49,.86,.49)
+		"meal","beef":
+			radius=Vector2(6.7,6.7)
+			scale=Vector3(.45,.85,.45)
+			shift=0.
+		"ledger","clue":
+			radius=Vector2(8.6,3.1)
+			scale=Vector3(.51,.89,1.)
+			shift=-14.
+		"lock","trunk","key":
+			radius=Vector2(5.1,3.75)
+			shift=-2.
+			scale=Vector3(.82,.82,.82)
+	m.parcel.position=Vector3(shift,-18,-11*side)
+	m.parcel.rotation=Vector3(0,0,PI*.5)
+	if kind in ["lock","trunk","key"]: m.parcel.rotation.z=0.
+	m.parcel.scale=scale
+	m.complexion.set_shader_parameter("held_size",radius)
 
 static func _make(m,body: Node3D,kind: String) -> void:
 	var boxes: Array=[]
@@ -34,8 +63,8 @@ static func _make(m,body: Node3D,kind: String) -> void:
 		"echo","receiver","radio":
 			boxes.append([Vector3.ZERO,Vector3(36,32,13),DARK])
 			for n in [-1,1]:
-				boxes.append([Vector3(0,0,7*n),Vector3(34,29,2),ENAMEL])
-				rods.append([Vector3(-6,3,9*n),Vector3.BACK,2,8,BRASS])
+				boxes.append([Vector3(0,0,7*n),Vector3(34,29,2),Color(.095,.145,.139)])
+				rods.append([Vector3(-6,3,9*n),Vector3.BACK,2,8,BRASS.lightened(.16)])
 				rods.append([Vector3(-6,3,11*n),Vector3.BACK,2,5,DARK])
 				rods.append([Vector3(9,8,10*n),Vector3.BACK,3,3,PAPER])
 				for i in 4:
@@ -43,8 +72,13 @@ static func _make(m,body: Node3D,kind: String) -> void:
 			if kind!="echo": rods.append([Vector3(-14,28,0),Vector3.UP,35,1,STEEL])
 		"lock","trunk","key":
 			rods.append([Vector3(-21,0,0),Vector3.RIGHT,49,2,BRASS])
-			rods.append([Vector3(3,0,0),Vector3.BACK,4,6,BRASS])
-			boxes.append([Vector3(-40,-3,0),Vector3(6,6,3),BRASS])
+			rods.append([Vector3(3,0,0),Vector3.BACK,6,7,BRASS])
+			rods.append([Vector3(-9,0,0),Vector3.RIGHT,3,3,BRASS])
+			for side in [-1.,1.]:
+				rods.append([Vector3(3,0,3.1*side),Vector3.BACK,.8,5,BRASS.darkened(.41)])
+				rods.append([Vector3(3,0,3.5*side),Vector3.BACK,.8,3.4,BRASS])
+			for key in [[-43,5.],[-39,8.],[-35,4.]]:
+				boxes.append([Vector3(key[0],-key[1]*.5,0),Vector3(2.6,key[1],3),BRASS])
 		"clue","ledger":
 			boxes.append([Vector3.ZERO,Vector3(33,52,5 if kind=="ledger" else 1),PAPER])
 			for i in 7:

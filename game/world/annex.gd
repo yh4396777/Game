@@ -20,6 +20,7 @@ const ZONES := {
 	"boiler":[BLOCK, Rect2(475,720,542,193)],
 	"pipe":[BLOCK, Rect2(25,718,517,194)],
 	"freight":[SHOP,Rect2(821,235,652,465)],
+	"plaster":[SHOP,Rect2(846,345,257,353)],
 	"harbor":[SHOP,Rect2(397,247,414,451)],
 	"rack":[MILL,Rect2(0,196,248,502)],
 	"lathe":[MILL,Rect2(241,150,457,552)],
@@ -66,33 +67,11 @@ static func east(c: CanvasItem,area: String) -> void:
 			panel(c,"harbor",893,1093,y,Color("626f82"))
 
 static func exit_door(c: CanvasItem,s,light: Texture2D) -> void:
-	if s.harbor.area in ["apartment","ferry"]: return
-	var lift: bool = s.run.exit_level==0
-	var foot := Vector2(s.run.exit_x,765-s.run.exit_level*150)
-	var width := 44. if lift else 31.
-	c.draw_set_transform(foot,0)
-	c.draw_rect(Rect2(-width-5,-122,width*2+10,123),INK)
-	if lift:
-		for side in [-1,1]:
-			var x: int = -44 if side<0 else 2
-			c.draw_texture_rect_region(BLOCK,Rect2(x,-116,42,114),Rect2(235,295,42,155),Color("b5c5cc"))
-			for n in 7: c.draw_rect(Rect2(x+n*6,-114,2,112),Color("10171db2"))
-			for y in [-113,-85,-29,-8]:
-				c.draw_rect(Rect2(x,y,42,3),INK)
-				c.draw_rect(Rect2(x,y,42,1),Color("5d6968"))
-			c.draw_rect(Rect2(x+(34 if side<0 else 6),-67,2,18),Color("9a917a"))
-		c.draw_rect(Rect2(50,-74,9,22),INK)
-		c.draw_circle(Vector2(54,-69),2.3,Color("84c5a6"))
-	else:
-		c.draw_texture_rect_region(SHOP,Rect2(-29,-116,58,115),Rect2(332,349,184,351),Color("50636e"))
-		c.draw_line(Vector2(-28,-65),Vector2(29,-65),INK,4.)
-		c.draw_line(Vector2(-23,-58),Vector2(-23,-39),Color("98845c"),1.7)
-	for x in [-width-3,width+3]:
-		c.draw_rect(Rect2(x,-118,2,116),Color("455451"))
-	c.draw_line(Vector2(-width,-117),Vector2(width,-117),Color("849e8c"),1.5)
-	c.draw_texture_rect(light,Rect2(-width-19,-7,width*2+38,12),false,Color("7fcea863"))
-	c.draw_rect(Rect2(-width,-3,width*2,2),Color("596563"))
-	c.draw_set_transform(Vector2.ZERO,0)
+	var foot:=Vector2(s.run.exit_x,765.-s.run.exit_level*150.)
+	c.draw_texture_rect_region(preload("res://art/harbor_props.png"),
+		Rect2(foot-Vector2(34,124),Vector2(68,124)),Rect2(932,818,230,426),Color("a5c4bf"))
+	c.draw_texture_rect(light,Rect2(foot.x-27,foot.y-132,89,58),false,Color("7ce8ad3d"))
+	c.draw_texture_rect(light,Rect2(foot.x-42,foot.y-9,84,16),false,Color("7fcea84b"))
 
 # 排气管、废弃检修层、值守间和窖藏分开铺设。实际工作面继续由 district.gd 绘制。
 static func west(c: CanvasItem,area: String,level: int,y: int,tint: Color) -> bool:
@@ -116,7 +95,7 @@ static func west(c: CanvasItem,area: String,level: int,y: int,tint: Color) -> bo
 		"office":
 			match level:
 				0: walls=[["dry",486],["stores",635],["freight",871]]
-				2: walls=[["files",357],["harbor",520],["records",727],["files",871]]
+				2: walls=[["plaster",357],["harbor",520],["records",727],["files",871]]
 				3: walls=[["freight",451],["coats",588],["records",871]]
 		"fringe":
 			match level:

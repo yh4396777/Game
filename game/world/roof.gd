@@ -14,8 +14,8 @@ const DARK=Color("151b1e")
 static func targets(s) -> Array:
 	var f=s.facilities
 	var id:String=f.roof_device()
-	var name:String="引水台 · 安装设备" if id=="" else f.units[id].name+" · "+f.state(id)
-	return [[158,579,"沿外梯回店","hall/exit"],[Catalog.GUTTER_X,485,"集雨槽 · "+f.state("intake"),"roof:intake"],[Catalog.PAD_X,515,name,"roof:"+id]]
+	var name:String="引水台 · 安装设备" if id=="" else f.units[id].name+" · "+f.state(id,s)
+	return [[158,579,"沿外梯回店","hall/exit"],[Catalog.GUTTER_X,485,"集雨槽 · "+f.state("intake",s),"roof:intake"],[Catalog.PAD_X,515,name,"roof:"+id]]
 
 static func use(h,tag:String) -> void:
 	var f=h.s.facilities
@@ -76,7 +76,7 @@ static func _hatch(c:Node2D,dim:Color) -> void:
 
 static func _catchment(c:Node2D,h,dim:Color,air) -> void:
 	var b:Dictionary=h.s.facilities.units.intake.batch
-	var active:bool=not b.is_empty() and b.left>0
+	var active:bool=h.s.facilities.state("intake",h.s) in ["生产中","集雨中"]
 	var ready:bool=not b.is_empty() and b.left==0
 	var work=h.get_parent().work_action
 	if work.active and work.bench=="intake" and work.clip.t<.65: active=false
@@ -97,7 +97,7 @@ static func _catchment(c:Node2D,h,dim:Color,air) -> void:
 		c.draw_texture_rect_region(Rail,Rect2(374,y,252,14),Rect2(310,109,192,18),dim)
 		c.draw_line(Vector2(375,y+14),Vector2(624,y+14),Color("1015169f"),4)
 	var fill:=0.0
-	if ready: fill=1.
+	if ready: fill=clampf(b.ml/float(Catalog.recipe("catch",h.s.facilities.units.intake.tier).out.rainwater*1000),0.,1.)
 	elif active: fill=clampf(air.intensity*.65,.05,.78)
 	c.draw_rect(Rect2(445,477,17,92),DARK)
 	c.draw_rect(Rect2(450,482,7,82),Color("5b6566")*dim)
@@ -110,7 +110,8 @@ static func _catchment(c:Node2D,h,dim:Color,air) -> void:
 		var drop:=fposmod(h.idle_motion*92.,38.)
 		c.draw_line(Vector2(647,554+drop),Vector2(647,563+drop),Color("cde5e5ac"),2,true)
 	if ready:
-		for x in [620,653]: _item(c,"raw",Rect2(x,646,35,41),dim)
+		for n in mini(8,int(b.ml/500.)):
+			_item(c,"raw",Rect2(620+n*32,646,35,41),dim)
 
 static func _waterworks(c:Node2D,h,dim:Color) -> void:
 	var f=h.s.facilities
@@ -130,7 +131,7 @@ static func _waterworks(c:Node2D,h,dim:Color) -> void:
 	var ready:bool=b and not b.left
 	_item(c,"waterworks",Rect2(1127,348,231,220),dim,u.mirror)
 	var work=h.get_parent().work_action
-	var opened:bool=b and not ready and not (work.active and work.bench==id and work.clip.t<.65)
+	var opened:bool=f.state(id,h.s) in ["生产中","集雨中"] and not (work.active and work.bench==id and work.clip.t<.65)
 	_pipe(c,PackedVector2Array([Vector2(1340,605),Vector2(1340,513),Vector2(1310,513)]),9.,dim)
 	Props.control(c,Work.ROOF_TAP,"valve",435./2.04*h.actor.UNIT,opened,h.actor.station)
 	if u.plan=="rain":
@@ -143,8 +144,9 @@ static func _waterworks(c:Node2D,h,dim:Color) -> void:
 	if u.tier>=3: c.draw_rect(Rect2(1209,522,48,20),Color("638284")*dim)
 	Props.pilot(c,Vector2(1274,535),ready,h.idle_motion,h.glint)
 	if ready:
-		for i in (2 if u.tier==1 else 4):
-			_item(c,"water",Rect2(1153+i*37,613,32,72),dim)
+		var bottles:=int(b.ml/500.) if b.has("ml") else (2 if u.tier==1 else 4)
+		for i in bottles:
+			_item(c,"water",Rect2(1153+i*minf(37.,236./bottles),613,32,72),dim)
 	elif opened:
 		c.draw_line(Vector2(1343,407),Vector2(1343,417+fposmod(h.idle_motion*68,21)),Color("bfdae5b5"),1.7,true)
 

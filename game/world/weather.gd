@@ -130,15 +130,16 @@ func _rain() -> void:
 	var count := roundi((930 if _raid else 612)*sqrt(intensity))
 	for layer in range(2):
 		var drops := PackedVector2Array()
-		var rate := 360.0 + layer * 270
+		var base_speed:=310.+layer*264.
 		for i in range(count):
 			# 积分风速，变向时雨滴不会围绕屏幕顶端整片摆动。
+			var rate:=base_speed*(.86+.32*fposmod(float(i)*.61803,1.))
 			var h := fposmod(i * 157.71 + layer * 72.35 + _age * rate, 1720)
 			var x := fposmod(i * 306.83 + i * i * 0.127 + drift*rate + layer * 80, 2720) - 570
 			var pos := Vector2(x, h - 875)
 			if view.has_point(pos):
 				drops.append(pos)
-				drops.append(pos + Vector2(wind,1) * (7 + i % 10 + layer * 6))
+				drops.append(pos + Vector2(wind+.057*sin(i*39.71+_age),1) * (3.+fposmod(i*7.64,14.)+layer*6.))
 		if not drops.is_empty():
 			var opacity := ((0.17 if _raid else 0.13) + layer * 0.07)*(.72+intensity*.48)
-			_spray.draw_multiline(drops,Color(0.79,0.87,0.94,opacity),1.0)
+			_spray.draw_multiline(drops,Color(0.79,0.87,0.94,opacity),.53+layer*.39,true)

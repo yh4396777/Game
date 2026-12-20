@@ -5,6 +5,8 @@ extends RefCounted
 const CUT := {
 	"vic":["leather",Color(.89,.35,.32),7,"stud",Color(.46,.33,.18)],
 	"tao":["scarf",Color(.51,.57,.63),6,"knot",Color(.45,.33,.23)],
+	"first":["coat",Color(.49,.49,.45),3,"stud",Color(.35,.29,.19)],
+	"rain":["high",Color(.38,.44,.46),9,"tab",Color(.41,.35,.24)],
 	"buyer":["coat",Color(.52,.56,.56),3,"stud",Color(.22,.21,.17)],
 	"vendor":["wrap",Color(.76,.62,.37),8,"pin",Color(.23,.15,.08)],
 	"porter":["leather",Color(.89,.61,.42),4,"stud",Color(.47,.34,.21)],
@@ -46,7 +48,7 @@ static func fit(m,id:String,shape:Array=[]) -> void:
 		var cut:Array=CUT[id]
 		var style:String=cut[0]
 		var paint:Color=cut[1]
-		var thick:float=0. if shape.is_empty() else shape[2]
+		var thick:float=0. if shape.is_empty() else shape[0]
 		var stretch:float=0. if shape.is_empty() else m.finish.get_shader_parameter("pattern").w
 		var ease:=thick*.5+stretch*33.
 		_collar(st,style,paint,cut[2],ease)
@@ -76,20 +78,20 @@ static func _strip(st:SurfaceTool,pairs:Array,tint:Color,metal:=false) -> void:
 
 static func _collar(st:SurfaceTool,style:String,tint:Color,rise:float,ease:float) -> void:
 	var wrapped:=style in ["rib","wrap","scarf"]
-	var gap:=0. if wrapped else .44
+	var gap:=0. if wrapped else .30
 	var size:=2. if style in ["scarf","wrap"] else 0.
-	var bands:=[[11.,-17.],[13.,-9.],[9.,-4.],[8.,rise],[4.,rise+1.],[-6.,rise-5.]]
+	var bands:=[[9.,-17.],[10.,-9.],[5.,-4.],[3.,rise],[1.,rise+1.],[-7.,rise-6.]]
 	for j in range(1,bands.size()):
 		var pairs:=[]
 		for i in 33:
 			var a:=gap+(TAU-2.*gap)*i/32.
-			var fall:=cos(a)*4.5
+			var fall:=cos(a)*4.1
 			if wrapped: fall+=3.8*sin(a+.3*j)+1.4*sin(2.*a+.5*j)
 			var pair:=[]
 			for k in [j-1,j]:
 				var r:float=bands[k][0]+size+.45*ease
 				if style=="rib": r+=.64*(i%2)
-				pair.append(Vector3(1.-(20.+r)*cos(a),124.+bands[k][1]-fall,(22.+r)*sin(a)))
+				pair.append(Vector3(1.-(20.+r)*cos(a),124.+bands[k][1]-fall,(20.+r)*sin(a)))
 			pairs.append(pair)
 		_strip(st,pairs,tint*(.58 if j==5 else 1. if j!=4 else 1.36))
 
@@ -112,7 +114,7 @@ static func _lapels(st:SurfaceTool,style:String,tint:Color,ease:float,rise:float
 		_strip(st,trim,tint*1.7)
 		var opened:=style=="leather"
 		for row in [[97,-42,18,30],[89,-46,15,39],[78,-48,13,34],[54,-48,6,17],[42,-47,2,6]]:
-			var u:float=row[2]+(maxf(0.,97.-row[0])*.37 if opened else 0.)
+			var u:float=row[2]+(maxf(0.,97.-row[0])*.35 if opened else 0.)
 			var w:float=maxf(u+3.,row[3]-(4. if slim else 0.))
 			var x:float=row[1]-ease-2.
 			var a:=Vector3(x+u*u*.007,row[0],side*u)
@@ -121,7 +123,7 @@ static func _lapels(st:SurfaceTool,style:String,tint:Color,ease:float,rise:float
 			edge.append([a,a.lerp(b,.085)+Vector3.LEFT*.42])
 		_strip(st,seam,tint*.88)
 		_strip(st,edge,tint*1.50)
-		if stud: _button(st,Vector3(-43.-ease,98.,31.*side),2.45,Color(.39,.28,.18))
+		if stud: _button(st,Vector3(-41.-ease,98.,31.*side),2.45,Color(.39,.28,.18))
 
 static func _button(st:SurfaceTool,p:Vector3,r:float,paint:Color) -> void:
 	var ring:=[]

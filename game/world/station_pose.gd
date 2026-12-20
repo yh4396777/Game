@@ -30,6 +30,7 @@ func restore(_model) -> void:
 func release(model) -> void:
 	restore(model)
 	model.station=null
+	model.complexion.set_shader_parameter("grip",model.grasp)
 	if cargo:
 		cargo.hide()
 		cargo.queue_free()
@@ -69,7 +70,7 @@ func _grip(m,side: int,goal: Vector3,weight: float) -> void:
 	var arm: Node3D=m.joints["Arm"+id]
 	var fore: Node3D=m.joints["Sleeve"+id]
 	var hand: Node3D=m.joints["Hand"+id]
-	var palm:=Vector3(-1.,-20.,-6.*side)
+	var palm:=Vector3(-1.,-18.,-11.*side)
 	var start:=_where(m,arm)
 	var diff:=goal-start
 	var v:=diff.normalized()
@@ -137,3 +138,14 @@ func apply(m) -> void:
 		support.rotation.z+=.35*weight
 		m.joints["Sleeve"+str(facing)].rotation.z-=.48*weight
 		_grip(m,-facing,point,weight)
+
+	# The solid hands share one shader. Override the current pose only
+	# during contact, leaving the free hand's motion and next pose intact.
+	var curl:=smoothstep(.30,.43,t)*(1.-smoothstep(.68,.80,t))
+	var active:=lerpf(.13,.96,curl)
+	var hands:Vector2=m.grasp
+	for side:int in HANDS:
+		if action!="crate" and side==facing: continue
+		var channel:=0 if side>0 else 1
+		hands[channel]=lerpf(hands[channel],active,weight)
+	m.complexion.set_shader_parameter("grip",hands)

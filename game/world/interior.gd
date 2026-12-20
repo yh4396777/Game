@@ -15,6 +15,8 @@ const INK := Color("0c1116")
 const Art = preload("res://ui/icons.gd")
 const T = preload("res://ui/theme.gd")
 const District = preload("res://world/district.gd")
+const Decor = preload("res://world/district_decor.gd")
+const VerticalFixtures = preload("res://world/vertical_fixtures.gd")
 const Annex = preload("res://world/annex.gd")
 const Weather = preload("res://world/weather.gd")
 
@@ -112,7 +114,19 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 		if _raid and _area!="apartment":
 			if _area not in ["ferry","depot"] or row!=2 or pane.position.x>360: continue
 		_panes.append(_project(pane,row))
-	if _raid: Annex.panes(_area,_panes)
+	if _raid:
+		Annex.panes(_area,_panes)
+		# Never put a window reflection on the solid paper wall below it.
+		var changed_levels:=[1,3]
+		if _area=="factory": changed_levels.append(2)
+		if _area in ["depot","ferry","scrapyard"]: changed_levels=[1,3] if _area=="depot" else [1]
+		if _area=="subway": changed_levels=[1,2]
+		if _area in ["ferry","depot","factory","fringe"]: changed_levels.append(0)
+		for window in _panes.duplicate():
+			if window.position.x>=870.: continue
+			var level:=roundi((695.-window.get_center().y)/150.)
+			if (_area=="apartment" and level==2 and window.position.x<540) or (_area!="apartment" and level in changed_levels):
+				_panes.erase(window)
 	_outlook.change(_area,_panes)
 	_glass.queue_redraw()
 	queue_redraw()
@@ -139,7 +153,9 @@ func _draw() -> void:
 	if _area in ["ferry","depot"]: _rooms()
 	if District.City.SITES.has(_area): District.walls(self,_area)
 	if _raid: Annex.east(self,_area)
-	if _raid: _outlook.backdrop(self)
+	if _raid:
+		preload("res://world/cutaway.gd").backdrop(self,_area,_dusk,_rain)
+		_outlook.backdrop(self)
 	if _late:
 		# 收工后隔壁人家的灯也已经熄了。
 		draw_rect(Rect2(220,165,1090,303),Color("07142740"))
@@ -207,18 +223,9 @@ func _rooms() -> void:
 	draw_texture_rect_region(SHOP,office,Rect2(110,9,1070,225) if ferry else Rect2(98,249,1030,218),iron)
 	draw_texture_rect_region(SHOP,top,Rect2(40,250,1015,217) if ferry else Rect2(40,23,1015,211),iron)
 	if ferry:
-		draw_texture_rect_region(SHOP,ground,Rect2(393,477,655,223),iron)
+		draw_texture_rect_region(SHOP,ground,Rect2(393,477,655,223),Color("efa77c"))
 		draw_texture_rect_region(RAID,Rect2(1133,472,166,143),Rect2(5,481,251,213),_tint)
 		draw_texture_rect_region(RAID,base,Rect2(372,485,655,204),_tint)
-		# 冷柜用同一个门框。金属栏、铰链和压缩机顶盖代替并排重复的家用冰箱。
-		draw_texture_rect_region(RAID,Rect2(403,643,155,118),Rect2(477,490,333,192),Color("a7ced9"))
-		for n in 2:
-			var x:=408+n*72
-			draw_texture_rect_region(METAL,Rect2(x,652,70,106),Rect2(719,90,605,477),Color("cae0e9"))
-			draw_rect(Rect2(x,652,70,106),Color("718889"),false,1.5)
-			draw_rect(Rect2(x+(61 if n==0 else 8),690,3,26),Color("8b9b9e"))
-			for k in 5: _line(x+20,736+3*k,x+53,736+3*k,INK,1.5)
-		_line(416,647,525,647,Color("b0ced8"),2.0)
 		draw_texture_rect_region(RAID,Rect2(380,331,124,132),Rect2(199,266,181,194),iron)
 		draw_texture_rect_region(SHOP,Rect2(223,326,158,138),Rect2(934,252,186,214),iron)
 		_line(381,329,381,460,INK,5)
@@ -245,7 +252,7 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 		_evidence(c,s)
 		return
 	_wall_clock(c,Vector2(670,502),s.day.hour)
-	if not s.flow.modern or s.flow.stage in ["ready","trading"]:
+	if not s.flow.modern:
 		var open: bool = s.day.shop=="open"
 		var brass := Color("d1b289") if open else Color("90989a")
 		c.draw_set_transform(Vector2(362 if s.flow.modern else 312,540),0.034 if open else -0.073)
@@ -310,27 +317,26 @@ func _wall_clock(c: CanvasItem, at: Vector2, hour: int) -> void:
 
 func _evidence(c: CanvasItem,s) -> void:
 	# 空柜、空水印和六只洗净的饭盒留在房间中，关掉交互标记也能看见。
+	Decor.furnish(c,_area,_lighting)
 	if District.City.SITES.has(_area): District.fittings(c,s,_lighting)
-	Annex.exit_door(c,s,_lighting)
+	if not s.flow.modern: Annex.exit_door(c,s,_lighting)
 	_alley(c,s)
+	if s.flow.modern: preload("res://world/passage_signs.gd").paint(c,s)
+	VerticalFixtures.paint(c,s,_lighting)
 	match _area:
 		"apartment":
 			_car(c,s.market.flags.get("trunk",false))
-			c.draw_rect(Rect2(553,405,49,5),INK)
-			c.draw_rect(Rect2(560,386,34,19),Color("725848"))
-			c.draw_rect(Rect2(562,388,17,14),Color("232420"))
-			for n in 6: c.draw_line(Vector2(563,389+n*2),Vector2(577,389+n*2),Color("585348"))
-			c.draw_circle(Vector2(586,396),4,INK)
-			c.draw_circle(Vector2(586,389),1.5,Color("efc180") if s.broadcast else Color("944d45"))
-			c.draw_line(Vector2(589,386),Vector2(598,373),Color("777471"),1,true)
+			c.draw_texture_rect_region(Art.ATLAS,Rect2(550,404,53,5),Art.CROPS.wood)
+			c.draw_texture_rect_region(preload("res://art/radio.png"),Rect2(555,383,42,21),
+				Rect2(126,134,1466,675),Color.WHITE if s.broadcast else Color("96857b"))
 			if not s.inv.list_at("locker").is_empty(): Art.draw_item(c,"clue",Rect2(711,365,26,13))
 			if s.inv.list_at("tools").is_empty(): c.draw_rect(Rect2(439,723,55,8),Color("101318e6"))
-			if not s.inv.list_at("fridge").is_empty(): c.draw_rect(Rect2(484,529,11,13),Color("c9c6ab"))
+			if not s.inv.list_at("fridge").is_empty():
+				c.draw_texture_rect_region(Decor.PROPS,Rect2(482,526,15,9),Rect2(49,166,91,42),Color("a99f89"))
 		"ferry":
 			_waiting_room(c,s)
 			if not s.inv.list_at("office").filter(func(it): return it.kind=="ledger").is_empty():
-				c.draw_rect(Rect2(633,416,34,5),Color("6f402f"))
-				c.draw_rect(Rect2(633,415,34,2),Color("f2d4a5"))
+				Decor.register_book(c,Vector2(634,407),.066)
 			c.draw_rect(Rect2(540,550,156,4),Color("372f26"))
 			var manifests:Array=s.run.encounter.freight(s)
 			for i in manifests.size():
@@ -338,33 +344,17 @@ func _evidence(c: CanvasItem,s) -> void:
 				if parcel.id==s.run.encounter.cargo: continue
 				var x:=684.-i*20.-float(i%3)
 				var h:=13+(int(parcel.q)%4)
-				c.draw_rect(Rect2(x-10,548,19,3),Color("151719bf"))
-				c.draw_rect(Rect2(x-9,550-h,18,h),Color("33291e"))
-				for j in 3:
-					var board:=Color("7a553b").darkened(.08*(i%3)+.064*j)
-					c.draw_rect(Rect2(x-8,550-h+j*4,16,3.6),board)
-				for band in [-6,5]: c.draw_rect(Rect2(x+band,550-h,1.5,h),Color("48423b"))
-				c.draw_rect(Rect2(x-3,552-h,6,4),Color("ad9974"))
-				c.draw_line(Vector2(x-2,554-h),Vector2(x+2,554-h),Color("654b3d"))
+				c.draw_texture_rect(_lighting,Rect2(x-14,547,28,6),false,Color("170a06ca"))
+				var portion:=Rect2(784,926,101,89) if i%2 else Rect2(885,813,82,61)
+				c.draw_texture_rect_region(Art.ATLAS,Rect2(x-9,550-h,18,h),portion,
+					Color("debc94").darkened(.075*(i%3)))
 		"depot":
 			# 司机守着登记表，交谈时给玩家留出桌前站位。
-			c.draw_rect(Rect2(478,407,98,12),Color("322920"))
-			for i in 6:
-				var x:=481+15*i
-				c.draw_rect(Rect2(x,399+i%3,13,14),Color("c4b389").darkened(i*.045))
-				c.draw_line(Vector2(x+3,404+i%3),Vector2(x+9,404+i%3),Color("534d43"))
-			c.draw_rect(Rect2(477,411,101,8),Color("634d3b"))
-			c.draw_rect(Rect2(478,411,99,1),Color("a19376"))
-			c.draw_rect(Rect2(423,414,54,5),INK)
-			c.draw_rect(Rect2(425,414,51,1),Color("71685a"))
-			c.draw_line(Vector2(441,417),Vector2(441,378),INK,4)
-			c.draw_circle(Vector2(441,373),18,INK)
-			c.draw_circle(Vector2(441,373),15,Color("aea78f"))
-			for i in 11:
-				var tick:=Vector2.LEFT.rotated(i*PI/10.)
-				c.draw_line(Vector2(441,373)+tick*11,Vector2(441,373)+tick*14,INK)
-			c.draw_line(Vector2(441,373),Vector2(448,364),Color("702e1c"),1.5)
-			c.draw_circle(Vector2(441,373),2,INK)
+			Decor.scale_dial(c)
+			c.draw_texture_rect_region(Art.ATLAS,Rect2(474,410,108,9),Art.CROPS.wood)
+			for i in 3:
+				c.draw_texture_rect_region(Decor.PROPS,Rect2(477+i*32,396+i%2,34,16),
+					Rect2(49,166,91,42),Color("cab69b").darkened(i*.045))
 			if s.harbor.manifest_read:
 				c.draw_arc(Vector2(561,405),4,0,TAU*0.94,20,Color("a0422c"),1.25,true)
 			if not s.inv.list_at("shipment").is_empty():
@@ -372,82 +362,26 @@ func _evidence(c: CanvasItem,s) -> void:
 				Art.draw_item(c,"water",Rect2(774,535,12,25))
 				Art.draw_item(c,"meal",Rect2(786,547,25,14))
 			# 登记册立在司机与老雷之间。登记后七条签名与北岸七盏灯对应。
-			c.draw_rect(Rect2(648,236,34,32),Color("654d38"))
-			c.draw_rect(Rect2(650,238,30,29),Color("cbbca0"))
+			Decor.register_book(c,Vector2(642,237),.117)
 			for i in 7:
 				c.draw_line(Vector2(653,242+i*3),Vector2(676,242+i*3),Color("817360"),.75)
 				if s.harbor.registered:
 					c.draw_line(Vector2(654,242+i*3),Vector2(665+i%3*4,240+i*3),INK,1.15)
-			c.draw_rect(Rect2(643,268,45,3),Color("593e2b"))
-	# 出口的瓷质指示灯嵌在门框上。
-	var light := Vector2(s.run.exit_x,765-150*s.run.exit_level-129)
-	c.draw_rect(Rect2(light-Vector2(17,6),Vector2(34,12)),INK)
-	c.draw_rect(Rect2(light-Vector2(15,4),Vector2(30,8)),Color("3c7368"))
-	var sign_x := 1 if s.run.exit_x>800 else -1
-	c.draw_line(light-Vector2(8*sign_x,0),light+Vector2(8*sign_x,0),Color("ddf5d7"),1.4)
-	for side in [-1,1]:
-		c.draw_line(light+Vector2(4*sign_x,3*side),light+Vector2(8*sign_x,0),Color("ddf5d7"),1.4)
+			c.draw_texture_rect_region(Art.ATLAS,Rect2(641,268,49,5),Art.CROPS.wood)
 
-func _alley(c: CanvasItem,s) -> void:
+func _alley(c:CanvasItem,s) -> void:
 	var door: int = s.harbor.BACK_DOORS[_area]
-	var direction := 1 if door>800 else -1
-	c.draw_set_transform(Vector2(door,535),0.0)
-	c.draw_rect(Rect2(-28,-25,56,105),Color("0e1519b0"))
-	c.draw_rect(Rect2(-28,-25,56,105),INK,false,3)
-	c.draw_line(Vector2(17*direction,26),Vector2(17*direction,76),Color("7e908e"),1)
-	c.draw_texture_rect_region(PIER,Rect2(-25,-23,50,101),Rect2(534,490,75,195),Color("647987"))
-	var paint:=Color("c4b897b8")
-	c.draw_line(Vector2(-8*direction,8),Vector2(8*direction,8),paint,1.6,true)
-	for k in [-1,1]: c.draw_line(Vector2(3*direction,8+4*k),Vector2(8*direction,8),paint,1.6,true)
-	c.draw_line(Vector2(-3.,6.),Vector2(-5.,9.),Color("17202370"),1.1,true)
-	c.draw_set_transform(Vector2(s.harbor.BRIDGES[_area],615),0)
-	var fixed: bool = s.harbor.can_start(_area)
-	c.draw_rect(Rect2(-24,-83,48,83),Color("10161be1"))
-	c.draw_rect(Rect2(-24,-83,48,83),Color("3a4140"),false,3)
-	c.draw_rect(Rect2(-21,-70,42,1),Color("a29573"))
-	for k in 4:
-		c.draw_rect(Rect2(-21,-67+k*13,42,9),Color("1e292b"))
-		c.draw_rect(Rect2(-21,-67+k*13,42,1),Color("333c3f"))
-	c.draw_circle(Vector2(-15,-77),2.4,Color("83d9a9") if fixed else Color("da793f"))
-	for i in 3: c.draw_rect(Rect2(6+i*3,-78,1,4),Color("5c5d526a"))
-	if not fixed:
-		for i in [-1,1]:
-			c.draw_line(Vector2(-31,-37+19*i),Vector2(31,-37-19*i),INK,13,true)
-			c.draw_line(Vector2(-31,-37+19*i),Vector2(31,-37-19*i),Color("825439"),10,true)
-			c.draw_line(Vector2(-30,-39+19*i),Vector2(30,-39-19*i),Color("b58e65"),1.2,true)
-			for k in [-1,1]: c.draw_circle(Vector2(24*k,-37-15*k*i),1.5,INK)
-	else:
-		c.draw_rect(Rect2(-19,-65,38,65),Color("0c1415"))
-		for i in 5: c.draw_rect(Rect2(-19,-34+i*7,38,2),Color("3f5053"))
-	c.draw_set_transform(Vector2.ZERO,0)
+	var open: bool = s.harbor.Passages.street(s,_area)
+	Decor.doors(c,_lighting,_area,door,s.harbor.BRIDGES[_area],open,s.harbor.can_start(_area))
 
 func _waiting_room(c: CanvasItem,s) -> void:
-	# 挂式电话在值班室里。打过电话后，听筒旁多了一小截撕过的纸。
-	c.draw_texture_rect_region(METAL,Rect2(308,370,27,41),Rect2(744,205,117,162),Color("aacdd4"))
-	c.draw_rect(Rect2(308,370,27,41),INK,false,1.0)
-	c.draw_circle(Vector2(322,396),9.0,Color("757061"))
-	c.draw_circle(Vector2(322,396),4.5,INK)
-	for i in 10:
-		c.draw_circle(Vector2(322,396)+Vector2.UP.rotated(i*TAU/10)*7,1.4,INK)
-	c.draw_arc(Vector2(321,380),16,PI+0.18,TAU-0.18,26,INK,4.0,true)
-	for x in [305,337]:
-		c.draw_rect(Rect2(x-4,376,8,6),INK)
-		c.draw_rect(Rect2(x-5,375,10,2),Color("676158"))
-	c.draw_arc(Vector2(312,410),10,0,PI,26,INK,1.5,true)
-	c.draw_line(Vector2(302,410),Vector2(305,379),INK,1.5,true)
-	if s.harbor.informed: c.draw_rect(Rect2(338,391,9,14),Color("c6bb99"))
-	var paper := Color("d9cba8")
-	c.draw_set_transform(Vector2(-44,1),0)
-	if not s.harbor.boarded:
-		c.draw_rect(Rect2(552,228,32,34),Color("794532"))
-		c.draw_rect(Rect2(554,232,28,28),paper)
-		for y in [240,244,248,252]: c.draw_line(Vector2(558,y),Vector2(576,y),Color("53493b"),0.8)
-		c.draw_rect(Rect2(565,235,5,2),Color("8a4534"))
-	else:
-		c.draw_rect(Rect2(559,235,23,17),paper)
-		c.draw_line(Vector2(564,243),Vector2(578,243),INK,1.4)
-	c.draw_rect(Rect2(547,261,43,3),Color("584332"))
-	c.draw_set_transform(Vector2.ZERO,0)
+	# 值班电话仍在小桌原位，接通后会多留一叠口信。
+	c.draw_texture_rect_region(Decor.PROPS,Rect2(293,399,67,66),Rect2(9,207,137,200),Color("b1a48d"))
+	c.draw_texture_rect_region(Decor.PROPS,Rect2(303,370,45,30),Rect2(275,137,114,70),Color("d0c3af"))
+	if s.harbor.informed:
+		c.draw_texture_rect_region(Decor.PROPS,Rect2(338,390,22,11),Rect2(49,166,91,42))
+	if not s.harbor.boarded: Decor.register_book(c,Vector2(507,235),.096)
+	c.draw_texture_rect_region(Art.ATLAS,Rect2(502,261,46,5),Art.CROPS.wood)
 	# 门口留下的手提箱和渡口的绳桩。
 	if not s.harbor.boarded:
 		c.draw_texture_rect_region(SHOP,Rect2(1134,579,49,32),Rect2(1062,184,95,50),Color("b7b8ad"))
@@ -623,7 +557,7 @@ func _lanterns() -> void:
 			_lamp(Vector2(696,255),Vector2(119,102),Color("e7ae6c",0.21*breath))
 		elif District.City.SITES.has(_area):
 			var site: Dictionary = District.City.SITES[_area]
-			_lamp(Vector2(site.stock[0],530),Vector2(133,104),Color(site.lamp,.23*breath))
+			_lamp(Vector2(site.stock[0],530),Vector2(133,104),Color(Decor.tone(_area,site.lamp),.23*breath))
 			if _relay_started>=0:
 				for i in 7:
 					if _age-_relay_started < i*.13: break

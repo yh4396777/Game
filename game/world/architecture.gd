@@ -4,14 +4,14 @@ extends RefCounted
 const PLAN := {
 	# 柱轴，主材，磨边，扶手分格
 	"apartment":[[228,363,844,1101,1302],"15191d","525555",8],
-	"ferry":[[232,463,825,1107,1299],"101d22","506867",5],
+	"ferry":[[232,463,825,1107,1299],"21181b","8c613c",5],
 	"depot":[[231,387,843,1108,1296],"1d1a1a","66574a",4],
 	"factory":[[232,461,831,1108,1297],"181a1a","675747",4],
-	"scrapyard":[[226,370,847,1101,1301],"131b20","495958",6],
-	"office":[[228,564,849,1108,1298],"121c23","5b707a",3],
+	"scrapyard":[[226,370,847,1101,1301],"17201c","687353",6],
+	"office":[[228,564,849,1108,1298],"102327","688a85",3],
 	"club":[[229,321,625,856,1106,1299],"221814","876a43",10],
 	"fringe":[[230,378,847,1107,1298],"0f1b21","53656c",3],
-	"subway":[[234,357,837,1110,1294],"171d21","495453",6]
+	"subway":[[234,357,837,1110,1294],"1c1724","5e4560",6]
 }
 static func metal(area:String) -> Color:
 	return Color(PLAN[area][1]) if PLAN.has(area) else Color("101418")
@@ -43,8 +43,8 @@ static func _curve(b,base:Vector2,rx:float,ry:float,body:Color,lip:Color) -> voi
 static func storey(b,area:String,y:float,level:int) -> void:
 	if not PLAN.has(area): return
 	var columns:Array=PLAN[area][0]
-	var body:=metal(area)
-	var lip:=trim(area)
+	var body:=metal(area).darkened(.38)
+	var lip:=trim(area).darkened(.44)
 	var shade:=body.darkened(.49)
 	var industrial:=area in ["factory","depot","fringe"]
 	var vaulted:=area in ["subway","club"]
@@ -117,14 +117,8 @@ static func storey(b,area:String,y:float,level:int) -> void:
 	# 楼梯背墙沿梯段贯通。立管置于台阶后侧，不遮挡上下楼人物。
 	if level==3: return
 	if area=="ferry":
-		for x in [933,1034]:
-			var p:=Vector2(x,y-82)
-			var prev:=p+Vector2(22,0)
-			for i in range(1,17):
-				var pt:=p+Vector2.from_angle(i*TAU/16.)*22.
-				_rod(b,prev,pt,5.,body,-138.)
-				_rod(b,prev,pt,1.,lip,-136.)
-				prev=pt
+		# The actual riveted porthole and its shadows live on the painted wall.
+		pass
 	elif area in ["factory","apartment","scrapyard"]:
 		for i in (3 if area=="scrapyard" else 2):
 			var x:=1054-i*11 if area!="apartment" else 912+i*13

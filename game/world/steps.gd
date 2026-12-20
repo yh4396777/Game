@@ -19,9 +19,14 @@ var _age := 0.
 var _last_t := 0.
 var _last_x := INF
 var _facing := 0
+var carry := 0.
+var _transfer := 0.
 var _stop := false
+var _guard := false
 var _push := false
 var _tension := 0.
+var _stride_ratio := 1.
+var _toe_drag := 0.
 var _feet: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var _target: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var _from: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
@@ -33,7 +38,7 @@ func _lift(i:int) -> void:
 	_swing[i]=clampf(_dt/_recovery(),0.,1.)
 
 func _recovery() -> float:
-	return .124+.021*_tension
+	return .124+.021*_tension+(.08*(1.-_stride_ratio) if _push else 0.)
 
 # 以身体朝向旋转前的横版坐标保存鞋底。急停时先移空中脚，再收支撑脚。
 # 换向时保留上一帧的支点，直到重心经过它或跨出解剖可达范围。
@@ -41,19 +46,24 @@ func transition(m,phase:String,t:float,dt:float) -> void:
 	_dt=dt
 	var world_x:float=m.global_position.x if m.is_inside_tree() else INF
 	for i in 2: _swing[i]=minf(1.,_swing[i]+dt/_recovery())
-	var flat:bool=phase in ["idle","walk"] and m.last_phase in ["idle","walk"]
-	var stop:bool=phase=="idle"
+	var guard:bool=m.role=="patrol" and phase=="reach"
+	_guard=guard
+	var held:bool=m.role=="patrol" and m.last_phase=="reach"
+	var flat:bool=(guard or phase in ["idle","walk"]) and (held or m.last_phase in ["idle","walk"])
+	var stop:bool=phase=="idle" or guard
 	var changed:bool=_facing!=m.direction
-	var starting:bool=m.last_phase=="idle" and phase=="walk"
+	var starting:bool=(held or m.last_phase=="idle") and phase=="walk"
 	_age+=dt
 	if not m.initialized or not flat or dt>.18:
 		pivot=-1
 		_swing=Vector2.ONE
 		_age=1.
 		_tension=0.
+		_transfer=0.
+		carry=0.
 		_stop=false
 		_push=false
-	elif changed or starting or (stop and m.last_phase=="walk"):
+	elif changed or starting or (stop and m.last_phase=="walk") or (guard!=held and stop):
 		_swing=Vector2.ONE
 		_target.assign(_feet)
 		pivot=0 if _feet[0].y<_feet[1].y else 1
@@ -61,10 +71,17 @@ func transition(m,phase:String,t:float,dt:float) -> void:
 		if starting and absf(_feet[0].y-_feet[1].y)<1.:
 			pivot=0 if (_feet[0].x-_feet[1].x)*m.direction>0. else 1
 		_tension=m.burden
+		_push=starting
 		if not stop: _lift(1-pivot)
+		# Let the pelvis travel over the landing ankle as the other foot
+		# recovers. A second turn at rest must not introduce another stride.
+		# 迟缓时重心稍滞后于支撑脚，输入和场景坐标仍立即响应。
+		_transfer=-35.*(1.-_stride_ratio) if starting else 0.
+		if stop and m.last_phase=="walk" and not changed:
+			_transfer=clampf((_target[pivot].x*m.direction-13.)*.45,0.,32.)
 		_age=dt
 		_stop=stop
-		_push=starting
+	var delay:=(1.-_stride_ratio)*.18 if _push else 0.
 	if pivot>=0:
 		if not stop:
 			var dx:float=m.direction*4.*span*wrapf(t-_last_t,-.5,.5)
@@ -73,14 +90,16 @@ func transition(m,phase:String,t:float,dt:float) -> void:
 				var moved:float=(world_x-_last_x)/maxf(.000001,m.global_basis.y.length()*m.UNIT)
 				if moved*m.direction>0. and absf(moved)<120.: dx=moved
 			for i in 2: _target[i].x-=dx
-			if _age>.11 or absf(_target[pivot].x)>104.:
+			if _age>.11+delay or absf(_target[pivot].x)>104.:
 				_lift(pivot)
 				# 抬脚前脚尖仍有短暂的推地过程，不能立即获得躯干的全部横向速度。
 				_from[pivot].x-=clampf(dx*.52,-14.,14.)
 				pivot=-1
 		elif _age>.32: pivot=-1
 	# 松开脚以后躯干仍有惯性，不能在换支点那帧瞬间抬高骨盆。
-	var pulse:=sin(PI*minf(1.,_age/(.20+.054*_tension)))
+	var pulse:=sin(PI*minf(1.,_age/(.20+.054*_tension+delay)))
+	var weight_shift:=smoothstep(0.,.125,_age)*(1.-smoothstep(.137,.31,_age))
+	carry=_transfer*weight_shift
 	brake=0. if _push else pulse*(1.+.28*_tension)
 	launch=pulse if _push else 0.
 	_facing=m.direction
@@ -91,18 +110,19 @@ func _pin(m,i:int,hip_yaw:float) -> Vector3:
 	var sign_id:=i*2-1
 	var yaw:float=m.root.rotation.y
 	var turn:=Basis(Vector3.UP,yaw+hip_yaw)
-	var hip:Vector3=turn*m.joints["Thigh"+str(sign_id)].position+Basis(Vector3.UP,yaw)*Vector3(0,0,m.hips.position.z)
+	var hip:Vector3=turn*m.joints["Thigh"+str(sign_id)].position+Basis(Vector3.UP,yaw)*Vector3(m.hips.position.x,0,m.hips.position.z)
 	var aim:=_target[i]
 	var rotation:=Basis(Vector3.UP,yaw+.14*sign_id*(1.-m.pace))
 	# 在跑步腾空段刹停时，先让离地较低的脚在原横坐标落地。
 	if pivot==i: aim.y*=1.-smoothstep(0.,.058,_age)
 	if _stop:
 		var f:=clampf((_age-(.15 if pivot==i else 0.))/.15,0.,1.)
-		var settle:=Vector3(-24.*sign_id*m.direction,ANKLE,29.*sign_id)
+		var spread:=49. if _guard else 24.
+		var settle:=Vector3(-spread*sign_id*m.direction,ANKLE,29.*sign_id)
 		var goal:=Basis(Vector3.UP,yaw)*settle+rotation*SOLE
 		var travel:=aim.distance_to(goal)
 		aim=aim.lerp(goal,smoothstep(0.,1.,f))
-		aim.y+=sin(f*PI)*minf(18.,travel*.27)
+		aim.y+=sin(f*PI)*minf(11.,travel*.20)
 	elif i!=pivot:
 		return Vector3.INF
 	var local:=turn.inverse()*(aim-rotation*SOLE-hip)
@@ -120,7 +140,7 @@ func _recover(m,i:int,hip_yaw:float) -> Vector3:
 	var yaw:float=m.root.rotation.y
 	var turn:=Basis(Vector3.UP,yaw+hip_yaw)
 	var rotation:=Basis(Vector3.UP,yaw+.14*(i*2-1)*(1.-m.pace))
-	var start:=_from[i]-rotation*SOLE-Basis(Vector3.UP,yaw)*Vector3(0,0,m.hips.position.z)
+	var start:=_from[i]-rotation*SOLE-Basis(Vector3.UP,yaw)*Vector3(m.hips.position.x,0,m.hips.position.z)
 	start=turn.inverse()*start-m.joints["Thigh"+str(i*2-1)].position
 	var goal:=Vector3(forward[i],up[i]+ANKLE,-side[i]*LEG)
 	var landing:=start.lerp(goal,smoothstep(0.,1.,_swing[i]))
@@ -130,10 +150,16 @@ func _recover(m,i:int,hip_yaw:float) -> Vector3:
 		landing.z+=sin(_swing[i]*PI)*(i*2-1)*(16.+_tension*2.)
 	return landing
 
+# 同时调整步相周期和接地距离，保持落脚时鞋底相对地面静止。
+func walking_cycle(nominal:float,pace:float,thirsty:bool) -> float:
+	_stride_ratio=lerpf(1.,pace,.72)
+	_toe_drag=(1.-pace)*.8 if thirsty else 0.
+	return nominal*_stride_ratio
+
 func stride(cycle: float,height: float,slope:=0.) -> void:
 	span=cycle*461./(4.*height)
 	riser=slope*461./(2.*height)
-	contact=minf(.5,48./maxf(span,1.))
+	contact=minf(.5,48.*_stride_ratio/maxf(span,1.))
 
 func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> void:
 	var stairs:=phase in ["up","down"]
@@ -149,18 +175,23 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 		var arc:=clampf((cycle-stance)/(1.-stance),0.,1.)
 		lift[i]=sin(PI*arc)*pace
 		var back:=2.*cycle/stance-1. if cycle<=stance else cos(PI*arc)
-		var dx:=back*stride_span*2.*stance
+		var dx:float=back*stride_span*2.*stance-m.hips.position.x
 		if not through:
 			# 扣除髋部的前后摆和相机看到的透视缩短量，支撑期鞋底留在原位。
 			var yaw: float=WALK_YAW*planted
 			var drift: float=(sin(yaw+hip_yaw)-sin(yaw))*22.*sign_id+sin(yaw)*m.hips.position.z*pace
 			dx=(dx-drift)/cos(yaw+hip_yaw)
-		forward[i]=lerpf(24.*sign_id*planted,dx,pace)
+		forward[i]=lerpf((24.+25.*m.guard_ready)*sign_id*planted,dx,pace)
 		side[i]=(m.shift-7.*sign_id*(1.-pace))/LEG
 		up[i]=lift[i]*((52. if stairs else 32.)-7.*weight)
 		if phase=="walk" and cycle>stance:
+			# In the last approach the knee opens sooner so the foot
+			# already leads the torso as the guard braces, without
+			# moving a planted foot or altering the simulation clock.
+			forward[i]-=m.guard_ready*lift[i]*55.
 			var measured:float=m.gait.frame[7 if i==1 else 10]
-			up[i]*=lerpf(.58,1.64,measured)*(1.+m.gait.run*.52)
+			up[i]*=lerpf(.41,.83,measured)*(1.+m.gait.run*.89)*(1.-.38*m.guard_ready)
+			up[i]*=1.-_toe_drag
 		if stairs: up[i]-=back*riser
 		if pivot>=0:
 			pins[i]=_pin(m,i,hip_yaw)
@@ -186,7 +217,7 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 		var angle:=atan2(forward[i],dy)-flex
 		thigh.rotation=Vector3(side[i],0.,angle)
 		shin.rotation.z=2.*flex
-		boot.rotation=Vector3(-side[i],.14*(i*2-1)*(1.-pace)-hip_yaw,-angle-2.*flex+lift[i]*.22)
+		boot.rotation=Vector3(-side[i],.14*(i*2-1)*(1.-pace)-hip_yaw,-angle-2.*flex+lift[i]*(.11+.13*m.gait.run))
 		if pins[i].is_finite():
 			boot.basis=(thigh.basis*shin.basis).inverse()*Basis(Vector3.UP,.14*(i*2-1)*(1.-pace)-hip_yaw)
 		_feet[i]=m.root.basis.orthonormalized()*(m.hips.transform*thigh.transform*shin.transform*boot.transform*SOLE)

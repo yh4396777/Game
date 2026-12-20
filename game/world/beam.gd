@@ -1,5 +1,6 @@
 extends Control
 const T = preload("res://ui/theme.gd")
+var refresh:=BackBufferCopy.new()
 var field := ColorRect.new()
 var material_light := ShaderMaterial.new()
 var left := 0
@@ -15,12 +16,16 @@ func _ready() -> void:
 	field.mouse_filter=MOUSE_FILTER_IGNORE
 	material_light.shader=preload("res://world/beam.gdshader")
 	field.material=material_light
+	refresh.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT
+	refresh.hide()
+	add_child(refresh)
 	add_child(field)
 	field.hide()
 
 func sync(m,delta: float,hidden: bool) -> void:
 	var lamp: Node3D=m.building.keeper.emitter()
 	field.visible=m.s.lit() and lamp.visible and not m.closeup.visible and m.follow and not m.stair
+	refresh.visible=field.visible
 	if field.visible:
 		var f: Vector2 = m.stage.to_global(m.player.position)
 		var z: float = m.stage.scale.x*(1.55 if m.lens.in_room else 1.0)

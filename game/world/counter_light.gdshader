@@ -65,5 +65,14 @@ void fragment() {
 	float strip = 1.-smoothstep(.95,1.2,max(abs(room.x/112.),abs(room.y/9.)));
 	col *= 1.-strip*night*.71;
 	float grain = fract(52.982 * fract(dot(floor(FRAGCOORD.xy),vec2(.06711,.00584))));
-	COLOR.rgb = col + (grain-.5)*.010;
+	// Keep the counter readable while admitting the window behind the guest.
+	float panel=1.-smoothstep(.0,1.,length((room-vec2(-313.,158.))/vec2(332.,317.)));
+	float faces=1.-smoothstep(.1,1.,length((room-vec2(-83.,130.))/vec2(366.,249.)));
+	float shoulder=smoothstep(.02,.41,luma);
+	float rim=(.7+.3*trading)*(.68+.32*(1.-night));
+	col+=panel*shoulder*rim*vec3(.08,.105,.12);
+	col+=faces*rim*vec3(.94,.78,.61)*(.24*sqrt(max(luma,0.))+.11*luma);
+	col*=mix(.79,1.09,smoothstep(.01,.38,luma));
+	col=mix(col,vec3(dot(col,vec3(.22,.69,.09))),.07);
+	COLOR.rgb=col+(grain-.5)*(.013+.024*shoulder);
 }

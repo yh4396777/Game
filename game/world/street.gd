@@ -1,6 +1,7 @@
 extends Node2D
 ## 旧港街。背景随相机缓慢漂移，栈桥、阶梯和地面实景与角色共用脚点。
 const Weather = preload("res://world/weather.gd")
+const Signs = preload("res://world/passage_signs.gd")
 const City = preload("res://raid/districts.gd")
 const T = preload("res://ui/theme.gd")
 const PORT = preload("res://art/port.png")
@@ -98,6 +99,8 @@ func setup(s,air: Weather) -> void:
 
 # Use the actual expedition clock. Packing and pausing freeze the change in light.
 func door_light(i:int) -> float:
+	if _session and _session.flow.modern and (_session.flow.stage=="walk"): return 0.
+	if _session.flow.modern: return 1. if i==1 else 1.-.6*_night
 	if _repairs.get(["apartment","ferry","depot"][i],false): return 1.
 	return 1.-smoothstep(.28+i*.08,.76+i*.09,_night)
 
@@ -206,7 +209,7 @@ func _buildings() -> void:
 	for n in 3:
 		_glow(c,Vector2(DOORS[n],423),423,315,Color("9da6a517"))
 	for i in 3:
-		if not _repairs.get(["apartment","ferry","depot"][i],false): continue
+		if _session.flow.modern or not _repairs.get(["apartment","ferry","depot"][i],false): continue
 		# Repaired routes have a second timber sill and a warm return light.
 		var x: float = DOORS[i]
 		c.draw_texture_rect_region(FRONT,Rect2(x-38,607,76,9),Rect2(9,520,343,70),Color("ba9e78"))
@@ -215,33 +218,17 @@ func _buildings() -> void:
 	_waypost(c)
 	_lights(c)
 
-func _waypost(c: Node2D) -> void:
-	# A salvaged bracket bolts to the apartment wall. Its chained plank has a
-	# rubbed ferry silhouette and a right arrow painted onto the wood grain.
-	var iron := Rect2(1100,735,340,138)
-	var plank := Rect2(8,482,354,138)
-	c.draw_texture_rect_region(FRONT,Rect2(422,484,-83,39),iron,Color("0104068f"))
-	c.draw_texture_rect_region(FRONT,Rect2(446,513,56,26),plank,Color("0104069f"))
-	c.draw_texture_rect_region(FRONT,Rect2(419,481,-83,39),iron,Color("aea8a3"))
-	c.draw_set_transform(Vector2(470,521),.068)
-	c.draw_texture_rect_region(FRONT,Rect2(-31,-14,62,29),plank,Color("786f66"))
-	var faded := Color("c3bd9eb7")
-	var trim := Color("231d18ad")
-	for x in [-18,16]:
-		c.draw_circle(Vector2(x,-4),1.6,trim)
-		c.draw_circle(Vector2(x,-4.3),.76,Color("797566"))
-	c.draw_colored_polygon(PackedVector2Array([Vector2(-20,1),Vector2(-6,0),Vector2(-9,4),Vector2(-17,5)]),faded)
-	_line(c,-16,0,-16,-2,faded,1.4)
-	_line(c,-16,-2,-11,-2,faded,1.1)
-	_line(c,-12,-2,-12,-5,faded,1.6)
-	_line(c,-3,1,14,0,faded,2.0)
-	_line(c,10,-2.6,15,0,faded,1.8)
-	_line(c,15,0,10,3,faded,1.7)
-	for i in 25:
-		var x := -19.+fposmod(i*15.23,36.)
-		var y := -3.+sin(i*.72)*4.
-		_line(c,x,y,x+.86,y-.17,trim,.53)
-	c.draw_set_transform(Vector2.ZERO,0)
+func _waypost(c:Node2D) -> void:
+	if not _session.flow.modern or _session.flow.stage=="walk": return
+	# The central facade is the player's own shop. The steps leave a clear
+	# opening over the west alley and quay. Deep districts are never here.
+	_glow(c,Vector2(421,507),113,83,Color(HUES[0],.16))
+	Signs.fixture(c,"apartment",Vector2(429,504),76.,door_light(0)*.75)
+	_glow(c,Vector2(1392,512),174,90,Color("c14a373a"))
+	Signs.fixture(c,"ferry",Vector2(1392,511),111.,door_light(2)*.82)
+	if _session.harbor.Passages.street(_session,"subway"):
+		c.draw_texture_rect_region(preload("res://art/opening_objects.png"),Rect2(440,551,89,70),Rect2(36,120,560,449),Color("879592"))
+		_glow(c,Vector2(486,606),82,35,Color("75a69877"))
 
 func _lights(c: Node2D) -> void:
 	# The quay lights hang from wires. All three runs pivot on the same insulators.
@@ -334,6 +321,7 @@ func _deck() -> void:
 	_line(c,974,282,1139,276,INK,6.)
 	_line(c,974,279,1139,273,RIM,1.7)
 	for area: String in City.SITES:
+		if _session.flow.modern and (_session.flow.stage=="walk" or area!="scrapyard" or not _session.harbor.Passages.street(_session,area)): continue
 		_upper_gate(c,area)
 	for n in 4:
 		c.draw_texture_rect_region(CATWALK,Rect2(197+n*337,418,338,62),Rect2(45,95,1449,276),Color("9aabb4"))
@@ -346,16 +334,17 @@ func _deck() -> void:
 	for x in STEPS: _stairs(c,x)
 	for n in 3:
 		var x: int = DOORS[n]
-		if _session.harbor.marked==["apartment","ferry","depot"][n]:
+		if not _session.flow.modern and _session.harbor.next_gate(_session)=="to_"+["apartment","ferry","depot"][n]:
 			c.draw_texture_rect_region(FRONT,Rect2(x-42,557,7,21),Rect2(46,501,29,87),Color("db6346"))
 	_lamp(c,Vector2(231,554),SIGNAL,true)
 	_lamp(c,Vector2(234,405),SIGNAL,_boat)
 	if _tide=="low":
-		c.draw_texture_rect_region(RAIN,Rect2(548,566,74,49),Rect2(822,592,174,103),Color("d1c9b7"))
-		_line(c,583,579,583,585,Color("4e4130"),4)
-		c.draw_rect(Rect2(578,584,11,10),Color("3c3324") if _empty else Color("c09b5d"))
-		c.draw_circle(Vector2(584,589),1.37,Color("44301f"))
-		if _empty: _line(c,548,566,611,553,Color("382c21"),8)
+		var source:=Rect2(353,588,832,610) if _empty else Rect2(353,117,832,411)
+		var size:=source.size*80./source.size.x
+		var foot:=Vector2(_session.harbor.FORESHORE,615)
+		var box:=Rect2(foot-Vector2(size.x*.5,size.y-1.),size)
+		_glow(c,foot,123,12,Color("03090fe4"))
+		c.draw_texture_rect_region(preload("res://art/wet_goods.png"),box,source,Color("a8a39a"))
 	elif _wet.has_area():
 		for side in [_wet.position.x,_wet.end.x]:
 			_lamp(c,Vector2(side,555),Color("e58c56"),true)
@@ -376,6 +365,8 @@ const GATES := {
 
 # The bulb and the corresponding light on a passer-by share the same origin.
 func gate_source(area: String) -> Vector2:
+	if _session.flow.modern and (area!="scrapyard" or not _session.harbor.Passages.street(_session,area)):
+		return Vector2.ZERO
 	var g: Array=GATES[area]
 	var bulb: float={"subway":.39,"fringe":-.34,"club":-.35}.get(area,0.)*g[2]
 	return Vector2(_session.harbor.STREET_DOORS[area]+g[4]+bulb,g[5]*1.7)
@@ -416,7 +407,7 @@ func _upper_gate(c: Node2D, area: String) -> void:
 		_glow(c,Vector2(bulb*.78,1),width*.63,11,Color(lamp,power*(.35+.45*_storm)))
 	if _repairs.get(area,false):
 		c.draw_texture_rect_region(FRONT,Rect2(-30,-4,67,7),Rect2(9,520,343,70),Color("ba9e78"))
-	if h.marked==area:
+	if h.next_gate(_session)=="to_"+area:
 		# A knotted strip on the jamb, instead of a floating highlight ring.
 		c.draw_texture_rect_region(FRONT,Rect2(-width*.5,-51,7,21),Rect2(46,501,29,87),Color("db6346"))
 	c.draw_set_transform(Vector2.ZERO,0)

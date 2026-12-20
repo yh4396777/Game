@@ -23,6 +23,7 @@ static func rain(t: float, seed: int) -> float:
 
 # 预报由日期和城市种子唯一决定。景深、屋顶和手记不再各算一种天气。
 static func forecast(date:int,seed:int) -> String:
+	if date in [9,10,11]: return "雨天"
 	if date in [16,17]: return "暴雨"
 	match date%14:
 		7: return "寒潮"
