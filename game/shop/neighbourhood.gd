@@ -147,6 +147,7 @@ func morning(s)->void:
 		if guest.story or guest.seller or not guest.has("rate") or guest.has("concert"): continue
 		guest.street=changes.duplicate()
 		if askable.is_empty() or guest.has("purpose") or guest.get("regular",false): continue
+		for flag in ["food","food_or_drink","both","water_min"]: guest.erase(flag)
 		guest.street_pick=true
 		guest.kind=askable[posmod(s.day.day+s.draw_seed,askable.size())]
 		guest.min_q=1
@@ -157,13 +158,17 @@ func morning(s)->void:
 func _visits(s)->void:
 	var candidates:=[]
 	for k in JOBS:
-		if s.day.day>=JOBS[k][0] and not is_taken(s,k): candidates.append(k)
-	if candidates.is_empty() and not casebook.ready(s): return
+		if s.day.day>=JOBS[k][0] and not is_taken(s,k) and not s.trade.clues.has("asked:"+k):
+			candidates.append(k)
+	# A declined invitation is still in the neighbourhood book. Another
+	# visit requires new evidence, not just sleeping through another night.
+	var new_case:bool=casebook.ready(s) and s.trade.clues.get("asked:case",0)<casebook.plate.date
+	if candidates.is_empty() and not new_case: return
 	# 只替换随机普通客，不额外增加人数或挤占回访。
 	for n in range(s.trade.queue.size()-1,-1,-1):
 		var slot:Dictionary=s.trade.queue[n]
 		if slot.get("priority",6)!=6 or slot.seller or slot.story or slot.has("concert") or slot.has("purpose"): continue
-		var job:String="case" if casebook.ready(s) else candidates[(s.day.day-3)%candidates.size()]
+		var job:String="case" if new_case else candidates.front()
 		var info:Array=casebook.dialogue(s) if job=="case" else JOBS[job]
 		s.trade.queue[n]={"id":info[1],"name":info[2],"line":info[3],"more":info[4],"kind":"cup",
 			"story":true,"seller":false,"offers":[],"budget":0,"priority":4,"keepsake":job,"ask":info[5]}

@@ -42,12 +42,12 @@ func restore(data:Dictionary,s=null) -> bool:
 			state[key]=int(v)
 		elif typeof(v)!=typeof(state[key]): return false
 		else: state[key]=v
-	if state.trip<0 or state.custody not in ["desk","shop","bar","loan","announcer"]: return false
+	if state.trip<0 or state.custody not in ["desk","shop","bar","loan","announcer","lost"]: return false
 	if (state.custody in ["bar","announcer"])!=not state.deposit.is_empty(): return false
 	if not state.deposit.is_empty():
 		var item:Dictionary=state.deposit
 		if item.get("id")!=state.serial or item.get("kind")!="disc_seat" or item.get("home")!="": return false
-		if item.get("loc") not in ["store","shelf","kitchen","bag"] or not item.get("origin") is String: return false
+		if not preload("res://pack/inventory.gd").owned_address(item.get("loc")) or not item.get("origin") is String: return false
 		var rot=item.get("rot")
 		if not (rot is float or rot is int) or rot!=int(rot) or int(rot) not in [0,1,2,3] or item.get("q")!=78: return false
 	if state.route!="" and not CLAIM.has(state.route): return false
@@ -63,7 +63,8 @@ func restore(data:Dictionary,s=null) -> bool:
 	if state.serial!="" and state.found.get("seat")!=state.serial: return false
 	if s:
 		if state.serial!="" and not s.inv.issued(state.serial): return false
-		if state.serial!="" and state.deposit.is_empty()!=s.inv.items.has(state.serial): return false
+		if state.serial!="" and (state.deposit.is_empty() and state.custody!="lost")!=s.inv.items.has(state.serial): return false
+		if state.custody=="lost" and (s.inv.field.state("disc_seat")!="lost" or s.inv.field.originals.disc_seat.id!=state.serial): return false
 		for unit in s.inv.items.values():
 			if unit.kind=="disc_seat" and unit.id!=state.serial: return false
 	if not data.get("counter",{}) is Dictionary or not counter.restore(data.get("counter",{}),s): return false
@@ -102,7 +103,7 @@ func confirm(s,candidate:Array,gear:String) -> String:
 	if not Beat.valid(candidate): return "主副位需要两张不同的唱片。"
 	if not owns(s,candidate[0]) or not owns(s,candidate[1]): return "先找齐两张实物。"
 	var it:Dictionary=s.inv.items.get(gear,{})
-	if it.get("kind","") not in ["flashlight","star_tide","star_legacy","star_night"] or it.get("loc") not in s.inv.OWN or it.get("order","")!="":
+	if it.get("kind","") not in ["flashlight","star_tide","star_legacy","star_night"] or not s.inv.is_owned_location(it.get("loc")) or it.get("order","")!="":
 		return "先选一件自己的随身物。"
 	current=candidate.duplicate()
 	if current not in presets: presets.append(current.duplicate())
@@ -132,7 +133,7 @@ func finish(s,success:bool) -> void:
 		if not success: flags.lost=true
 		flags.erase("challenged")
 	var seat:Dictionary=s.inv.items.get(serial,{})
-	if success and custody=="desk" and seat.get("kind")=="disc_seat" and seat.loc in s.inv.OWN and seat.home=="":
+	if success and custody=="desk" and seat.get("kind")=="disc_seat" and s.inv.is_owned_location(seat.loc) and seat.home=="":
 		custody="shop"
 		s.day.record("《空座》带回了店。酒吧老板正找这个版。")
 	changed(s)
@@ -146,6 +147,13 @@ func wipe(s) -> String:
 		return "值班簿上刮掉的日期，背面还留着压痕。那晚船上有七个人。"
 	if not near(s,"depot"): return "要靠近旧磅房里的餐票。"
 	flags.seal=true
+	if custody=="lost":
+		if not flags.has("heard"):
+			heard_on=trip
+			flags.heard=true
+			flags.date=true
+			s.day.record("七张票，六个座号。老梁在背面写着，司机也留一份。")
+		return "《空座》已经不在了。下趟带着这七张票去找报幕人作证。"
 	if serial=="":
 		serial=s.inv.add("disc_seat","manifest",78,"空餐票下的酒吧首版")
 		if serial=="": return "掌柜的印章。先带走桌上的旧物，腾个位子取盘。"
@@ -244,6 +252,7 @@ func claim(s,choice:String) -> String:
 			flags.invited=true
 		"gift":
 			if custody!="shop" or not owns(s,"seat"): return "不能把别人的唱片送出去。"
+			if s.inv.items[serial].loc!="bag": return "这趟没把《空座》原件带来。"
 			deposit=s.inv.items[serial].duplicate(true)
 			s.inv.remove(serial)
 			custody="announcer"

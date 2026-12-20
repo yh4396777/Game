@@ -42,7 +42,7 @@ func restore(data:Dictionary)->bool:
 
 static func available(s,id:String)->bool:
 	var item:Dictionary=s.inv.items.get(id,{})
-	return not item.is_empty() and item.loc in s.inv.OWN and item.kind in KINDS and item.get("home","")==""
+	return not item.is_empty() and s.inv.is_owned_location(item.loc) and item.kind in KINDS and item.get("home","")==""
 
 func prune(s)->void:
 	for id in placements.keys():

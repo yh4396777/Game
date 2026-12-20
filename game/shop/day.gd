@@ -132,6 +132,13 @@ func settle(inv, industry=null,use_can := false, shared_supper:=false) -> String
 		return "店主已经撤离。"
 	if hour != 22 or shop == "open" or raid == "away":
 		return "请在 22:00 回店后结算。"
+	if event_driven:
+		day+=1
+		hour=7
+		shop="fresh"
+		raid="fresh"
+		made=false
+		return ""
 	var ate := _consume(inv, "beef" if use_can else "meal")
 	var drank := _consume(inv, "water")
 	if shared_supper:

@@ -12,7 +12,7 @@ const TIDES:=["LRT","RTL","TLR","LTR","TRL","RLT"]
 const FARE:=15
 const STANDARD:=60
 const ENDINGS:={"mail":"邮路","fair":"巡展"}
-const SPECIAL:={"L":"试过港务台的收音机","R":"口袋完好、针脚 ≥75 的手缝雨衣","T":"试过高档的静音台扇"}
+const SPECIAL:={"L":"试过港务台的收音机","R":"品质 ≥75 的雨衣","T":"试过高档的静音台扇"}
 const KITS:={"L":"kit","R":"umbrella","T":"cloth"}
 var seals:Dictionary={}
 var stamps:Dictionary={}
@@ -74,18 +74,23 @@ func next_goal(s)->String:
 	if pennants.is_empty(): return "按潮序跑完三港，每件品质 ≥60，赢首旗。"
 	if mode=="": return "决定老船今后载什么。"
 	if pennants.size()<6: return "按不同潮序集齐六旗，修复船模。"
-	return "六面航旗齐了。试试刷新单航净收纪录。"
+	return "六面航旗齐了。"
+
+func unlocked(s)->bool:
+	return s.flow.modern and s.flow.stage=="trading" and not s.trade.queue.any(func(g):return g.id=="first")
 
 func available(s)->bool:
-	return s.flow.modern and s.flow.stage=="trading" and not s.away() and s.day.shop!="open" and s.flow.report.is_empty() and s.day.pressure<5
+	return unlocked(s) and not s.away() and s.day.shop!="open" and s.flow.report.is_empty() and s.day.pressure<5
 
 static func permitted(s,item:Dictionary,k:String)->bool:
-	return k in PORTS and item.get("kind","") in PORTS[k].needs and free_stock(s,item) and s.market.risks(s,[item]).is_empty()
+	return k in PORTS and item.get("kind","") in PORTS[k].needs and free_stock(s,item)
 
 static func free_stock(s,item:Dictionary)->bool:
-	if item.loc not in s.inv.OWN or item.get("home","")!="" or item.get("order","")!="": return false
-	if item.id==s.inv.held or s.trade.held_for(item.id)!="" or item.id in s.display.placements: return false
-	if item.has("part") or not s.inv.stockable(item) or item.id in s.inv.equipped.values(): return false
+	if not s.inv.is_owned_location(item.get("loc","")) or item.get("home","")!="": return false
+	if s.inv.fresh_factor(item)<=0: return false
+	if s.inv.liquid(item)!="" and (item.ml!=item.capacity or item.get("refilled",false)): return false
+	if item.kind in s.inv.PROTECTED or "剧情" in s.inv.info(item.kind).tags: return false
+	if item.has("part") or item.id in s.inv.equipped.values() or item.id in s.display.placements: return false
 	if item.has("device") and (not Device.saleable(item.device) or item.device.owner!="" or not Device.state(item.device).runs): return false
 	if item.id in s.bench.jobs or item.id==s.neighbours.theatre.uid: return false
 	if item.id==s.neighbours.casebook.plate.get("uid","") and not s.neighbours.casebook.finished: return false
@@ -103,6 +108,7 @@ func stock(s,k:String)->Array:
 static func signature(k:String,item:Dictionary)->bool:
 	var device:Dictionary=item.get("device",{})
 	if k=="R":
+		if not item.has("sewn"): return item.kind=="raincoat" and item.get("q",0)>=75
 		var stitch:Dictionary=item.get("sewn",{})
 		return item.kind=="raincoat" and stitch.get("pocket",false) and stitch.get("holes",1)==0 and stitch.get("seams",0)>=75
 	if device.is_empty(): return false
@@ -163,6 +169,7 @@ func sail(s,draft:Array,expected:Array,date:int,delay:=0)->String:
 			item.device.holder=PORTS[row.port].buyer
 			s.bench.outside[row.uid]=item.device
 		s.inv.remove(row.uid)
+	s.trade.prune(s.inv)
 	s.changed()
 	last_day=date
 	voyage={"day":date,"rank":s.flow.rank,"rows":rows,"paid":0,"delay":delay,"fast":s.facilities.expansions.has("yard")}
@@ -202,7 +209,7 @@ func morning(s)->void:
 			var amount:=price(s,station,v.rank)
 			s.day.post(amount,"尾款",PORTS[k].name,station.kind,1)
 			stamps[k]=int(stamps.get(k,0))+1
-			s.day.record(PORTS[k].name+"签收 · +%d G"%amount)
+			s.day.record(PORTS[k].name+"已签收。")
 			v.paid+=1
 		if v.paid==rows.size():
 			var code:=route(rows)
@@ -220,7 +227,7 @@ func morning(s)->void:
 			best=maxi(best,value)
 			receipt={"route":code,"value":value,"won":won}
 			if v.rank>=5: buyer_due=code[-1]
-			s.day.record("第 %d 航返港，净收 %d G。柜台有回程货。"%[trips,value])
+			s.day.record("第 %d 航返港，手机上可领取回程货。"%trips)
 			voyage={}
 	if buyer_due!="": _invite(s)
 
@@ -229,6 +236,7 @@ func _invite(s)->void:
 	for guest in s.trade.queue:
 		if guest.get("priority",6)!=6 or guest.seller or guest.story or guest.has("purpose") or guest.has("concert") or guest.get("street_pick",false) or not guest.has("rate"): continue
 		var dest:Dictionary=PORTS[buyer_due]
+		for flag in ["food","food_or_drink","both","water_min"]: guest.erase(flag)
 		guest.id="coast_"+buyer_due
 		guest.name=dest.buyer
 		guest.kind=preferred(s,buyer_due,s.day.day)

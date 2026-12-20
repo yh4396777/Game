@@ -8,6 +8,10 @@ const WINDUP := 0.88
 const RUSH := 0.62
 const RUSH_SPEED := 246.0
 const CONTACT := 39.0
+const ARRIVAL := 1.75
+const SIGHT_LINE := 248.
+const CLEARANCE := 57.
+const EVADE_REACH := 224.
 const RECOVER := 1.8
 const FADE := 0.6
 const FLASH := .32
@@ -21,6 +25,7 @@ var untimed := false
 var elapsed_trip := 0.0
 var remaining := DURATION
 var health := 3
+var lethal := false
 var patrol_x := 1170.0
 var direction := -1
 var grace := 0.0
@@ -28,6 +33,8 @@ var exit_time := 0.0
 var escaped := false
 var _resolved := false
 var last_hit := false
+var committed := false
+var wound_detail := ""
 var exit_x := EXIT_X
 var exit_level := 1
 var patrols: Array = []
@@ -45,6 +52,9 @@ var encounter=preload("res://raid/encounter.gd").new()
 
 func link(s) -> void:
 	encounter.link(s)
+
+func active(s) -> bool:
+	return s.away() and s.ending.is_empty() and health>0 and not lethal and not escaped and remaining>0 and not _resolved
 
 func carrying() -> bool:
 	return untimed and encounter.cycle=="carry"
@@ -75,6 +85,7 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=f
 			entry.dir = 1
 		if index < saved.size() and saved[index] is Dictionary:
 			var old: Dictionary = saved[index]
+			if old.get("named",false)==true: entry.named=true
 			if old.get("started",false)==true:
 				entry.merge({"started":true,"marks":clampi(int(old.get("marks",3)),0,3),
 					"points":clampi(int(old.get("points",0)),0,2),"safe":old.get("safe",false)==true,
@@ -94,6 +105,39 @@ func _sync() -> void:
 	if patrols.is_empty(): return
 	patrol_x = patrols[0].x
 	direction = patrols[0].dir
+
+# 从门槛、近路或渡船真正落脚后再布置巡逻。不用于读档，不填回已消去的墨痕。
+func land(s) -> void:
+	if not untimed or s.flow.stage!="trading": return
+	for actor: Dictionary in patrols:
+		if actor.gone: continue
+		if actor.state in ["alert","rush"]:
+			actor.state="walk"
+			actor.delay=0.
+		if actor.floor!=s.level: continue
+		grace=maxf(grace,ARRIVAL)
+		actor.x=maxf(actor.x,_lane_start(actor))
+		if absf(actor.x-s.feet.x)>=SIGHT_LINE: continue
+		var side:=1 if actor.x>s.feet.x else -1
+		var trial:float=s.feet.x+side*SIGHT_LINE
+		if trial<_lane_start(actor) or trial>1192.: side*=-1
+		actor.x=clampf(s.feet.x+side*SIGHT_LINE,_lane_start(actor),1192.)
+		actor.dir=-side
+	_sync()
+
+# 配餐台留给小满、交接人和箱子。正常行走时让出工位，冲过来仍能打断交接。
+func _lane_start(actor:Dictionary) -> float:
+	if not untimed or actor.floor!=1: return 418.
+	var s=encounter.session()
+	if not s or s.harbor.area!="ferry": return 418.
+	return 912. if s.neighbours.father_ready(s) else 697.
+
+func danger(s) -> bool:
+	if not untimed or not active(s) or grace>0. or slip>0.: return false
+	for actor:Dictionary in patrols:
+		if actor.floor==s.level and not actor.gone and actor.state in ["alert","rush"] and absf(actor.x-s.feet.x)<=230.:
+			return true
+	return false
 
 func nearby(x: float, level: int, reach := 150.0) -> bool:
 	for actor: Dictionary in patrols:
@@ -140,6 +184,7 @@ func pulse(x: float,level: int) -> String:
 	return "附近没有巡逻"
 
 func begin(pressure: int) -> void:
+	lethal = false
 	prepare(int(DURATION), [EXIT_X,1], [1], [])
 	# 无时限夜探只在真实碰撞时记伤。旧版限时路线保留原结算。
 	health = 2 if not untimed and pressure >= 2 else 3
@@ -149,9 +194,24 @@ func begin(pressure: int) -> void:
 	rest = 0
 	forewarn = false
 
+func evade_cost(s) -> float:
+	return 6.+4.*s.inv.weight()/float(s.inv.limit())
+
 func evade(x: float, level: int, dir: int) -> bool:
 	if carrying(): return false
-	if rest>0 or shaken>0 or health<=0 or remaining<=0 or not nearby(x,level,224): return false
+	if rest>0 or shaken>0 or health<=0 or remaining<=0 or not nearby(x,level,EVADE_REACH): return false
+	var s=encounter.session()
+	if untimed and s:
+		if not active(s): return false
+		var cost:=evade_cost(s)
+		if s.body.stamina<cost:
+			encounter._say("脚下发软，试试静步绕开。")
+			return false
+		s.body.stamina-=cost
+		# 起手时就按下提示键也应有效，不能等玩家闪完后再转身锁定。
+		for actor: Dictionary in patrols:
+			if not actor.gone and actor.floor==level and actor.state=="alert" and absf(x-actor.x)<=EVADE_REACH:
+				_recover(actor)
 	sway = 1 if dir>=0 else -1
 	slip = SLIP
 	rest = REST
@@ -165,9 +225,28 @@ func _bump(actor: Dictionary) -> void:
 	_recover(actor)
 	if slip>0 or grace>0: return
 	health -= 1
+	committed=untimed
 	last_hit = true
-	shaken = 0. if untimed and encounter.interrupt() else 0.26
+	wound_detail=""
+	if untimed:
+		var interrupted:bool=encounter.cycle!="" and not encounter.landed
+		var handover:=carrying()
+		var kept:bool=encounter.interrupt()
+		if interrupted:
+			wound_detail="保住一箱" if kept else ("交接中断" if handover else "动作中断")
+		encounter.linger=0.
+		encounter.label=""
+		shaken=0. if kept else .26
+	else:
+		shaken=.26
 	grace = 3.2
+	var s=encounter.session()
+	if untimed and s and s.away():
+		s.body.injury=mini(2,s.body.injury+1)
+		s.body.stamina=maxf(0.,s.body.stamina-15.)
+		lethal=health<=0 and s.harbor.area=="depot" and actor.floor==0
+		if lethal:
+			s.die(["探索事故"])
 
 func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -> void:
 	if actor.get("flash",0.)>0: actor.flash=maxf(0.,actor.flash-dt)
@@ -178,6 +257,12 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -
 	if actor.gone:
 		if actor.delay>0: actor.x = clampf(actor.x+dt*actor.dir*98,418,1192)
 		return
+	# 冲撞接触后退开半步。避让也适用于玩家停在巡逻员脚点的情形。
+	if untimed and same and gap<CLEARANCE and actor.state!="rush" and slip<=0.:
+		var side:=1 if actor.x>x else -1
+		if x+side*CLEARANCE<418. or x+side*CLEARANCE>1192.: side*=-1
+		actor.x=move_toward(actor.x,x+side*CLEARANCE,dt*280.)
+		gap=absf(actor.x-x)
 	if same and forewarn and gap<=306 and gap>164:
 		forewarn = false
 		heads_up = 1.55
@@ -203,8 +288,17 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -
 				_bump(actor)
 			elif not same or actor.delay<=0: _recover(actor)
 		_:
-			actor.x = clampf(actor.x+dt*actor.dir*72,418,1192)
-			if actor.x<=418 or actor.x>=1192: actor.dir *= -1
+			var low:=_lane_start(actor)
+			if actor.x<=low: actor.dir=1
+			elif actor.x>=1192.: actor.dir=-1
+			if untimed and same and gap<=CLEARANCE and slip<=0.:
+				if quiet or grace>0.:
+					actor.state="rest"
+					actor.delay=.35
+					actor.dir=1 if x>actor.x else -1
+					return
+			else:
+				actor.x=clampf(actor.x+dt*actor.dir*72.,minf(actor.x,low),1192.)
 			if not same or quiet or grace>0 or slip>0: return
 			if not untimed and _was_quiet and gap<16:
 				_bump(actor)
@@ -216,6 +310,8 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -
 
 func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
 	last_hit = false
+	wound_detail=""
+	committed=false
 	last_alert = false
 	if _resolved: return ""
 	var at_exit := not untimed and floor_id==exit_level and absf(x-exit_x)<48
@@ -255,13 +351,16 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
 	return ""
 
 func dump() -> Dictionary:
-	return {"encounter":encounter.dump(),"elapsed_trip":elapsed_trip,"time": remaining, "health": health, "x": patrol_x, "direction":direction,
+	return {"lethal":lethal,"pulse_dir":pulse_dir,"pulse_floor":pulse_floor,
+		"flare":flare,"flare_x":flare_from.x,"flare_y":flare_from.y,
+		"encounter":encounter.dump(),"elapsed_trip":elapsed_trip,"time": remaining, "health": health, "x": patrol_x, "direction":direction,
 		"slip":slip,"sway":sway,"rest":rest,"shaken":shaken,"echo":echo,
 		"forewarn":forewarn,"heads_up":heads_up,"quiet":_was_quiet,
 		"grace":grace, "hold":exit_time, "escaped":escaped, "patrols":patrols.duplicate(true),
 		"exit_x":exit_x, "exit_level":exit_level,"cleared":cleared}
 
 func restore(data: Dictionary) -> void:
+	lethal=data.get("lethal",false)==true
 	var saved: Array = data.get("patrols",[])
 	var floors := saved.map(func(a): return clampi(int(a.floor),0,3))
 	if not data.has("patrols"):
@@ -269,6 +368,10 @@ func restore(data: Dictionary) -> void:
 		floors = [1]
 	prepare(0, [data.get("exit_x",EXIT_X),data.get("exit_level",1)],floors,saved)
 	if data.get("encounter",{}) is Dictionary: encounter.restore(self,data.get("encounter",{}))
+	pulse_dir=1 if data.get("pulse_dir",1)>0 else -1
+	pulse_floor=clampi(int(data.get("pulse_floor",1)),0,3)
+	flare=clampf(float(data.get("flare",0)),0.,FLASH)
+	flare_from=Vector2(float(data.get("flare_x",0)),float(data.get("flare_y",0)))
 	cleared = int(data.get("cleared",0))
 	elapsed_trip=float(data.get("elapsed_trip",0))
 	remaining = float(data.time)

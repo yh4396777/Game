@@ -25,7 +25,7 @@ func observe(s) -> String:
 func take(s,id: String) -> String:
 	if not lines.has(id): return ""
 	var key: String="vic-"+id
-	if id=="first" and s.market.flags.has(key): return ""
+	if id in ["first","dealer"] and s.market.flags.has(key): return ""
 	if s.market.flags.get(key,0)==s.day.day or (quiet>0. and id not in ["first","help","cigar"]): return ""
 	s.market.flags[key]=s.day.day
 	quiet=5.

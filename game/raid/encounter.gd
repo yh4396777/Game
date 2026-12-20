@@ -2,8 +2,9 @@ extends RefCounted
 ## 每个来客各自保存墨痕与已用过的机会。只有当前遭遇保留拍点。
 const Beat=preload("res://raid/record_beats.gd")
 const READY:=.11
-const SPAN:={"hit":.43,"reply":.51,"echo":.62,"carry":.7}
-const CONTACT:={"hit":.158,"reply":.214,"echo":.33,"carry":.63}
+const SPAN:={"hit":.43,"shot":.65,"reply":.51,"echo":.62,"carry":.7}
+const CONTACT:={"hit":.158,"shot":.12,"reply":.214,"echo":.33,"carry":.63}
+const REACH:=340.
 var _session:WeakRef
 var target:={}
 var cycle:=""
@@ -92,18 +93,30 @@ func _apply(action:String) -> Dictionary:
 func can_play(s) -> bool:
 	return s.can_echo() and (s.records.flags.has("heard") or s.harbor.registered)
 
+func armed(s) -> bool:
+	var weapon:String=s.inv.equipped.get("武器","")
+	return s.inv.items.get(weapon,{}).get("kind")=="slug_pistol"
+
 func command(run,action:String,x:float,floor_id:int) -> String:
 	var s=session()
-	if not s or not s.away() or run.shaken>0 or run.slip>0 or run.health<=0: return "先站稳。"
+	if not s or not run.active(s) or run.shaken>0 or run.slip>0: return "先站稳。"
 	if cycle!="":
 		if SPAN[cycle]-time<=READY and action=="hit" and queued=="":
 			queued=action
 			return ""
 		return "还在回稳。"
-	var actor:=nearest(run,x,floor_id,226. if action=="reply" else 116.)
+	if action not in ["reply","hit"]: return "无法执行这个动作。"
+	var reach:=REACH if action=="hit" and armed(s) else (226. if action=="reply" else 116.)
+	var actor:=nearest(run,x,floor_id,reach)
 	if actor.is_empty(): return "附近没有争执。"
 	var gap:=absf(x-actor.x)
 	var far:=gap>116.
+	if action=="hit" and far:
+		var round_item:Dictionary=s.carried("pellet")
+		if round_item.is_empty(): return "背包里没有气枪弹。"
+		s.inv.remove(round_item.id)
+		s.changed()
+		action="shot"
 	if action=="reply":
 		if far:
 			if not can_play(s): return "靠近再回应。"
@@ -116,22 +129,25 @@ func command(run,action:String,x:float,floor_id:int) -> String:
 	time=0.
 	run.pulse_dir=1 if actor.x>x else -1
 	run.pulse_floor=floor_id
-	if action!="hit": run.echo=run.FADE
+	if action in ["reply","echo"]: run.echo=run.FADE
 	return ""
 
 func _contact(run,x:float,floor_id:int) -> void:
 	if cycle=="carry":
-		_handover(false)
+		if _handover(false): run.committed=true
 		return
-	if target.is_empty() or target.gone or target.floor!=floor_id or absf(target.x-x)>(248 if cycle=="echo" else 139):
+	var reach:=REACH+16. if cycle=="shot" else (248. if cycle=="echo" else 139.)
+	if target.is_empty() or target.gone or target.floor!=floor_id or absf(target.x-x)>reach:
 		_say("没接上")
 		return
 	var reply:bool=cycle=="reply" or (cycle=="echo" and target.state in ["alert","rush"])
 	var result:=_apply("reply" if reply else "hit")
-	if cycle=="hit":
+	run.committed=true
+	if cycle in ["hit","shot"]:
 		run.flare=run.FLASH
 		run.flare_from=Vector2(x+31.*run.pulse_dir,765.-floor_id*150.-68.)
-	if result.earned>0: _say("接住了  ·  得一拍")
+	if cycle=="shot": _say("气枪命中。")
+	elif result.earned>0: _say("接住了  ·  得一拍")
 	elif result.removed>1: _say("消去两痕")
 	else: _say("消去一痕")
 	if target.marks==0:
@@ -156,9 +172,10 @@ func step(run,dt:float,x:float,floor_id:int) -> void:
 	if not session(): return
 	linger=maxf(0.,linger-dt)
 	if cycle=="":
-		if not target.is_empty() and (target.gone or floor_id!=target.floor or absf(target.x-x)>278): _enter({})
+		var radius:float=REACH+16. if armed(session()) else 278.
+		if not target.is_empty() and (target.gone or floor_id!=target.floor or absf(target.x-x)>radius): _enter({})
 		if target.is_empty():
-			var actor:=nearest(run,x,floor_id,205.)
+			var actor:=nearest(run,x,floor_id,REACH if armed(session()) else 205.)
 			if not actor.is_empty(): _enter(actor)
 		return
 	time+=dt
@@ -168,14 +185,13 @@ func step(run,dt:float,x:float,floor_id:int) -> void:
 	if cycle!="" and time>=SPAN[cycle]:
 		var extra:=queued
 		_reset()
-		if extra!="": command(run,extra,x,floor_id)
+		if extra!="" and command(run,extra,x,floor_id)=="": run.committed=true
 
 func interrupt() -> bool:
 	if landed or cycle=="": return false
 	if cycle=="carry" and _handover(true):
 		_reset()
 		return true
-	_say("交接中断  ·  受伤" if cargo!="" else "受伤  ·  动作中断")
 	_reset()
 	return false
 
@@ -187,7 +203,7 @@ func freight(s) -> Array:
 
 func opportunity(s) -> String:
 	if s.records.counter.near(s): return "E  旧货商   ·   出售与回购"
-	if not s.away() or s.level!=1 or s.run.health<=0: return ""
+	if not s.run.active(s) or s.level!=1: return ""
 	if s.harbor.area=="ferry" and absf(s.feet.x-556.)<=11:
 		var n:=freight(s).size()
 		if n>0: return "E  帮小满交一箱    余 %d 箱"%n
@@ -238,6 +254,6 @@ func _handover(interrupted:bool) -> bool:
 	s.market.flags.canteen=true
 	s.day.record("小满把 "+cargo+" 交给食堂。")
 	cargo=""
-	_say("保住一箱  ·  仍受伤" if interrupted else ("交货  ·  立即回身" if fast else "交给食堂一箱"))
+	if not interrupted: _say("交货  ·  立即回身" if fast else "交给食堂一箱")
 	if fast: _reset()
 	return true

@@ -70,6 +70,7 @@ func gift(s,k:String)->String:
 	return "先腾出空位。"
 
 func missed(s)->Dictionary:
+	if s.flow.modern: return {}
 	for row in s.market.misses:
 		if row.day<s.day.day-2 or row.need<1 or recovered.has(row.id) or row.kind in ["meal","water","open_plate","shades","disc_seat"]: continue
 		if row.kind not in s.inv.PROTECTED: return row
@@ -83,7 +84,7 @@ func stock(s,k:String)->Array:
 		if k=="M":
 			if item.kind!=missed_row.kind or item.q<missed_row.q: continue
 		elif not eligible(k,item): continue
-		if not Coast.free_stock(s,item) or not s.market.risks(s,[item]).is_empty(): continue
+		if not Coast.free_stock(s,item): continue
 		rows.append(item)
 	rows.sort_custom(func(a,b): return a.q>b.q if a.q!=b.q else a.id<b.id)
 	return rows
@@ -117,7 +118,8 @@ func handover(s,k:String,uid:String,day:int,amount:int)->String:
 	s.inv.remove(uid)
 	s.day.post(amount,"零售",buyer,item.kind,1,int(item.get("cost",0)),amount)
 	s.market.sold(s,[item],{"name":buyer,"id":"sample","kind":item.kind,"story":true},amount,false)
-	s.day.record("%s收下%s。 +%d G"%[buyer,s.inv.info(item.kind).name,amount])
+	s.day.record("%s收下%s。"%[buyer,s.inv.info(item.kind).name])
+	s.trade.prune(s.inv)
 	s.changed()
 	return ""
 
@@ -145,14 +147,14 @@ func available_for_food(s)->bool:
 const Supply=preload("res://shop/supplies.gd")
 const MATERIALS:={
 	"L":[["cup"],["bulb"],["bulb","wire","electronic"],["scrap_radio"]],
-	"R":[["cloth"],["cord"],["cloth","cloth","cord"],["umbrella","cloth"]],
+	"R":[["cloth"],["cord"],["cloth","cloth","cord"],["oilskin","cord"]],
 	"T":[["wood"],["lens"],["wood","cord","lens"],[]]}
 
 func shopping(s,key:String,basket:Array)->Array:
 	if s.flow.rank<2 or not key in MATERIALS or dates.get(key,0)==s.day.day: return []
 	var need:Array=MATERIALS[key][stage(key)].duplicate()
 	for item in s.inv.owned():
-		if item.kind in need and Coast.free_stock(s,item) and s.market.risks(s,[item]).is_empty(): need.erase(item.kind)
+		if item.kind in need and Coast.free_stock(s,item): need.erase(item.kind)
 	for row in s.flow.deliveries: need.erase(row.kind)
 	for kind in basket: need.erase(kind)
 	for machine in s.facilities.units.values():
@@ -162,7 +164,7 @@ func shopping(s,key:String,basket:Array)->Array:
 			if kind in BONDS[key].needs[stage(key)] and stage(key)<3: return []
 			for j in batch.out[kind]: need.erase(kind)
 	if stage(key)==3:
-		if key=="R" and not s.stitch.job.is_empty(): return []
+		if key=="R" and stock(s,key): return []
 		if key=="L" and s.bench.rack.values().any(func(d):return d.owner=="" and d.model=="radio"): return []
 	return need
 

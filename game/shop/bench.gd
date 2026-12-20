@@ -204,7 +204,7 @@ func mend(s,id:String,pid:String,kit:String) -> String:
 
 func receive(s,id:String) -> String:
 	var item:Dictionary=s.inv.items.get(id,{})
-	if not available(s) or item.get("loc") not in s.inv.OWN or item.home!="" or item.get("order","")!="" or s.trade.held_for(id)!="": return "只接收未预留的现货"
+	if not available(s) or not s.inv.is_owned_location(item.get("loc")) or item.home!="" or item.get("order","")!="" or s.trade.held_for(id)!="": return "只接收未预留的现货"
 	if item.kind=="port_tone":
 		if box.size()>=BOX: return "零件盒已满"
 		box[id]=D.part(id,"record","tone","original","")

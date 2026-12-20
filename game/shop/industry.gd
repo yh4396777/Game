@@ -78,12 +78,12 @@ static func _number(value: Variant, minimum := 0, maximum := 2147483647) -> bool
 	return (value is int or value is float) and is_finite(value) and int(value)==value and value>=minimum and value<=maximum
 
 static func _valid_product(item: Variant) -> bool:
-	return item is Dictionary and item.get("loc") in Inventory.OWN and item.get("origin") is String and _number(item.get("q"),1,100) and _number(item.get("cost"))
+	return item is Dictionary and Inventory.owned_address(item.get("loc")) and item.get("origin") is String and _number(item.get("q"),1,100) and _number(item.get("cost"))
 
 static func _valid_water(entry: Variant, issued: Dictionary) -> bool:
 	if not entry is Dictionary: return false
 	if entry.is_empty(): return true
-	if entry.get("kind") not in ["raw","water"] or entry.get("loc") not in Inventory.OWN: return false
+	if entry.get("kind") not in ["raw","water"] or not Inventory.owned_address(entry.get("loc")): return false
 	var id = entry.get("id")
 	if not id is String or issued.has(id) or not id.begins_with("P") or not id.substr(1).is_valid_int(): return false
 	if entry.get("home")!="" or entry.get("order","")!="" or not entry.get("origin") is String: return false
@@ -229,7 +229,8 @@ func _build(s, key: String) -> String:
 func _free(inv, id: String) -> bool:
 	var item: Dictionary = inv.items.get(id,{})
 	if item.has("part") or item.has("device"): return false
-	return item.get("loc") in Inventory.OWN and item.get("order","") == "" and item.home == ""
+	if inv.fresh_factor(item)<=0 or (item.get("liquid")=="water" and item.get("ml",0)<500): return false
+	return inv.is_owned_location(item.get("loc")) and item.get("order","") == "" and item.home == ""
 
 func stock(inv, kinds: Array, top := false, minimum := 0) -> Array:
 	var result := []
@@ -705,7 +706,7 @@ func after_night(s) -> void:
 		if int(key)<s.day.day: bookings.erase(key)
 	_grow(s)
 	_collect(s)
-	var reason: String=s.stitch.dawn(s)
+	var reason: String="" if s.flow.modern else s.stitch.dawn(s)
 	if reason!="": s.day.record("定制台 · "+reason)
 	if extra_plot >= 0 and fields[extra_plot].is_empty():
 		fields.remove_at(extra_plot)
@@ -721,6 +722,7 @@ func after_night(s) -> void:
 func execute(s, action: String) -> String:
 	if s.away() or s.day.pressure >= 5 or s.day.shop == "open": return "营业或外出期间无法安排"
 	var op := action.get_slice(":",0)
+	if s.flow.modern and op in ["shift","hire","repeat","dismiss","delegate","loan"]: return "当前无法安排"
 	var key := action.get_slice(":",1)
 	var arg := action.get_slice(":",2)
 	match op:
@@ -790,7 +792,7 @@ func dawn(s) -> void:
 	last_auto=s.day.day
 	stopped.clear()
 	for role in ROLES:
-		if not shifts.has(role): continue
+		if s.flow.modern or not shifts.has(role): continue
 		var err := _shift(s,shifts[role])
 		if err!="":
 			stopped[role]=err

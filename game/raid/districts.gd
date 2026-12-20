@@ -41,7 +41,7 @@ static func bounds(area: String, id: String) -> Rect2:
 	if event and area in ["subway","club","office"]:
 		return Rect2(target[0]-109,765-target[1]*150-108,150,108)
 	if event and area=="fringe": return Rect2(target[0]-147,765-target[1]*150-103,195,103)
-	if event and area=="factory": return Rect2(target[0]-73,765-target[1]*150-97,88,97)
+	if event and area=="factory": return Rect2(target[0]-45,765-target[1]*150-75,40,44)
 	if event and area=="scrapyard": return Rect2(target[0]-78,765-target[1]*150-93,156,93)
 	return Rect2(target[0]-61,765-target[1]*150-101,122,101)
 
@@ -53,7 +53,7 @@ static func available(s) -> bool:
 
 func inspect(s) -> String:
 	var h = s.harbor
-	if not SITES.has(h.area) or not s.away() or s.run.remaining<=0 or s.run.health<=0: return ""
+	if not SITES.has(h.area) or not s.run.active(s): return ""
 	var site: Dictionary = SITES[h.area]
 	if not h._close(s,site.event[0],site.event[1]): return ""
 	if h.area=="fringe": return _relay(s)

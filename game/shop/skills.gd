@@ -72,21 +72,24 @@ func restore(data: Dictionary) -> bool:
 func _whole(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(value) and value >= 0 and int(value) == value
 
+var disabled:=false
+
 func knows(key: String) -> bool:
-	return progress.has(key)
+	return key=="pick" if disabled else progress.has(key)
 
 func rank(key: String) -> int:
+	if disabled: return 0
 	if not knows(key): return -1
 	return 2 if progress[key] >= THRESHOLDS[2] else (1 if progress[key] >= THRESHOLDS[1] else 0)
 
 func practice(key: String) -> void:
-	if knows(key): progress[key] = mini(5, int(progress[key])+1)
+	if not disabled and knows(key): progress[key] = mini(5, int(progress[key])+1)
 
 func pick_time() -> int:
 	return PICK_SECONDS[rank("pick")] if knows("pick") else 0
 
 func insulation() -> int:
-	return 2*layers
+	return 0 if disabled else 2*layers
 
 func _study(s, key: String, first: bool) -> String:
 	if key not in NAMES: return "这页已经撕掉了"
@@ -112,7 +115,7 @@ func materials(key: String) -> Dictionary:
 	return {}
 
 func _free(item: Dictionary) -> bool:
-	return item.get("loc","") in Inventory.OWN and item.get("order","")=="" and item.get("home","")=="" and not item.has("device")
+	return Inventory.owned_address(item.get("loc","")) and item.get("order","")=="" and item.get("home","")=="" and not item.has("device")
 
 func available(s, kinds: Array, best := false) -> Array:
 	var parts: Array = []

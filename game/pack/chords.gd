@@ -1,13 +1,14 @@
 extends RefCounted
 ## 横向摆包，两件物品在接缝互撞。只看实格，空角、手持栏和原箱退货位不作碰撞体。
-const METAL := ["cup","beef","metal","screw","brass","tin","fitting","cell","spring","flask","clue","chime","cigar","coil","watch"]
-const BOTTLE := ["water","lens","bottle","beer","wine","spirits","bulb","distilled","rainwater","glass_ship"]
+const METAL := ["cup","beef","metal","screw","brass","tin","fitting","cell","spring","flask","clue","chime","cigar","coil","watch","empty_beef","empty_jug","soda","empty_can","test_cell","raw"]
+const BOTTLE := ["water","water_small","water_large","lens","bottle","beer","wine","spirits","bulb","distilled","rainwater","glass_ship","juice","milk","nutrition","empty_bottle","empty_tall"]
 const WOOD := ["wood","plank","crate","clock","sailboat","musicbox"]
 const PADS := ["cloth","cord","patch","oilskin","satchel","gloves","raincoat","cap"]
 const VOICE := {"m":"铛","g":"叮","w":"笃"}
 const SAMPLE := {"m":"enamel","g":"bottle","w":"timber"}
 
 static func material(kind:String) -> String:
+	if "@" in kind: kind=kind.get_slice("@",1)
 	if kind in METAL: return "m"
 	if kind in BOTTLE: return "g"
 	if kind in WOOD: return "w"

@@ -53,7 +53,8 @@ func near(s,radius:=47.) -> String:
 func limit(s,power:=INF) -> int:
 	# 绳那头的人听轻重分拣。信号来自两件货的接触，不靠具体商品名。
 	if s.weather_name()=="暴雨" or power<90.: return 1500
-	return 4000 if power<175. else 8000
+	# A full 500 mL bottle (540 g) against the 250 g cup produces 170.89.
+	return 4000 if power<170. else 8000
 
 func load_name(s,power:float) -> String:
 	if s.weather_name()=="暴雨": return "暴雨 · 小件"
@@ -205,11 +206,8 @@ func finish(s,success:bool) -> void:
 	for site in collected:
 		var item:Dictionary=s.inv.items.get(collected[site],{})
 		if success and item.get("loc")=="bag" and item.home==SITES[site].room and item.kind in pool(s.harbor,site):
-			var stamp:="supply:"+str(site)
-			if not s.harbor.searched.has(stamp): s.harbor.searched[stamp]=s.day.day
 			requested[SITES[site].room]=item.kind
-			var due:int=maxi(s.day.day+1,int(s.harbor.searched[stamp])+s.harbor.SUPPLY_DAYS)
-			s.day.record("%s捎回%s。第%d日起再进楼，优先补它。"%[SITES[site].name,s.inv.info(item.kind).name,due])
+			s.day.record("%s捎回%s。下回箱子换货时优先补它。"%[SITES[site].name,s.inv.info(item.kind).name])
 	lowered.clear()
 	collected.clear()
 	heard=""

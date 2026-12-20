@@ -27,6 +27,10 @@ var bench = preload("res://shop/bench.gd").new()
 var stitch = preload("res://shop/stitch.gd").new()
 var market = preload("res://shop/market.gd").new()
 var copy := preload("res://core/catalog.gd").read()
+var body=preload("res://core/body.gd").new()
+var run_id := ""
+var ending := {}
+var power := {"energy":0}
 var draw_seed: int
 var note := false
 var tao := false
@@ -38,31 +42,28 @@ var broadcast := false
 var unlocked := false
 var tuning := 884
 var torch := ""
+var restore_issue := ""
 
 func new_game(seed_value:int) -> void:
 	draw_seed=seed_value
+	run_id=Crypto.new().generate_random_bytes(16).hex_encode()
+	skills.disabled=true
 	flow.fresh(self)
 	run.untimed=true
 
 func buy_back() -> String:
-	if not away() or harbor.area!="subway" or level!=1 or absf(feet.x-653)>48: return "到旧货摊前再谈。"
-	if not flow.flags.has("lost") or flow.flags.has("bought_glasses"): return "已经拿回了。"
-	if day.cash<3000: return "还差 %d G。"%(3000-day.cash)
-	var id:String=inv.add("shades","bag",77,"废井 · 黑市赎回")
-	if id=="": return "先在背包里腾点位置。"
-	inv.items[id].cost=3000
-	day.post(-3000,"采购","地下旧货摊","shades",1)
-	flow.flags.bought_glasses=true
-	inv.equip(id)
-	day.record("铜缝还在。老雷又戴上了那副墨镜。")
-	return ""
+	return harbor.buy_back(self)
 
 func wearing_glasses() -> bool:
-	if not flow.flags.has("lost"): return true
-	if flow.flags.has("bought_glasses"):
-		for uid in inv.equipped.values():
-			if inv.items.get(uid,{}).get("kind")=="shades": return true
+	for uid in inv.equipped.values():
+		if inv.items.get(uid,{}).get("kind")=="shades": return true
 	return false
+
+func die(causes:Array) -> void:
+	if not ending.is_empty() or causes.is_empty(): return
+	ending={"run_id":run_id,"day":day.day,"causes":causes.duplicate(),"rank":shop_level(),"cash":day.cash}
+	trade.serving=false
+	flow.report.clear()
 
 func shop_level() -> int:
 	return flow.rank if flow.modern else trade.level
@@ -110,6 +111,9 @@ func enter(area := "") -> String:
 func finish(success: bool) -> String:
 	if not away():
 		return ""
+	if run.lethal or not ending.is_empty():
+		die(["探索事故"])
+		return "营业终止"
 	if flow.stage=="walk": return flow.return_home(self)
 	harbor.finish(self,success)
 	inv.finish_run(success)
@@ -125,16 +129,19 @@ func finish(success: bool) -> String:
 	return result
 
 func close_day(use_can := false,supper_cost:=0) -> String:
-	if use_can and (inv.count_kind("beef")==0 or inv.count_kind("meal")>0): return "库存已变，请重新选择晚餐"
 	if inv.extra_slots>0: return "先把临时格的物品卸下"
-	if supper_cost and (not flow.modern or supper_cost<1 or local_trade.supper(self,use_can)!=supper_cost): return "今晚的餐水情况有变。"
 	var tutorial:bool=flow.stage=="ready"
 	var weather:=weather_name()
 	if flow.modern:
+		if use_can or supper_cost!=0: return "请从背包主动吃喝。"
 		var why:String=flow.sleep_error(self)
 		if why!="": return why
-		if day.pressure>=5: return "店主已经撤离。"
-		if supper_cost and not day.post(-supper_cost,"餐费","轮渡食堂"): return "餐费不够。"
+		var forecast:Dictionary=body.forecast()
+		if not forecast.causes.is_empty():
+			die(forecast.causes)
+			return ""
+		if not body.sleep(day.day): return "今晚已经结算过了。"
+		preload("res://pack/consumables.gd").overnight(inv,day.day,facilities.cooling(self))
 		flow.before_sleep(self)
 	if not tutorial and (day.hour!=22 or day.shop=="open" or away() or day.pressure>=5): return "请在 22:00 回店后结算。"
 	var err:=""
@@ -156,6 +163,7 @@ func close_day(use_can := false,supper_cost:=0) -> String:
 			market.flags.shop_rank=flow.rank
 			market.flags.private_disc=records.flags.has("private")
 			market.flags.familiar=flow.flags.has("bought_glasses") and wearing_glasses()
+		if flow.modern: harbor.morning(self)
 		market.morning(self)
 		trade.prune(inv)
 		trade.generate(day, draw_seed, market.flags, market.orders)
@@ -261,6 +269,7 @@ func sell(id: String, delegate := false) -> String:
 	return err
 
 func delegate_sale() -> String:
+	if flow.modern: return ""
 	if not industry.on_duty("clerk") or not market.authorised or trade.serving: return ""
 	var guest: Dictionary = trade.current()
 	if guest.is_empty() or guest.story or guest.seller: return ""
@@ -280,12 +289,18 @@ func shortage() -> void:
 		industry.shortage(self,guest)
 
 func dump() -> Dictionary:
-	return {"local_trade":local_trade.dump(),"coast":coast.dump(),"neighbours":neighbours.dump(),"foley":foley.dump(),"display":display.dump(),"parcel":parcel.dump(),"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
+	return {"run_id":run_id,"body":body.dump(),"power":power.duplicate(),"ending":ending.duplicate(true),
+		"local_trade":local_trade.dump(),"coast":coast.dump(),"neighbours":neighbours.dump(),"foley":foley.dump(),"display":display.dump(),"parcel":parcel.dump(),"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
 		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
 			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
 
 func restore(data: Dictionary) -> bool:
-	if data.is_empty() or not inv.restore(data.inventory):
+	restore_issue=""
+	for part in ["inventory","day","trade","run","world"]:
+		if not data.get(part) is Dictionary: return false
+	for part in ["flow","harbor","market","industry","facilities","records","gear","skills","bench","stitch"]:
+		if not data.get(part,{}) is Dictionary: return false
+	if not inv.restore(data.inventory):
 		return false
 	if not gear.restore(data.get("gear",{})): return false
 	if not skills.restore(data.get("skills",{})): return false
@@ -293,16 +308,48 @@ func restore(data: Dictionary) -> bool:
 	if not market.restore(data.get("market",{}),inv): return false
 	if not industry.restore(data.get("industry",{})): return false
 	day.restore(data.day)
+	if not data.get("ending",{}) is Dictionary or not data.get("ending",{}).is_empty(): return false
+	if not data.get("run_id","") is String or not data.get("power",{}) is Dictionary: return false
+	run_id=data.get("run_id","")
+	if data.has("body") and (not data.body is Dictionary or not body.restore(data.body,day.day)): return false
+	if data.get("flow",{}).get("design","")=="design-v0.19.0" and (not data.has_all(["body","power","run_id","ending"]) or not data.inventory.get("field",{}).has("originals") or (data.flow.modern and run_id.is_empty())): return false
+	var energy=data.get("power",{}).get("energy",0)
+	if not flow.whole(energy) or energy<0: return false
+	power.energy=int(energy)
 	if not trade.restore(data.trade): return false
 	if not bench.restore(data.get("bench",{}),self): return false
 	if not stitch.restore(data.get("stitch",{})) or not stitch.valid(self): return false
 	run.restore(data.run)
 	if not flow.restore(data.get("flow",{}),self): return false
+	if flow.modern:
+		if not data.has("body"):
+			# A prior format knows which night was paid for, not what was eaten.
+			body=preload("res://core/body.gd").new()
+			body.last_sleep=flow.settled
+		market.migrate_tags(inv)
+		if run_id.is_empty(): run_id=("migrated-"+str(data.world.seed)).sha256_text()
+		day.pressure=0
+		industry.duty.clear()
+		skills.disabled=true
 	run.untimed=flow.modern
 	run.link(self)
 	trade.event_driven=flow.modern
 	day.event_driven=flow.modern
 	if not facilities.restore(data.get("facilities",{})) or not records.restore(data.get("records",{}),self): return false
+	if not inv.sync_cabinets(facilities.units): return false
+	# A consumed vessel still belongs to one machine until collection. It
+	# cannot also be an installed cell, a story original or a second batch.
+	var in_use:={}
+	for item in inv.items.values():
+		if item.has("battery"): in_use[item.battery.id]=true
+	for record in inv.field.originals.values(): in_use[record.id]=true
+	for id in facilities.units:
+		var unit:Dictionary=facilities.units[id]
+		for uid in unit.batch.get("vessels",[]):
+			if in_use.has(uid) or not inv.issued(uid) or inv.items.has(uid):
+				restore_issue="设施「%s」的容器 %s 归属冲突"%[unit.name,str(uid).left(16)]
+				return false
+			in_use[uid]=true
 	for field in ["foley","display","parcel"]:
 		if not data.get(field,{}) is Dictionary or not get(field).restore(data.get(field,{})): return false
 	if not data.get("neighbours",{}) is Dictionary or not neighbours.restore(data.get("neighbours",{}),self): return false
@@ -318,12 +365,42 @@ func restore(data: Dictionary) -> bool:
 	if not data.get("local_trade",{}) is Dictionary or not local_trade.restore(data.get("local_trade",{}),self): return false
 	if not data.get("coast",{}) is Dictionary or not coast.restore(data.get("coast",{}),self): return false
 	torch = w.get("torch","")
+	if flow.modern and data.flow.design==flow.VERSION:
+		restore_issue=_reference_error(data)
+		if restore_issue!="": return false
 	if not lit(): torch=""
 	broadcast = w.get("broadcast",false)
 	unlocked = w.get("unlocked",note)
 	tuning = clampi(int(w.get("tuning",884)),880,1080)
 	preload("res://shop/placement.gd").restore(self,w.get("installs",{}))
-	return true
+	return harbor.reconcile(self) if flow.modern else true
+
+# Check references after each object's own validation, before rebuilding
+# optional legacy links. A broken pickup otherwise leaves no way to dismiss it.
+func _reference_error(data:Dictionary) -> String:
+	if flow.settled>=day.day or (flow.settled>0 and body.last_sleep!=flow.settled):
+		return "第 %d 日的睡眠结算记录不一致"%day.day
+	if torch!="" and not lit(): return "找不到随身手电筒 %s"%torch.left(16)
+	for uid in data.trade.get("holds",{}):
+		if not inv.items.has(uid): return "预留品 %s 已缺失"%uid.left(16)
+	var pickups:={}
+	for guest in trade.queue:
+		if not guest.has("pickup"): continue
+		var id:String=guest.pickup
+		if pickups.has(id): return "取货单「%s」重复登记"%id.left(24)
+		pickups[id]=true
+		var order:Dictionary=market.orders.get(id,{})
+		if not order: return "取货人「%s」缺少订单 %s"%[guest.name.left(18),id.left(24)]
+		if order.due!=day.day or guest.kind!=order.kind or guest.budget!=order.total-order.deposit:
+			return "取货单「%s」的日期、货物或尾款不符"%id.left(24)
+	for id in market.orders:
+		if market.flags.has("result:"+id) or market.refunds.has(id):
+			return "订单「%s」已有结算记录"%id.left(24)
+	var mark=data.get("reading",{})
+	if not mark is Dictionary: return "对话进度格式有误"
+	if mark and (not trade.serving or trade.queue.is_empty() or mark.get("day")!=day.day or mark.get("visit")!=trade.arrived or mark.get("guest")!=trade.queue.front().id):
+		return "对话记录与本次来客不符"
+	return ""
 
 
 # Salvage a small part from a separate inner compartment. Opening a compartment

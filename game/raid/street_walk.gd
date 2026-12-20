@@ -20,11 +20,31 @@ static func _steps(flood: Vector2, x: float, target: float, level: int, has_goal
 			choice = top
 	return choice
 
+# The fold-out map uses these exact landings, including both flights when
+# high tide cuts across the ground floor.
+static func waypoints(flood: Vector2, start: Vector2, finish: Vector2) -> PackedVector2Array:
+	var result:=PackedVector2Array([start])
+	if start.y==1. and (finish.y==2. or _blocked(flood,start.x,finish.x)):
+		var up:=_steps(flood,start.x,finish.x,1,true)
+		if up==0.: return PackedVector2Array()
+		result.append(Vector2(up+RISE,1))
+		result.append(Vector2(up,2))
+	var last:=result[result.size()-1]
+	if last.y==2. and finish.y==1.:
+		var down:=_steps(flood,last.x,finish.x,2,true)
+		if down==0.: return PackedVector2Array()
+		result.append(Vector2(down,2))
+		result.append(Vector2(down+RISE,1))
+	result.append(finish)
+	return result
+
 static func move(m, delta: float, axis: int, sneak: bool) -> void:
 	var s = m.s
 	var p: Vector2 = m.player.position
 	var flood: Vector2 = s.harbor.flood(s.day.day)
-	var speed := (138.0 if sneak else 332.0)*delta
+	var pace:float=s.body.pace() if s.flow.modern else 1.
+	var speed := (138.0 if sneak else 332.0)*delta*pace
+	var landed:=false
 	var motion := "walk"
 	var arrived := ""
 	if axis:
@@ -34,13 +54,14 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 		motion = "up" if m.stair>0 else "down"
 		var top := float(m.stair_phase)
 		var landing := Vector2(top,Street.DECK) if m.stair>0 else Vector2(top+RISE,Street.ROAD)
-		p = p.move_toward(landing,minf(speed,288.0*delta))
-		if p==landing:
-			s.level += m.stair
-			m.stair = 0
-			m.stair_phase = ""
+		p = m.player.climb(delta,landing,sneak,pace)
+		landed=p==landing
 	elif axis:
 		var x := clampf(p.x+speed*axis,245,1500)
+		# The opening barricade and stall are physical stops on the way east.
+		if s.flow.modern and s.flow.stage=="walk" and axis>0:
+			if not s.flow.flags.has("lost"): x=minf(x,460.)
+			elif not s.flow.flags.has("plan"): x=minf(x,670.)
 		if s.level==1 and _blocked(flood,p.x,x):
 			x = flood.x if p.x<=flood.x else flood.y
 		p.x = x
@@ -54,6 +75,7 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 				s.feet = p
 				m.stair = 1 if s.level==1 else -1
 				m.stair_phase = str(top)
+				m.player.begin_flight(p)
 		else:
 			p.x = move_toward(p.x,target,speed)
 			if p.x==target:
@@ -63,8 +85,12 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 	var distance: float = m.player.position.distance_to(p)
 	if distance>0.0: m.facing = 1 if p.x>m.player.position.x else -1
 	m.player.position = p
-	if not m.stair: s.feet = p
 	m._moving = distance>0.0
 	m.player.pose(m.facing,m._moving)
 	if m._moving: m.player.travel(motion,distance)
+	if landed:
+		s.level += m.stair
+		m.stair = 0
+		m.stair_phase = ""
+	if not m.stair: s.feet = p
 	if arrived!="": m.arrived.emit(arrived)

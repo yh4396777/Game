@@ -105,7 +105,7 @@ static func mark(uid:String)->String:
 func clues(s)->Array:
 	var item:Dictionary=s.inv.items.get(plate.uid,{})
 	var trail:="库存里没找到，查查旧记录。"
-	if item.get("loc") in s.inv.OWN:
+	if s.inv.is_owned_location(item.get("loc")):
 		trail="在%s中。"%{"shelf":"薄柜","bag":"背包","kitchen":"副柜","store":"仓库"}[item.loc]
 	elif not sale.is_empty(): trail="第 %d 日，%s买走了原件。"%[int(sale.date),sale.buyer]
 	elif s.bench.rack.has(plate.uid): trail="原件还在二楼手作台。"
@@ -127,7 +127,7 @@ func resolve(s,uid:String)->String:
 		s.harbor.lines.reconcile(s)
 		s.day.post(-cost,"采购","赎回 · "+sale.buyer,plate.kind,1)
 		sale.clear()
-	var found:bool=s.inv.items.get(uid,{}).get("loc") in s.inv.OWN or s.bench.rack.has(uid)
+	var found:bool=s.inv.is_owned_location(s.inv.items.get(uid,{}).get("loc")) or s.bench.rack.has(uid)
 	if not found and s.inv.items.has(uid): return "先把原件带回店里。"
 	var fee:=REWARD if found else 35
 	s.day.post(fee,"尾款","旧照寻物 · "+s.inv.info(plate.kind).name,plate.kind,1)

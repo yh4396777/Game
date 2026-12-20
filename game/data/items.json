@@ -1,4 +1,34 @@
 {
+  "packaging": {"name":"包装材料","price":12,"grams":120,"shape":"1","tags":["材料","包装"],"sources":[],"description":"摊平扎好的牛皮纸盒。"},
+  "synthetic": {"name":"合成食品原料","price":22,"grams":300,"shape":"1","tags":["原料","加工"],"sources":[],"description":"密封粉料袋，需加工后食用。"},
+  "water_small": {"name":"瓶装水","price":26,"grams":360,"shape":"1","tags":["饮水","瓶装"],"sources":[],"description":"小巧的旅行瓶。"},
+  "water_large": {"name":"瓶装水","price":120,"grams":1550,"shape":"1/1","tags":["饮水","瓶装"],"sources":[],"description":"厚实的大瓶，提带结实。"},
+  "empty_bottle": {"name":"空塑料瓶","price":3,"grams":40,"shape":"1","tags":["日用品","容器"],"sources":[],"description":"还可以装别的饮品。"},
+  "empty_tall": {"name":"空塑料瓶","price":4,"grams":50,"shape":"1/1","tags":["日用品","容器"],"sources":[],"description":"提带还能用。"},
+  "empty_jug": {"name":"空金属壶","price":8,"grams":100,"shape":"10/11","tags":["日用品","容器"],"sources":[],"description":"洗过的旧水壶。"},
+  "empty_can": {"name":"空饮料罐","price":1,"grams":15,"shape":"1","tags":["金属","回收"],"sources":[],"description":"罐口很薄，只能回收。"},
+  "empty_beef": {"name":"空罐头盒","price":2,"grams":45,"shape":"11","tags":["金属","回收"],"sources":[],"description":"标签上的牛总算自由了。"},
+  "bread": {"name":"面包","price":18,"grams":160,"shape":"11","tags":["食品","即食"],"sources":[],"description":"掰开时还能闻到麦香。"},
+  "cracker": {"name":"压缩饼干","price":9,"grams":90,"shape":"1","tags":["食品","即食"],"sources":[],"description":"结实得像压紧的纸箱。"},
+  "apple": {"name":"苹果","price":12,"grams":200,"shape":"1","tags":["水果","即食"],"sources":[],"description":"咬开还有汁。"},
+  "soup": {"name":"即食浓汤","price":32,"grams":380,"shape":"11","tags":["食品","即食"],"sources":[],"description":"连汤带料，趁热吃吧。"},
+  "dinner": {"name":"精制套餐","price":75,"grams":670,"shape":"11","tags":["食品","即食"],"sources":[],"description":"今天有一块像样的肉。"},
+  "paste": {"name":"营养膏","price":23,"grams":120,"shape":"1","tags":["食品","即食"],"sources":[],"description":"味道很省成本。"},
+  "meat": {"name":"鲜肉","price":40,"grams":500,"shape":"11","tags":["食品","肉类","原料"],"sources":[],"description":"还要下锅，最好冷藏。"},
+  "fish": {"name":"鲜鱼","price":36,"grams":410,"shape":"11","tags":["食品","水产","原料"],"sources":[],"description":"要么今天下锅，要么找个冰柜。"},
+  "vegetable": {"name":"蔬菜","price":18,"grams":260,"shape":"1","tags":["农产品","原料"],"sources":[],"description":"根上带着泥。"},
+  "juice": {"name":"鲜榨果汁","price":25,"grams":430,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"果肉沉在瓶底。"},
+  "milk": {"name":"鲜奶","price":25,"grams":430,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"请放在冷柜里。"},
+  "soda": {"name":"罐装饮料","price":18,"grams":345,"shape":"1","tags":["饮料","罐装"],"sources":[],"description":"罐子上的海浪已经褪了色。"},
+  "nutrition": {"name":"营养饮品","price":42,"grams":540,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"糊在嘴里，至少不难喝。"},
+  "tester_basic": {"name":"简易便携检测器","price":35,"grams":120,"shape":"1","tags":["工具","检测"],"sources":[],"description":"只判断是否达到饮用级，需要装入检测电池。"},
+  "tester": {"name":"普通便携检测器","price":90,"grams":160,"shape":"1","tags":["工具","检测"],"sources":[],"description":"可辨别水质等级，需要装入检测电池。"},
+  "tester_pro": {"name":"专业便携检测器","price":220,"grams":240,"shape":"11","tags":["工具","检测"],"sources":[],"description":"精度到小数点后一位，需要装入检测电池。"},
+  "test_cell": {"name":"检测电池","price":12,"grams":30,"shape":"1","tags":["能源","检测"],"sources":[],"description":"可装入便携水质检测器。"},
+  "slug_pistol": {"name":"旧式气枪","price":500,"grams":1200,"shape":"111/100","tags":["武器","装备"],"sources":[],"description":"枪身上有一道旧划痕。"},
+  "pellet": {"name":"气枪弹","price":5,"grams":10,"shape":"1","tags":["弹药"],"sources":[],"description":"一小颗，留给旧式气枪。"},
+  "card": {"name":"普通通行卡","price":20,"grams":10,"shape":"1","tags":["卡片","通行凭证"],"sources":[],"description":"一次性的门卡。"},
+  "document": {"name":"普通文件","price":8,"grams":10,"shape":"1","tags":["文件"],"sources":[],"description":"纸边有点卷。"},
   "watch": {"name":"旧手表","price":21,"grams":130,"shape":"1","tags":["旧物","收藏","配件"],"sources":["office"],"description":"镜面微凸。隔着玻璃看，屋檐下的东西都倒过来了。"},
   "bird_neon": {"name":"红鸟霓虹灯","price":26,"grams":900,"shape":"11","tags":["旧物","照明","收藏"],"sources":["circuit"],"description":"旧戏院拆下的招牌，鸟喙上还有一点红漆。"},
   "bottle": {"name":"空玻璃瓶","price":9,"grams":280,"shape":"1/1","tags":["日用品","餐具"],"sources":["galley"],"description":"厚底的绿玻璃。风掠过瓶口，像远处的汽笛。"},
@@ -15,18 +45,18 @@
   },
   "meal": {
     "name": "口粮", "price": 14, "grams": 650, "shape": "11",
-    "tags": ["生存", "食物"], "sources": ["fridge", "relief"],
-    "description": "一日一餐。收工时留给自己，也可以卖给客人。"
+    "tags": ["食品", "即食"], "sources": ["fridge", "relief"],
+    "description": "压得紧实，能顶好一阵子。"
   },
   "water": {
-    "name": "饮用水", "price": 20, "grams": 1000, "shape": "1/1",
-    "tags": ["生存", "饮水"], "sources": ["relief", "workshop"],
-    "description": "一日一瓶。卖出之前，记得看看今晚的储备。"
+    "name": "瓶装水", "price": 20, "grams": 540, "shape": "1",
+    "tags": ["饮水", "瓶装"], "sources": ["relief", "workshop"],
+    "description": "水质以检测结果为准。"
   },
   "raw": {
-    "name": "原水", "price": 9, "grams": 1500, "shape": "10/11",
-    "tags": ["生产", "水源"], "sources": ["tank"],
-    "description": "无法直接饮用。供水台可制成一瓶同分饮用水。"
+    "name": "瓶装水", "price": 40, "grams": 600, "shape": "10/11",
+    "tags": ["饮水", "瓶装"], "sources": ["tank"],
+    "description": "旧壶装的水，最好先测一测。"
   },
   "wood": {
     "name": "木板", "price": 4, "grams": 3500, "shape": "1111",
@@ -51,7 +81,7 @@
   "cup": {
     "name": "搪瓷杯", "price": 7, "grams": 250, "shape": "1",
     "tags": ["日用品", "餐具"], "sources": ["closet", "vendor"],
-    "description": "蓝边白釉的旧杯子，只占一格。"
+    "description": "蓝边白釉的旧杯子。"
   },
   "clue": {
     "name": "旧饭盒", "price": 3, "grams": 350, "shape": "11",
@@ -71,7 +101,7 @@
   "receiver": {
     "name": "手摇收音机", "price": 32, "grams": 950, "shape": "11/10",
     "tags": ["组装", "收音机"], "sources": ["workshop"],
-    "description": "转动侧面的手柄，调到港区广播。随身携带会占三格，也可在柜台报价。"
+    "description": "转动侧面的手柄，调到港区广播。"
   },
   "flashlight": {
     "name": "手电筒", "price": 18, "grams": 360, "shape": "1/1",
@@ -275,17 +305,17 @@
   },
   "chem": {
     "name": "医疗物资卡", "price": 36, "grams": 40, "shape": "1",
-    "tags": ["原料", "诊所"], "sources": ["vendor", "dock"],
+    "tags": ["卡片", "原料", "诊所"], "sources": ["vendor", "dock"],
     "description": "凭编号在药品台委托一批港区医疗物资。"
   },
   "relic": {
     "name": "藏品卡", "price": 60, "grams": 60, "shape": "1",
-    "tags": ["原料", "收藏"], "sources": ["vendor", "dock"],
+    "tags": ["卡片", "原料", "收藏"], "sources": ["vendor", "dock"],
     "description": "向港区工匠委托一份署名收藏品，次日交付。"
   },
   "design": {
     "name": "定制卡", "price": 80, "grams": 40, "shape": "1",
-    "tags": ["原料", "收藏"], "sources": ["vendor", "dock"],
+    "tags": ["卡片", "原料", "收藏"], "sources": ["vendor", "dock"],
     "description": "凭此卡预约港城纪念品。第八天恢复接单。"
   },
   "beer": {
@@ -311,7 +341,7 @@
   "medicine": {
     "name": "港区医疗包", "price": 36, "grams": 300, "shape": "11",
     "tags": ["加工", "诊所"], "sources": ["workshop"],
-    "description": "留给诊所，或在后院登记自用。今晚餐水齐全时额外减一点压力。"
+    "description": "港区诊所常年要用的医疗用品。"
   },
   "craft": {
     "name": "潮纹藏品", "price": 60, "grams": 900, "shape": "111",
@@ -339,17 +369,26 @@
     "description": "港区独有的珐琅纪念品，每件都有独立编号。"
   },
   "electronic": {"name": "废旧电子零件", "price": 65, "grams": 200, "shape": "1", "tags": ["电子产品", "材料"], "sources": [], "description": "从旧收银机里拆的板子，焊点还亮着。"},
+  "industrial_part": {"name":"工业零件","price":120,"grams":550,"shape":"11","tags":["零件","金属"],"sources":[],"description":"港区起重机的替换齿轮，纸包里还带着机油。"},
+  "insulation": {"name":"绝缘材料","price":65,"grams":180,"shape":"1","tags":["化工商品","材料"],"sources":[],"description":"防潮纸裹着一卷绝缘带。"},
+  "sealed_container": {"name":"密封容器","price":30,"grams":210,"shape":"1","tags":["日用品","容器"],"sources":[],"description":"诊所用的空样品盒，封条完好。"},
   "pipe": {"name": "塑料管", "price": 18, "grams": 175, "shape": "11", "tags": ["零件", "建造"], "sources": [], "description": "截面用铅笔写着楼号。"},
   "seal": {"name": "密封材料", "price": 16, "grams": 120, "shape": "1", "tags": ["化工商品", "建造"], "sources": [], "description": "边缘粘着一小圈细砂。"},
   "filter": {"name": "过滤组件", "price": 38, "grams": 320, "shape": "11", "tags": ["零件", "净水"], "sources": [], "description": "封条写着本月到港的批号。"},
-  "energy": {"name": "能源券", "price": 10, "grams": 10, "shape": "1", "tags": ["能源"], "sources": [], "description": "背面盖着电站的蓝印。"},
-  "distilled": {"name": "蒸馏水", "price": 54, "grams": 500, "shape": "1", "tags": ["饮水", "洁净"], "sources": [], "description": "瓶身冰凉，闻不到消毒剂味。"},
-  "rainwater": {"name": "雨水", "price": 6, "grams": 500, "shape": "1", "tags": ["原水", "回收"], "sources": [], "description": "檐沟里的落叶已经捞过一次。"},
+  "energy": {"name": "能源券", "price": 10, "grams": 10, "shape": "1", "tags": ["文件","能源"], "sources": [], "description": "背面盖着电站的蓝印。"},
+  "distilled": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},
+  "rainwater": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},
   "disc_night": {"name": "《夜班末曲》", "price": 85, "grams": 350, "shape": "11/11", "tags": ["收藏", "唱片"], "sources": [], "description": "套封里夹着发黄的换班表。"},
   "disc_boat": {"name": "《慢船》", "price": 95, "grams": 350, "shape": "11/11", "tags": ["收藏", "唱片"], "sources": [], "description": "外圈有一小段海水咬白的印子。"},
   "disc_seat": {"name": "《空座》", "price": 240, "grams": 350, "shape": "11/11", "tags": ["收藏", "唱片", "剧情"], "sources": [], "description": "封套有一道撕掉座号后留下的白痕。"},
   "open_plate": {"name": "老旧营业标志牌", "price": 0, "grams": 300, "shape": "11", "tags": ["装饰", "剧情"], "sources": [], "description": "翻过来是 OPEN。玻璃内侧正好有个旧挂钩。"},
   "shades": {"name": "老雷的墨镜", "price": 3000, "grams": 60, "shape": "11", "tags": ["饰品", "剧情", "原件"], "sources": [], "description": "左边镜腿有一道自己补过的铜缝。"},
+  "old_lcd": {"name":"旧式电子腕表","price":63,"grams":85,"shape":"1","tags":["饰品","收藏"],"sources":["vendor"],"description":"星期那一格只有六个刻度。问问收旧货的收藏家。"},
+  "dock_badge": {"name":"港口工牌","price":36,"grams":48,"shape":"1","tags":["饰品","收藏"],"sources":["vendor"],"description":"翻到背面，刻着老码头的换班铃。搬运工也许还记得。"},
+  "pocket_radio": {"name":"老式收音接收器","price":84,"grams":145,"shape":"1","tags":["饰品","收音机"],"sources":["vendor"],"description":"指针卡在一处没有台标的频率。工程师兴许能调响它。"},
+  "memory_ring": {"name":"纪念戒指","price":98,"grams":12,"shape":"1","tags":["饰品","收藏"],"sources":["vendor"],"description":"内圈一把小铜勺，跟酒吧招牌上的一样。"},
+  "company_pin": {"name":"企业身份饰品","price":71,"grams":24,"shape":"1","tags":["饰品","收藏"],"sources":["vendor"],"description":"褪色的珐琅别针。企业采购员的衣领上也有一枚。"},
+  "soap": {"name":"洗衣皂","price":20,"grams":100,"shape":"1","tags":["日用品","清洁"],"sources":["vendor"],"description":"纸包上印着雪白的衬衫。港口可没见过这颜色。"},
   "coffee": {"name": "烘焙咖啡", "price": 45, "grams": 220, "shape": "1", "tags": ["饮料", "咖啡"], "sources": [], "description": "袋口一打开，楼上都能闻见。"},
   "plank": {"name":"短木板","price":30,"grams":800,"shape":"11","tags":["木材","建造"],"sources":[],"description":"从旧招牌背面撬下的两尺木板。"},
   "fitting": {"name":"金属零件","price":35,"grams":250,"shape":"1","tags":["零件","建造"],"sources":[],"description":"这对角码刚好能把薄柜钉在墙上。"},
