@@ -15,8 +15,11 @@ const PINS := {
 }
 
 static func render(p) -> void:
+	if p.s.flow.modern:
+		preload("res://ui/block_map.gd").render(p,_need,_sketch)
+		return
 	var s = p.s
-	var id: String = p.arg if PINS.has(p.arg) else "apartment"
+	var id: String = p.arg if PINS.has(p.arg) and s.harbor.open_site(s,p.arg) else "apartment"
 	p._area(250,120,1100,660)
 	var card: Control = p.card
 	card.pivot_offset = card.size*0.5
@@ -48,19 +51,28 @@ static func render(p) -> void:
 		trace.create_tween().tween_method(_stroke.bind(trace),0.0,1.0,.20)
 	var n := 0
 	for spot: String in PINS:
+		if not s.harbor.open_site(s,spot): continue
 		var point: Vector2 = PINS[spot]
 		var command := "routes/"+spot
 		n += 1
 		var b := _button(p,"",command,Rect2(point-Vector2(89,65),Vector2(178,124)),INK)
 		b.accessibility_name = Harbor.DISTRICTS[spot]+"　"+Harbor.ROUTES[spot].name
+		b.set_meta("entry",spot==id)
 		p.shortcuts[KEY_0+n] = command
+	p.shortcuts[KEY_B] = "bag"
+	var bag := _button(p,"","bag",Rect2(902,28,66,68),INK)
+	bag.accessibility_name = "背包"
+	var close := _button(p,"×","back",Rect2(981,28,68,68),INK)
+	close.accessibility_name="收起"
+	close.add_theme_font_size_override("font_size",T.px(28))
+	if s.flow.modern and s.flow.can_leave(s)!="": return
 	var direct: bool = s.harbor.can_start(id)
 	var walk := "depart/walk_"+id
 	var command := "depart/"+id if direct else walk
-	var title := "走近路" if direct else "沿街步行"
+	var title := "走近路出发" if direct else "沿街出发"
+	if not s.flow.modern: title="走近路" if direct else "沿街步行"
 	var primary := _button(p,("E　" if p.show_keys else "")+title,command,Rect2(638,436,354,74),INK)
 	primary.add_theme_font_size_override("font_size",T.px(26))
-	p.shortcuts[KEY_B] = "bag"
 	p.shortcuts[KEY_E] = command
 	var aid:bool=s.can_seek_aid()
 	var claim:bool=not s.harbor.rewards.is_empty()
@@ -72,11 +84,6 @@ static func render(p) -> void:
 		var award: Dictionary = s.harbor.rewards.front()
 		var offer := "领%s　%d 分" % [s.inv.info(award.kind).name,award.q]
 		_button(p,offer,"claim",Rect2(24,555,328,64) if aid else Rect2(45,555,400,64),RED)
-	var bag := _button(p,"","bag",Rect2(902,28,66,68),INK)
-	bag.accessibility_name = "背包"
-	var close := _button(p,"×","back",Rect2(981,28,68,68),INK)
-	close.accessibility_name="收起"
-	close.add_theme_font_size_override("font_size",T.px(28))
 
 static func _stroke(amount: float, c: Node2D) -> void:
 	c.set_meta("stroke",amount)
@@ -107,6 +114,17 @@ static func _button(p, label: String, command: String, rect: Rect2, tone: Color)
 	return b
 
 static func _need(s, id: String) -> String:
+	if s.flow.modern:
+		var events:Dictionary=s.market.events(s.day.day)
+		if events.has("strike"):
+			if id=="depot": return "3F　码头工人 · 罢工"
+			if id=="ferry": return "B1　冷藏室\n港口罢工 · 配送延迟"
+		if id in ["factory","scrapyard"] and events.has("shutdown"):
+			return "停产整顿 · 工业品紧缺"
+		if id=="apartment" and not s.harbor.visited.has("apartment"):
+			return "1F　冰箱与救济箱\n2F　收音机" if s.day.day<=7 else "1F　冰箱\n2F　收音机"
+		if id=="depot" and not s.inv.list_at("shipment").is_empty():
+			return "1F　补给船有货"
 	match id:
 		"apartment":
 			if s.broadcast and not s.unlocked: return "送餐车　·　铁柜钥匙"
@@ -114,13 +132,19 @@ static func _need(s, id: String) -> String:
 			if not s.inv.list_at("tools").is_empty(): return "地下室　·　工具箱"
 		"ferry":
 			if s.harbor.referral and not s.harbor.boarded: return "栈桥　·　病人转船"
-			if s.lid_read() and not s.harbor.ledger_read: return "办公室　·　值班簿"
+			if s.lid_read() and not s.harbor.ledger_read:
+				if s.inv.field.state("ledger")=="lost": return "2F　唱片匣 · 残留压痕"
+				return "2F　办公室 · 值班簿"
 			if s.harbor.visited.has("ferry") and not s.inv.list_at("cold").is_empty(): return "冷藏室　·　餐水"
 		"depot":
 			if s.harbor.driver_found and not s.harbor.registered: return "安置点　·　老梁"
 			if not s.inv.list_at("freight").is_empty(): return "托运柜　·　已到港"
-			if s.day.day-s.day.day%3>s.harbor.shipment: return "补给船到港"
+			if not s.flow.modern and s.day.day-s.day.day%3>s.harbor.shipment: return "补给船到港"
 			if s.harbor.visited.has("depot") and not s.inv.list_at("unload").is_empty(): return "卸货区　·　建材"
+	if s.flow.modern:
+		return {"apartment":"B1　水箱和工具箱","ferry":"B1　冷藏室\n1F　配餐台","depot":"1F　卸货区与建材",
+			"factory":"1F　车床料箱和工业件","office":"1F　商场样品柜","scrapyard":"1F　拆机台与电子零件",
+			"fringe":"1F　工具柜","club":"1F　会所酒柜"}.get(id,"")
 	var thirsty:bool=s.inv.count_kind("water")==0
 	if s.inv.count_kind("meal")==0 and s.inv.count_kind("beef")==0: return "缺餐缺水" if thirsty else "缺餐"
 	if thirsty: return "缺水"
@@ -133,14 +157,15 @@ static func _draw(c: Node2D, id: String, p) -> void:
 	var s=p.s
 	var route: Dictionary = Harbor.ROUTES[id]
 	var label := T.FONT
-	c.draw_string(T.story(),Vector2(49,52),"港湾街",0,-1,T.px(23),INK)
-	c.draw_string(label,Vector2(628,70),"第 %d 日    %02d:00" % [s.day.day,s.day.hour],0,-1,T.px(20),SOFT)
+	c.draw_string(T.story(),Vector2(49,52),"旧城区 · 港湾街",0,-1,T.px(23),INK)
+	c.draw_string(label,Vector2(628,70),"第 %d 日    外出 %d / 1" % [s.day.day,int(s.day.raid=="fresh")],0,-1,T.px(20),SOFT)
 	# 开口和袋盖只用两道墨线，和左侧地标共用笔触。
 	c.draw_arc(Vector2(935,52),7,PI,TAU,13,INK,2,true)
 	c.draw_rect(Rect2(921,52,28,26),INK,false,2.1)
 	c.draw_line(Vector2(921,62),Vector2(949,62),INK,1.8)
 	c.draw_line(Vector2(935,59),Vector2(935,66),INK,3)
 	c.draw_string(T.story(),Vector2(624,151),route.name,0,-1,T.px(34),INK)
+	c.draw_string(label,Vector2(868,151),Harbor.DISTRICTS[id],0,-1,T.px(20),SOFT)
 	c.draw_string(label,Vector2(628,203),route.risk,0,-1,T.px(22),RED if route.risk=="高危" else SOFT)
 	c.draw_string(label,Vector2(736,203),("%s    每晚一趟"%s.weather_name()) if s.flow.modern else "%d 分钟" % (route.time/60),0,-1,T.px(20),SOFT)
 	var upper := Harbor.street_level(id)==2
@@ -149,6 +174,10 @@ static func _draw(c: Node2D, id: String, p) -> void:
 		var x: int = Harbor.STREET_DOORS[id]
 		approach = "上栈桥　·　"+("西段" if x<720 else ("中段" if x<1150 else "东段"))
 		c.draw_string(label,Vector2(629,247),approach,0,-1,T.px(20),SOFT)
+	elif id=="depot":
+		c.draw_string(label,Vector2(629,247),"B1 临水，重伤倒下会溺亡",0,-1,T.px(20),RED)
+	elif id=="ferry" and s.weather_name()=="暴雨":
+		c.draw_string(label,Vector2(629,247),"暴雨停航，可沿栈桥步行",0,-1,T.px(20),SOFT)
 	var tide: String = s.harbor.tide(s.day.day)
 	var sea: String = {"low":"低潮","west":"西街涨潮","east":"东街涨潮"}[tide]
 	if tide=="low" and s.harbor.visited.has("street"): sea+="　·　潮滩货箱"
@@ -159,30 +188,37 @@ static func _draw(c: Node2D, id: String, p) -> void:
 		c.draw_polyline(waves,SOFT,1.7,true)
 	c.draw_string(label,Vector2(682,296),sea,0,-1,T.px(20),INK)
 	var needs := _need(s,id)
-	if upper and s.harbor.visited.has(id):
+	if upper and s.harbor.visited.has(id) and not (id in ["factory","scrapyard"] and s.market.events(s.day.day).has("shutdown")):
 		needs=str(route.hint)
 		var level: int = Harbor.City.SITES[id].event[1]
 		var hint := needs.get_slice("　",2)
 		var next: int = Harbor.City.next_day(s,id)
-		if next>s.day.day: hint = "第 %d 日再来" % next
+		if next>s.day.day: hint = ""
 		if id=="fringe" and s.harbor.searched.has("relay_call"):
 			hint = "答复北岸" if s.harbor.registered else "南堤仓库找老梁"
 			if s.harbor.searched.has("relay_lit"): hint = "七盏灯"
-		needs = "1F　"+needs.get_slice("　",0)+"\n"+["B1","1F","2F","3F"][level]+"　"+hint
+		needs = "1F　"+needs.get_slice("　",0)
+		if hint!="": needs+="\n"+["B1","1F","2F","3F"][level]+"　"+hint
 	if s.flow.modern and id=="subway":
+		needs="B1　旧货商"
 		if s.market.orders.has("coffee") and s.records.counter.coffee_left(s)>0:
-			needs="B1　烘焙铺寄卖 %d 袋咖啡"%s.records.counter.coffee_left(s)
+			needs+="\n烘焙铺寄卖 %d 袋咖啡"%s.records.counter.coffee_left(s)
 		elif s.flow.flags.has("lost") and not s.flow.flags.has("bought_glasses"):
-			needs="1F　旧货摊有人认得那副墨镜"
+			needs+="\n1F　失物摊 · 墨镜"
 	if not needs.is_empty():
 		var color := RED if needs.begins_with("缺") or needs.begins_with("第") else INK
 		c.draw_multiline_string(label,Vector2(628,351),needs,0,414,T.px(21),2,color)
-	c.draw_line(Vector2(673,507),Vector2(954,504),INK,2.7,true)
-	c.draw_line(Vector2(927,498),Vector2(954,504),INK,2.7,true)
+	var blocked:String=s.flow.can_leave(s) if s.flow.modern else ""
+	if blocked!="":
+		c.draw_multiline_string(label,Vector2(628,474),blocked,0,409,T.px(22),2,RED)
+	else:
+		c.draw_line(Vector2(673,507),Vector2(954,504),INK,2.7,true)
+		c.draw_line(Vector2(927,498),Vector2(954,504),INK,2.7,true)
 	# 圈选和地图保留铅笔纹理，修过的近路盖一枚朱砂勾。
-	_shore(c,s.harbor.boat(s.day.day))
+	_shore(c,s.harbor.boat(s.day.day),true,s.harbor.open_site(s,"scrapyard"))
 	var n := 0
 	for key: String in PINS:
+		if not s.harbor.open_site(s,key): continue
 		n += 1
 		var spot: Vector2 = PINS[key]
 		c.draw_set_transform(spot,0)
@@ -196,7 +232,7 @@ static func _draw(c: Node2D, id: String, p) -> void:
 		c.draw_string(label,Vector2(-90,33),str(Harbor.ROUTES[key].name),HORIZONTAL_ALIGNMENT_CENTER,180,T.px(20),color)
 		c.draw_set_transform(Vector2.ZERO,0)
 
-static func _shore(c: Node2D, boat: bool, compass := true) -> void:
+static func _shore(c: Node2D, boat: bool, compass := true, scrapyard:=true) -> void:
 	var coast := PackedVector2Array([Vector2(431,130),Vector2(359,160),Vector2(343,190),Vector2(379,211),
 		Vector2(460,189),Vector2(484,205),Vector2(535,179),Vector2(543,365),Vector2(500,395),Vector2(463,378),
 		Vector2(408,411),Vector2(410,454),Vector2(377,492),Vector2(339,477),Vector2(352,415),Vector2(305,367),
@@ -218,6 +254,7 @@ static func _shore(c: Node2D, boat: bool, compass := true) -> void:
 			c.draw_line(pt,pt+Vector2(18,0),FAINT,1,true)
 	for pair in [["apartment","ferry"],["depot","ferry"],["factory","scrapyard"],["factory","apartment"],
 			["subway","club"],["subway","depot"],["fringe","office"],["office","ferry"]]:
+		if not scrapyard and "scrapyard" in pair: continue
 		var a: Vector2 = PINS[pair[0]]
 		var b: Vector2 = PINS[pair[1]]
 		c.draw_dashed_line(a.lerp(b,0.40),a.lerp(b,0.63),INK,2.4,5.0)

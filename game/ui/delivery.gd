@@ -1,0 +1,520 @@
+extends Control
+## One panel browses the independently packed orders that have arrived.
+## Inventory ownership changes only at Supply.collect_many.
+const Supply=preload("res://shop/supplies.gd")
+const Grid=preload("res://pack/grid.gd")
+const StockGrid=preload("res://ui/stock_grid.gd")
+const Goods=preload("res://pack/consumables.gd")
+const Icons=preload("res://ui/icons.gd")
+const Text=preload("res://ui/item_text.gd")
+const T=preload("res://ui/theme.gd")
+var p
+var s
+var orders:={}
+var order:=""
+var rows:={}
+var selected:=[]
+var cursor:=-1
+var buttons:={}
+var window:=Rect2(826,252,64+Supply.COLUMNS*StockGrid.CELL,165+3*StockGrid.CELL)
+var clip:=Control.new()
+var overlay:=Control.new()
+var step:=56
+var top:=0.
+var limit:=0.
+var drag:=""
+var anchor:=Vector2.ZERO
+var initial:=Rect2()
+var direction:=Vector2.ZERO
+var point:=Vector2.ZERO
+var minus:=false
+var hover:=-1
+var elapsed:=0.
+var menu:=Rect2()
+var bag_window:=Rect2(65,143,0,0)
+var bag_grid:=Rect2()
+var bag_step:=65
+var bag_visible:=true
+var carry:=-1
+var rotation_id:=0
+var grip:=Vector2i.ZERO
+
+func setup(panel,requested:String) -> void:
+	p=panel
+	s=p.s
+	order=requested
+	name="DeliveryBox"
+	p.add_child(self)
+	size=Vector2(1600,900)
+	focus_mode=Control.FOCUS_ALL
+	mouse_filter=Control.MOUSE_FILTER_STOP
+	accessibility_name="配送箱"
+	mouse_exited.connect(_clear_hover)
+	clip.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	clip.clip_contents=true
+	clip.draw.connect(_grid)
+	add_child(clip)
+	for key in ["back","prev","next","bag","stock"]:
+		var title:String={"back":"×","prev":"上一箱","next":"下一箱","bag":"领取","stock":"补货"}[key]
+		var b:=T.button(self,title,Rect2(0,0,130,52),_press.bind(key),key=="bag",T.px(20))
+		b.set_meta("intent","back" if key=="back" else "delivery_"+key)
+		b.accessibility_name="关闭" if key=="back" else title
+		buttons[key]=b
+		p._choices.append(b)
+	overlay.size=size
+	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	overlay.draw.connect(_overlay)
+	add_child(overlay)
+	var saved=s.inv.window_layout.get("delivery",[])
+	if saved is Array and saved.size()==4 and saved.all(func(n):return (n is float or n is int) and is_finite(n)):
+		window=Rect2(saved[0],saved[1],saved[2],saved[3])
+	var bag=s.inv.window_layout.get("delivery_bag",[])
+	if bag is Array and bag.size()==3 and bag.all(func(n):return (n is float or n is int) and is_finite(n)):
+		bag_window.position=Vector2(bag[0],bag[1])
+		bag_step=int(bag[2])
+	_refresh()
+	grab_focus()
+
+func _refresh() -> void:
+	orders.clear()
+	var valid:=Supply.prepare(s)
+	for row in s.flow.deliveries if valid else []:
+		if row.eta>s.day.day: continue
+		var key:=str(row.order)
+		if not orders.has(key): orders[key]={}
+		orders[key][int(row.uid)]=Supply.preview(s,row)
+	if not orders.has(order): order=orders.keys().front() if orders else ""
+	rows=orders.get(order,{})
+	selected=selected.filter(func(uid):return rows.has(uid))
+	if not rows.has(cursor): cursor=rows.keys().front() if rows else -1
+	hover=-1
+	menu=Rect2()
+	drag=""
+	carry=-1
+	_layout()
+	_update()
+
+func _layout() -> void:
+	window.size=window.size.clamp(Vector2(568,330),Vector2(916,840))
+	window.position=window.position.clamp(Vector2(18,20),Vector2(1582,879)-window.size)
+	var dims:Vector2i=s.inv.dimensions("bag")
+	bag_step=clampi(bag_step,40,mini(90,floori(637./maxi(dims.x,dims.y))))
+	bag_grid.size=Vector2(dims*bag_step)
+	bag_window.size=bag_grid.size+Vector2(52,139)
+	bag_window.position=bag_window.position.clamp(Vector2(18,20),Vector2(1582,879)-bag_window.size)
+	bag_grid.position=bag_window.position+Vector2(26,78)
+	clip.position=window.position+Vector2(26,79)
+	clip.size=window.size-Vector2(52,165)
+	step=floori((clip.size.x-12)/Supply.COLUMNS)
+	var lines:=0
+	for item in rows.values():
+		lines=maxi(lines,item.y+Grid.bounds(s.inv.info(item.kind).shape,Grid.orientation(item)).y)
+	limit=maxf(0.,lines*step-clip.size.y)
+	top=clampf(top,0.,limit)
+	var x:=window.end.x
+	var y:=window.position.y+14
+	var layout:={"back":Rect2(x-74,y,50,52),"prev":Rect2(x-412,y,119,52),"next":Rect2(x-208,y,119,52),
+		"bag":Rect2(x-167,window.end.y-72,137,56),"stock":Rect2(x-318,window.end.y-72,137,56)}
+	for key in layout:
+		buttons[key].position=layout[key].position
+		buttons[key].size=layout[key].size
+	_redraw()
+
+func _redraw() -> void:
+	queue_redraw()
+	clip.queue_redraw()
+	overlay.queue_redraw()
+
+func _ids() -> Array:
+	if selected: return selected.duplicate()
+	return [cursor] if rows.has(cursor) else []
+
+func _can_stock() -> bool:
+	return s.inv.can_restock(s,"bag") and _ids().any(func(uid):return s.inv.stockable(rows[uid]))
+
+func _update() -> void:
+	var ids:=_ids()
+	var token:=",".join(ids.map(func(uid):return str(uid)))
+	buttons.bag.visible=not ids.is_empty()
+	buttons.stock.visible=_can_stock()
+	buttons.bag.set_meta("intent","receive/"+token)
+	buttons.stock.set_meta("intent","receive_stock/"+token)
+	buttons.prev.visible=orders.size()>1
+	buttons.next.visible=orders.size()>1
+	_redraw()
+
+func _press(op:String) -> void:
+	menu=Rect2()
+	if op in ["prev","next"]:
+		var index:=orders.keys().find(order)
+		order=orders.keys()[wrapi(index+(-1 if op=="prev" else 1),0,orders.size())]
+		top=0.
+		_refresh()
+		grab_focus()
+		return
+	if buttons[op].visible: p.command.emit(buttons[op].get_meta("intent"))
+
+func collect(g,token:String,restock:bool) -> void:
+	var button:Button=buttons.stock if restock else buttons.bag
+	if not button.visible or not is_visible_in_tree() or token!=str(button.get_meta("intent")).get_slice("/",1): return
+	var ids:=_ids()
+	var current:=ids.all(func(uid):
+		return s.flow.deliveries.any(func(row):return row.uid==uid and str(row.get("order",""))==order and row.eta<=s.day.day))
+	if not ids or not current:
+		_refresh()
+		g.toast("箱内物品已变化。")
+		return
+	var report:Dictionary
+	if not restock and drag=="box" and ids==[carry] and bag_grid.has_point(point):
+		var error:=Supply.collect(s,carry,false,_bag_cell(),rotation_id)
+		report={"moved":int(error==""),"remaining":int(error!=""),"reason":error}
+	else:
+		report=Supply.collect_many(s,ids,restock)
+	_refresh()
+	if report.remaining:
+		var reason:String=report.reason
+		if report.moved: reason="已放入 %d 件，剩余 %d 件。"%[report.moved,report.remaining]+reason
+		g.toast(reason)
+	if report.moved:
+		s.changed()
+		g._sync()
+		g.audio.cue("paper")
+		if not orders: p.clear()
+		else: grab_focus()
+		g.checkpoint()
+
+func _origin(item:Dictionary) -> Vector2:
+	return Vector2(item.x,item.y)*step
+
+func _cells(item:Dictionary) -> Array[Vector2i]:
+	return Grid.cells(s.inv.info(item.kind).shape,Grid.orientation(item))
+
+func _at(local:Vector2) -> int:
+	for uid in rows:
+		var item:Dictionary=rows[uid]
+		for cell in _cells(item):
+			if Rect2(_origin(item)+Vector2(cell)*step,Vector2.ONE*step).has_point(local): return uid
+	return -1
+
+func _box() -> Rect2:
+	var stop:=point.clamp(clip.position,clip.get_rect().end)-clip.position+Vector2(0,top)
+	return Rect2(anchor,stop-anchor).abs()
+
+func _inside() -> Array:
+	var box:=_box()
+	var ids:=[]
+	for uid in rows:
+		var item:Dictionary=rows[uid]
+		for cell in _cells(item):
+			if box.has_point(_origin(item)+(Vector2(cell)+Vector2(.5,.5))*step):
+				ids.append(uid)
+				break
+	return ids
+
+func _select(ids:Array) -> void:
+	for uid in ids:
+		if not rows.has(uid): continue
+		cursor=uid
+		if minus: selected.erase(uid)
+		elif uid not in selected: selected.append(uid)
+	if minus and not selected: cursor=-1
+	_update()
+
+func _bag_cell() -> Vector2i:
+	return Vector2i(((point-bag_grid.position)/bag_step).floor())-grip
+
+func _drop_bag() -> void:
+	if not rows.has(carry): return
+	cursor=carry
+	selected.clear()
+	_update()
+	_press("bag")
+
+func _gui_input(event:InputEvent) -> void:
+	if not event is InputEventMouse: return
+	point=event.position
+	var local:=point-clip.position+Vector2(0,top)
+	var within:=clip.get_rect().has_point(point)
+	var uid:=_at(local) if within else -1
+	if hover!=uid:
+		hover=uid
+		elapsed=0.
+	_redraw()
+	if event is InputEventMouseMotion:
+		if drag=="move_bag":
+			bag_window.position=initial.position+point-anchor
+			_layout()
+		elif drag=="size_bag":
+			var dims:Vector2i=s.inv.dimensions("bag")
+			var change:Vector2=(point-anchor)*direction
+			bag_step=roundi((initial.size.x-52+change.x)/dims.x if absf(change.x)>absf(change.y) else (initial.size.y-139+change.y)/dims.y)
+			_layout()
+			if direction.x<0: bag_window.position.x=initial.end.x-bag_window.size.x
+			if direction.y<0: bag_window.position.y=initial.end.y-bag_window.size.y
+			_layout()
+		elif drag=="move":
+			window.position=initial.position+point-anchor
+			_layout()
+		elif drag=="size":
+			window.size=(initial.size+(point-anchor)*direction).clamp(Vector2(568,330),Vector2(916,840))
+			if direction.x<0: window.position.x=initial.end.x-window.size.x
+			if direction.y<0: window.position.y=initial.end.y-window.size.y
+			_layout()
+		elif drag=="scroll": top=clampf(top+event.relative.y*(limit+clip.size.y)/clip.size.y,0.,limit)
+		return
+	if not event is InputEventMouseButton: return
+	if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if event.pressed:
+			top=clampf(top+step*event.factor*(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),0.,limit)
+			hover=-1
+		return
+	if event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: return
+	if not event.pressed:
+		if drag=="box":
+			if carry>=0 and not window.has_point(point):
+				if bag_visible and bag_grid.has_point(point): _drop_bag()
+			elif _box().size.length()<5:
+				var first:=_at(anchor)
+				if first in selected: minus=true
+				if first!=-1: _select([first])
+				else: selected.clear(); cursor=-1; _update()
+			else: _select(_inside())
+		elif drag in ["move_bag","size_bag"]:
+			s.inv.window_layout.delivery_bag=[bag_window.position.x,bag_window.position.y,bag_step]
+		elif drag in ["move","size"]:
+			s.inv.window_layout.delivery=[window.position.x,window.position.y,window.size.x,window.size.y]
+		drag=""
+		carry=-1
+		return
+	grab_focus()
+	if menu.has_area():
+		if menu.has_point(point): _press("bag" if point.y-menu.position.y<52 else "stock")
+		menu=Rect2()
+		return
+	if not window.has_point(point):
+		if event.button_index!=MOUSE_BUTTON_LEFT or not bag_visible or not bag_window.has_point(point): return
+		initial=bag_window
+		anchor=point
+		var local_bag:=point-bag_window.position
+		if minf(local_bag.x,bag_window.size.x-local_bag.x)<17 and minf(local_bag.y,bag_window.size.y-local_bag.y)<17:
+			direction=(local_bag-bag_window.size*.5).sign()
+			drag="size_bag"
+		elif local_bag.y<69:
+			if local_bag.x>bag_window.size.x-60: bag_visible=false
+			else: drag="move_bag"
+		return
+	if event.button_index==MOUSE_BUTTON_RIGHT:
+		if uid==-1: return
+		if uid not in selected: cursor=uid; selected.clear()
+		_update()
+		if event.ctrl_pressed: _press("stock")
+		else:
+			_menu_at(point)
+		return
+	initial=window
+	anchor=point
+	var pos:=point-window.position
+	if minf(pos.x,window.size.x-pos.x)<17 and minf(pos.y,window.size.y-pos.y)<17:
+		direction=(pos-window.size*.5).sign()
+		drag="size"
+	elif pos.y<69: drag="move"
+	elif within:
+		if local.x>clip.size.x-12 and limit>0:
+			drag="scroll"
+			return
+		drag="box"
+		anchor=local
+		minus=event.shift_pressed
+		carry=uid if not minus and not event.ctrl_pressed else -1
+		if carry>=0:
+			grip=Vector2i(((local-_origin(rows[carry]))/step).floor())
+			rotation_id=Grid.orientation(rows[carry])
+
+func _menu_at(pos:Vector2) -> void:
+	var dims:=Vector2(185,104 if _can_stock() else 52)
+	menu=Rect2(pos.clamp(clip.position,clip.get_rect().end-dims),dims)
+	point=menu.position+Vector2(50,26)
+	_redraw()
+
+func _clear_hover() -> void:
+	if hover<0: return
+	hover=-1
+	overlay.queue_redraw()
+
+func _notification(what:int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		drag=""
+		menu=Rect2()
+		hover=-1
+		_redraw()
+
+func _input(event:InputEvent) -> void:
+	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
+	if event.keycode==KEY_TAB:
+		bag_visible=not bag_visible
+		get_viewport().set_input_as_handled()
+		_redraw()
+		return
+	if drag=="box" and carry>=0 and event.keycode in [KEY_R,KEY_F]:
+		rotation_id=((rotation_id+1)%4)|(rotation_id&4) if event.keycode==KEY_R else (rotation_id^4)
+		grip=Grid.cells(s.inv.info(rows[carry].kind).shape,rotation_id)[0]
+		get_viewport().set_input_as_handled()
+		_redraw()
+		return
+	if get_viewport().gui_get_focus_owner() is Button and event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+		return
+	var viewport:=get_viewport()
+	if menu.has_area():
+		viewport.set_input_as_handled()
+		match event.keycode:
+			KEY_ESCAPE: menu=Rect2()
+			KEY_UP,KEY_DOWN:
+				if menu.size.y>52: point.y=menu.position.y+(78 if point.y-menu.position.y<52 else 26)
+			KEY_ENTER,KEY_KP_ENTER:
+				_press("bag" if point.y-menu.position.y<52 else "stock")
+				return
+		_redraw()
+		return
+	if (event.keycode==KEY_MENU or event.keycode==KEY_F10 and event.shift_pressed) and cursor>=0:
+		var item:Dictionary=rows[cursor]
+		_menu_at(clip.position+_origin(item)+Vector2(_cells(item)[0])*step-Vector2(0,top))
+		viewport.set_input_as_handled()
+		return
+	match event.keycode:
+		KEY_ESCAPE:
+			if not menu.has_area() and drag=="": return
+			drag=""
+			menu=Rect2()
+		KEY_PAGEUP,KEY_PAGEDOWN:
+			if orders.size()<2: return
+			_press("prev" if event.keycode==KEY_PAGEUP else "next")
+		KEY_A:
+			if not event.ctrl_pressed: return
+			selected=rows.keys()
+		KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN:
+			if not rows: return
+			grab_focus()
+			var sign_i:=-1 if event.keycode in [KEY_LEFT,KEY_UP] else 1
+			var index:=rows.keys().find(cursor)
+			cursor=rows.keys()[wrapi((index+sign_i) if index>=0 else (0 if sign_i>0 else -1),0,rows.size())]
+			var y:int=rows[cursor].y*step
+			var height:=Grid.bounds(s.inv.info(rows[cursor].kind).shape,Grid.orientation(rows[cursor])).y*step
+			top=clampf(top,maxf(0.,y+height-clip.size.y),minf(y,limit))
+			hover=cursor
+			elapsed=.15
+			point=clip.position+_origin(rows[cursor])+Vector2(_cells(rows[cursor])[0])*step-Vector2(0,top)
+		KEY_SPACE:
+			if cursor<0: return
+			if cursor in selected:
+				selected.erase(cursor)
+				if not selected: cursor=-1; hover=-1
+			else: selected.append(cursor)
+		KEY_ENTER,KEY_KP_ENTER:
+			viewport.set_input_as_handled()
+			_press("stock" if event.ctrl_pressed else "bag")
+			return
+		_: return
+	_update()
+	get_viewport().set_input_as_handled()
+
+func _process(delta:float) -> void:
+	if hover>=0 and elapsed<.15 and drag=="":
+		elapsed+=delta
+		if elapsed>=.15: overlay.queue_redraw()
+	if drag=="box" and window.has_point(point) and limit>0 and _box().size.length()>5:
+		var y:=point.y-clip.position.y
+		var edge:=minf(0.,y-22.)+maxf(0.,y-clip.size.y+22.)
+		if edge!=0.:
+			top=clampf(top+clampf(edge,-22,22)*delta*22.,0.,limit)
+			_redraw()
+
+func _draw_bag() -> void:
+	T.carbon(self,bag_window.grow(-4),.88 if T.deep else .54)
+	T.rim(self,bag_window)
+	T.text(self,"随身包",bag_window.position.x+25,bag_window.position.y+48,T.px(22),T.PAPER)
+	T.text(self,"×",bag_window.end.x-51,bag_window.position.y+48,T.px(25),T.SOFT)
+	T.text(self,"%.1f / %d kg"%[s.inv.weight()/1000.,s.inv.limit()/1000.],bag_grid.position.x,bag_window.end.y-22,T.px(17),T.SOFT)
+	StockGrid.background(self,bag_grid,s.inv.dimensions("bag"),bag_step,T.deep)
+	for it in s.inv.list_at("bag"):
+		var pos:=bag_grid.position+Vector2(it.x,it.y)*bag_step
+		StockGrid.footprint(self,pos,_cells(it),bag_step,false)
+		Icons.draw_pack(self,it.kind,pos,s.inv.info(it.kind).shape,Grid.orientation(it),bag_step,Color.WHITE)
+
+func _draw() -> void:
+	if bag_visible: _draw_bag()
+	T.carbon(self,window.grow(-4),.88 if T.deep else .54)
+	T.rim(self,window)
+	draw_string(T.display(),window.position+Vector2(28,39+T.px(23)*.36),"配送箱",0,145,T.px(23),T.PAPER)
+	if orders.size()>1:
+		T.text(self,"%d/%d"%[orders.keys().find(order)+1,orders.size()],window.end.x-293,window.position.y+49,T.px(18),T.SOFT,85,HORIZONTAL_ALIGNMENT_CENTER)
+	if not rows: T.text(self,"暂无到货",clip.position.x,clip.position.y+50,T.px(20),T.SOFT)
+	var ids:=_ids()
+	if ids:
+		var text:String=s.inv.info(rows[ids.front()].kind).name if ids.size()==1 else "已选 %d 件"%ids.size()
+		T.text(self,text,window.position.x+30,window.end.y-35,T.px(19),T.PAPER,window.size.x-360)
+
+func _grid() -> void:
+	if not rows: return
+	var offset:=Vector2(0,-top)
+	var w:=Supply.COLUMNS*step
+	var h:=clip.size.y+limit if limit>0 else floorf(clip.size.y/step)*step
+	StockGrid.background(clip,Rect2(offset,Vector2(w,h)),Vector2i(Supply.COLUMNS,floori(h/step)),step,T.deep)
+	var pending:=_inside() if drag=="box" else []
+	for uid in rows:
+		var item:Dictionary=rows[uid]
+		var origin:=_origin(item)+offset
+		var cells:=_cells(item)
+		var focused:bool=uid==hover or uid in pending or uid==cursor and not selected
+		var active:bool=focused or uid in selected
+		StockGrid.footprint(clip,origin,cells,step,active)
+		var light:=StockGrid.light(active,hover>=0)
+		Icons.draw_pack(clip,item.kind,origin,s.inv.info(item.kind).shape,Grid.orientation(item),step,Color(light,light,light))
+		if uid in selected: StockGrid.selected(clip,origin+Vector2(cells[0])*step,step)
+	if drag=="box":
+		var box:=_box()
+		box.position+=offset
+		clip.draw_rect(box,Color(T.FOCUS,.09))
+		clip.draw_rect(box,T.FOCUS,false,1.5)
+	if limit>0:
+		var share:=clip.size.y/(limit+clip.size.y)
+		clip.draw_rect(Rect2(clip.size.x-6,0,3,clip.size.y),T.RULE)
+		clip.draw_rect(Rect2(clip.size.x-7,share*top,5,share*clip.size.y),T.SOFT)
+
+func _overlay() -> void:
+	if drag=="box" and carry>=0 and rows.has(carry) and bag_visible and not window.has_point(point):
+		var it:Dictionary=rows[carry]
+		var pos:=point-(Vector2(grip)+Vector2(.5,.5))*bag_step
+		var tint:=T.SOFT
+		if bag_grid.has_point(point):
+			var cell:=_bag_cell()
+			pos=bag_grid.position+Vector2(cell*bag_step)
+			tint=T.MINT if Supply.can_place(s,it,cell,rotation_id)=="" else T.RUST
+		Icons.draw_pack(overlay,it.kind,pos,s.inv.info(it.kind).shape,rotation_id,bag_step,Color(tint,.83))
+		return
+	if menu.has_area():
+		T.carbon(overlay,menu,1.)
+		for n in int(menu.size.y/52):
+			var rect:=Rect2(menu.position+Vector2(0,52*n),Vector2(menu.size.x,52))
+			if rect.has_point(point): overlay.draw_rect(rect,Color(T.MINT,.15))
+			T.text(overlay,"领取" if n==0 else "一键补货",rect.position.x+16,rect.position.y+35,T.px(19))
+		return
+	if not rows.has(hover) or elapsed<.15 or drag!="": return
+	var item:Dictionary=rows[hover]
+	var info:Dictionary=s.inv.info(item.kind)
+	var lines:=PackedStringArray([info.name," · ".join(info.tags),Text.weight(s.inv.grams_of(item))])
+	if item.has("age"): lines.append(Goods.freshness(item))
+	if item.get("liquid","")!="": lines.append("%d / %d mL"%[item.ml,item.capacity])
+	if item.get("liquid","")=="water": lines.append(Goods.proof(item))
+	else: lines.append("品质 %d"%item.q)
+	var price:int=s.inv.acquired_price(item)
+	if price>=0: lines.append("购入价 %d G"%price)
+	var stride:=T.px(18)+9
+	var dims:=Vector2(440,stride*(lines.size()+3)+40)
+	var pos:=point+Vector2(22,20)
+	if window.position.x>=dims.x+60: pos=Vector2(window.position.x-dims.x-16,point.y-28)
+	elif window.end.x+dims.x+60<=1600: pos=Vector2(window.end.x+16,point.y-28)
+	elif pos.x+dims.x>1580: pos.x=point.x-dims.x-22
+	pos=pos.clamp(Vector2(20,22),Vector2(1580,878)-dims)
+	T.carbon(overlay,Rect2(pos,dims),1.)
+	for i in lines.size(): T.text(overlay,lines[i],pos.x+20,pos.y+35+i*stride,T.px(18),T.PAPER,400)
+	overlay.draw_multiline_string(T.FONT,pos+Vector2(20,35+lines.size()*stride),Text.detail(info,item),0,400,T.px(17),3,T.SOFT)

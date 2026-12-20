@@ -521,7 +521,7 @@ func _letter() -> void:
 func _can_hold() -> bool:
 	if host.page!="inspect" or host.s.away(): return false
 	var item: Dictionary=host.s.inv.items.get(host.arg,{})
-	if item.is_empty() or item.loc not in host.s.inv.OWN or item.home!="": return false
+	if item.is_empty() or not host.s.inv.is_owned_location(item.loc) or item.home!="": return false
 	var t=host.s.trade
 	if t.held_for(host.arg)!="": return true
 	return item.get("order","")=="" and t.regulars().keys().any(func(key): return t.can_hold(item,key))

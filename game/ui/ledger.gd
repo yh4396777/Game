@@ -26,6 +26,7 @@ static func back(game) -> bool:
 		elif tab=="partner": game.show_page("market","buyers")
 		elif tab=="pass": game.show_page("market","canteen")
 		elif arg.begins_with("freight:") and key!="" and p.s.market.inbound.is_empty(): game.show_page("market","freight")
+		elif tab=="freight" and p.s.flow.modern: game.show_page("phone","05")
 		elif tab=="counter" and key!="":
 			p.arg="counter"
 			return false

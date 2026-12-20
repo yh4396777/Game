@@ -68,7 +68,7 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 		button.pressed.connect(_activate.bind(rows[i][1]))
 		_buttons.append(button)
 		var label:=T.label(button,rows[i][0],Rect2(41,0,244,60),39 if large else 26,T.SOFT)
-		label.add_theme_font_override("font",T.story())
+		label.add_theme_font_override("font",T.display())
 	_selection=0
 	if _restore!="":
 		for i in _buttons.size():
@@ -78,7 +78,7 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 
 func _heading(body: String,x: float,y: float,px: int,space: int) -> void:
 	var face:=FontVariation.new()
-	face.base_font=T.story()
+	face.base_font=T.display()
 	face.spacing_glyph=space
 	face.variation_embolden=.14 if px>60 else .08
 	var title:=T.label(_group,body,Rect2(x,y,465,px*1.12),px,Color("ebe5d6"))

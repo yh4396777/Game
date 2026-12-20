@@ -5,7 +5,33 @@ const ECHO := preload("res://art/echo.png")
 const Grid := preload("res://pack/grid.gd")
 const BRASS := preload("res://art/brass.png")
 const POCKET=preload("res://art/pocket.png")
+const WET_GOODS=preload("res://art/wet_goods.png")
+const UMBRELLA:=Rect2(21,7,253,1241)
 const CARRIED := {"beef":Rect2(5,99,622,424),"cigar":Rect2(666,30,570,586),"flashlight":Rect2(195,614,240,636),"watch":Rect2(702,619,472,630)}
+const PROVISIONS=preload("res://art/provisions.png")
+const FOOD_ICONS:={
+	"fish":Rect2(24,88,313,136),"meat":Rect2(341,54,267,210),
+	"soup":Rect2(624,46,285,238),"dinner":Rect2(929,59,301,210),
+	"bread":Rect2(26,353,294,212),"cracker":Rect2(339,329,269,251),
+	"apple":Rect2(646,325,245,262),"vegetable":Rect2(925,316,292,272),
+	"juice":Rect2(97,605,140,302),"milk":Rect2(394,603,150,304),
+	"nutrition":Rect2(697,603,150,304),"paste":Rect2(969,601,217,305),
+	"soda":Rect2(84,936,175,285),"coffee":Rect2(342,930,248,291),
+	"synthetic":Rect2(633,925,261,291),"packaging":Rect2(922,953,311,254)
+}
+const COUNTER:=preload("res://art/counter_goods.png")
+const CARVING:=preload("res://art/harbor_furniture.png")
+const SUNDRIES:={
+	"raincoat":Rect2(36,0,239,314),"lamp":Rect2(336,18,272,291),
+	"scrap_radio":Rect2(633,0,302,310),"chime":Rect2(1020,0,152,317),
+	"slug_pistol":Rect2(10,357,305,259),"pellet":Rect2(347,367,244,219),
+	"cell":Rect2(629,333,299,273),"custom":Rect2(964,318,266,314),
+	"electronic":Rect2(2,648,301,264),"chem":Rect2(356,637,222,298),
+	"tester":Rect2(678,621,212,315),"grain_seed":Rect2(970,636,254,292),
+	"seal":Rect2(10,958,294,287),"tin":Rect2(318,993,306,210),
+	"card":Rect2(626,943,313,294),"document":Rect2(952,942,295,303),
+	"sailboat":Rect2(38,682,422,330)
+}
 const CROPS := {
 	"meal": Rect2(16,101,340,228), "water": Rect2(474,19,135,343),
 	"raw": Rect2(765,45,276,303), "screw": Rect2(1166,94,234,227),
@@ -24,7 +50,7 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 	var center:=origin+Vector2(bounds)*step*0.5
 	var cells:=Grid.cells(shape)
 	var size:=Grid.bounds(shape)
-	if kind=="raw" and shape=="10/11":
+	if kind in ["raw","water@empty_jug"] and shape=="10/11":
 		c.draw_set_transform(center,PI*0.5*quarter,Vector2(-1 if reflected else 1,1)*(step/65.0))
 		# The webbing occupies the vertical leg, leaving the upper corner open.
 		var rope:=PackedVector2Array([Vector2(-52,9),Vector2(-54,-38),Vector2(-50,-49),
@@ -50,20 +76,31 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 	var extent:=Vector2(block.size)*step-Vector2.ONE*9
 	draw_item(c,kind,Rect2(center-extent*0.5,extent),tone,reflected,quarter)
 
-static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0) -> void:
+static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0, on_shelf:=false) -> void:
 	if not rect.has_area(): return
+	kind=kind.get_slice("@",0)
+	if kind in ["rainwater","distilled","water_small","water_large","raw"]: kind="water"
+	var sundry:=SUNDRIES.has(kind)
 	var carried:=CARRIED.has(kind)
-	if not carried and not CROPS.has(kind):
+	var provisions:=FOOD_ICONS.has(kind)
+	if not sundry and not carried and not provisions and not CROPS.has(kind):
 		_goods(canvas,kind,rect,tone,mirror,quarter)
 		return
-	var source: Rect2 = CARRIED[kind] if carried else CROPS[kind]
+	var source: Rect2 = SUNDRIES[kind] if sundry else FOOD_ICONS[kind] if provisions else CARRIED[kind] if carried else CROPS[kind]
 	var turn := (kind in ["wood","clue","meal"] and rect.size.y>rect.size.x*1.4) or (
 		kind in ["water","flashlight"] and rect.size.x>rect.size.y*1.4)
 	var bounds := Vector2(rect.size.y,rect.size.x) if turn else rect.size
 	var dims := source.size*minf(bounds.x/source.size.x,bounds.y/source.size.y)
 	if kind=="wood" and bounds.x>bounds.y*3: dims.x=bounds.x
-	canvas.draw_set_transform(rect.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-1 if mirror else 1,1))
-	canvas.draw_texture_rect_region(POCKET if carried else ATLAS,Rect2(-dims*0.5,dims),source,tone)
+	var origin:=rect.get_center()
+	if on_shelf:
+		# Anchor the painted base to the board. Do not carry shelf offsets into the bag.
+		var pad:=float({"cup":.06,"fish":.035,"wood":.02,"tin":.025,"meal":.032}.get(kind,.025))
+		origin.y=rect.end.y-dims.y*(.5-pad)
+	canvas.draw_set_transform(origin,PI*0.5*(quarter+int(turn)),Vector2(-1 if mirror else 1,1))
+	var tex:Texture2D=PROVISIONS if provisions else POCKET if carried else ATLAS
+	if sundry: tex=CARVING if kind=="sailboat" else COUNTER
+	canvas.draw_texture_rect_region(tex,Rect2(-dims*0.5,dims),source,tone)
 	canvas.draw_set_transform(Vector2.ZERO,0)
 
 # Catalogue additions share the shop's worn paint, grain and tin textures.
@@ -77,11 +114,61 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 	var turn := r.size.x > r.size.y*1.45 if tall else r.size.y > r.size.x*1.45
 	var size := Vector2(r.size.y,r.size.x) if turn else r.size
 	var nominal := Vector2(100,100)
+	if k=="umbrella": nominal=Vector2(100,20.4)
 	if tall: nominal = Vector2(66,100)
-	if k in ["shades","plank","open_plate","beef","craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
+	if k in ["shades","plank","open_plate","industrial_part","beef","craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
 	var scale := minf(size.x/nominal.x,size.y/nominal.y)
 	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
 	match k:
+		"open_plate":
+			# Flipping the enamel plate exposes its reverse, with legible lettering.
+			var face:=Rect2(42,618 if mirror else 10,690,602)
+			c.draw_set_transform(r.get_center(),PI*.5*(quarter+int(turn)),Vector2(scale,scale))
+			c.draw_texture_rect_region(preload("res://art/shop_signs.png"),Rect2(-34.4,-30,68.8,60),face,tint)
+		"umbrella":
+			# The source is upright. Its two-cell footprint starts horizontally.
+			c.draw_set_transform(r.get_center(),PI*.5*(quarter+int(turn)-1),Vector2(scale,-scale if mirror else scale))
+			c.draw_texture_rect_region(WET_GOODS,Rect2(-10.2,-50,20.4,100),UMBRELLA,tint)
+		"soap":
+			_surface(c,Rect2(-40,-24,80,51),Color("8c6548")*tint)
+			_surface(c,Rect2(-40,-29,80,46),Color("deb778")*tint)
+			c.draw_rect(Rect2(-19,-29,38,54),PAPER*tint)
+			c.draw_circle(Vector2(0,-5),14,Color("458181")*tint)
+			for i in [-6,0,6]: c.draw_line(Vector2(-8,i-3),Vector2(8,i-7),PAPER*tint,2.,true)
+		"old_lcd":
+			_surface(c,Rect2(-16,-48,32,96),Color("524238")*tint)
+			for y in [-41,-31,31,41]: c.draw_line(Vector2(-13,y),Vector2(13,y),INK*tint,3)
+			_surface(c,Rect2(-37,-26,74,52),GOLD*tint)
+			c.draw_rect(Rect2(-29,-17,58,34),Color("a3ad85")*tint)
+			for x in [-22,-7,11]:
+				c.draw_rect(Rect2(x,-10,11,20),INK*tint,false,3.)
+			c.draw_line(Vector2(-7,0),Vector2(4,0),INK*tint,3)
+		"dock_badge":
+			c.draw_arc(Vector2(0,-23),21,PI,TAU,16,GOLD*tint,6.,true)
+			_surface(c,Rect2(-33,-28,66,72),Color("43857d")*tint)
+			c.draw_rect(Rect2(-14,-23,28,7),INK*tint)
+			c.draw_circle(Vector2(0,-5),6,PAPER*tint,false,3.,true)
+			c.draw_line(Vector2.ZERO,Vector2(0,28),PAPER*tint,5,true)
+			c.draw_line(Vector2(-12,8),Vector2(12,8),PAPER*tint,4)
+			c.draw_arc(Vector2(0,8),21,.19,PI-.19,18,PAPER*tint,5.,true)
+		"pocket_radio":
+			c.draw_line(Vector2(18,2),Vector2(38,-45),PAPER*tint,4.,true)
+			_surface(c,Rect2(-34,-28,68,71),Color("99513a")*tint)
+			c.draw_rect(Rect2(-27,-21,54,17),PAPER*tint)
+			c.draw_line(Vector2(-7,-21),Vector2(-7,-4),INK*tint,4)
+			for y in [6,13,20,27]: c.draw_line(Vector2(-25,y),Vector2(1,y),INK*tint,4)
+			c.draw_circle(Vector2(16,18),10,GOLD*tint)
+		"memory_ring":
+			c.draw_arc(Vector2(0,7),31,0,TAU,32,Color("8a5229")*tint,15.,true)
+			c.draw_arc(Vector2(0,3),31,0,TAU,32,GOLD*tint,9.,true)
+			c.draw_arc(Vector2(0,3),31,PI*.65,PI*1.13,12,PAPER*tint,4.,true)
+			c.draw_circle(Vector2(0,-30),14,GOLD*tint)
+			c.draw_circle(Vector2(0,-30),9,Color("ab4636")*tint)
+		"company_pin":
+			c.draw_line(Vector2(-36,36),Vector2(36,-36),PAPER*tint,5.,true)
+			_surface(c,Rect2(-40,-29,80,57),GOLD*tint)
+			c.draw_rect(Rect2(-34,-23,68,45),Color("32596e")*tint)
+			for i in 3: c.draw_rect(Rect2(-22+i*16,1-i*8,11,12+i*8),PAPER*tint)
 		"watch":
 			c.draw_rect(Rect2(-12,-49,24,98),Color("764732")*tint)
 			for i in [-9,9]: c.draw_line(Vector2(i,-46),Vector2(i,46),GOLD*tint,1.5)
@@ -308,6 +395,35 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 	var ivory := PAPER*t
 	var dark := INK*t
 	match k:
+		"tester_basic","tester","tester_pro":
+			var accent:Color={"tester_basic":tin,"tester":sea,"tester_pro":brass}[k]
+			_surface(c,Rect2(-22,-44,44,64),accent)
+			_surface(c,Rect2(-16,-37,32,21),dark)
+			for i in (["tester_basic","tester","tester_pro"].find(k)+1):
+				c.draw_rect(Rect2(-12+9*i,-31,5,11),ivory)
+			_disk(c,Vector2(0,3),9,red,dark)
+			for x in [-10,10]: c.draw_line(Vector2(x,21),Vector2(x,46),tin,5)
+		"empty_bottle","empty_tall","empty_jug":
+			_surface(c,Rect2(-18,-32,36,72),tin)
+			_surface(c,Rect2(-12,-41,24,12),brass)
+			var colour:Color=dark
+			_surface(c,Rect2(-16,-14,32,50),colour)
+			c.draw_line(Vector2(-10,-24),Vector2(-10,23),ivory,2)
+		"empty_can","empty_beef":
+			var w:=35 if k=="empty_beef" else 20
+			_surface(c,Rect2(-w,-31,w*2,65),tin)
+			_surface(c,Rect2(-w+2,-30,w*2-4,9),dark)
+			_surface(c,Rect2(-w,-14,w*2,36),tin.darkened(.27))
+		"slug_pistol":
+			_surface(c,Rect2(-43,-22,87,20),tin)
+			_poly(c,[-36,-2,-12,-2,-21,32,-44,32],brass)
+			c.draw_arc(Vector2(-8,-1),13,0,PI,10,tin,4,true)
+		"pellet":
+			for p in [Vector2(-19,9),Vector2(18,9),Vector2(0,-19)]: _disk(c,p,17,tin,ivory)
+		"card","document":
+			_surface(c,Rect2(-40,-30,80,60),ivory)
+			_surface(c,Rect2(-39,-25,78,12),sea if k=="card" else red)
+			for y in [-4,6,16]: c.draw_line(Vector2(-27,y),Vector2(16,y),tin,3)
 		"electronic":
 			_surface(c,Rect2(-38,-35,73,70),sea.darkened(.36))
 			for x in [-29,-18,-7,4,15,26]:
@@ -369,26 +485,31 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 		"fitting":
 			_poly(c,[-32,-37,-8,-37,-8,9,35,9,35,34,-32,34],tin)
 			for p in [Vector2(-20,-22),Vector2(-20,17),Vector2(20,21)]: _disk(c,p,6,dark,ivory)
-		"open_plate":
-			c.draw_polyline(PackedVector2Array([Vector2(-37,-8),Vector2(0,-26),Vector2(37,-8)]),brass,2)
-			_surface(c,Rect2(-47,-11,94,35),red)
-			c.draw_rect(Rect2(-42,-7,84,27),ivory,false,2)
-			for x in [-21,-7,7,21]: c.draw_line(Vector2(x,-1),Vector2(x-2,13),ivory,5)
-		"coffee":
-			_surface(c,Rect2(-28,-37,56,77),brass.darkened(.22))
-			_surface(c,Rect2(-31,-42,62,12),dark)
-			_surface(c,Rect2(-23,-15,46,38),ivory)
-			_disk(c,Vector2(0,4),13,dark,brass)
-			c.draw_line(Vector2(-6,12),Vector2(5,-6),brass,2)
+		"industrial_part":
+			_surface(c,Rect2(-46,-10,92,20),tin)
+			for x in [-33,22]:
+				_surface(c,Rect2(x,-22,11,44),brass)
+			_surface(c,Rect2(-22,-18,44,36),sea.darkened(.28))
+			for x in [-14,-5,4,13]:
+				c.draw_line(Vector2(x,-13),Vector2(x,13),tin,4)
+			c.draw_line(Vector2(-45,-6),Vector2(-34,-6),ivory,2)
+		"insulation":
+			_poly(c,[-4,-32,35,-32,47,-16,4,-16],brass)
+			_disk(c,Vector2(-6,2),38,brass.darkened(.12),ivory)
+			_disk(c,Vector2(-6,2),19,dark,red)
+			for i in 8:
+				c.draw_arc(Vector2(-6,2),27,i*PI/4,i*PI/4+.34,6,dark,7,true)
+		"sealed_container":
+			_surface(c,Rect2(-34,-24,68,56),tin)
+			_surface(c,Rect2(-39,-34,78,16),sea)
+			_surface(c,Rect2(-25,-9,50,29),ivory)
+			for x in [-17,-10,0,4,14]:
+				c.draw_line(Vector2(x,-4),Vector2(x,13),dark,3)
+			c.draw_rect(Rect2(15,-29,9,17),brass)
 		"energy":
 			_surface(c,Rect2(-44,-28,88,56),ivory)
 			_poly(c,[-2,-21,12,-21,2,-4,16,-4,-9,24,-4,6,-17,6],red)
 			c.draw_line(Vector2(30,-27),Vector2(30,27),dark,2)
-		"distilled","rainwater":
-			_surface(c,Rect2(-18,-32,36,72),tin)
-			_surface(c,Rect2(-12,-41,24,12),brass)
-			_surface(c,Rect2(-16,-10,32,46),sea if k=="distilled" else sea.darkened(.38))
-			c.draw_line(Vector2(-10,-24),Vector2(-10,23),ivory,2)
 		"wire","cord","spring":
 			var col := {"wire":Color("cc7442"),"cord":PAPER,"spring":Color("98a4ad")}[k] as Color
 			var w := 5 if k=="spring" else 8
@@ -405,8 +526,8 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			_disk(c,Vector2.ZERO,36,Color("55939cbb")*t,tin)
 			for x in [-13,0]:
 				c.draw_line(Vector2(x-6,11),Vector2(x+15,-17),Color("e1ffffb5")*t,6,true)
-		"cell":
-			_surface(c,Rect2(-16,-33,32,71),red)
+		"cell","test_cell":
+			_surface(c,Rect2(-16,-33,32,71),sea if k=="test_cell" else red)
 			_surface(c,Rect2(-16,26,32,14),dark)
 			_surface(c,Rect2(-7,-40,14,8),tin)
 			_surface(c,Rect2(-16,-32,32,19),brass)
@@ -438,12 +559,6 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			else:
 				_surface(c,Rect2(-9,-14,18,16),brass)
 				if k=="kit": c.draw_texture_rect_region(ATLAS,Rect2(-37,-3,25,25),CROPS.screw,t)
-		"umbrella":
-			c.draw_arc(Vector2(-35,5),10,1.5,6.3,20,brass,4,true)
-			c.draw_line(Vector2(-25,4),Vector2(49,4),tin,4,true)
-			_poly(c,[-23,-16,41,4,-21,22,-16,3],red)
-			c.draw_line(Vector2(-14,3),Vector2(40,5),red.lightened(0.3),3)
-			c.draw_line(Vector2(-3,-11),Vector2(-3,15),dark,6)
 		"clock","compass":
 			if k=="clock": _surface(c,Rect2(-43,-30,86,64),Color("98603f")*t)
 			else: c.draw_arc(Vector2(0,-40),8,0,TAU,20,brass,3,true)

@@ -6,6 +6,12 @@ const Coast=preload("res://shop/coastal.gd")
 const Local=preload("res://shop/street_trade.gd")
 const TABS:={"local":"街坊生意","sea":"沿海货运","flags":"归航簿"}
 
+static func visible_tab(s,key:String)->bool:
+	if key=="local": return true
+	if s.flow.rank<3: return false
+	if key=="flags": return s.flow.rank>=7 or not s.coast.seals.is_empty()
+	return key=="sea"
+
 static func render(p)->void:
 	var s=p.s
 	var c=s.coast
@@ -24,9 +30,11 @@ static func render(p)->void:
 	L.open(p,"",1152,height,1410,794)
 	var i:=0
 	for k in TABS:
+		if not visible_tab(s,k): continue
 		var on:bool=k==tab
 		var b:=L.button(p,TABS[k],"voyage/"+k,28+i*174,22,164,false,62,26 if on else 21)
 		b.add_theme_color_override("font_color",T.FOCUS if on else T.SOFT)
+		if on and page=="flags": b.set_meta("entry",true)
 		if on:
 			b.add_theme_font_override("font",T.story())
 			b.draw.connect(func():b.draw_line(Vector2(28,b.size.y+11),Vector2(b.size.x-28,b.size.y+11),T.GOLD,2.5))
@@ -36,13 +44,7 @@ static func render(p)->void:
 	Chart.new().attach(p,"" if home else code,key,home)
 	var bottom:=624 if p.large_type else 546
 	if tab=="flags":
-		if c.trips:
-			L.label(p,"累计",46,bottom,120,51,19,T.SOFT)
-			L.right(p,T.money(c.earned),188,bottom,302,51,23,T.GOLD)
-			if c.trips>1:
-				L.label(p,"单航最高",46,bottom+54,156,51,19,T.SOFT)
-				L.right(p,T.money(c.best),187,bottom+54,303,51,22,T.PAPER)
-		else: L.paragraph(p,c.next_goal(s),45,bottom,463,119,19,T.SOFT)
+		L.paragraph(p,c.next_goal(s),45,bottom,463,119,19,T.SOFT)
 	elif home:
 		var left:int=s.local_trade.remaining(s)
 		var text:="送样   %d → %d"%[left,maxi(left-1,0)] if page=="send" else "送样   %d / %d"%[left,1+int(s.facilities.expansions.has("ground"))]
@@ -104,21 +106,12 @@ static func _local(p)->void:
 		var need:String=names(s,row.needs[a.stage(k)]) if level<3 else Coast.SPECIAL[k]
 		if level==4: need="已作保    "+Coast.PORTS[k].name
 		L.label(p,row.name,566,y,301,54,24)
-		if gift: L.button(p,"领"+s.inv.info(row.gift).name,"voyage/gift:"+k,895,y,213,true,57,19)
+		if gift: L.button(p,"领"+s.inv.info(row.gift).name,"voyage/gift:"+k,895,y,213,true,57,19).set_meta("entry",true)
 		elif served: L.right(p,"今日已交",910,y,185,56,20,T.SOFT)
-		else: L.button(p,"选货","voyage/sample:"+k,949,y,154,false,56,20)
+		else: L.button(p,"选货","voyage/sample:"+k,949,y,154,false,56,20).set_meta("entry",true)
 		L.paragraph(p,need,567,y+60,541,76,19,T.SOFT)
 		i+=1
 		if i<3: rule(p,566,y+128,536)
-	var missed:Dictionary=a.missed(s)
-	if missed:
-		rule(p,566,546,536)
-		L.label(p,"补送    "+s.inv.info(missed.kind).name,566,572,363,54,21,T.GOLD)
-		L.button(p,"选货","voyage/sample:M",949,572,154,true)
-		L.label(p,"%s    第 %d 日前"%[missed.name,missed.day+2],566,633,535,53,18,T.SOFT)
-	else:
-		var count:int=s.market.partner_count(s)
-		if count and p.get_meta("coast_origin","")=="counter_stock": L.button(p,"批购单    %d"%count,"voyage/orders",557,591,245,true)
 
 static func _stock(p,k:String,home:bool,index:int,delay:int)->void:
 	var s=p.s
@@ -128,12 +121,7 @@ static func _stock(p,k:String,home:bool,index:int,delay:int)->void:
 	var page:int=clampi(int(p.arg.get_slice(":",2)),0,maxi(0,ceili(rows.size()/4.)-1))
 	var desc:=""
 	var who:=""
-	if k=="M":
-		var r:Dictionary=a.missed(s)
-		if not r: return
-		who=r.name+"  ·  上次缺货"
-		desc=s.inv.info(r.kind).name+" × 1"+("    品质 ≥ %d"%r.q if r.q>1 else "")
-	elif home:
+	if home:
 		var b:Dictionary=Local.BONDS[k]
 		who=b.name
 		desc=names(s,b.needs[a.stage(k)]) if a.stage(k)<3 else Coast.SPECIAL[k]
@@ -161,7 +149,7 @@ static func _stock(p,k:String,home:bool,index:int,delay:int)->void:
 		var y:=194+i*99 if home and a.remaining(s)<=0 else 207+i*105
 		L.icon(p,item.kind,545,y,55)
 		L.label(p,s.inv.info(item.kind).name+("   印" if k!="M" and c.signature(k,item) else ""),613,y-6,276,42,20,T.GOLD if k!="M" and c.signature(k,item) else T.PAPER)
-		var place:String={"shelf":"薄柜","bag":"背包","kitchen":"副柜","store":"仓库"}.get(item.loc,"")
+		var place:String={"shelf":"主柜","bag":"背包","kitchen":s.inv.bin_name(),"store":"仓库"}.get(item.loc,"")
 		var tag:="品质 %d   %s"%[item.q,place]
 		if item.has("sewn"): tag="品质 %d   针脚 %d"%[item.q,item.sewn.seams]
 		L.label(p,tag,613,y+36,296,42,18,T.SOFT)
@@ -171,7 +159,7 @@ static func _stock(p,k:String,home:bool,index:int,delay:int)->void:
 		pick.disabled=home and a.remaining(s)<=0
 		pick.accessibility_name="选择"+s.inv.info(item.kind).name+"，"+tag+"，"+T.money(price)
 		if i==0 and not pick.disabled: pick.set_meta("entry",true)
-	L.button(p,"返回","back",549,667,139)
+	L.button(p,"返回","back",549,667,139).set_meta("entry",true)
 	if page: L.button(p,"上一页","voyage/"+("sample" if home else "load")+":"+k+":"+str(page-1),727,667,169)
 	if (page+1)*4<rows.size(): L.button(p,"下一页","voyage/"+("sample" if home else "load")+":"+k+":"+str(page+1),916,667,176)
 
@@ -185,9 +173,8 @@ static func _confirm_local(p,k:String)->void:
 	L.label(p,s.inv.info(item.kind).name,672,221,396,58,24)
 	L.label(p,"品质 %d"%item.q,671,282,403,52,20,T.SOFT)
 	var warning:=""
-	if item.kind=="beef" and s.inv.count_kind("beef")==1 and s.trade.queue.any(func(b):return b.id=="first"):
-		warning+="\n第一位街坊要买这罐牛肉。"
-	elif item.kind=="beef" and s.inv.count_kind("meal")==0: warning+="\n今晚还没有口粮。"
+	if item.get("order_tags",[]): warning+="这件货有订单标记。"
+	if item.get("personal",false): warning+="这件货已标为自留。"
 	if item.has("device"): warning+="\n随整机交出机内零件。"
 	if warning!="": L.paragraph(p,warning.strip_edges(),551,384,544,151,21,T.RUST)
 	L.button(p,"返回","back",550,639,167).grab_focus()
@@ -282,7 +269,7 @@ static func _sailing(p)->void:
 static func _return_goods(p)->void:
 	var c=p.s.coast
 	var bill:Dictionary=c.receipt
-	L.label(p,"第 %d 航    +%d G"%[c.trips,bill.value]+("   新旗" if bill.won else ""),551,117,550,62,24,T.GOLD)
+	L.label(p,"第 %d 航已返港"%c.trips+("   新旗" if bill.won else ""),551,117,550,62,24,T.GOLD)
 	var letter:String=c.PORTS[bill.route[-1]].note
 	if bill.won and c.pennants.size()==1: letter="小满说：「这趟听起来，跟你录的有点不一样。」老雷点了根烟。「这回，船真回来了。」"
 	if bill.won and c.pennants.size()==6: letter="最后一面旗也挂上了。老梁把船模放在柜台，说从今天起，每一条路上都有人记得你的店。"
@@ -292,13 +279,16 @@ static func _return_goods(p)->void:
 	for k in bill.route:
 		var y:=437+i*94
 		L.label(p,c.PORTS[k].name,548,y,151,56,20)
-		L.button(p,p.s.inv.info(c.PORTS[k]["return"]).name,"voyage/claim:"+k,694,y,218,true,62,18)
+		L.button(p,p.s.inv.info(c.PORTS[k]["return"]).name,"voyage/claim:"+k,694,y,218,true,62,18).set_meta("entry",i==0)
 		if c.seals.has(k): L.button(p,p.s.inv.info(c.KITS[k]).name,"voyage/kit:"+k,924,y,174,false,62,18)
 		i+=1
 
 static func _history(p)->void:
 	var c=p.s.coast
-	var tabs:={"flags":"航旗 %d/6"%c.pennants.size(),"flags:work":"工艺印 %d/3"%c.seals.size(),"flags:house":"扩建"}
+	var tabs:={}
+	if p.s.flow.rank>=7: tabs["flags"]="航旗 %d/6"%c.pennants.size()
+	tabs["flags:work"]="工艺印 %d/3"%c.seals.size()
+	if p.s.facilities.expansions: tabs["flags:house"]="扩建"
 	var n:=0
 	for key in tabs:
 		var b:=L.button(p,tabs[key],"voyage/"+key,544+n*193,114,186,false,56,20)
@@ -314,13 +304,10 @@ static func _history(p)->void:
 			if c.seals.has(key): L.right(p,"✓",969,y,120,52,22,T.GOLD)
 			i+=1
 		rule(p,565,531,526)
-		L.label(p,"工艺样品",566,557,310,56,20,T.SOFT)
-		L.right(p,"每件 +280 G",840,557,250,56,22,T.GOLD)
-		L.label(p,"三印齐全后带样",566,624,310,56,20,T.SOFT)
-		L.right(p,"每航 +350 G",840,624,250,56,22,T.GOLD)
 	elif p.arg=="flags:house":
 		var i:=0
 		for row in [["ground","一楼","每日送样 +1"],["roof","屋顶","可选明日潮"],["base","地下室","回程货品质 +12"],["yard","后院","前两港同日收货"]]:
+			if not p.s.facilities.expansions.has(row[0]): continue
 			var y:=225+i*95
 			var done:bool=p.s.facilities.expansions.has(row[0])
 			L.label(p,("✓   " if done else "")+row[1],567,y,196,60,21,T.GOLD if done else T.PAPER)
@@ -333,10 +320,7 @@ static func _history(p)->void:
 			var won:bool=code in c.pennants
 			L.label(p,("✓    " if won else "·     ")+c.label(code),565,192+i*57,544,53,20,T.GOLD if won else T.SOFT)
 		rule(p,565,548,526)
-		var bonus:="集齐六旗，三港联运 +260 G"
-		if c.mode=="fair": bonus="巡展船    全船品质 ≥80，每港 +135 G"
-		if c.mode=="mail": bonus="邮船    两港及以上联运 +180 G"
-		L.paragraph(p,"Lv.7 顺潮跑完三港，每件品质 ≥60 或带工艺印。\n"+bonus,566,573,533,159,18,T.SOFT)
+		L.paragraph(p,"顺潮跑完三港，每件品质达到 60 或带工艺印。每种航线各有一面旗。",566,573,533,159,18,T.SOFT)
 
 static func _charter(p,k:String)->void:
 	L.label(p,"「往后，让她载什么？」",551,125,549,68,25,T.GOLD)
@@ -346,7 +330,7 @@ static func _charter(p,k:String)->void:
 		L.button(p,"再想想","back",552,654,188).grab_focus()
 		L.button(p,"签订"+Coast.ENDINGS[k],"voyage/choose:"+k,766,654,334,true)
 	else:
-		L.button(p,"开邮路","voyage/charter:mail",553,650,251)
+		L.button(p,"开邮路","voyage/charter:mail",553,650,251).set_meta("entry",true)
 		L.button(p,"办巡展","voyage/charter:fair",834,650,267)
 
 
@@ -390,7 +374,9 @@ static func act(g,param:String)->bool:
 	var error:=""
 	var write:=false
 	match op:
-		"local","sea","flags": target=param
+		"local","sea","flags":
+			if not visible_tab(s,op): return true
+			target="flags:work" if param=="flags" and s.flow.rank<7 else param
 		"orders":
 			if menu=="local" and p.get_meta("coast_origin","")=="counter_stock": g.show_page("market","buyers")
 			return true
@@ -398,7 +384,7 @@ static func act(g,param:String)->bool:
 			if k not in Coast.ENDINGS or menu!="sea" or not c.pennants or c.mode!="": return true
 			target=param
 		"sample","load":
-			if k not in Coast.PORTS and not (k=="M" and op=="sample" and a.missed(s)): return true
+			if k not in Coast.PORTS: return true
 			if op=="load" and (c.voyage or c.receipt or draft.size()>=c.capacity(s.flow.rank) or (c.pennants and not c.mode)): return true
 			target=op+":"+k+":"+str(maxi(0,int(uid)))
 		"shop","stall":
@@ -429,7 +415,7 @@ static func act(g,param:String)->bool:
 			write=true
 		"send":
 			if not p.arg.begins_with("sample:"+k+":") or not a.stock(s,k).any(func(i):return i.id==uid): return true
-			var b:String=a.missed(s).name if k=="M" else a.BONDS[k].name
+			var b:String=a.BONDS[k].name
 			p.set_meta("local_pick",{"buyer":b,"id":uid,"day":s.day.day,"price":a.quote(s,k,s.inv.items[uid])})
 			target=param
 		"deal":

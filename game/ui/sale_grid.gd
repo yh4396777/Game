@@ -3,11 +3,13 @@ extends Control
 ## commits units, so reversing a selection never has to undo inventory writes.
 const T=preload("res://ui/theme.gd")
 const Grid=preload("res://pack/grid.gd")
+const StockGrid=preload("res://ui/stock_grid.gd")
+const KeyMap=preload("res://ui/keymap.gd")
 const Icons=preload("res://ui/icons.gd")
 const ItemText=preload("res://ui/item_text.gd")
-const LOCATIONS:=["bag","shelf","kitchen"]
-const TITLES:={"bag":"背包","shelf":"主陈列柜","kitchen":"副柜"}
-const EXCLUDED:=["open_plate","shades","disc_seat"]
+const Food=preload("res://pack/consumables.gd")
+var _locations:Array=[]
+const TITLES:={"bag":"玩家背包","shelf":"主陈列柜"}
 const PANEL:=Rect2(34,42,564,814)
 const TOTAL:=Rect2(630,637,920,218)
 const CONFIRM:=Rect2(1326,787,208,59)
@@ -19,6 +21,8 @@ var s
 var _clip:=Control.new()
 var _over:=Control.new()
 var _folded:Dictionary={}
+var _empty_defaults:Dictionary={}
+var _initial_layout:=true
 var _headers:Dictionary={}
 var _grids:Dictionary={}
 var _stock:Array=[]
@@ -27,7 +31,11 @@ var _quote:Dictionary={}
 var _guest:Dictionary={}
 var _scroll:=0.
 var _end:=0.
-var _filter:=true
+var _filter:=false
+var _all_rect:=Rect2()
+var _versions:={}
+var _stale:=""
+
 var _window:=PANEL
 var _filter_rect:=Rect2()
 var _clear_rect:=Rect2()
@@ -44,12 +52,21 @@ var _undo:Array=[]
 var _pending:=false
 var _minus:=false
 var _name_edit:LineEdit
+var _active_bin:="kitchen"
 
-func setup(panel) -> void:
+var _read_only:=false
+var _managing:=false
+var _stock_scroll:=0.
+
+func setup(panel,read_only:=false) -> void:
+	_read_only=read_only
 	p=panel
 	s=p.s
 	size=Vector2(1600,900)
 	p.add_child(self)
+	focus_mode=Control.FOCUS_ALL
+	accessibility_name="可售库存" if _read_only else "选货，方向键移动，空格选择，回车确认出售"
+	grab_focus()
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	_clip.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_clip.clip_contents=true
@@ -59,65 +76,84 @@ func setup(panel) -> void:
 	_over.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_over.draw.connect(_draw_overlay)
 	add_child(_over)
+	_versions=p.get_meta("sale_versions",{})
+	p.set_meta("sale_versions",_versions)
 	var memory=s.inv.window_layout.get("sale",{})
 	if memory is Dictionary:
 		if memory.get("folded") is Dictionary:
-			for key in LOCATIONS: _folded[key]=memory.folded.get(key,false)==true
-		_filter=memory.get("filter",true)==true
+			for key in memory.folded:
+				if key is String and memory.folded[key] is bool: _folded[key]=memory.folded[key]
+		_filter=memory.get("filter",false)==true
 		if str(memory.get("scroll")).is_valid_float(): _scroll=maxf(0.,float(memory.scroll))
 		var pos=memory.get("box",[])
 		if pos is Array and pos.size()==4 and pos.all(func(n):return (n is float or n is int) and is_finite(n)):
 			_window=Rect2(pos[0],pos[1],pos[2],pos[3])
 	_refresh()
-	# A first visit should reveal a matching shelf even when a large backpack
-	# fills the viewport. Subsequent visits keep the player's own scroll.
-	if not memory is Dictionary or not memory.has("scroll"):
-		for item in _stock:
-			if not _grids.has(item.loc) or item.kind!=_guest.get("kind","") or not _eligible(item.id): continue
-			var bottom:float=_grid_point(item).y+_grids[item.loc].step*Grid.bounds(s.inv.info(item.kind).shape,item.rot).y
-			if bottom>_clip.size.y: _scroll=clampf(bottom-_clip.size.y+15.,0.,_end)
-			break
 
 func _remember() -> void:
-	s.inv.window_layout.sale={"folded":_folded.duplicate(),"scroll":_scroll,"filter":_filter,
+	var explicit:=_folded.duplicate()
+	for key in _empty_defaults: explicit.erase(key)
+	s.inv.window_layout.sale={"folded":explicit,"scroll":_stock_scroll if _managing else _scroll,"filter":_filter,
 		"box":[_window.position.x,_window.position.y,_window.size.x,_window.size.y]}
 
 func _refresh() -> void:
-	_guest=s.trade.current()
+	_locations=s.inv.sale_locations(true).slice(2) if _managing else s.inv.sale_locations()
+	_guest={} if _read_only else s.trade.current()
 	_prices.clear()
 	_stock.clear()
-	for key in LOCATIONS:
+	if _managing:
+		_layout()
+		return
+	for key in _locations:
 		var rows:Array=s.inv.list_at(key)
+		if _empty_defaults.has(key) and not rows.is_empty():
+			_empty_defaults.erase(key)
+			_folded.erase(key)
+		if _initial_layout and not _read_only and not _folded.has(key) and rows.is_empty():
+			_folded[key]=true
+			_empty_defaults[key]=true
 		rows.sort_custom(func(a,b):
 			if a.y!=b.y: return a.y<b.y
 			if a.x!=b.x: return a.x<b.x
 			return a.id<b.id)
 		for item in rows:
-			if item.kind in EXCLUDED or item.home!="": continue
+			if not s.inv.sellable(item): continue
 			_stock.append(item)
-			_prices[item.id]=s.trade.unit_offer(s.inv,item.id)
+			if not _read_only: _prices[item.id]=s.trade.offer_amount(s.inv,item.id)
+	_initial_layout=false
 	_layout()
 	_requote()
+
+func _frame() -> Rect2:
+	var rect:=_window
+	if _managing: rect.size.y=minf(rect.size.y,171.+64.*_locations.size())
+	return rect
 
 func _layout() -> void:
 	_window.size=_window.size.clamp(Vector2(390,460),Vector2(930,856))
 	_window.position=_window.position.clamp(Vector2(14,18),Vector2(1586,880)-_window.size)
 	# Keep the confirmation row unobstructed even at the largest scale.
-	if _window.end.y>TOTAL.position.y-8 and _window.end.x>TOTAL.position.x-8:
+	if not _read_only and _window.end.y>TOTAL.position.y-8 and _window.end.x>TOTAL.position.x-8:
 		_window.size.y=minf(_window.size.y, TOTAL.position.y-12-_window.position.y)
 		if _window.size.y<425:
 			_window.size.y=425
 			_window.position.y=TOTAL.position.y-437
-	_filter_rect=Rect2(_window.end.x-201,_window.position.y+10,179,53)
-	_clear_rect=Rect2(_window.end.x-148,_window.end.y-60,118,50)
+	var width:=104 if _read_only else 136
+	_filter_rect=Rect2(_window.end.x-width-14,_window.position.y+10,width,53)
+	_all_rect=Rect2(_filter_rect.position.x-108,_window.position.y+10,108,53)
+	_clear_rect=Rect2(_window.end.x-172,_window.end.y-60,152,50)
 	_clip.position=_window.position+Vector2(20,69)
-	_clip.size=_window.size-Vector2(40,133)
+	_clip.size=_frame().size-Vector2(40,151 if _managing else 133)
 	_headers.clear()
 	_grids.clear()
 	var top:=0.
-	for loc in LOCATIONS:
+	for loc in _locations:
+		if _managing:
+			_headers[loc]=Rect2(0,top,_clip.size.x-13,62)
+			top+=64.
+			continue
 		var dims:Vector2i=s.inv.dimensions(loc)
-		var step:=clampi(floori((_clip.size.x-15)/maxi(1,dims.x)),37,roundi(_window.size.x*.097))
+		var step:=clampi(floori((_clip.size.x-15)/maxi(1,dims.x)),18,roundi(_window.size.x*StockGrid.CELL/PANEL.size.x))
 		_headers[loc]=Rect2(0,top,_clip.size.x-13,52)
 		top+=54.
 		if _folded.get(loc,false): continue
@@ -133,54 +169,59 @@ func _redraw() -> void:
 	_clip.queue_redraw()
 	_over.queue_redraw()
 
+func _stale_notice(uid:String) -> String:
+	var current:Dictionary=s.inv.items.get(uid,{})
+	var previous:Array=_versions.get(uid,[])
+	if previous.size()<3 or previous[2].size()<6: return "所选货物已变，请重新选择。"
+	var before:Array=previous[2]
+	var label:String=s.inv.info(before[0]).get("name","所选货物")
+	if not current or not s.inv.sellable(current): return label+"已不在售货区，请重新选择。"
+	if before[4]!=current.get("ml",0): return label+"的余量变了，请重新选择。"
+	if before[5]!=current.get("proof",0): return label+"的检测结果变了，请重新选择。"
+	return label+"的状态变了，请重新选择。"
+
 func _requote() -> void:
-	_quote=s.trade.selection(s.inv,p.sale_ids)
-	_quote.notice=_sale_notice(_quote.items) if _quote.error=="" else ""
+	if _read_only: return
+	_quote=s.trade.selection(s.inv,p.sale_ids,_versions)
+	if _quote.stale:
+		_stale=_stale_notice(_quote.stale[0])
+		for uid in _quote.stale:
+			p.sale_ids.erase(uid)
+			_versions.erase(uid)
+		_undo.clear()
+		_quote=s.trade.selection(s.inv,p.sale_ids,_versions)
+	_quote.notice=_stale if _stale!="" else _sale_notice(_quote.items)
 	_redraw()
 
 func _sale_notice(items:Array) -> String:
-	var notes:=PackedStringArray()
-	var counts:={"water":0,"meal":0,"beef":0}
-	var personal:=0
 	var tagged:=0
+	var personal:=0
 	for item in items:
+		if item.get("order","")!="" or item.get("order_tags",[]): tagged+=1
 		if item.get("personal",false): personal+=1
-		if item.get("order","")!="": tagged+=1
-		elif counts.has(item.kind): counts[item.kind]+=1
-	# Match the evening settlement, including the fallback to canned food.
-	var food:int=counts.meal+counts.beef
-	var hungry:bool=food>0 and food==s.inv.count_kind("meal")+s.inv.count_kind("beef")
-	var thirsty:bool=counts.water>0 and counts.water==s.inv.count_kind("water")
-	if hungry or thirsty:
-		notes.append("今晚缺餐缺水" if hungry and thirsty else ("今晚缺餐" if hungry else "今晚缺水"))
-	if personal: notes.append("自留 %d 件"%personal)
-	var risks:Array=s.market.risks(s,items,true)
-	if risks.is_empty():
-		if tagged: notes.append("订单标记 %d 件"%tagged)
-		return "　·　".join(notes)
-	var first:Dictionary=risks.front()
-	var refund:=0
-	for risk in risks: refund+=int(risk.deposit)
-	var terms:="　逾期退 %d G"%refund if refund else ""
-	var order:String="第 %d 日　%s缺 %d 份"%[first.due,first.name,first.after]
-	if risks.size()>1: order="第 %d 日起　%d 笔订单缺货"%[first.due,risks.size()]
-	else:
-		var goods:String=s.inv.info(first.kind).name
-		if T.FONT.get_string_size(order+goods+terms,0,-1,T.px(22)).x<=854: order+=goods
-	order+=terms
-	return order+("\n"+"　·　".join(notes) if notes.size() else "")
+	var lines:=PackedStringArray()
+	if tagged: lines.append("订单标记 %d 件"%tagged)
+	if personal: lines.append("自留 %d 件"%personal)
+	return "　·　".join(lines)
 
 func _eligible(id:String) -> bool:
 	return _prices.get(id,0)>0
 
 func _select(ids:Array,remove:=false) -> void:
+	if _read_only: return
 	_undo.clear()
+	_stale=""
 	for id in ids:
-		if remove: p.sale_ids.erase(id)
-		elif _eligible(id) and not p.sale_ids.has(id): p.sale_ids.append(id)
+		if remove:
+			p.sale_ids.erase(id)
+			_versions.erase(id)
+		elif _eligible(id) and not p.sale_ids.has(id):
+			p.sale_ids.append(id)
+			_versions[id]=s.trade.snapshot(s.inv,id)
 	_requote()
 
 func _trim() -> void:
+	if _read_only: return
 	if not _undo.is_empty():
 		p.sale_ids.assign(_undo)
 		_undo.clear()
@@ -188,12 +229,16 @@ func _trim() -> void:
 		_undo=p.sale_ids.duplicate()
 		while not p.sale_ids.is_empty() and _quote.price>_guest.get("budget",0):
 			p.sale_ids.pop_back()
-			_quote=s.trade.selection(s.inv,p.sale_ids)
+			_quote=s.trade.selection(s.inv,p.sale_ids,_versions)
 	_requote()
 
 func _submit() -> void:
-	if _pending: return
+	if _pending or _read_only: return
+	_stale=""
 	_requote()
+	if _stale!="":
+		_refresh()
+		return
 	if p.sale_ids.is_empty() or _quote.error!="" or _quote.price>_guest.get("budget",0): return
 	_pending=true
 	_remember()
@@ -256,33 +301,92 @@ func _scroll_by(dy:float) -> void:
 	_redraw()
 
 func _move_cursor(delta:int) -> void:
-	var candidates:=_stock.filter(func(item):return _grids.has(item.loc) and _eligible(item.id))
+	var candidates:=_stock.filter(func(item):return _grids.has(item.loc))
 	if candidates.is_empty(): return
 	var at:=candidates.find_custom(func(item):return item.id==_cursor)
-	var item:Dictionary=candidates[wrapi(at+delta,0,candidates.size())]
+	var item:Dictionary=candidates[wrapi(at+delta if at>=0 else (0 if delta>0 else -1),0,candidates.size())]
 	_cursor=item.id
 	var y:=_grid_point(item).y
-	var h:float=_grids[item.loc].step*Grid.bounds(s.inv.info(item.kind).shape,item.rot).y
+	var h:float=_grids[item.loc].step*Grid.bounds(s.inv.info(item.kind).shape,Grid.orientation(item)).y
 	if y<_scroll: _scroll_by(y-_scroll-12)
 	if y+h>_scroll+_clip.size.y: _scroll_by(y+h-_scroll-_clip.size.y+12)
 	_hover=item.id
 	_wait=.15
 	_redraw()
 
-func _rename_bin() -> void:
-	if is_instance_valid(_name_edit): return
-	var header:Rect2=_headers.kitchen
+func _can_manage() -> bool:
+	return _read_only and s.inv.sale_locations(true).size()>2
+
+func _manager(active:bool) -> void:
+	if not _can_manage() or _managing==active: return
+	if active: _stock_scroll=_scroll
+	_managing=active
+	_scroll=0. if active else _stock_scroll
+	_cursor=""
+	_hover=""
+	_drag=""
+	_refresh()
+	if active and _locations and _active_bin not in _locations: _active_bin=_locations.front()
+
+func _toggle_private(id:String) -> void:
+	if not _managing or id not in _locations: return
+	s.inv.set_bin_enabled(id,not s.inv.bin_enabled(id))
+	_active_bin=id
+	_redraw()
+
+func _shift_bin(delta:int) -> void:
+	if not _managing: return
+	var index:=_locations.find(_active_bin)
+	if index<0 or index+delta<0 or index+delta>=_locations.size(): return
+	s.inv.shift_bin(_active_bin,delta,true)
+	_refresh()
+	var rect:Rect2=_headers[_active_bin]
+	if rect.position.y<_scroll: _scroll_by(rect.position.y-_scroll)
+	elif rect.end.y>_scroll+_clip.size.y: _scroll_by(rect.end.y-_scroll-_clip.size.y)
+
+func _bin_actions() -> Dictionary:
+	if not _managing or _active_bin not in _locations: return {}
+	var actions:={}
+	var left:=_window.position.x+18
+	var bottom:=_frame().end.y-67
+	var width:=_window.size.x-36
+	var step:=floorf(width*.22)
+	if _locations.size()>1:
+		actions.up=Rect2(left,bottom,step,50)
+		actions.down=Rect2(left+step,bottom,step,50)
+		left+=step*2
+	else: step=floorf(width*.5)
+	actions.name=Rect2(left,bottom,step,50)
+	actions.private=Rect2(left+step,bottom,_window.end.x-18-left-step,50)
+	return actions
+
+func _manage_click() -> bool:
+	var actions:=_bin_actions()
+	for op in actions:
+		if not actions[op].has_point(_point): continue
+		match op:
+			"up": _shift_bin(-1)
+			"down": _shift_bin(1)
+			"name": _rename_bin(_active_bin)
+			"private": _toggle_private(_active_bin)
+		return true
+	return false
+
+func _rename_bin(id:="kitchen") -> void:
+	if not _managing or is_instance_valid(_name_edit) or id not in _headers or id in TITLES: return
+	_active_bin=id
+	var header:Rect2=_headers[id]
 	var field:=LineEdit.new()
 	_name_edit=field
 	add_child(field)
 	field.position=(_clip.position+header.position+Vector2(33,2-_scroll)).clamp(_clip.position,_clip.get_rect().end-Vector2(280,52))
 	field.size=Vector2(280,50)
 	field.max_length=8
-	field.text=s.inv.bin_name()
+	field.text=s.inv.bin_name(id)
 	field.add_theme_font_override("font",T.FONT)
 	field.add_theme_font_size_override("font_size",T.px(19))
 	field.text_submitted.connect(func(title:String):
-		s.inv.rename_bin(title)
+		s.inv.rename_bin(title,id)
 		field.queue_free()
 		_redraw())
 	field.focus_exited.connect(field.queue_free)
@@ -296,14 +400,40 @@ func _input(event:InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed: return
+	if p.shortcuts.get(event.keycode)=="trade_pack" and not event.ctrl_pressed: return
 	var surface:=get_viewport()
+	if _can_manage() and event.keycode==KEY_M:
+		if not event.echo: _manager(not _managing)
+		surface.set_input_as_handled()
+		return
+	if _managing and event.alt_pressed and event.keycode in [KEY_UP,KEY_DOWN]:
+		_shift_bin(-1 if event.keycode==KEY_UP else 1)
+		surface.set_input_as_handled()
+		return
+	if _managing and _locations:
+		if event.keycode in [KEY_UP,KEY_DOWN]:
+			var current:=_locations.find(_active_bin)
+			_active_bin=_locations[wrapi(current+(-1 if event.keycode==KEY_UP else 1),0,_locations.size())]
+			var rect:Rect2=_headers[_active_bin]
+			if rect.position.y<_scroll: _scroll_by(rect.position.y-_scroll)
+			elif rect.end.y>_scroll+_clip.size.y: _scroll_by(rect.end.y-_scroll-_clip.size.y)
+			_redraw()
+			surface.set_input_as_handled()
+			return
+		if event.keycode in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER]:
+			if not event.echo: _toggle_private(_active_bin)
+			surface.set_input_as_handled()
+			return
 	match event.keycode:
 		KEY_F2:
-			_scroll_by(_headers.kitchen.position.y-_scroll)
-			_rename_bin()
+			if not _managing: return
+			_scroll_by(_headers[_active_bin].position.y-_scroll)
+			_rename_bin(_active_bin)
 		KEY_A:
 			if not event.ctrl_pressed: return
+			if _read_only or _managing: return
 			var local:=_point-_clip.position+Vector2(0,_scroll)
+			if _cursor!="" and s.inv.items.has(_cursor): local=_grid_point(s.inv.items[_cursor])
 			for loc in _grids:
 				if _grids[loc].area.has_point(local): _select(_box_ids(_grids[loc].area))
 		KEY_UP,KEY_LEFT: _move_cursor(-1)
@@ -318,6 +448,7 @@ func _input(event:InputEvent) -> void:
 			if _drag!="":
 				_drag=""
 				_redraw()
+			elif _managing: _manager(false)
 			else: p.command.emit("back")
 		KEY_ENTER,KEY_KP_ENTER:
 			if not event.echo: _submit()
@@ -355,13 +486,15 @@ func _gui_input(event:InputEvent) -> void:
 		return
 	if not event is InputEventMouseButton: return
 	if not event.pressed:
+		if event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: return
 		if _drag=="box":
-			if _point.distance_to(_anchor)<5: _click(_origin,_minus)
+			if _selection_box().size.length()<5: _click(_origin,_minus)
 			else: _select(_box_ids(_selection_box()),_minus)
 		_drag=""
 		_remember()
 		return
 	if event.button_index in [MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP]:
+		if not _frame().has_point(_point) or _drag!="": return
 		_scroll_by(135*event.factor*(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1))
 		return
 	if not event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: return
@@ -371,18 +504,26 @@ func _gui_input(event:InputEvent) -> void:
 			_layout()
 			_remember()
 		return
-	if BACK.has_point(_point): p.command.emit("back")
-	elif CONFIRM.has_point(_point): _submit()
-	elif TRIM.has_point(_point): _trim()
-	elif _window.has_point(_point):
+	if _managing and _manage_click(): return
+	elif (_read_only and not _managing and _clear_rect.has_point(_point)) or (not _read_only and BACK.has_point(_point)): p.command.emit("back")
+	elif not _read_only and CONFIRM.has_point(_point): _submit()
+	elif not _read_only and TRIM.has_point(_point): _trim()
+	elif _frame().has_point(_point):
 		_anchor=_point
 		_start_box=_window
 		var local:=_point-_window.position
-		if minf(local.x,_window.size.x-local.x)<16 and minf(local.y,_window.size.y-local.y)<16:
+		if not _managing and minf(local.x,_window.size.x-local.x)<16 and minf(local.y,_window.size.y-local.y)<16:
 			_resize=(local-_window.size*.5).sign()
 			_drag="resize"
-		elif _clear_rect.has_point(_point): _select(p.sale_ids.duplicate(),true)
-		elif _filter_rect.has_point(_point):
+		elif not _read_only and _clear_rect.has_point(_point): _select(p.sale_ids.duplicate(),true)
+		elif _can_manage() and _filter_rect.has_point(_point): _manager(not _managing)
+		elif not _managing and _all_rect.has_point(_point):
+			var collapse:=not _grids.is_empty()
+			_empty_defaults.clear()
+			for loc in _locations: _folded[loc]=collapse
+			_layout()
+			_remember()
+		elif not _read_only and _filter_rect.has_point(_point):
 			_filter=not _filter
 			_remember()
 		elif local.y<65: _drag="move"
@@ -391,26 +532,35 @@ func _gui_input(event:InputEvent) -> void:
 			if local.x>_clip.size.x-14 and _end>0:
 				_drag="scroll"
 				return
-			for key in LOCATIONS:
+			for key in _locations:
 				if _headers[key].has_point(local):
-					if key=="kitchen" and (event.button_index==MOUSE_BUTTON_RIGHT or local.x>_headers[key].size.x-77):
-						_rename_bin()
+					if _managing:
+						_active_bin=key
+						_redraw()
 						return
+					_empty_defaults.erase(key)
 					_folded[key]=not _folded.get(key,false)
 					_layout()
 					_remember()
 					return
+			if _read_only: return
+			# Keep the starting cell fixed while the viewport scrolls.
+			_anchor=local
 			_origin=_at_pointer()
 			_minus=event.button_index==MOUSE_BUTTON_RIGHT or event.shift_pressed
 			_drag="box"
 
 func _selection_box() -> Rect2:
 	var stop:=_point.clamp(_clip.position,_clip.get_rect().end)
-	var box:=Rect2(_anchor,stop-_anchor).abs()
-	box.position+=Vector2(0,_scroll)-_clip.position
-	return box
+	stop+=Vector2(0,_scroll)-_clip.position
+	return Rect2(_anchor,stop-_anchor).abs()
 
 func _process(delta:float) -> void:
+	if _drag=="box" and _selection_box().size.length()>=5:
+		var y:float=_point.y-_clip.position.y
+		var edge:float=minf(y-24.,0.)+maxf(y-_clip.size.y+24.,0.)
+		if (edge<0 and _scroll>0) or (edge>0 and _scroll<_end):
+			_scroll_by(clampf(edge,-24.,24.)*24.*delta)
 	if _hover!="" and _wait<.15 and _drag=="":
 		_wait+=delta
 		if _wait>=.15: _over.queue_redraw()
@@ -420,21 +570,43 @@ func _text(c:CanvasItem,at:Vector2,text:String,px:int,tone:Color,width:float,ali
 
 func _button(r:Rect2,text:String,enabled:=true,accent:=false) -> void:
 	var hot:=r.has_point(_point) and enabled
+	var toolbar:=_managing and r.position.y>_clip.position.y
+	var px:=16 if toolbar else 20
 	if (hot or accent) and enabled:
-		var w:=T.FONT.get_string_size(text,0,-1,T.px(20)).x
-		T.pointer(self,r.get_center()-Vector2(w*.5+12,0),T.FOCUS if hot else T.SOFT,4.)
-	_text(self,r.get_center()+Vector2(-r.size.x*.5,T.px(20)*.36),text,20,T.PAPER if enabled else T.DISABLED,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		var w:=T.FONT.get_string_size(text,0,-1,T.px(px)).x
+		if toolbar:
+			draw_line(r.get_center()+Vector2(-w*.5,20),r.get_center()+Vector2(w*.5,20),T.PAPER,1.5)
+		else:
+			T.pointer(self,r.get_center()-Vector2(w*.5+12,0),T.FOCUS if hot else T.SOFT,4.)
+	_text(self,r.get_center()+Vector2(-r.size.x*.5,T.px(px)*.36),text,px,T.PAPER if enabled else T.DISABLED,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw() -> void:
 	if not p: return
-	T.carbon(self,_window,.95 if T.deep else .91)
-	_text(self,_window.position+Vector2(25,43),"库存",23,T.PAPER,207)
-	_button(_filter_rect,"只看匹配" if not _filter else "显示全部")
+	T.carbon(self,_frame().grow(-4),.88 if T.deep else .54)
+	T.rim(self,_frame())
+	draw_string(T.display(),_window.position+Vector2(25,34+T.px(23)*.36),"管理副柜" if _managing else "库存",0,207,T.px(23),T.PAPER)
+	if _managing:
+		_button(_filter_rect,"完成")
+		var actions:=_bin_actions()
+		if actions.has("up"):
+			_button(actions.up,"上移",_active_bin!=_locations.front())
+			_button(actions.down,"下移",_active_bin!=_locations.back())
+		if actions.has("name"):
+			_button(actions.name,"改名")
+			_button(actions.private,"设为私用" if s.inv.bin_enabled(_active_bin) else "恢复售货")
+		return
+	_button(_all_rect,"折叠" if not _grids.is_empty() else "展开")
+	if _read_only:
+		if _can_manage(): _button(_filter_rect,"管理")
+		_button(_clear_rect,"关闭")
+		return
+	_button(_filter_rect,"筛选" if not _filter else "取消筛选")
 	_button(_clear_rect,"清空选择",not p.sale_ids.is_empty())
-	if p.show_keys: _text(self,Vector2(_window.position.x+20,_window.end.y-28),"右键减选",17,T.SOFT,_window.size.x-167)
+	if p.show_keys: _text(self,Vector2(_window.position.x+20,_window.end.y-28),KeyMap.hint(KEY_TAB,"背包",true),17,T.SOFT,_window.size.x-167)
 	T.carbon(self,TOTAL,.96)
+	T.rim(self,TOTAL)
 	var blocked:bool=_quote.error!="" and not p.sale_ids.is_empty()
-	var notice:String=_quote.error if blocked else _quote.notice
+	var notice:String=_stale if _stale!="" else (_quote.error if blocked else _quote.notice)
 	if notice!="":
 		draw_multiline_string(T.FONT,Vector2(661,677),notice,0,854,T.px(22),2,T.RUST)
 	else:
@@ -443,40 +615,50 @@ func _draw() -> void:
 	_text(self,Vector2(660,766),"预算 %d G"%_guest.get("budget",0),18,T.SOFT,220)
 	if left>=0 and _quote.price>0: _text(self,Vector2(888,766),"剩 %d G"%left,18,T.SOFT,207)
 	_text(self,Vector2(1102,766),"已选 %d 件"%p.sale_ids.size(),18,T.PAPER,182)
-	_text(self,Vector2(1286,766),"%d G"%_quote.price,24,T.RUST if left<0 else T.GOLD,230,HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(self,Vector2(1286,766),"%d G"%_quote.price,24,T.PAPER,230,HORIZONTAL_ALIGNMENT_RIGHT)
 	draw_line(Vector2(655,778),Vector2(1520,778),T.RULE,1)
 	_button(BACK,"返回")
-	if left<0 or not _undo.is_empty(): _button(TRIM,"撤销减选" if not _undo.is_empty() else "移除超额")
-	_button(CONFIRM,"确认出售",not p.sale_ids.is_empty() and left>=0 and _quote.error=="" and not _pending,true)
+	if left<0 or not _undo.is_empty(): _button(TRIM,"撤销减选" if not _undo.is_empty() else "移除超额商品")
+	var caption:="确认出售"
+	if p.sale_ids.is_empty() and _guest.get("id")=="first": caption="点选或框选" if _prices.values().any(func(n):return n>0) else "暂无现货"
+	_button(CONFIRM,caption,not p.sale_ids.is_empty() and left>=0 and _quote.error=="" and not _pending,true)
 
 func _draw_stock() -> void:
 	if not s: return
 	var offset:=Vector2(0,-_scroll)
-	for loc in LOCATIONS:
+	for loc in _locations:
 		var header:Rect2=_headers[loc]
 		var amount:=0
 		var matches:=0
 		for item in _stock:
 			if item.loc!=loc: continue
-			if item.id in p.sale_ids: amount+=1
-			if _eligible(item.id): matches+=1
+			if not _read_only and item.id in p.sale_ids: amount+=1
+			matches+=1
 		var at:=header.position+offset
-		var title:String=s.inv.bin_name() if loc=="kitchen" else TITLES[loc]
-		var margin:=82 if loc=="kitchen" else 10
-		_text(_clip,at+Vector2(4,35),("＋   " if _folded.get(loc,false) else "－   ")+title,18,T.PAPER,header.size.x-margin-107)
-		if amount or matches: _text(_clip,at+Vector2(0,35),"已选 %d"%amount if amount else "可售 %d"%matches,16,T.SOFT,header.size.x-margin,HORIZONTAL_ALIGNMENT_RIGHT)
-		if loc=="kitchen": _text(_clip,at+Vector2(0,35),"改名",16,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
+		var cabinet:bool=loc not in TITLES
+		var title:String=s.inv.bin_name(loc) if cabinet else TITLES[loc]
+		if _managing:
+			var selected:bool=loc==_active_bin
+			if selected: _clip.draw_line(at+Vector2(1,11),at+Vector2(1,51),T.PAPER,2.)
+			var private_bin:bool=not s.inv.bin_enabled(loc)
+			_text(_clip,at+Vector2(16,40),title,18,T.PAPER if selected else T.SOFT,header.size.x-(92 if private_bin else 22))
+			if private_bin: _text(_clip,at+Vector2(0,40),"私用",16,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
+			continue
+		var count:="%d/%d 件"%[amount,matches] if amount else "%d 件"%matches
+		var count_width:=T.FONT.get_string_size(count,0,-1,T.px(16)).x
+		var prefix:="＋ " if _folded.get(loc,false) else ""
+		_text(_clip,at+Vector2(4,35),prefix+title,18,T.PAPER,header.size.x-count_width-20)
+		_text(_clip,at+Vector2(0,35),count,16,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
 		if not _grids.has(loc): continue
 		var g:Dictionary=_grids[loc]
 		var area:Rect2=g.area
 		area.position+=offset
-		_clip.draw_rect(area,Color("121415"))
-		for col in range(0,roundi(area.size.x)+1,g.step):
-			var start:=area.position+Vector2(col,0)
-			_clip.draw_line(start,start+Vector2(0,area.size.y),T.RULE,1)
-		for row in range(0,roundi(area.size.y)+1,g.step):
-			var start:=area.position+Vector2(0,row)
-			_clip.draw_line(start,start+Vector2(area.size.x,0),T.RULE,1)
+		var dims:Vector2i=s.inv.dimensions(loc)
+		StockGrid.background(_clip,area,dims,g.step,T.deep)
+		if loc=="bag" and s.inv.extra_slots>0:
+			var extra:int=s.inv.extra_slots
+			var start:Vector2=area.position+Vector2(extra,dims.y-1)*g.step
+			_clip.draw_rect(Rect2(start,Vector2((dims.x-extra)*g.step,g.step)),T.DEEP)
 	var seen:={}
 	var pending:=_box_ids(_selection_box()) if _drag=="box" else []
 	for item in _stock:
@@ -486,29 +668,30 @@ func _draw_stock() -> void:
 		seen[origin]=true
 		var step:int=_grids[item.loc].step
 		var units:Array=s.inv.stack(item.id)
-		var selected:=units.filter(func(uid):return uid in p.sale_ids).size()
+		var selected:=0 if _read_only else units.filter(func(uid):return uid in p.sale_ids).size()
 		var focus:bool=item.id==_hover or item.id==_cursor or item.id in pending
 		var available:=_eligible(item.id)
-		var alpha:=1. if available or not _filter else .25
+		var alpha:=1. if _read_only or available or not _filter else .25
 		var shape:String=s.inv.info(item.kind).shape
 		var mask:=_mask(item)
-		for cell in mask:
-			var block:=Rect2(origin+Vector2(cell)*step,Vector2.ONE*step)
-			_clip.draw_rect(block.grow(-1),Color("46504b" if selected else "202223"))
-			if selected or focus: _clip.draw_rect(block.grow(-1),T.PAPER if focus else T.MINT,false,2)
-		Icons.draw_pack(_clip,item.kind,origin,shape,Grid.orientation(item),step,Color(1,1,1,alpha))
+		var active:=selected>0 or focus
+		StockGrid.footprint(_clip,origin,mask,step,active)
+		var light:=StockGrid.light(active,_hover!="" or _cursor!="")
+		Icons.draw_pack(_clip,item.kind,origin,shape,Grid.orientation(item),step,Color(light,light,light,alpha))
 		var mark:=origin+Vector2(mask[0])*step
-		if selected:
-			_clip.draw_circle(mark+Vector2(10,10),7,T.PAPER)
-			_clip.draw_circle(mark+Vector2(10,10),3,T.INK)
-		if item.get("order","")!="" or item.get("personal",false):
-			_clip.draw_rect(Rect2(mark+Vector2(step-11,2),Vector2(8,15)),T.GOLD)
-		if units.size()>1: _text(_clip,mark+Vector2(1,step-3),"%d/%d"%[selected,units.size()],14,T.PAPER,step-2,HORIZONTAL_ALIGNMENT_RIGHT)
+		if selected: StockGrid.selected(_clip,mark,step)
+		if item.get("order","")!="" or item.get("order_tags",[]):
+			var tag:=mark+Vector2(4,4)
+			_clip.draw_colored_polygon(PackedVector2Array([tag,tag+Vector2(21,0),tag+Vector2(0,21)]),T.PAPER)
+		if item.get("personal",false): _clip.draw_circle(mark+Vector2(9,step-9),5,T.GOLD)
+		if units.size()>1:
+			var quantity:="%d/%d"%[selected,units.size()] if selected else "×%d"%units.size()
+			_text(_clip,mark+Vector2(1,step-3),quantity,14,T.PAPER,step-2,HORIZONTAL_ALIGNMENT_RIGHT)
 	if _drag=="box":
 		var box:=_selection_box()
 		box.position+=offset
-		_clip.draw_rect(box,Color(T.PAPER,.09))
-		_clip.draw_rect(box,T.PAPER,false,1.5)
+		_clip.draw_rect(box,Color(T.FOCUS,.09))
+		_clip.draw_rect(box,T.FOCUS,false,1.5)
 	if _end>0:
 		var fraction:=_clip.size.y/(_clip.size.y+_end)
 		_clip.draw_rect(Rect2(_clip.size.x-6,0,3,_clip.size.y),T.RULE)
@@ -520,26 +703,42 @@ func _draw_overlay() -> void:
 	var info:Dictionary=s.inv.info(item.kind)
 	var amount:int=s.inv.stack(_hover).size()
 	var cost:int=s.inv.purchase_price(_hover)
-	var lines:=PackedStringArray([" · ".join(info.tags),"%s　品质 %d"%[ItemText.weight(s.inv.grams_of(item)*amount),item.q]])
+	var lines:=PackedStringArray([" · ".join(info.tags),ItemText.weight(s.inv.grams_of(item)*amount)])
+	var liquid:String=s.inv.liquid(item)
+	if liquid!="": lines.append("%d / %d mL"%[item.ml,item.capacity])
+	if liquid=="water": lines.append(Food.proof(item))
+	else: lines[1]+="　品质 %d"%item.q
+	if item.has("age"): lines.append(Food.freshness(item))
 	if cost>=0: lines.append("购入价 %d G"%cost)
-	if item.get("order","")!="": lines.append("订单标记 · 仍可出售")
+	for reminder in ItemText.order_notes(s,item): lines.append(reminder)
 	if item.get("personal",false): lines.append("自留")
-	if _eligible(_hover):
-		var bell:Dictionary=s.harbor.lines.preview(_guest,[item])
-		if not bell.is_empty(): lines.append("可挂上"+s.harbor.lines.SITES[bell.site].name+"的夜班吊绳")
-	var hint:String=s.facilities.tracked_hint(s,item.kind)
-	if hint!="": lines.append(hint)
-	lines.append("基价 %d G　 "%info.price+("出价 %d G"%_prices[_hover] if _eligible(_hover) else "不符合需求"))
-	var pos:=Vector2(_window.position.x+17,_point.y+21)
-	if _cursor!="": pos=_window.end-Vector2(490,330)
-	var stride:=float(T.px(19)+10)
-	var height:=84+stride*(lines.size()+3)
-	if pos.y+height>875 and _cursor=="": pos.y=_point.y-height-18
-	pos=pos.clamp(Vector2(28,24),Vector2(1096,875-height))
-	if Rect2(pos,Vector2(470,height)).intersects(TOTAL): pos.y=TOTAL.position.y-height-12
+	var needed:String=s.facilities.tracked_hint(s,item.kind)
+	if needed!="": lines.append(needed)
+	if (liquid!="water" or item.proof>0) and s.inv.fresh_factor(item)>0:
+		lines.append(("基础单价 " if amount>1 else "基价 ")+"%d G"%floori(s.inv.base_value(item)))
+	if not _read_only and _eligible(_hover):
+		lines.append("出价 %d G"%floori(_prices[_hover]) if liquid=="" else "参考报价 %.2f G"%_prices[_hover])
+	elif not _read_only: lines.append("不符合需求")
+	if not _grids.has(item.loc): return
+	var px:=T.px(18)
+	var fields:=ItemText.wrap_fields(lines,T.FONT,px,428.)
+	var description:=ItemText.wrap_fields([ItemText.detail(info,item)],T.FONT,px,428.)
+	while px>16 and (fields.size()+description.size())*(px+10)>520:
+		px-=1
+		fields=ItemText.wrap_fields(lines,T.FONT,px,428.)
+		description=ItemText.wrap_fields([ItemText.detail(info,item)],T.FONT,px,428.)
+	var stride:=float(px+10)
+	var height:=84+stride*(fields.size()+description.size())
+	var y:=_clip.position.y+_grid_point(item).y-_scroll
+	var x:=_window.end.x+18
+	if x+470>1570:
+		x=_window.position.x-488 if _window.position.x>=516 else 1096.
+		if _window.position.x<516: y+=_grids[item.loc].step
+	var pos:=Vector2(x,y).clamp(Vector2(28,24),Vector2(1096,875-height))
+	if not _read_only and Rect2(pos,Vector2(470,height)).intersects(TOTAL): pos.y=maxf(24.,TOTAL.position.y-height-12)
 	T.carbon(_over,Rect2(pos,Vector2(470,height)),1.)
-	_text(_over,pos+Vector2(20,41),info.name+(" × %d"%amount if amount>1 else ""),21,T.PAPER,429)
-	for i in lines.size():
-		var tone:=T.GOLD if i==lines.size()-1 and _eligible(_hover) else T.PAPER
-		_text(_over,pos+Vector2(20,81+i*stride),lines[i],18,tone,430)
-	_over.draw_multiline_string(T.FONT,pos+Vector2(20,81+lines.size()*stride),ItemText.detail(info,item),0,428,T.px(17),3,T.SOFT)
+	var title:String=info.name+(" × %d"%amount if amount>1 else "")
+	_over.draw_string(T.FONT,pos+Vector2(20,41),title,0,429,ItemText.title_size(title,T.FONT,T.px(21),429.),T.PAPER)
+	var rows:=fields+description
+	for i in rows.size():
+		_over.draw_string(T.FONT,pos+Vector2(20,81+i*stride),rows[i],0,430,px,T.PAPER if i<fields.size() else T.SOFT)

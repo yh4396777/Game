@@ -55,18 +55,23 @@ static func render(p) -> void:
 	var s=p.s
 	var b=s.bench
 	var tab:String=p.arg.get_slice(":",0)
-	if not Tabs.has(tab): tab="rack"
+	var tabs:=Tabs.duplicate()
+	if s.flow.modern:
+		tabs.erase("mail")
+		tabs.erase("claims")
+	if not tabs.has(tab): tab="rack"
 	var rows:=_rows(s,tab)
 	var page:=clampi(int(p.arg.get_slice(":",1)),0,maxi(0,(rows.size()-1)/6)) if ":" in p.arg else 0
 	var id:String=p.arg.get_slice(":",2) if p.arg.count(":")>=2 else ""
 	if not rows.is_empty() and rows.all(func(a):return a[0]!=id): id=rows[page*6][0]
 	for i in rows.size():
 		if rows[i][0]==id: page=i/6
-	L.open(p,"手作台" if s.level==2 else "寄修簿",1110,746)
+	L.open(p,"手作台" if s.flow.modern or s.level==2 else "寄修簿",1110,746)
 	if tab in ["stock","parts"]: L.right(p,"%d G"%s.day.cash,714,27,281,52,24,T.GOLD)
+	elif s.flow.modern: L.right(p,"第 %d 日"%s.day.day,616,30,379,51,20,T.SOFT)
 	elif tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
-	L.tabs(p,Tabs,tab,"desk/")
-	if s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
+	L.tabs(p,tabs,tab,"desk/")
+	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
 	if rows.size()>6:
 		if page>0: L.button(p,"‹","desk/%s:%d"%[tab,page-1],44,652,67)
@@ -93,7 +98,7 @@ static func render(p) -> void:
 	if rows.is_empty():
 		p.paint(6,Rect2(24,335,391,283))
 		L.label(p,{"rack":"没有待检的旧物","mail":"今天没有新寄件","stock":"这批货已售完","parts":"盒里还没有零件","claims":"尚无往来"}[tab],56,264,400,70,25,T.SOFT)
-		if tab=="rack" and b.pending(s): L.button(p,"查看来件","desk/mail",772,645,262,true)
+		if not s.flow.modern and tab=="rack" and b.pending(s): L.button(p,"查看来件","desk/mail",772,645,262,true)
 		return
 	if tab=="claims": return
 	if tab=="rack" and s.inv.items.has(id):
@@ -185,7 +190,7 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 		if d.model in ["fan","radio"]:
 			L.button(p,"陈列试机" if d.model=="fan" else ("停播" if b.playing==id else "柜台播放"),"desk_do/display:"+id,841,504,183)
 		var price:int=b.quote(s,d)
-		if price>0:
+		if not s.flow.modern and price>0:
 			var verb:="交货" if d.model=="fan" else "卖出"
 			L.button(p,verb+"　%d G"%price,"desk_do/sell:"+id,786,563,254)
 	var time:=work_time(s,d)
@@ -195,6 +200,7 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 	else: L.label(p,"二楼工坊可拆检",583,651,450,54,23,T.SOFT)
 
 static func work_time(s,d:Dictionary)->String:
+	if s.flow.modern: return ""
 	if not s.bench.available(s): return "只能检视"
 	if d.work: return "已计工时"
 	if not s.flow.modern and s.day.hour>=18: return "明早可开工"
@@ -209,6 +215,7 @@ static func commit(game,param:String) -> void:
 	var id:=param.get_slice(":",1)
 	var err:=""
 	var page:="rack"
+	if s.flow.modern and op in ["accept","rework","sell"]: return
 	match op:
 		"accept": err=b.accept(s)
 		"buy": err=b.buy(s,id)

@@ -5,10 +5,10 @@ const T=preload("res://ui/theme.gd")
 const ACTIONS:={
 	KEY_A:["left","向左"],KEY_D:["right","向右"],KEY_W:["up","上楼"],KEY_S:["down","下楼"],
 	KEY_E:["use","就近互动"],KEY_TAB:["bag","背包与装备"],KEY_P:["mobile","手机"],KEY_J:["bulletin","日志"],
-	KEY_C:["camera","切换镜头"],KEY_H:["markers","交互提示"],KEY_T:["clock","钟点与就寝"],
+	KEY_C:["camera","切换镜头"],KEY_H:["markers","交互提示"],KEY_T:["clock","目标与就寝"],
 	KEY_SHIFT:["sneak","静步"],KEY_SPACE:["evade","侧闪"],KEY_K:["pulse","近身回应"],
 	KEY_Q:["call","回声与喝止"],KEY_R:["echo","回声匣"],KEY_L:["light","手电筒"],KEY_F1:["help","操作说明"],
-	KEY_B:["bag","背包备用键"],KEY_F:["light","照明备用键"]
+	KEY_B:["bag","背包备用键"],KEY_F:["light","照明备用键"],KEY_M:["atlas","街区图"]
 }
 const LABELS:={KEY_TAB:"Tab",KEY_SPACE:"空格",KEY_SHIFT:"Shift",KEY_UP:"↑",KEY_DOWN:"↓",KEY_LEFT:"←",KEY_RIGHT:"→"}
 static var _binding:Dictionary={}
@@ -88,8 +88,8 @@ func setup(p) -> void:
 	var column:=floori((width-92.)*.5)
 	var i:=0
 	for original in ACTIONS:
-		var x:=44+column*int(i>=10)
-		var y:=97+55*(i%10)
+		var x:=44+column*int(i>=11)
+		var y:=97+50*(i%11)
 		p._label(ACTIONS[original][1],x,y,column-205,49,T.px(20))
 		var area:=Rect2(x+column-205,y,172,49)
 		var b:=T.button(p.card,label(original),area,_arm.bind(original),false,T.px(19))

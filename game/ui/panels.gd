@@ -4,6 +4,7 @@ signal command(id: String)
 signal preview(kind: String)
 const PAPER_SHEET = preload("res://art/lunch.png")
 const T = preload("res://ui/theme.gd")
+const KeyMap=preload("res://ui/keymap.gd")
 const Icons = preload("res://ui/icons.gd")
 const Workshop = preload("res://shop/workshop.gd")
 const SOURCE := {"kitchen":"后厨","bag":"背包","shelf":"货架","store":"仓库"}
@@ -16,6 +17,7 @@ var arg := ""
 var card: Control
 var shortcuts := {}
 var pack
+var pins
 var sale_ids:=[]
 var row_page := 0
 var _speech: Label
@@ -40,14 +42,14 @@ const OPTIONS := {
 	"large":["large_type","文字大小",false,"150%","100%"],
 	"ink":["deep_ink","文字底色",false,"深墨","淡墨"],
 	"instant":["instant","对白",false,"即时全文","逐字"],
-	"speaker":["speaker","说话人姓名",false],
+	"speaker":["speaker","说话人姓名",true],
 	"show_keys":["show_keys","按键提示",true],
 	"captions":["captions","环境声字幕",false],
 	"auto_zoom":["auto_zoom","镜头推近",true],
 	"quiet_motion":["quiet_motion","减少界面动效",false]
 }
 var instant := false
-var speaker := false
+var speaker := true
 var quiet_motion := false:
 	set(value):
 		quiet_motion = value
@@ -64,6 +66,8 @@ var _fade: Tween
 var _choices: Array[Button] = []
 const InkPage = preload("res://ui/ink_page.gd")
 var _wash: InkPage
+const WorkspaceMotion=preload("res://ui/workspace_motion.gd")
+var _motion:WorkspaceMotion
 var _outgoing: InkPage
 var _focus_memory := {}
 var _opened := {}
@@ -156,8 +160,14 @@ func setup(session, audio) -> void:
 	size = Vector2(1600,900)
 	mouse_filter = MOUSE_FILTER_STOP
 	hide()
+	if not pins and get_parent() is CanvasLayer and "opening" in get_parent().get_parent():
+		pins=preload("res://ui/pinned_pack.gd").new()
+		get_parent().add_child(pins)
+		pins.bind(self)
 
 func clear(switching:=false) -> void:
+	if pins: pins.detach()
+	_motion=null
 	if not switching: set_meta("handset_shown",false)
 	_remember()
 	_release_reading()
@@ -194,6 +204,7 @@ func clear(switching:=false) -> void:
 	card = null
 	page = ""
 	hide()
+	if pins and not switching: pins.refresh(true)
 
 func _draw() -> void:
 	match page:
@@ -211,8 +222,13 @@ func _draw() -> void:
 			draw_line(Vector2(236,229),Vector2(686,229),Color("33372e87"),1,true)
 		"dialog","more","talk","bid","reserve","purchase":
 			if _slip.has_area():
-				T.shade(self,_slip.grow(96),Vector2(.48,.56),.42)
-				if not _wash: T.carbon(self,_slip,.988 if deep_ink else .88)
+				if _speech and not _responses:
+					var pool:=_slip.grow_individual(_slip.size.x*.42,54,_slip.size.x*.42,54)
+					T.shade(self,pool,Vector2(.5,.5),.92 if deep_ink else .77)
+					if deep_ink: T.carbon(self,_slip,.8)
+				else:
+					T.shade(self,_slip.grow(96),Vector2(.48,.56),.6)
+					if not _wash: T.carbon(self,_slip,.988 if deep_ink else .73)
 		_:
 			if is_instance_valid(card):
 				T.shade(self,card.get_rect().grow(124),Vector2(.48,.56),.48)
@@ -252,10 +268,18 @@ func _hover(b: Button) -> void:
 func _focus_tick() -> void:
 	if not _building and sound: sound.focus_tick()
 
+func _notification(what:int) -> void:
+	if _motion and what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_motion.cancel(self)
+
 func _input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index==MOUSE_BUTTON_LEFT: _last_hit=ev.position
 	if ev is InputEventKey and ev.pressed: _last_hit=Vector2.INF
 	if not visible: return
+	if pins and ev is InputEventMouse and pins.owns(ev.position) and not (_motion and _motion.captured): return
+	if _motion and _motion.handle(self,ev):
+		get_viewport().set_input_as_handled()
+		return
 	if _reading_input(ev):
 		get_viewport().set_input_as_handled()
 		return
@@ -315,7 +339,8 @@ func _area(x: float, y: float, w: float, h: float) -> void:
 
 func _card(title: String, w: int, h: int, with_close := true) -> void:
 	_area(1544-w,450-h*.5,w,h)
-	_label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",T.story())
+	card.draw.connect(T.rim.bind(card,Rect2(0,0,w,h)))
+	_label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",T.display())
 	if with_close:
 		var close:=_btn("×","back",w-90,24,50,false,52,T.px(26))
 		close.accessibility_name="返回"
@@ -324,14 +349,43 @@ func _right(body: String, y: int, sz := 24, tone := T.PAPER) -> Label:
 	return T.label(card,body,Rect2(0,y,card.size.x-12,44),sz,tone,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _choice(title: String, body: String, confirm: String, id: String) -> void:
-	var w:=940 if large_type else 704
 	var px:=T.px(T.BODY)
-	var height:=ceili(T.story().get_multiline_string_size(body,0,w-96,px).y)+32
-	var h:=maxi(342,211+height)
+	var face:=T.story()
+	var line:=T.px(34)
+	var width:=T.display().get_string_size(title,0,-1,T.px(T.TITLE)).x+140
+	for beat in body.split("\n",false): width=maxf(width,face.get_string_size(beat,0,-1,px).x+96)
+	var limit:=724 if page=="shutter" else 936
+	var w:=clampi(ceili(width),666 if large_type else 510,limit if large_type else 694)
+	var rows:=Reading.rows(body,w-96,px,face)
+	var y:=103 if large_type else 87
+	var button_h:=72 if large_type else 56
+	var gap:=26 if large_type else 21
+	var available:=806-y-gap-button_h-27
+	var scroll:=rows.size()*line>available
+	if scroll: rows=Reading.rows(body,w-132,px,face)
+	var height:=line*rows.size()
+	var button_y:=y+mini(height,available)+gap
+	var h:=button_y+button_h+27
 	_card(title,w,h,false)
-	_paragraph(body,44,110,w-88,h-218,px,T.RUST if id=="new" or id.begins_with("confirm/") else T.PAPER)
-	var cancel:=_btn("返回","back",40,h-94,170,false,56,px)
-	if id!="back": _btn(confirm,id,w-380,h-94,340,true,56,T.px(T.ACTION))
+	var tone:=T.RUST if id=="new" or id.begins_with("confirm/") else T.PAPER
+	var text:Label
+	if scroll:
+		_receipt_scroll=ScrollContainer.new()
+		card.add_child(_receipt_scroll)
+		_receipt_scroll.position=Vector2(44,y)
+		_receipt_scroll.size=Vector2(w-88,available)
+		_receipt_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		text=T.label(_receipt_scroll,"\n".join(rows),Rect2(0,0,w-132,height),px,tone)
+		text.custom_minimum_size=Vector2(w-132,height)
+	else: text=_label("\n".join(rows),44,y,w-88,height,px,tone)
+	Reading.typeset(text,px,line)
+	var cancel:=_btn("返回","back",31,button_y,144,false,button_h,px)
+	if id!="back":
+		var button_w:=clampi(ceili(T.FONT.get_string_size(confirm,0,-1,T.px(T.ACTION)).x)+96,190,w-224)
+		var accept:=_btn(confirm,id,w-32-button_w,button_y,button_w,true,button_h,T.px(T.ACTION))
+		if id.begins_with("lesson/"):
+			accept.grab_focus()
+			return
 	cancel.grab_focus()
 
 func view(id: String, value := "") -> void:
@@ -343,6 +397,10 @@ func view(id: String, value := "") -> void:
 	_building=true
 	_render(id,value)
 	_present(from,origin)
+	if id=="facilities" and s.flow.modern and card:
+		_motion=WorkspaceMotion.new()
+		_motion.attach(self)
+		if pins: pins.machine(self)
 	_last_hit=Vector2.INF
 	_building=false
 
@@ -376,6 +434,7 @@ func _render(id: String, value: String) -> void:
 		preload("res://ui/neighbourhood.gd").render(self)
 		return
 	if id=="retail":
+		_bind_trade_pack()
 		preload("res://ui/sale_grid.gd").new().setup(self)
 		return
 	if id in preload("res://ui/storefront.gd").PAGES:
@@ -442,7 +501,8 @@ func _render(id: String, value: String) -> void:
 		"market": preload("res://ui/market.gd").render(self)
 		"booking":
 			var deal: Dictionary = s.market.offer_booking(s,t.current())
-			if deal.is_empty(): _choice("预订","今天已留过单。","返回","back")
+			if s.flow.modern: preload("res://ui/market.gd").contract(self,deal,true)
+			elif deal.is_empty(): _choice("预订","今天已留过单。","返回","back")
 			else:
 				var timing:String=s.market.arrival_warning(s,deal)
 				var w:=1032 if large_type else 792
@@ -513,15 +573,19 @@ func _render(id: String, value: String) -> void:
 			var write := id=="slot_write"
 			_choice("写入存档" if write else "读取存档",store.slot_info(int(arg))+"\n"+("替换这个位置的记录？" if write else "将离开当前进度。"),"确认写入" if write else "确认读取",("write/" if write else "load/")+arg)
 		"reset":
-			_choice("新的故事" if arg=="title" else "重新开始","自动存档会从第一天重写。手动存档仍会保留。","从第一天开始","new")
+			_choice("新的故事" if arg=="title" else "重新开始","新局会替换当前进度，无法回到本局。","从第一天开始","new")
 			_choices.front().grab_focus()
 		"end":
-			var w:=870 if large_type else 704
-			_card("离港",w,342,false)
-			_label("第 %d 天，店主离开了雾港。" % d.day,43,122,w-86,60,T.px(24))
-			_btn("账本","journal",43,234,142,false,61,T.px(22))
-			_btn("读档","slots",205,234,132,false,61,T.px(22))
-			_btn("重新开始","reset",w-292,234,246,true,61,T.px(24))
+			var w:=870 if large_type else 740
+			_card("营业终止",w,536,false)
+			var result:Dictionary=s.ending
+			if not result.is_empty():
+				_label("维克·雷恩　死于第 %d 天"%result.day,46,112,w-92,55,T.px(26))
+				_label("、".join(result.causes),46,174,w-92,56,T.px(25),T.RUST)
+				_label("店铺 Lv.%d　　余额 %d G"%[result.rank,result.cash],46,240,w-92,58,T.px(23))
+				_label("他曾经以为退休是件很轻松的事。",46,323,w-92,56,T.px(22),T.SOFT)
+			_btn("返回主菜单","title",46,431,258,false,61,T.px(22)).grab_focus()
+			_btn("重新开始","new",w-304,431,258,true,61,T.px(24))
 
 func _note(body: String,x: int,y: int,px: int,tint:=Color("2f2922")) -> void:
 	var l:=_label(body,x,y,466-x,48,px,tint)
@@ -558,13 +622,16 @@ func _visit() -> void:
 	var guest: Dictionary=s.trade.queue.front()
 	if is_same(guest,_visitor): return
 	_visitor=guest
+	sale_ids.clear()
+	set_meta("sale_versions",{})
+	set_meta("order_items",{})
 	_remembered.clear()
 	_preferred.clear()
 	_paused_view={}
 	_origin="dialog"
 	_returning=false
 	_history.clear()
-	_said=""
+	_said={"open":"照常开。","night":"今晚得出去一趟。"}.get(guest.get("answer",""),"")
 	_told=""
 
 func _reading_input(ev: InputEvent) -> bool:
@@ -593,7 +660,7 @@ func conversation_allows(id: String) -> bool:
 	if page=="booking" and id=="booking": return true
 	if page in ["bid","reserve"] and id=="goods": return true
 	var op:=id.get_slice("/",0)
-	if op not in ["keep_accept","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
+	if op not in ["rain_answer","repeat_line","no_stock","worker_order","keep_accept","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
 		if id=="dialog" and page=="more": _returning=true
 		return true
 	if page not in ["dialog","more","talk"] or not s.trade.serving: return false
@@ -617,9 +684,54 @@ func conversation_allows(id: String) -> bool:
 		_history.append({"voice":"reply","body":asked})
 	if op=="reply":
 		if page!="talk" or _said!="": return false
+		if s.flow.modern and not s.trade.reply_to_tao(id.get_slice("/",1)): return false
 		_said=_active_answers.lines[which]
 		_returning=true
 	return true
+
+# Save a place in this visit, never a pending purchase or a callback.
+func speech_position()->Dictionary:
+	if not s.flow.modern or not s.trade.serving or s.trade.queue.is_empty() or not is_same(s.trade.queue[0],_visitor): return {}
+	var open:=page in ["dialog","more","talk"]
+	var back:String=page if open else _paused_view.get("page",_origin)
+	if back not in ["dialog","more","talk"]: back=_origin
+	var place:={"visit":s.trade.arrived,"day":s.day.day,"guest":_visitor.id,"page":back,
+		"answers":_responses if open else _paused_view.get("answered",true)}
+	if _speech and not _responses and open:
+		place.phrase=_speech.text
+		place.visible=_speech.visible_characters
+	if _flow and open: place.mark=_flow.bookmark()
+	elif _remembered.has(back): place.mark=_remembered[back]
+	if _history: place.history=_history.duplicate(true)
+	return place
+
+func reopen_speech(place:Dictionary,show_page:Callable)->void:
+	_visit()
+	if place.get("day")!=s.day.day or place.get("visit")!=s.trade.arrived or place.get("guest")!=_visitor.id:
+		show_page.call("dialog")
+		return
+	var target:String=str(place.get("page","dialog"))
+	if target not in ["dialog","more"] and not (target=="talk" and _visitor.id=="tao"): target="dialog"
+	var history=place.get("history")
+	if history is Array and history.size()<=16 and history.all(func(line): return line is Dictionary and line.get("body") is String and line.get("voice") in ["guest","thought","reply"]):
+		_history=history.duplicate(true)
+	var mark=place.get("mark")
+	if mark is Dictionary and typeof(mark.get("index")) in [TYPE_INT,TYPE_FLOAT] and typeof(mark.get("fraction")) in [TYPE_INT,TYPE_FLOAT] and mark.get("past") is bool and mark.index>=0:
+		_remembered[target]={"index":int(mark.index),"fraction":clampf(mark.fraction,-1.,1.),"past":mark.past,"focus":0}
+		if typeof(mark.get("focus")) in [TYPE_INT,TYPE_FLOAT]: _preferred[target]=clampi(int(mark.focus),0,20)
+	_returning=place.get("answers")==true
+	show_page.call(target)
+	if _speech and not _responses and place.get("phrase") is String:
+		var index:=_phrases.find(place.phrase)
+		if _speech.text!=place.phrase and index>=0:
+			for n in index: _phrases.pop_front()
+			_speech.visible_characters=-1
+			advance_line()
+		if _speech.text==place.phrase and place.get("visible",-1)!=0:
+			# A partly revealed sentence is safe to show in full on return.
+			if _reveal: _reveal.kill()
+			_speech.visible_characters=-1
+			_cursor.show()
 
 func resume_conversation(show_page: Callable) -> void:
 	if _paused_view.is_empty() or s.trade.queue.is_empty() or not is_same(s.trade.queue.front(),_visitor):
@@ -661,10 +773,14 @@ func focus_breakdown() -> void:
 			return
 
 func _water_available() -> bool:
+	if s.flow.modern: return s.inv.owned().any(func(i):return s.inv.sellable(i) and s.inv.proof_floor(i)>=60)
 	return s.inv.owned().any(func(i): return i.kind=="water" and i.get("order","")=="" and s.trade.held_for(i.id)=="")
 
 func _dialog() -> void:
 	_visit()
+	if s.flow.modern:
+		s.trade.greet(s)
+		if page=="more": s.trade.hear(s.day,s.lid_read())
 	var g: Dictionary=s.trade.current()
 	_area(0,0,1600,900)
 	var restore:=_returning
@@ -674,7 +790,7 @@ func _dialog() -> void:
 	_spoken=preload("res://core/stock_text.gd").source(g.more if page=="more" else g.line)
 	if page=="more" and g.id=="tao":
 		# The question belongs to the next turn. Don't require a second reading.
-		_told="星期四是老梁的字。他说回来吃饭的。" if s.lid_read() else g.more.get_slice("\n",0)
+		_told="星期四是老梁的字。他说回来吃饭的。" if s.lid_read() and (not s.flow.modern or g.get("lid_story",false)) else g.more.get_slice("\n",0)
 		var past:=_history.duplicate()
 		var current:=_told
 		if _said!="":
@@ -683,38 +799,57 @@ func _dialog() -> void:
 			current=_said
 		_answers(current,choices.lines,choices.actions,past)
 		return
-	if page=="more" and not g.has("keepsake") and s.bench.visiting(s):
+	if not s.flow.modern and page=="more" and not g.has("keepsake") and s.bench.visiting(s):
 		_spoken+="\n我还带了台唱机。"+s.bench.request(s.day.day).terms
 	if not g.get("important",false):
 		# Ordinary visitors retain their existing direct action shortcuts.
 		if not g.has("pickup") and not g.has("bench_return"):
 			_bind_actions(choices.actions)
-		if not (s.flow.modern and g.has("pickup")): shortcuts[KEY_SPACE]="dismiss"
+		if not (s.flow.modern and (g.has("pickup") or g.id=="first")): shortcuts[KEY_SPACE]="dismiss"
+	_bind_trade_pack()
 	if restore:
 		_responses_view()
 		return
 	_size=42 if large_type else 28
-	_slip=Rect2(280,627 if speaker else 598,1040,176) if large_type else Rect2(408,610,784,160)
-	var x:=int(_slip.position.x)+44
-	var w:=int(_slip.size.x)-112
-	var y:=int(_slip.position.y)+18
+	var width:=1052 if large_type else 866
 	if speaker:
-		var extra:=51 if large_type else 34
-		_slip.position.y-=extra
-		_slip.size.y+=extra
-		_byline=_label(g.name,x,y-extra,w,extra,30 if large_type else 20,T.SOFT)
-	_speech=_label("",x,y,w,120,_size)
-	_speech.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+		_byline=_label(g.name,0,0,width,T.px(34),T.px(20),T.SOFT)
+		_byline.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_speech=_label("",0,0,width,120,_size)
+	_speech.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	Reading.typeset(_speech,_size,60 if large_type else 40)
 	_speech.accessibility_name=g.name
 	_cursor=Control.new()
 	card.add_child(_cursor)
-	_cursor.position=Vector2(x+w+18,_slip.end.y-28)
 	_cursor.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_cursor.draw.connect(_draw_prompt)
 	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	_paginate(_spoken)
 	advance_line()
+
+# Place each already paginated beat below the actors. Measure the full
+# phrase before the first glyph appears so the text stays still as it reveals.
+func _place_phrase() -> void:
+	var line:=60 if large_type else 40
+	var width:=0.
+	var final_width:=0.
+	for row in _speech.text.split("\n"):
+		final_width=T.story().get_string_size(row,0,-1,_size).x
+		width=maxf(width,final_width)
+	var height:=line*(1+_speech.text.count("\n"))
+	var byline_height:=T.px(30) if _byline else 0
+	var bottom:=maxi(817,690+height+byline_height)
+	_speech.size.y=height
+	_speech.position=Vector2(800-_speech.size.x*.5,bottom-height)
+	_cursor.position=Vector2(800+final_width*.5+21,bottom-line*.43)
+	if _byline:
+		width=maxf(width,T.FONT.get_string_size(_byline.text,0,-1,T.px(20)).x)
+		height+=byline_height
+		_byline.size.y=byline_height
+		_byline.position=Vector2(800-_byline.size.x*.5,bottom-height)
+	width=ceili(width)+116
+	_slip=Rect2(800-width*.5,bottom-height-11,width,height+22)
+	queue_redraw()
 
 func _draw_prompt() -> void:
 	if _cursor: T.pointer(_cursor,Vector2.ZERO,Color(T.SOFT,.86),5.0)
@@ -723,7 +858,7 @@ func _tomorrow() -> String:
 	return _visitor.more.get_slice("\n",1)
 
 func _tao_order_available() -> bool:
-	return s.market.orders.size()<3 and s.day.pressure<4 and not s.market.offer(s,true).is_empty()
+	return (s.flow.modern or s.market.orders.size()<3 and s.day.pressure<4) and not s.market.offer(s,true).is_empty()
 
 func _talk() -> void:
 	_visit()
@@ -749,6 +884,10 @@ func _responses_data(g: Dictionary) -> Dictionary:
 		else: lines[0]="看看别的。"
 		lines[1]="另一份谁来领？" if "两份" in g.line else "问问近况。"
 		lines[2]="今天不卖了。"
+		if s.flow.modern:
+			lines[2]="再说一遍。"
+			actions[2]="repeat_line"
+			lines[3]="略过顾客。"
 		if page=="more":
 			if _said=="":
 				lines[1]="说说明天的安排。"
@@ -760,35 +899,60 @@ func _responses_data(g: Dictionary) -> Dictionary:
 				lines[1]="回到买卖。"
 				actions[1]="dialog"
 		elif not _history.is_empty(): lines[1]="再听听刚才的话。"
-		elif s.lid_read(): lines[1]="问问盒盖的字。"
+		elif s.lid_read() and not s.trade.clues.has("lid"): lines[1]="问问盒盖的字。"
 	elif page=="more":
 		lines[1]="回到买卖。"
 		actions[1]="dialog"
 	if not g.seller and not g.story and not s.market.offer_booking(s,g).is_empty():
 		lines[2]="替你订货。"
 		actions[2]="booking"
+	if s.flow.modern and not g.story and not g.seller and not g.has("bench_return") and g.id!="tao":
+		lines=["看看现货。","再说一遍。","问问近况。","略过顾客。"]
+		actions=["goods","repeat_line","more","dismiss"]
+		if not g.get("street_pick",false) and not g.id.begins_with("coast_"):
+			lines[0]=g.get("offer_label",lines[0])
+			lines[2]=g.get("ask_label",lines[2])
+		if page=="more":
+			if not s.market.offer_booking(s,g).is_empty():
+				lines[2]="替你订货。"
+				actions[2]="booking"
+			else:
+				lines.remove_at(2)
+				actions.remove_at(2)
 	if g.has("keepsake"):
-		lines=[g.ask,"改天再来。"] if page=="dialog" else ["我接了。","这回先不接。"]
+		lines=[g.ask,"先不接。"] if page=="dialog" else ["我接了。","这回先不接。"]
 		actions=["more","dismiss"] if page=="dialog" else ["keep_accept","dismiss"]
+		if page=="dialog":
+			lines.append("再说一遍。")
+			actions.append("repeat_line")
 	elif g.id=="first":
-		lines=["有钱吗？看看货。","今天没合适的。"]
-		actions=["goods","dismiss"]
+		lines=["有钱吗？","再说一遍。","今天没货。"]
+		actions=["goods","repeat_line","no_stock"]
 	elif g.id=="dockworker":
 		lines=["听他说下去" if page=="dialog" else "再听一遍","看看你需要什么","略过顾客"]
 		actions=["more","goods","dismiss"]
+		if page=="dialog" and s.flow.modern:
+			lines.append("再说一遍。")
+			actions.append("repeat_line")
+		var proposal:Dictionary=s.market.worker_offer(s) if page=="more" else {}
+		if proposal:
+			var when:="明天" if proposal.due==s.day.day+1 else "第 %d 天"%proposal.due
+			lines.insert(2,when+"给你留份口粮。")
+			actions.insert(2,"worker_order")
+	elif g.id=="rain":
+		if s.trade.rain_reply<0:
+			lines=["再说一遍。"]+s.trade.RAIN_REPLIES
+			actions=["repeat_line","rain_answer/0","rain_answer/1","rain_answer/2"]
+		else:
+			lines=["记下了。"] if page=="more" else ["接着说。"]
+			actions=["conclude"] if page=="more" else ["more"]
 	elif g.has("pickup"):
 		var o: Dictionary=s.market.orders.get(g.pickup,{})
 		var ready: bool=not o.is_empty() and s.market.locked(s,o).size()==o.qty
 		lines=["交货　收 %d G"%g.budget if ready else "还没备齐。","今晚送到交货箱。"]
 		actions=["collect_order" if ready else "more","dismiss"]
 		if s.flow.modern:
-			ready=not o.is_empty() and s.market.pickup_ready(s,o)
-			var deposit:=int(o.get("deposit",0))
-			var caption:="交货    +%d G"%g.budget if ready else ("缺货，退定金 %d G"%deposit if deposit else "缺货，取消订单")
-			var held:String=s.market.pickup_notice(s,o) if ready else ""
-			if held!="": caption+="　"+held
-			if not ready and deposit>s.day.cash: caption+="　欠退 %d G"%(deposit-s.day.cash)
-			lines=[caption]
+			lines=["核对这笔订单。"]
 			actions=["collect_order"]
 	elif g.get("important",false):
 		lines=["听他说下去。" if page=="dialog" else "记下了。"]
@@ -797,7 +961,7 @@ func _responses_data(g: Dictionary) -> Dictionary:
 	elif g.has("bench_return"):
 		lines=["哪一台？","慢走。"] if page=="dialog" else ["记下了。"]
 		actions=["more","dismiss"] if page=="dialog" else ["dismiss"]
-	elif page=="more" and s.bench.visiting(s):
+	elif not s.flow.modern and page=="more" and s.bench.visiting(s):
 		lines[2]="收下唱机。工钱 12 G，后天交。"
 		actions[2]="intake"
 	return {"lines":lines,"actions":actions}
@@ -811,6 +975,12 @@ func _responses_view() -> void:
 	var last:=_spoken.get_slice("\n",_spoken.count("\n"))
 	if _said!="": last="「"+_said+"」"
 	_answers(last,_active_answers.lines,_active_answers.actions)
+
+func _bind_trade_pack() -> void:
+	if not s.flow.modern or not s.trade.serving: return
+	for binding in [KEY_TAB,KEY_B]:
+		var key:=KeyMap.key(binding)
+		if not shortcuts.has(key): shortcuts[key]="trade_pack"
 
 func _bind_actions(actions: Array) -> void:
 	shortcuts.clear()
@@ -834,15 +1004,16 @@ func _answers(last: String, lines: Array, actions: Array, past:=[]) -> void:
 		var g: Dictionary=s.trade.current()
 		if not g.get("important",false):
 			if "dismiss" in actions: shortcuts[KEY_SPACE]="dismiss"
-			_close_shop(column)
+			if not s.flow.modern or (g.id!="first" and not s.trade.closing): _close_shop(column)
+	_bind_trade_pack()
 	queue_redraw()
 
-func _close_shop(column: bool) -> void:
+func _close_shop(_column: bool) -> void:
 	# A separate till action, never a numbered dialogue response.
 	var w:=T.px(172 if show_keys else 120)
 	var h:=T.px(52)
-	var left:=68 if column else 1536-w
-	var top:=844-h if column or not large_type else 60
+	var left:=68
+	var top:=844-h
 	var close:=T.button(card,"C　提前打烊" if show_keys else "提前打烊",Rect2(left,top,w,h),command.emit.bind("close_early"),false,T.px(20))
 	close.add_theme_color_override("font_color",T.SOFT)
 	var wash:=Control.new()
@@ -895,6 +1066,7 @@ func advance_line() -> void:
 		return
 	if _reveal: _reveal.kill()
 	_speech.text = _phrases.pop_front()
+	_place_phrase()
 	_speech.visible_characters=-1
 	if instant or quiet_motion: return
 	_cursor.hide()
@@ -985,9 +1157,21 @@ const Layout = preload("res://ui/ledger.gd")
 var _facility:="store"
 
 func _plans() -> void:
+	if s.flow.modern:
+		var routes:={"place/decor":"旧物收藏"}
+		if not s.gear.current(s).is_empty(): routes["gear"]="星潮"
+		if s.flow.rank>=2 and s.day.shop!="open": routes["shop/expand"]="建筑扩建"
+		if s.facilities.known: routes["shop/unlocked"]="已解锁蓝图"
+		routes["shop/shop"]="设施商城"
+		Layout.open(self,"旧物与陈设",566,142+routes.size()*74,626,184+routes.size()*74)
+		var row:=0
+		for cmd in routes:
+			Layout.button(self,routes[cmd],cmd,51,100+row*74,464,row==0,59,22)
+			row+=1
+		return
 	Layout.open(self,"工坊",1080,742,1312,760)
 	paint(6,Rect2(-16,108,334,385))
-	var bench:={"desk/rack":"手作台","sew":"缝制","skills/bench":"组装","skills/pick":"手艺笔记"}
+	var bench:={"desk/rack":"手作台"}
 	var i:=0
 	for cmd in bench:
 		Layout.button(self,bench[cmd],cmd,216+187*i,22,177,false,60,22)
@@ -1018,7 +1202,7 @@ func _plans() -> void:
 			i+=1
 		Layout.button(self,"选址","place/"+active,807,432,201,true,64)
 	_line(529)
-	var links:={"industry/queue":"农田与生产","industry/staff":"排班","market/expand":"扩建","place/decor":"旧物收藏",
+	var links:={"industry/queue":"农田与生产","market/expand":"扩建","place/decor":"旧物收藏",
 		"gear":"星潮","hall/garden":"温室","hall/brew":"酒坊","hall/mill":"制造间"}
 	i=0
 	for cmd in links:

@@ -44,6 +44,20 @@ static func typeset(label: Label, px: int, height: int) -> void:
 	label.add_theme_font_override("font",T.story())
 	label.add_theme_constant_override("line_spacing",height-ceili(T.story().get_height(px)))
 
+# Keep the speaker and a complete request in the low reply strip. The full
+# text has already been paginated, so longer reminders can start at a clause.
+static func _cue(speaker:String,body:String,width:int,px:int) -> Array[String]:
+	var prefix:=speaker+"　" if speaker!="" else ""
+	var cue:=rows(prefix+body,width,px)
+	if cue.size()<=2: return cue
+	for i in body.length()-1:
+		if body[i] not in "。！？；，": continue
+		var tail:=body.substr(i+1).strip_edges()
+		if tail.is_empty() or tail[0] in "」”": continue
+		var part:=rows(prefix+tail,width,px)
+		if part.size()<=2: return part
+	return [cue[0],cue[1].left(-1)+"…"]
+
 func _block(body: String, x: int, y: int, width: int, px: int, line: int, tint: Color) -> int:
 	var lines := rows(body,width,px)
 	var h := line*lines.size()
@@ -66,6 +80,14 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 	var small := 33 if _large else 22
 	var gap := 18 if _large else 12
 	var h := (74 if _large else 52) if column else (72 if _large else 50)
+	var speaker:String=p.s.trade.current().get("name","") if p.speaker else ""
+	if not column:
+		# Leave the visitor and register in view. Short replies use only
+		# the width of the cue or the longest action.
+		var extent:=T.story().get_string_size((speaker+"　" if speaker!="" else "")+last,0,-1,small).x+44.
+		for reply in lines:
+			extent=maxf(extent,T.story().get_string_size(reply,0,-1,px).x+120.)
+		width=clampi(ceili(extent),518 if _large else 382,666 if _large else 580)
 	var y := 0
 	var lead_height:=0
 	if column:
@@ -89,12 +111,14 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 		var inset:=gap+6 if last==p._said else 0
 		y+=_block("「"+last+"」",inset,y,width-inset,px,line,T.PAPER)+gap+6
 	else:
-		# Pin the cue above the answer viewport. Long short-talk is paginated
-		# separately, so this needs only the last identifiable line.
-		var cue:=rows(last,width-32,small)
-		var leading:=51 if _large else 34
-		lead_height=leading+(4 if _large else 14)
-		var label:=T.label(self,cue.back() if cue.size() else "",Rect2(16,-lead_height,width-32,leading),small,T.SOFT)
+		var cue:=_cue(speaker,last,width-32,small)
+		# Leave the countertop and register above the slip even with four
+		# responses and a two-line cue. Long choices scroll within it.
+		if _large: h=56 if cue.size()>1 else 66
+		var leading:=45 if _large else 34
+		var cue_height:=leading*cue.size()
+		lead_height=cue_height+(4 if _large else 14)
+		var label:=T.label(self,"\n".join(cue),Rect2(16,-lead_height,width-32,cue_height),small,T.SOFT)
 		typeset(label,small,leading)
 	_answers_y=y
 	var offset := 27 if _large else 22
@@ -106,6 +130,10 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 		var height := h+line*(fragments.size()-1)
 		var b := T.button(_paper,"",Rect2(0,y,width,height),p.command.emit.bind(actions[i]),false,px)
 		b.set_meta("custom_focus",true)
+		# Pointer and keyboard share one cursor. A stationary mouse must
+		# never highlight a second row after a keyboard move or reflow.
+		b.add_theme_stylebox_override("hover",StyleBoxEmpty.new())
+		b.add_theme_stylebox_override("focus",T.box(Color(T.PAPER,.052)))
 		b.accessibility_name=lines[i]
 		_buttons.append(b)
 		p._choices.append(b)
@@ -135,14 +163,11 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 			_answers_y+=lead
 		_start=minf(_current_y,maxf(0,_answers_y-ideal))
 	else:
-		# A normal four-line response ends at 852. Keep a short exchange near
-		# the previous baseline and let a dense answer list scroll as one unit.
-		var total:=mini(y,216 if _large else 200)
-		# Large type uses three visible rows so the hands and tender stay clear.
-		var full:=total+lead_height+(20 if _large else 38)
-		var top:=mini(590,852-full)
-		p._slip=Rect2(252 if _large else 354,top,1096 if _large else 820,full)
-		position=p._slip.position+Vector2(32 if _large else 28,(9 if _large else 16)+lead_height)
+		var total:=mini(y,h*4)
+		var full:=total+lead_height+(34 if _large else 30)
+		var edge:=32 if _large else 26
+		p._slip=Rect2(1544-width-2*edge,852-full,width+2*edge,full)
+		position=p._slip.position+Vector2(edge,14+lead_height)
 		size=Vector2(width,total)
 	_clip.size=size
 	_paper.size=Vector2(width,y)

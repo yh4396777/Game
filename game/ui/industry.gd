@@ -32,7 +32,11 @@ static func render(p) -> void:
 	if tab in ["queue","staff","hire","sites","automation","fields","rota","accounts"]:
 		L.right(p,"第 %d 天     %02d:00" % [s.day.day,s.day.hour],485,28,253,48,20,T.SOFT)
 	if section in ["staff","hire"]: L.right(p,"%d G" % s.day.cash,752,27,222,50,24,T.GOLD)
-	L.tabs(p,TABS,section,"industry/")
+	var tabs:=TABS.duplicate()
+	if s.flow.modern:
+		tabs.erase("staff")
+		tabs.erase("hire")
+	L.tabs(p,tabs,section,"industry/")
 	match tab:
 		"repair": _repair(p)
 		"item": _recipe(p,key,page)

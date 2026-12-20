@@ -3,10 +3,10 @@ extends RefCounted
 const T=preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 const HELP=[
-	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区操作 / 走近目标"],["H","交互提示"],["C / 滚轮","视角 / 缩放"],["T","钟点 / 就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
+	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
 	["背包",[["Tab / B","背包与装备"],["右键","物品操作"],["R / 滚轮","拖动时旋转"],["F / Shift + F","拖动时镜像"],["Ctrl + 右键","快捷补货"],["Ctrl + A","全选当前容器"],["P / J","手机 / 日志"],["V","查看物品"],["Esc","放回 / 关闭"]]],
 	["对白",[["E / 左键","补全 / 下一句"],["1 — 4","选择回应"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C","提前打烊"]]],
-	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应"]]]
+	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击（耗弹）"]]]
 ]
 
 static func render(p) -> void:
@@ -17,7 +17,7 @@ static func render(p) -> void:
 			var w:=778 if big else 640
 			p._card("雾港杂货铺",w,620,false)
 			p._btn("继续","back",42,117,w-84,true,64,T.px(24))
-			var entries:={"help":"操作","sound":"声音","journal":"日志","slots":"存档","keymap":"场景键位","access":"显示与辅助","license":"制作与许可"}
+			var entries:={"help":"操作","sound":"声音","journal":"日志","keymap":"场景键位","access":"显示与辅助","license":"制作与许可"}
 			var i:=0
 			var half:=int((w-100)*.5)
 			for cmd in entries:
@@ -70,8 +70,9 @@ static func render(p) -> void:
 			p._card("这次没存上。",w,h,false)
 			p._paragraph(p.arg,44,114,w-90,h-210,px,T.SOFT)
 			p._btn("返回","back",44,h-100,160,false,60,px).grab_focus()
-			p._btn("另存","slots",int(w*.5)-80,h-100,160,false,60,px)
+			if not p.s.flow.modern: p._btn("另存","slots",int(w*.5)-80,h-100,160,false,60,px)
 			if not p.store.auto_blocked(): p._btn("重试","retry",w-204,h-100,160,true,60,T.px(24))
+			elif p.s.flow.modern and p.store.can_repair(): p._btn("保留坏档并续存","retry",w-341,h-100,297,true,60,px)
 		"keymap": KeyMap.new().setup(p)
 		"sound": _sound(p)
 		"help": _help(p)

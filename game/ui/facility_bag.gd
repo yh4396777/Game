@@ -3,30 +3,32 @@ extends Control
 const T = preload("res://ui/theme.gd")
 const Text = preload("res://ui/item_text.gd")
 const Facilities = preload("res://shop/facilities.gd")
-var offset:=Vector2.ZERO
-var moving:=false
+const PIN:=Rect2(434,15,49,52)
+var pinned:=false
+var line:=""
 
-func setup(p,need:Dictionary,selected:Array,page:int) -> void:
+func setup(p,need:Dictionary,selected:Array,page:int,recipe:="") -> void:
+	line=recipe
 	p.add_child(self)
 	size=Vector2(498,634)
-	position=p.get_meta("pouch_pos",Vector2(68,130))
-	T.label(self,"随身包",Rect2(36,19,316,54),T.px(26))
-	T.label(self,"≡",Rect2(443,18,34,51),26,T.SOFT)
+	position=Vector2(68,130)
+	T.label(self,"随身包",Rect2(36,19,182,54),T.px(26))
+	T.label(self,"%.1f / %d kg"%[p.s.inv.weight()/1000.,p.s.inv.limit()/1000.],Rect2(185,19,238,54),T.px(18),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 	var all:=[]
 	var restriction:=""
 	for item in p.s.inv.list_at("bag"):
-		if need.has(item.kind) and item.home=="": all.append(item)
+		if (need.has(Facilities.ingredient(item.kind,need)) or Facilities.Fluid.accepts(line,item)) and item.home=="": all.append(item)
 	var pages:=maxi(1,ceili(all.size()/6.))
 	page=clampi(page,0,pages-1)
 	for i in mini(6,all.size()-page*6):
 		var item:Dictionary=all[page*6+i]
 		var y:=92+i*72
 		var caption:String=p.s.inv.info(item.kind).name
-		var blocked:=Facilities.material_error(item)
+		var blocked:="" if Facilities.Fluid.accepts(line,item) else Facilities.material_error(item)
 		if blocked!="":
 			restriction=blocked
-			caption+=" · 固定"
-		elif item.get("order","")!="": caption+=" · 订单"
+			caption+=" · 不适用"
+		elif item.get("order","")!="" or item.get("order_tags",[]): caption+=" · 订单"
 		elif item.get("personal",false): caption+=" · 自留"
 		elif item.get("marked",false): caption+=" · 标记"
 		if selected.has(item.id): caption="✓ "+caption
@@ -34,8 +36,22 @@ func setup(p,need:Dictionary,selected:Array,page:int) -> void:
 		b.reparent(self,false)
 		b.position=Vector2(25,y)
 		var origin:=Text.source(item.origin)
-		b.tooltip_text=("第 %d 行 · 第 %d 列"%[item.y+1,item.x+1])+("\n"+origin if origin!="" else "")
-		T.label(self,"品质 %d"%item.q,Rect2(328,y,134,60),T.px(18),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+		b.tooltip_text=origin
+		if item.get("liquid")=="water" and selected.has(item.id) and Facilities.Fluid.accepts(line,item):
+			var field:=SpinBox.new()
+			field.min_value=1
+			field.max_value=item.ml
+			field.value=p.get_meta("water_dose",{}).get(item.id,item.ml)
+			field.step=1
+			field.suffix="mL"
+			field.position=Vector2(336,y+4)
+			field.size=Vector2(143,52)
+			field.tooltip_text="调整本瓶用量，按回车确认"
+			field.value_changed.connect(func(value): p.command.emit("facility/dose:%s:%d"%[item.id,int(value)]))
+			add_child(field)
+		else:
+			var info:="%d mL"%item.ml if item.get("liquid")=="water" else "品质 %d"%item.q
+			T.label(self,info,Rect2(328,y,134,60),T.px(18),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 		if blocked!="":
 			b.disabled=not selected.has(item.id)
 			b.tooltip_text=blocked+"\n"+b.tooltip_text
@@ -53,7 +69,7 @@ func setup(p,need:Dictionary,selected:Array,page:int) -> void:
 		T.label(self,"%d / %d"%[page+1,pages],Rect2(200,564,131,50),T.px(19))
 
 func _drag(_at:Vector2,b:Button,item:Dictionary):
-	if b.disabled or Facilities.material_error(item)!="": return null
+	if b.disabled or Facilities.material_error(item)!="" and not Facilities.Fluid.accepts(line,item): return null
 	var text:=Label.new()
 	text.text=b.text
 	text.add_theme_color_override("font_color",T.GOLD)
@@ -65,10 +81,14 @@ func _draw() -> void:
 	T.carbon(self,Rect2(Vector2.ZERO,size),.93)
 	draw_line(Vector2(28,78),Vector2(470,78),T.RULE)
 
-func _gui_input(ev:InputEvent) -> void:
-	if ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
-		moving=ev.pressed and ev.position.y<78
-		offset=ev.position
-	elif moving and ev is InputEventMouseMotion:
-		position=(position+ev.position-offset).clamp(Vector2(34,28),Vector2(1068,235))
-		get_parent().set_meta("pouch_pos",position)
+	var at:=PIN.get_center()
+	var tone:=T.FOCUS if pinned else T.SOFT
+	draw_set_transform(at,0. if pinned else .52)
+	draw_line(Vector2(0,0),Vector2(0,13),tone,2.,true)
+	if pinned: draw_rect(Rect2(-6,-10,12,11),tone)
+	else: draw_rect(Rect2(-6,-10,12,11),tone,false,2.)
+	draw_line(Vector2(-10,2),Vector2(10,2),tone,2.,true)
+	draw_set_transform(Vector2.ZERO)
+	for side in [Vector2(1,1),Vector2(-1,1),Vector2(1,-1),Vector2(-1,-1)]:
+		var point:Vector2=size*.5+side*(size*.5-Vector2(5,5))
+		draw_line(point-Vector2(10*side.x,0),point-Vector2(0,10*side.y),T.SOFT,1.5,true)

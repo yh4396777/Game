@@ -117,6 +117,7 @@ func _player() -> Vector2:
 	return Vector2(_x(at.x),BASE-RISE*(765.0-at.y)/150.0-15.0)
 
 func _caption(id: String) -> String:
+	if id.begins_with("via_"): return game.s.harbor.ROUTES[id.trim_prefix("via_")].name
 	if id.begins_with("fix_"): return "近路"
 	if id=="to_street": return "港湾街"
 	if id=="exit": return "撤离"

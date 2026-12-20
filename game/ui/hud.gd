@@ -16,6 +16,8 @@ var _hint_left := 0.0
 var _health := -1
 var captions := false
 var _stealth := false
+var _condition:=""
+var _left:=0.
 
 func setup(session, map) -> void:
 	s = session
@@ -42,17 +44,21 @@ func _ready() -> void:
 
 func _app_icon(b:Button,kind:String) -> void:
 	var hot:=b.is_hovered() or b.has_focus()
+	T.shade(b,Rect2(-19,-15,118,94),Vector2(.5,.5),.84)
 	Pocket.draw(b,kind,hot)
 	if not hot: return
 	var key:=Keys.label(KEY_P if kind=="mobile" else KEY_TAB)
 	var label:=b.accessibility_name+("   "+key if T.hints else "")
 	var px:=T.px(T.CAPTION)
 	var w:=T.FONT.get_string_size(label,0,-1,px).x
-	var x:float=-w-7 if kind=="mobile" else b.size.x+7
+	var x:float=(-w-98 if kind=="bag" else -w-7) if s.away() else (-w-7 if kind=="mobile" else b.size.x+7)
 	T.shade(b,Rect2(x-38,0,w+76,64).grow(8),Vector2(.5,.5),.95)
 	T.text(b,label,x,32+px*.35,px,T.FOCUS)
 
 func _process(delta: float) -> void:
+	if _left>0.:
+		_left=maxf(0.,_left-delta)
+		queue_redraw()
 	if _hint_left <= 0: return
 	_hint_left = maxf(0.0,_hint_left-delta)
 	if _hint_left == 0: queue_redraw()
@@ -61,9 +67,14 @@ func refresh(blocked: bool, active_page := "") -> void:
 	_blocked = blocked
 	_page = active_page if blocked else ""
 	var away: bool = s.away()
+	if s.flow.modern and not blocked and not s.trade.serving and _condition!=s.body.status():
+		_condition=s.body.status()
+		_left=5. if _condition!="" else 0.
 	for key in ["mobile","bag"]:
 		var button=get_node_or_null(key)
-		if button: button.visible=s.flow.modern and not blocked and not world.closeup.departing()
+		if button:
+			button.visible=s.flow.modern and not blocked and not world.closeup.departing()
+			button.position.x=(1352 if key=="mobile" else 1446) if away else (713 if key=="mobile" else 807)
 	tip = ""
 	if not blocked and world.destination < 0 and not world.stair:
 		tip = world.nearby()
@@ -74,7 +85,7 @@ func refresh(blocked: bool, active_page := "") -> void:
 	var warning: bool = waiting and patience<=15
 	var arrival: bool = waiting and (offscreen or captions) and patience>=59 and not world.closeup.departing()
 	var name_id := str(s.trade.current().get("name","")) if waiting else ""
-	var state := [s.get_instance_id(),s.flow.modern,s.day.day,s.day.cash,T.hints,blocked,_page,away,T.large,T.deep,ceili(s.run.remaining),s.run.health,world.quiet,
+	var state := [s.body.status(),s.get_instance_id(),s.flow.modern,s.day.day,s.day.cash,T.hints,blocked,_page,away,T.large,T.deep,ceili(s.run.remaining),s.run.health,world.quiet,
 			snappedf(s.run.exit_time,0.1),warning,arrival,name_id,patience if warning else 0]
 	if state == _last: return
 	_last = state
@@ -92,7 +103,9 @@ func refresh(blocked: bool, active_page := "") -> void:
 		_stealth = false
 	elif _health != s.run.health or _stealth != world.quiet:
 		if _health >= 0 and s.run.health < _health:
-			_hint = "伤得不轻，再受伤就得撤回。" if s.run.health==1 else "擦伤了。"
+			_hint = "伤得不轻，先找出口。" if s.run.health==1 else "擦伤了。"
+			if s.run.untimed and s.run.wound_detail!="":
+				_hint=s.run.wound_detail+"  ·  "+_hint
 		else:
 			_hint = "静步" if world.quiet else "正常行走"
 		_hint_left = 0.0 if _health<0 and not world.quiet else 2.5
@@ -106,6 +119,7 @@ func _draw() -> void:
 	if s.flow.modern:
 		if not _blocked:
 			_day_line()
+			if _left>0. and not s.trade.serving and (not world.closeup.visible or world.closeup._approach<.05): _body_note()
 		if _hint_left>0 and (_page=="" or _page=="pack"):
 			var px:=T.px(T.BODY)
 			var width:=T.FONT.get_string_size(_hint,0,-1,px).x+54
@@ -159,7 +173,7 @@ func _day_line() -> void:
 	var words:=["第 %d 日" % s.day.day,s.weather_name(),"%d G" % s.day.cash]
 	var x:=T.SAFE.position.x
 	var y:=T.SAFE.position.y+px*.82
-	var span:=T.FONT.get_string_size("".join(words),0,-1,px).x+px*2.8
+	var span:=T.FONT.get_string_size("".join(words),0,-1,px).x+px*1.4*(words.size()-1)
 	var area:=Rect2(x-22,y-px-10,span+44,px+28)
 	T.shade(self,area.grow(47),Vector2(.44,.49),.82)
 	if T.deep: T.carbon(self,area,.95)
@@ -169,3 +183,15 @@ func _day_line() -> void:
 			x+=px*1.4
 		T.text(self,words[i],x,y,px,T.SOFT if i==1 else T.PAPER)
 		x+=T.FONT.get_string_size(words[i],0,-1,px).x
+
+func _body_note() -> void:
+	var px:=T.px(19)
+	var font_width:=T.FONT.get_string_size(_condition,0,-1,px).x
+	var anchor:Vector2=world.stage.to_global(world.player.position-Vector2(0,113))
+	if world.closeup.visible and world.closeup.caster:
+		anchor=world.closeup.projected(world.closeup.caster.head.global_position)+Vector2(95.+font_width*.5,47.)
+	var pos:=Vector2(clampf(anchor.x-font_width*.5,60.,1540.-font_width),clampf(anchor.y-24.,149.,606.))
+	var alpha:=smoothstep(0.,.42,_left)
+	var area:=Rect2(pos-Vector2(14,px+5),Vector2(font_width+28,px+17))
+	T.shade(self,area.grow(17),Vector2(.5,.5),alpha*.95)
+	T.text(self,_condition,pos.x,pos.y,px,Color(T.PAPER,alpha))

@@ -210,14 +210,19 @@ func _start_facility() -> void:
 	mirror_tool.text="F  镜像" if game.panel.show_keys else "镜像"
 	confirm.text="确认安装" if not u else "移到这里"
 	sites=[]
-	for zone in f.Catalog.spans(f.expansions):
-		var left:int=zone[1]+34
-		var right:int=zone[2]-34
+	if plan in f.Catalog.STORAGE:
+		for x in f.Catalog.COUNTER_SITES:
+			if f.blocked(game.s,x,1,ghost.dir,facility_key)=="": sites.append(Vector2i(x,1))
+	for zone in f.Catalog.spans(f.expansions,plan):
+		if plan in f.Catalog.STORAGE and zone[0]==1 and zone[1]<820: continue
+		var half:=ceili(f.Catalog.placed_width(plan,u.get("tier",1),u.has("purchase"),zone[0],zone[1])*.5)
+		var left:int=zone[1]+half
+		var right:int=zone[2]-half
 		while left<=right:
-			var at:=Vector2i((left+mini(right,left+12))>>1,zone[0])
+			var at:=Vector2i(left if half<=10 else (left+mini(right,left+12))>>1,zone[0])
 			if f.blocked(game.s,at.x,at.y,ghost.dir,facility_key)=="":
 				sites.append(at)
-				left=at.x+72
+				left=at.x+half*2+3
 			else: left+=4
 	if sites.is_empty(): sites.append(Vector2i(1164,1))
 	var selected:Vector2i=sites[0]
@@ -225,8 +230,9 @@ func _start_facility() -> void:
 		selected=Vector2i(u.x,u.level)
 		if not sites.has(selected): sites.append(selected)
 	current=sites.find(selected)
-	ghost.facilities.preview={"key":facility_key,"plan":plan,"name":u.get("name",f.PLANS[plan][0]),
+	ghost.facilities.preview={"key":facility_key,"plan":plan,"name":u.get("name",f.Catalog.title(plan)),
 		"x":selected.x,"level":selected.y,"dir":ghost.dir,"tier":u.get("tier",1),"mirror":u.get("mirror",false),"batch":{}}
+	if u.has("purchase"): ghost.facilities.preview.purchase=u.purchase
 	show()
 	update_preview()
 
@@ -234,7 +240,7 @@ func _facility_preview() -> void:
 	var f=game.s.facilities
 	var p:Dictionary=ghost.facilities.preview
 	p.dir=ghost.dir
-	title.text=p.name+"　"+f.Catalog.FLOORS[p.level]
+	title.text=p.name+"　"+f.Catalog.room_name(p.level,p.x)
 	warning.text=f.blocked(game.s,p.x,p.level,p.dir,facility_key)
 	if warning.text=="" and not f.units.has(facility_key):
 		warning.text=f.check(game.s,f.PLANS[p.plan][3],materials,false)
@@ -248,6 +254,14 @@ func _at_mouse(pos:Vector2) -> void:
 	var p:Dictionary=ghost.facilities.preview
 	p.x=roundi(at.x)
 	p.level=clampi(roundi((765.-at.y-42.)/150.),0,3)
+	# Match the projected drawer face to its approach point behind the counter.
+	if p.plan in game.s.facilities.Catalog.STORAGE and at.x<820 and at.y>=465 and at.y<615:
+		p.level=1
+		var f=game.s.facilities
+		for x in f.Catalog.COUNTER_SITES:
+			if not f.Catalog.drawer_face(x).grow(6).has_point(at): continue
+			p.x=x
+			break
 	update_preview()
 
 func mirror_facility() -> void:

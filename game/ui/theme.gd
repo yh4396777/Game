@@ -2,13 +2,13 @@ extends RefCounted
 const FONT = preload("res://fonts/HarborSC.ttf")
 const INK := Color("101216")
 const DEEP := Color("07090c")
-const RULE := Color("b5b8b534")
-const PAPER := Color("e5e0d6")
+const RULE := Color("b3bdb346")
+const PAPER := Color("ede6d6")
 const FOCUS := Color("f3efe5")
 const SOFT := Color("b9b9b2")
 const DISABLED := Color("828683")
-const MINT := Color("b5c2b8")
-const GOLD := Color("d5b985")
+const MINT := Color("a6c9c3")
+const GOLD := Color("e5bd80")
 const RUST := Color("f0a18e")
 const RED := Color("a24539")
 const SHEET := Color("c6bfb0")
@@ -70,6 +70,17 @@ static func apply_defaults() -> void:
 static var _vignettes := {}
 static var _rubbing: Texture2D
 static var _story: Font
+static var _display: Font
+
+static func display() -> Font:
+	if not _display:
+		var type:=FontVariation.new()
+		type.base_font=preload("res://fonts/QuayStencil.ttf")
+		type.fallbacks=[story(),FONT]
+		type.variation_embolden=.065
+		type.spacing_glyph=2
+		_display=type
+	return _display
 
 ## Fixed book face and metrics in desktop and web builds.
 static func story() -> Font:
@@ -118,6 +129,52 @@ static func carbon(c: CanvasItem, area: Rect2, opacity := 0.89) -> void:
 			var uv := Rect2(src[i].x,src[j].y,src[i+1].x-src[i].x,src[j+1].y-src[j].y)
 			var dest := Rect2(dst[i].x,dst[j].y,dst[i+1].x-dst[i].x,dst[j+1].y-dst[j].y)
 			c.draw_texture_rect_region(texture,dest,uv,Color(1,1,1,opacity))
+
+const CASE=preload("res://art/silver_tide.png")
+# The rim and the backing are a single painted surface. Corners keep their aspect
+# when dragging or resizing a window. Only the quiet parts of the inlay stretch.
+static func rim(c:CanvasItem,rect:Rect2) -> void:
+	var side:=clampf(minf(rect.size.x,rect.size.y)*.125,28,57)
+	var r:=rect.grow(7)
+	if r.size.x<2.*side or r.size.y<2.*side: return
+	var uv:=[0.,316.,938.,1254.]
+	var edges:=[r.position,r.position+Vector2.ONE*side,r.end-Vector2.ONE*side,r.end]
+	for row in 3:
+		for col in 3:
+			var size:=Vector2(edges[col+1].x-edges[col].x,edges[row+1].y-edges[row].y)
+			var dest:=Rect2(Vector2(edges[col].x,edges[row].y),size)
+			var sample:=Rect2(uv[col],uv[row],uv[col+1]-uv[col],uv[row+1]-uv[row])
+			var tint:=Color(.84,.9,.94,.96 if deep else .88) if row==1 and col==1 else Color(.79,.85,.86,.95)
+			c.draw_texture_rect_region(CASE,dest,sample,tint)
+
+static func keycap(fill:Color,stroke:Color,pressed:=false)->StyleBoxFlat:
+	var style:=box(fill)
+	style.border_color=stroke
+	style.border_width_bottom=1 if pressed else 2
+	style.corner_radius_top_left=7
+	style.corner_radius_bottom_right=7
+	style.set_content_margin_all(0.)
+	return style
+
+static func action_bar(c:CanvasItem,area:Rect2,hot:bool,press:=false)->void:
+	# A soft reflection with a fine metal rule instead of a heavy outline.
+	var r:=area.grow(-4)
+	var mid:=r.get_center()
+	var shine:=Color("acd7cf") if hot else Color("84aca6")
+	# Continuous falloff, including wide keyboard selections on the handset.
+	var intensity:=.08 if press else (.26 if hot else .13)
+	for k in 2:
+		var edge:=r.position.x if k==0 else r.end.x
+		var h:=r.end.y
+		c.draw_polygon(PackedVector2Array([Vector2(edge,r.position.y),Vector2(mid.x,r.position.y),
+			Vector2(mid.x,h),Vector2(edge,h)]),PackedColorArray([Color(shine,0.),Color(shine,intensity),
+			Color(shine,intensity),Color(shine,0.)]))
+		c.draw_polygon(PackedVector2Array([Vector2(edge,h-1.5),Vector2(mid.x,h-1.5),
+			Vector2(mid.x,h),Vector2(edge,h)]),PackedColorArray([Color(shine,0.),Color(shine,.84),
+			Color(shine,.84),Color(shine,0.)]))
+	for sign_x in [-1,1]:
+		var p:=Vector2(mid.x+sign_x*(r.size.x*.5-5),mid.y)
+		c.draw_polyline(PackedVector2Array([p-Vector2(sign_x*5,6),p,p-Vector2(sign_x*5,-6)]),Color(shine,.92 if hot else .51),1.5,true)
 
 static func pointer(c: CanvasItem, at: Vector2, colour: Color, r := 5.0) -> void:
 	c.draw_colored_polygon(PackedVector2Array([at+Vector2(-r,-r*1.25),
@@ -182,21 +239,34 @@ static func button(parent: Node, title: String, rect: Rect2, call: Callable, acc
 	b.add_theme_font_size_override("font_size",sz)
 	for state in ["normal","disabled","focus"]:
 		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-	b.add_theme_stylebox_override("hover",box(Color(PAPER,.038)))
-	b.add_theme_stylebox_override("pressed",box(Color(PAPER,.085)))
-	b.add_theme_color_override("font_color",FOCUS if accent else PAPER)
+	if title!="" and title!="×":
+		if accent:
+			for state in ["normal","pressed","hover"]:
+				b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+			b.draw.connect(func():
+				if not b.disabled and not b.get_meta("custom_focus",false):
+					action_bar(b,Rect2(Vector2.ZERO,b.size),b.is_hovered() or b.has_focus(),b.button_pressed))
+		else:
+			b.add_theme_stylebox_override("hover",keycap(Color("263838c0"),Color("829c9575")))
+			b.add_theme_stylebox_override("pressed",keycap(Color("132120df"),Color("75958b86"),true))
+	b.add_theme_color_override("font_color",Color("c7ede1") if accent else PAPER)
 	b.add_theme_color_override("font_disabled_color",DISABLED)
 	for state in ["font_hover_color","font_focus_color","font_pressed_color"]:
-		b.add_theme_color_override(state,FOCUS)
+		b.add_theme_color_override(state,Color("ebfff8") if accent else FOCUS)
 	b.set_meta("primary",accent)
 	b.draw.connect(func():
-		if b.disabled or b.get_meta("custom_focus",false): return
+		if b.disabled or b.get_meta("custom_focus",false) or not b.has_focus(): return
+		if accent: return
+		var middle:=b.size.y*.5
+		var tint:=GOLD if accent else MINT
 		var width := b.get_theme_font("font").get_string_size(b.text,0,-1,b.get_theme_font_size("font_size")).x
-		var left := (b.size.x-width)*.5 if b.text!="" and b.alignment==HORIZONTAL_ALIGNMENT_CENTER else 10.
-		if b.has_focus():
-			pointer(b,Vector2(maxf(-5,left-13),b.size.y*.5),FOCUS,4.1)
-		elif accent and b.text!="" and not b.get_viewport().gui_get_focus_owner():
-			pointer(b,Vector2(maxf(-5,left-13),b.size.y*.5),SOFT,3.6))
+		if b.size.x-width>=34 and b.alignment==HORIZONTAL_ALIGNMENT_CENTER:
+			var left:float=clampf((b.size.x-width)*.5-15,8,24)
+			pointer(b,Vector2(left,middle),tint,3.9)
+		else:
+			b.draw_line(Vector2(3,middle-9),Vector2(3,middle+9),tint,2.6,true)
+		if not accent and b.size.x>82:
+			b.draw_line(Vector2(10,b.size.y-4),Vector2(b.size.x-10,b.size.y-4),Color(tint,.6),1.4,true))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.position = rect.position
 	b.size = rect.size
