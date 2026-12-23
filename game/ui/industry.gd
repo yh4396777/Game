@@ -3,6 +3,7 @@ const Relative=preload("res://core/relative_time.gd")
 ## Work slips reuse the same focus, close and input handling as the counter.
 const T = preload("res://ui/theme.gd")
 const I = preload("res://shop/industry.gd")
+const Catalog = preload("res://shop/facility_catalog.gd")
 const L = preload("res://ui/ledger.gd")
 const Bench = preload("res://ui/bench.gd")
 const TABS := {"queue":"排产","automation":"流水线","sites":"扩建","fields":"农田","staff":"排班","hire":"招聘"}
@@ -119,7 +120,7 @@ static func _recipe(p, kind: String, page: int) -> void:
 	var due := "即时完工" if not recipe.nights else Relative.when(s.day.day+recipe.nights,s.day.day)+"完工"
 	if stop != "": due = stop
 	L.icon(p,kind,48,180,64)
-	L.label(p,"%s  →  %s" % [s.inv.info(recipe.source).name,s.inv.info(kind).name],124,186,495,54,25)
+	L.label(p,"%s  →  %s" % [Catalog.material_name(s.inv,recipe.source),s.inv.info(kind).name],124,186,495,54,25)
 	L.label(p,"%s   ·   %d / %d 件" % [due,selected.size(),a.capacity(s,bench)],681,187,346,47,21,T.SOFT)
 	_btn(p,"返回","back",47,653,127)
 	if stop!="":
@@ -131,12 +132,12 @@ static func _recipe(p, kind: String, page: int) -> void:
 	if items.is_empty():
 		p.paint(6,Rect2(-10,276,331,303))
 		L.icon(p,recipe.source,379,369,68)
-		L.label(p,"缺"+s.inv.info(recipe.source).name,468,375,540,60,24,T.RUST)
+		L.label(p,"缺"+Catalog.material_name(s.inv,recipe.source),468,375,540,60,24,T.RUST)
 	else:
 		if items.size()>1 and a.capacity(s,bench)>0:
 			_btn(p,"最高品质","work/auto:"+kind+":best",42,253,165)
-			if items[0].q>=40: _btn(p,"低成本 ≥40","work/auto:"+kind+":40",221,253,188)
-			if items[0].q>=80: _btn(p,"低成本 ≥80","work/auto:"+kind+":80",422,253,188)
+			if items[0].q>=40: _btn(p,"省钱·品质40+","work/auto:"+kind+":40",221,253,188)
+			if items[0].q>=80: _btn(p,"省钱·品质80+","work/auto:"+kind+":80",422,253,188)
 		if a.duty.get("scientist")=="legend_scientist" and not a.loan.get("used",false):
 			_btn(p,"借批位" if a.loan.is_empty() else "还批位","work/loan:"+bench,621,253,142)
 		if not plan.is_empty() and plan.kind!=kind:
@@ -152,7 +153,7 @@ static func _recipe(p, kind: String, page: int) -> void:
 		if item.id in selected or ((plan.is_empty() or plan.kind==kind) and selected.size()<a.capacity(s,bench)):
 			var row:=L.button(p,"","work/pick:"+kind+":"+item.id,43,y,980,false,51)
 			L.mark(row,item.id in selected,true)
-			row.accessibility_name="%s　%s　%d 分　%s"%[label,s.inv.info(recipe.source).name,item.q,NAMES[item.loc]]
+			row.accessibility_name="%s　%s　%d 分　%s"%[label,Catalog.material_name(s.inv,recipe.source),item.q,NAMES[item.loc]]
 			if item.get("cost",0): row.accessibility_name+="　成本 %d G"%item.cost
 			L.right(p,label,862,y,130,48,21)
 		L.icon(p,recipe.source,51,y,47)
@@ -294,7 +295,7 @@ static func _fields(p) -> void:
 			state = "%s    %d / %d 晚" % [s.inv.info(field.kind).name,field.scores.size()-1,I.GROWTH[field.kind]]
 			if not field.ready.is_empty(): water = "待领  %d 份" % field.ready.size()
 			elif field.water.is_empty(): water = "缺水 · 停长"
-			else: water = "%s  %d 分" % [s.inv.info(field.water.kind).name,field.water.q]
+			else: water = "%s  %d 分" % [Catalog.material_name(s.inv,field.water.kind),field.water.q]
 			L.icon(p,field.kind,150,y-3,49)
 		L.label(p,state,217,y,255,43,21,T.PAPER)
 		L.label(p,water,486,y,324,43,20,T.SOFT if not field.get("water",{}).is_empty() else T.RUST)
@@ -340,7 +341,7 @@ static func _plot(p,index: int,page: int) -> void:
 		_btn(p,"领取成品","work/collect",793,653,215,true)
 		return
 	if not planting and not field.water.is_empty():
-		var note := "已分%s %d 分" % [s.inv.info(field.water.kind).name,field.water.q]
+		var note := "已分%s %d 分" % [Catalog.material_name(s.inv,field.water.kind),field.water.q]
 		if not old: note += "    ·    留给今晚浇地"
 		_summary(p,note,350,T.MINT)
 		_btn(p,"取回这份水","work/water:%d:return" % index,758,653,252,true)
@@ -353,7 +354,7 @@ static func _plot(p,index: int,page: int) -> void:
 		var item: Dictionary = choices[j]
 		var y := 314+n*63
 		L.icon(p,item.kind,51,y-3,51)
-		L.label(p,"%s    %d 分" % [s.inv.info(item.kind).name,item.q],126,y,252,46,23)
+		L.label(p,"%s    %d 分" % [Catalog.material_name(s.inv,item.kind),item.q],126,y,252,46,23)
 		var note := NAMES[item.loc] as String
 		var action := "plant" if planting else "water"
 		var caption := "播种" if planting else "分水"
@@ -481,7 +482,7 @@ static func _line_detail(p,bench: String) -> void:
 		var recipe: Dictionary = I.RECIPES[kind]
 		if recipe.bench!=bench: continue
 		L.icon(p,recipe.source,55,y,61)
-		L.label(p,"%s  × %d" % [s.inv.info(recipe.source).name,s.inv.count_kind(recipe.source)],125,y+7,184,45,21)
+		L.label(p,"%s  × %d" % [Catalog.material_name(s.inv,recipe.source),s.inv.count_kind(recipe.source)],125,y+7,184,45,21)
 		L.label(p,"→",308,y+7,57,45,24,T.SOFT)
 		L.icon(p,kind,366,y,61)
 		L.label(p,s.inv.info(kind).name,443,y+7,201,45,23,T.PAPER)

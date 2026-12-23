@@ -289,6 +289,20 @@ func _local_stock() -> void:
 	g.panel.large_type=false
 
 func run() -> void:
+	await _exercise_handset()
+	g.panel.clear()
+	g.audio.end_run()
+	await process_frame
+	g.queue_free()
+	g=null
+	await process_frame
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		await create_timer(.3).timeout
+	print("Handset ",checks," checks, ",errors," failed")
+	quit(int(errors>0))
+
+func _exercise_handset() -> void:
 	g=Main.new()
 	g.sandbox=true
 	root.add_child(g)
@@ -622,14 +636,6 @@ func run() -> void:
 	check(g.panel.page=="shades" and s.flow.flags.has("seen_glasses") and not s.flow.flags.has("bought_glasses"),"seeing is not buying")
 	g.show_page("bulletin")
 	check(on_screen("3,000 G"),"journal now has price")
-	print("Handset ",checks," checks, ",errors," failed")
-	g.panel.clear()
-	await process_frame
-	g.queue_free()
-	await process_frame
-	# Allow the mixer to release pending WAV playback before the test process exits.
-	if DisplayServer.get_name()!="headless": await create_timer(.3).timeout
-	quit(int(errors>0))
 
 func _soup_from_counter() -> void:
 	var s=g.s

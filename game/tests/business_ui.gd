@@ -39,6 +39,8 @@ func view(path:String,snap:="") -> void:
 	views+=1
 	var leak:=preload("res://tests/visible_copy.gd").leak(p)
 	check(leak.is_empty(),path+" 暴露内部编号 "+leak)
+	if path=="industry/item:water":
+		check(p.card.find_children("*","Label",true,false).any(func(l):return "原水  →  瓶装水" in l.text),"供水台区分原料和成品")
 	var buttons:=[]
 	var labels:=[]
 	for node in p.card.get_children():

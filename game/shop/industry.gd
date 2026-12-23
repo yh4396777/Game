@@ -4,6 +4,7 @@ const Relative=preload("res://core/relative_time.gd")
 ## them. Submitted batches contain their own final grades, costs and dates.
 const Workshop = preload("res://shop/workshop.gd")
 const Inventory = preload("res://pack/inventory.gd")
+const Catalog = preload("res://shop/facility_catalog.gd")
 const Device = preload("res://shop/device.gd")
 const STATIONS := {
 	"waterworks":"供水台", "leafhouse":"烟草台", "brewery":"酒坊",
@@ -843,7 +844,9 @@ func run_lines(s) -> String:
 				taken[part.id]=true
 				break
 		if ids.is_empty():
-			stopped[bench]="缺%s ≥ %d 分" % [s.inv.info(material).name,int(gates[0])]
+			var name:=Catalog.material_name(s.inv,material)
+			var minimum:=int(gates.min())
+			stopped[bench]="缺%s"%name if minimum<=1 else "缺品质至少 %d 分的%s"%[minimum,name]
 		else:
 			plans[bench]={"kind":rule.kind,"ids":ids}
 	if plans.is_empty(): return "今天没开新工。各台的情况记在流水线上了。"
