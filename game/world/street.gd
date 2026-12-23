@@ -343,7 +343,8 @@ func _deck() -> void:
 			c.draw_texture_rect_region(FRONT,Rect2(x-42,557,7,21),Rect2(46,501,29,87),Color("db6346"))
 	_lamp(c,Vector2(231,554),SIGNAL,true)
 	_lamp(c,Vector2(234,405),SIGNAL,_boat)
-	if _tide=="low":
+	# 开场的水摊客人站在潮滩货位，能打开的只有废井后的清仓箱。
+	if _tide=="low" and _session.flow.stage!="walk":
 		var source:=Rect2(353,588,832,610) if _empty else Rect2(353,117,832,411)
 		var size:=source.size*80./source.size.x
 		var foot:=Vector2(_session.harbor.FORESHORE,615)

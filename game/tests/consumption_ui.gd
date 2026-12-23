@@ -5,6 +5,7 @@ const Pack=preload("res://ui/pack_panel.gd")
 const T=preload("res://ui/theme.gd")
 const Main=preload("res://main.gd")
 const Sale=preload("res://ui/sale_grid.gd")
+const Supplies=preload("res://shop/supplies.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 var s:=Session.new()
 var panel:=Pack.new()
@@ -69,6 +70,11 @@ func _layout(dialog:Control) -> void:
 		visible.append(rect)
 	check(fits,"modal controls fit without overlap: "+dialog._op)
 	check(dialog.is_ancestor_of(root.gui_get_focus_owner()),"modal owns keyboard focus")
+	if dialog._op in ["eat","drink","measure"]:
+		for control in [dialog._preview,dialog._ok]:
+			var font:Font=control.get_theme_font("font")
+			var width:=font.get_string_size(control.text,0,-1,control.get_theme_font_size("font_size")).x
+			check(width<=control.size.x,"吃喝预览与确认按钮完整显示 "+control.text)
 
 func _opening() -> void:
 	var state:=Session.new()
@@ -188,6 +194,8 @@ func _gear() -> void:
 	state.inv.move(locked,"kitchen",5,3)
 	state.inv.move(loose,"kitchen",4,3)
 	state.inv.set_mark([locked],"lock",true)
+	state.level=1
+	state.feet=Vector2(Pack.Places.SHOP.kitchen[0],615)
 	panel.setup(state.inv,"kitchen","副柜",T.FONT)
 	panel.connect_actions(state,Callable())
 	_tap(panel._sort_area("kitchen").get_center())
@@ -234,6 +242,165 @@ func _mending() -> void:
 		state.inv.remove(gear)
 	panel.free()
 	panel=prior
+
+func _intake_feedback() -> void:
+	var state:=Session.new()
+	state.new_game(119)
+	state.flow.stage="trading"
+	var prior:=panel
+	var large:=T.large
+	T.large=true
+	panel=Pack.new()
+	root.add_child(panel)
+	panel.setup(state.inv,"bag","随身包",T.FONT)
+	panel.connect_actions(state,Callable())
+	var bottle:=state.inv.add("water","bag",60,"旧街")
+	var tall:=state.inv.add("water_large","bag",60,"旧街")
+	state.inv.items[bottle].proof=2
+	state.inv.items[tall].proof=2
+	var beef:=state.inv.add("beef","bag",60,"旧街")
+	var meal:=state.inv.add("meal","bag",60,"旧街")
+	await process_frame
+	_menu(bottle,"drink")
+	var dialog:=panel._consumption
+	check(dialog._ok.text=="喝 500 mL" and "还缺 1000 mL" in dialog._preview.text,"500 mL 不承诺解渴")
+	await _shot("half-litre")
+	dialog._ok.pressed.emit()
+	check(state.inv.items[bottle].ml==0 and panel._hint=="瓶空了，还缺 1000 mL 水。","空瓶报告真实缺口")
+	_menu(tall,"drink")
+	dialog=panel._consumption
+	check(dialog._ok.text=="喝 1000 mL" and "瓶里剩 500 mL" in dialog._preview.text,"够喝时只取所需分量")
+	_layout(dialog)
+	dialog._ok.pressed.emit()
+	check(state.inv.items[tall].ml==500 and "还剩 500 mL" in panel._hint and "喝够了" in panel._hint,"喝够后说明余量")
+	_menu(tall,"measure")
+	dialog=panel._consumption
+	dialog._set_amount(150)
+	check(dialog._ok.text=="喝 150 mL" and "瓶里剩 350 mL" in dialog._preview.text and "已喝够" in dialog._preview.text,"手调分量同步说明余量")
+	_escape()
+	state.body.water=0
+	_menu(beef,"eat")
+	dialog=panel._consumption
+	check("饱腹 +60，还差 40" in dialog._preview.text and "空罐" in dialog._preview.text,"罐头吃后仍有缺口")
+	_layout(dialog)
+	await _shot("beef-hunger")
+	dialog._ok.pressed.emit()
+	check(state.inv.items[beef].kind=="empty_beef" and "饱腹还差 40 点" in panel._hint,"罐头只抵实际饱腹")
+	_menu(meal,"eat")
+	dialog=panel._consumption
+	check("饱腹 +40" in dialog._preview.text and "吃完就饱了" in dialog._preview.text,"只显示可补的饱腹")
+	dialog._ok.pressed.emit()
+	check(state.body.food==100 and "吃饱" in panel._hint,"足量后报告吃饱")
+	var raw:=state.inv.add("water","bag",60,"街角")
+	state.body.water=1300
+	_menu(raw,"drink")
+	var unknown:String=panel._consumption._preview.text
+	_escape()
+	state.inv.items[raw].quality=10.
+	_menu(raw,"drink")
+	dialog=panel._consumption
+	check(dialog._preview.text==unknown and "水质" in unknown and dialog._ok.text=="还是喝","未检测时不泄露污染程度")
+	check(root.gui_get_focus_owner()==dialog._cancel,"危险饮用仍需主动选择")
+	dialog._ok.pressed.emit()
+	check(state.body.water==1500 and state.inv.items[raw].ml==100 and state.body.ILLNESS_LINES[2] in panel._hint,"实际少补水时保留生病反馈")
+	panel.free()
+	panel=prior
+	T.large=large
+
+func _cabinet_provisions() -> void:
+	var state:=Session.new()
+	state.new_game(119)
+	state.flow.stage="ready"
+	state.inv.opening_kit=false
+	state.flow.before_sleep(state)
+	state.level=1
+	state.feet=Vector2(Pack.Places.SHOP.kitchen[0],615)
+	var prior:=panel
+	panel=Pack.new()
+	root.add_child(panel)
+	panel.setup(state.inv,"kitchen",state.inv.bin_name(),T.FONT)
+	panel.connect_actions(state,Callable())
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var meal:=panel._focus_id()
+	var gift:=state.inv.list_at("kitchen")
+	check(gift.size()==4 and panel._windows.kitchen.open and panel._provision_op(meal)=="eat","次日站在副柜旁，开业礼可见并可选食用")
+	check(panel._primary(meal)=="take" and state.body.food==0,"只选中口粮，E 仍为拿取")
+	var old_large:=T.large
+	var old_deep:=T.deep
+	for style in [[false,false,1.,"normal"],[true,false,.6,"large"],[true,true,1.,"ink"]]:
+		T.large=style[0]
+		T.deep=style[1]
+		panel._large=T.large
+		panel._dark=T.deep
+		panel._surface=panel.StockGrid.surface(T.deep)
+		panel._windows.kitchen.scale=style[2]
+		panel._layout_windows()
+		panel.queue_redraw()
+		var area:=panel._provision_area()
+		check(panel._windows.kitchen.rect.encloses(area) and not panel._grids.kitchen.area.intersects(area)
+			and not area.intersects(panel._sort_area("kitchen")) and not area.intersects(panel._take),"食用与整理、全取各有位置")
+		for op in ["eat","drink"]:
+			check(T.FONT.get_string_size(Pack.ConsumptionDialog.TITLES[op],0,-1,T.px(22)).x+28<=area.size.x,"柜边操作文字完整 "+op)
+		await _shot("gift-"+style[3])
+		_tap(area.get_center())
+		check(is_instance_valid(panel._consumption) and panel._consumption._op=="eat","点食用先看分量")
+		if not is_instance_valid(panel._consumption): continue
+		_layout(panel._consumption)
+		_key(KEY_ESCAPE)
+		check(not is_instance_valid(panel._consumption) and panel._focus_id()==meal and state.inv.list_at("kitchen")==gift,"取消保留整份礼物")
+	if meal!="":
+		_tap(panel._provision_area().get_center())
+		state.feet.x=500
+		panel._consumption._ok.pressed.emit()
+		_key(KEY_F)
+		check(state.inv.list_at("kitchen")==gift and state.body.food==0 and "够不着" in panel._hint,"柜旁开窗后离开，旧确认和全取都失效")
+		state.feet.x=Pack.Places.SHOP.kitchen[0]
+		_tap(panel._provision_area().get_center())
+		panel._consumption._ok.pressed.emit()
+		var water:=panel._focus_id()
+		check(state.body.food==100 and not state.inv.items.has(meal) and panel._provision_op(water)=="drink","吃掉一份后只选中可饮水")
+		_tap(panel._provision_area().get_center())
+		panel._consumption._ok.pressed.emit()
+		check(state.body.water==500 and state.inv.items[water].kind=="empty_bottle" and state.inv.items[water].loc=="kitchen","柜旁饮水，原位留空瓶")
+		var other:=panel._focus_id()
+		_key(KEY_E)
+		check(state.inv.items[other].loc=="bag" and state.body.water==500,"另一瓶可用 E 带走，不会代喝")
+	var left:=Supplies.local_left(state,"water")
+	check(Supplies.local_buy(state,"water",state.day.day,left)=="","旧街补进一瓶")
+	state.feet.x=624
+	panel.setup(state.inv,"kitchen",state.inv.bin_name(),T.FONT)
+	panel.connect_actions(state,Callable())
+	var purchase:=panel._focus_id()
+	check(panel._provision_op(purchase)=="drink" and state.inv.items[purchase].origin=="旧街摊","前场打开副柜能找到新送的水")
+	var menu_key:=InputEventKey.new()
+	menu_key.pressed=true
+	menu_key.shift_pressed=true
+	menu_key.keycode=KEY_F10
+	panel._input(menu_key)
+	check(panel._menu.any(func(row):return row[0]=="drink"),"键盘菜单仍可主动饮用")
+	_escape()
+	state.inv.set_mark([purchase],"marked",true)
+	check(panel._first_provision()=="" and panel._provision_op(purchase)=="","给人留的水不做快捷推荐")
+	state.inv.set_mark([purchase],"marked",false)
+	state.inv.items[purchase].proof=0
+	check(panel._first_provision()=="","未经检测的水不自动选中")
+	panel._selected=purchase
+	_tap(panel._provision_area().get_center())
+	check(is_instance_valid(panel._consumption) and root.gui_get_focus_owner()==panel._consumption._cancel,"自己选未检水时仍需确认风险")
+	_escape()
+	state.inv.items[purchase].proof=1
+	var stock:=state.inv.list_at("kitchen")
+	state.feet.x=831
+	_key(KEY_E)
+	check(panel._primary(purchase)=="" and not panel._can_take_all() and state.inv.list_at("kitchen")==stock,"离开前场不能凭旧窗口继续拿取")
+	state.feet.x=624
+	state.day.raid="away"
+	_key(KEY_F)
+	check(not panel._cabinet_access() and panel._provision_op(purchase)=="" and state.inv.list_at("kitchen")==stock,"夜探不能隔空喝水或转移库存")
+	panel.free()
+	panel=prior
+	T.large=old_large
+	T.deep=old_deep
 
 func _counter() -> void:
 	var saved:=KeyMap.dump()
@@ -322,6 +489,8 @@ func _run() -> void:
 	await _opening()
 	await _gear()
 	await _mending()
+	await _intake_feedback()
+	await _cabinet_provisions()
 	s.new_game(42)
 	s.flow.stage="trading"
 	root.add_child(panel)

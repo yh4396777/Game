@@ -52,12 +52,15 @@ func can_leave(s) -> String:
 		return ["今天已经出去过了。","再出去一趟？我这两条腿可没答应。","今天的破事已经够多了。"][posmod(hash([s.draw_seed,s.day.day]),3)]
 	return ""
 
+func plans_waiting()->bool:
+	return stage=="setup" and not flags.has("prints")
+
 func objective_key()->int:
 	if stage=="intro":
 		if not flags.has("mobile"): return KEY_E
 		if not flags.has("read_tip"): return KEY_P
 		if not flags.has("bag"): return KEY_E
-	if stage=="setup" and not flags.has("prints"): return KEY_P
+	if plans_waiting(): return KEY_P
 	return 0
 
 func pocket(key:String) -> bool:
@@ -83,26 +86,26 @@ func guiding(s) -> bool:
 func objective(s) -> String:
 	match stage:
 		"intro":
-			if not flags.has("mobile"): return "拿起床头充电的手机"
-			if not flags.has("read_tip"): return "打开手机，读阿莫斯的短信"
-			if not flags.has("bag"): return "从旧柜取下缝好的背包"
-			return "下楼，从临街门去旧街"
+			if not flags.has("mobile"): return "手机还在床头充电。"
+			if not flags.has("read_tip"): return "阿莫斯发来了短信。"
+			if not flags.has("bag"): return "缝好的旧包在二楼柜里。"
+			return "一楼的门通往旧街。"
 		"walk":
 			if not flags.has("lost"): return "清仓的箱子在废井后头。"
 			if not flags.has("plan"): return "街边那家店还开着。"
 			return "木箱里还有开店用的东西。" if not complete(s) else "开店的东西齐了。"
 		"setup":
-			if not flags.has("prints"): return "打开手机，领取开店蓝图"
-			if not flags.has("till"): return "在一楼柜台位置装好收银台"
-			if not flags.has("shelf"): return "在柜台右侧架起薄柜"
-			if not displayed(s): return "打开薄柜，摆上一件商品" if s.inv.owned().any(opening_product) else "查看空薄柜"
-			return "在临街门旁的玻璃上挂起营业牌"
-		"ready": return "上床睡觉，明天开始营业"
-	if not report.is_empty(): return "请确认打烊报告"
-	if s.day.shop=="fresh": return "到门旁翻开营业牌"
-	if s.day.shop=="open": return "到收银台招呼客人"
+			if not flags.has("prints"): return "手机里有阿莫斯发来的图纸。"
+			if not flags.has("till"): return "一楼柜台还缺台收银机。"
+			if not flags.has("shelf"): return "柜台右边正好放得下薄柜。"
+			if not displayed(s): return "薄柜里还没摆货。" if s.inv.owned().any(opening_product) else "薄柜还空着，手边也没货。"
+			return "门边的挂钩还空着。"
+		"ready": return "店里收拾好了，明早开张。"
+	if not report.is_empty(): return "今天的账还没看过。"
+	if s.day.shop=="fresh": return "门上还挂着歇业牌。"
+	if s.day.shop=="open": return "柜台前有人在等。"
 	if s.away(): return ""
-	return "去临街门夜探，或上床休息" if s.day.raid=="fresh" else "整理带回的物资，上床休息"
+	return "已经打烊了，街上还亮着灯。" if s.day.raid=="fresh" else "今晚已经出去过了。"
 
 func walk(s) -> void:
 	stage="walk"

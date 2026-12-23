@@ -78,7 +78,7 @@ static func bounds(s,id:String) -> Rect2:
 	var point:Array=places(s).get(id,[])
 	if point.is_empty(): return Rect2()
 	var width:float=ROUTES[s.harbor.area].width
-	var height:=70. if s.harbor.area=="apartment" and point[1]==2 else 114.
+	var height:=82. if s.harbor.area=="apartment" and point[1]==2 else 114.
 	return Rect2(point[0]-width*.5,765.-150.*point[1]-height,width,height)
 
 static func use(s,id:String) -> String:

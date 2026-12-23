@@ -48,8 +48,8 @@ func notice(s,item:Dictionary)->void:
 		dates[k]=s.day.day
 		progress[k]=mini(4,int(progress.get(k,0))+1)
 		var buyer:Dictionary=BONDS[k]
-		var text:String=buyer.name+"看过你卖的"+s.inv.info(item.kind).name+"。"
-		if progress[k]==1: text+="留了样料，收市后看街坊生意。"
+		var text:String=buyer.name+"看过店里卖的"+s.inv.info(item.kind).name+"。"
+		if progress[k]==1: text+="给店里留了"+s.inv.info(buyer.gift).name+"。"
 		elif progress[k]==2:
 			s.market.introduce(s,buyer.partner,s.inv.info(item.kind).name)
 			text+="留下了收货地址。"

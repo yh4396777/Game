@@ -316,10 +316,10 @@ func _contents() -> void:
 		var pitch:=54./maxf(dim.x,dim.y)
 		Art.prop(self,id,Vector2(961,y)-dim*pitch*.5,0,pitch)
 		T.text(self,title,1012,y+9,T.px(20),color)
-		var label:="已放" if order.layout.has(id) else "客供"
+		var label:="已放" if order.layout.has(id) else "客人自带"
 		if Q.GOODS[id][2]!="":
 			if order.layout.has(id): label="店货 · 已放"
-			else: label="自备一件"
+			else: label="店里缺货" if order.stock(s,id).is_empty() else "店里出"
 			var ref:String=uid if picked==id else order.layout.get(id,{}).get("uid","")
 			if s.inv.items.has(ref):
 				var item:Dictionary=s.inv.items[ref]
@@ -375,8 +375,8 @@ func _draw() -> void:
 	elif order.offered:
 		_caption(order.introduction(),237,T.PAPER,21)
 		_caption(job.brief,421,T.SOFT,20)
-		_caption(order.materials(s)+"\n寄出两夜后签收付款。",584,T.GOLD,19)
-		action="接下试包"
+		_caption(order.materials(s)+"\n寄出两天后签收，款项到账。",584,T.GOLD,19)
+		action="接下委托"
 	else:
 		_contents()
 		if picked!="": action="放下"

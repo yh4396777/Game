@@ -158,9 +158,9 @@ static func _local(p)->void:
 		var need:String=names(s,row.needs[a.stage(k)]) if level<3 else Coast.SPECIAL[k]
 		var ready:bool=not a.stock(s,k).is_empty()
 		var hint:String=["","再送一件，能认识收货人","","","已向"+Coast.PORTS[k].name+"作保"][level]
-		if served: hint="今天已交货"
+		if served: hint="今天已收样"
 		L.label(p,row.name,554,y,304,52,24,T.PAPER)
-		L.label(p,need,556,y+54,542,49,19,T.SOFT)
+		L.label(p,("下回收　" if served else "")+need,556,y+54,542,49,19,T.SOFT)
 		if hint!="": L.label(p,hint,556,y+102,531,47,17,T.SOFT)
 		if gift: L.button(p,"领"+s.inv.info(row.gift).name,"voyage/gift:"+k,852,y,255,true,57,18).set_meta("entry",true)
 		elif not served:

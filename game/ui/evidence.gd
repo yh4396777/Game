@@ -379,7 +379,7 @@ func _locker() -> void:
 		elif tension:
 			if tension.jam: _hint("卡住了，松手调角度","")
 			elif _hot or tension.mouse: _hint("移动探针　按住试转","")
-			else: _hint("调角度　试转","← →　按住 E")
+			else: _hint("← →  调角度　　按住 E  试转" if _show_keys else "调角度　试转","")
 		elif _miss>0:
 			_hint(_reason,"")
 		else:

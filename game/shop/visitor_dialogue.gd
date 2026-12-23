@@ -114,7 +114,7 @@ static func question(g:Dictionary) -> String:
 
 static func sale_line(g:Dictionary) -> String:
 	match g.get("id",""):
-		"first": return "有，刚发的夜班钱，%d G。给我来份能直接吃的。"%g.budget
+		"first": return "我身上就 %d G。来份能直接吃的就行。"%g.budget
 		"dockworker": return "我只有 %d G，想给丫头买份口粮。"%g.budget
 		"tao": return "给我挑瓶能喝的水，路上带着。"
 	# Earlier lines may be about a worn keepsake or a previous repair.

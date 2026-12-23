@@ -156,6 +156,14 @@ func _draw() -> void:
 	if _raid:
 		preload("res://world/cutaway.gd").backdrop(self,_area,_dusk,_rain)
 		_outlook.backdrop(self)
+		if _area=="apartment":
+			# 窗帘在柜后。按二层原画的投影还原双开门和柜脚，保留左侧折梯。
+			var body:=_project(Rect2(214,285,159,176),1)
+			draw_texture_rect(_lighting,Rect2(body.end.x-23,body.position.y,44,body.size.y*1.6),false,Color("12161bab"))
+			draw_texture_rect(_lighting,Rect2(body.position.x-26,body.end.y-6,body.size.x+52,13),false,Color("0a1119df"))
+			Decor._cutout(self,RAID,body.position,SCALE_X,PackedVector2Array([
+				Vector2(214,285),Vector2(358,285),Vector2(372,293),
+				Vector2(372,454),Vector2(360,461),Vector2(215,461)]),_tint)
 	if _late:
 		# 收工后隔壁人家的灯也已经熄了。
 		draw_rect(Rect2(220,165,1090,303),Color("07142740"))

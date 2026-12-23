@@ -210,8 +210,18 @@ func page() -> void:
 	s.parcel.morning(s)
 	click_next()
 	check(s.parcel.offered and not ui._active(),"寄件人介绍和用料先于试包")
+	check("半句" in s.parcel.current().brief and "半句" in s.parcel.current().letter,"卡片上的半句歌词在回信中有下文")
 	await shot("referral")
+	game.panel.large_type=false
+	ui.queue_redraw()
+	await shot("referral-normal")
+	game.panel.deep_ink=true
+	ui.queue_redraw()
+	await shot("referral-ink")
+	game.panel.deep_ink=false
+	game.panel.large_type=true
 	key(KEY_ENTER)
+	await shot("birthday")
 	check(ui._active(),"玩家自己接下新包裹")
 	game.panel.large_type=false
 	key(KEY_ESCAPE)

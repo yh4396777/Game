@@ -110,7 +110,7 @@ func _refresh() -> void:
 		if _empty_defaults.has(key) and rows.any(func(i): return s.inv.sellable(i)):
 			_empty_defaults.erase(key)
 			_folded.erase(key)
-		if _initial_layout and not _read_only and not _folded.has(key) and not rows.any(func(i): return s.inv.sellable(i)):
+		if _initial_layout and not _folded.has(key) and (rows.is_empty() if _read_only else not rows.any(func(i): return s.inv.sellable(i))):
 			_folded[key]=true
 			_empty_defaults[key]=true
 		rows.sort_custom(func(a,b):
@@ -290,7 +290,10 @@ func _at_pointer() -> String:
 	return ""
 
 func _click(id:String,remove:bool) -> void:
-	if id=="": return
+	if id=="" or not s.inv.items.has(id): return
+	if _read_only:
+		if not remove: p.command.emit("browse/"+s.inv.items[id].loc)
+		return
 	var units:Array=s.inv.stack(id)
 	units.sort()
 	if remove:
@@ -483,7 +486,9 @@ func _input(event:InputEvent) -> void:
 			elif _managing: _manager(false)
 			else: p.command.emit("back")
 		KEY_ENTER,KEY_KP_ENTER:
-			if not event.echo: _submit()
+			if not event.echo:
+				if _read_only: _click(_cursor,false)
+				else: _submit()
 		_: return
 	surface.set_input_as_handled()
 
@@ -577,7 +582,9 @@ func _gui_input(event:InputEvent) -> void:
 					_layout()
 					_remember()
 					return
-			if _read_only: return
+			if _read_only:
+				_click(_at_pointer(),false)
+				return
 			# Keep the starting cell fixed while the viewport scrolls.
 			_anchor=local
 			_origin=_at_pointer()
@@ -776,7 +783,9 @@ func _draw_overlay() -> void:
 	if not _grids.has(item.loc): return
 	var fields:=ItemText.facts(s.inv,item)
 	var offer:=""
-	if not _read_only:
+	if _read_only:
+		offer=KeyMap.hint(KEY_ENTER,"打开"+(TITLES[item.loc] if item.loc in TITLES else "货柜"),p.show_keys)
+	else:
 		if _eligible(_hover):
 			offer="出价 "+ItemText.price(_prices[_hover])
 			var adjustment:=preload("res://shop/street_prices.gd").quote_note(s.inv,item,_guest)

@@ -319,7 +319,7 @@ func play() -> void:
 	await shot("report016")
 	g.command("ack")
 	ok(not s.flow.ack(s) and s.flow.acknowledged==2,"one ack")
-	ok(not s.flow.guiding(s) and not g.hud._lesson.visible,"no guidance after first report")
+	ok(not s.flow.guiding(s) and not g.hud.has_node("OpeningStep"),"no guidance after first report")
 	savepoint("ack")
 	travel("door","night")
 	await shot("routes016")

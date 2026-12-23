@@ -39,7 +39,8 @@ func _run() -> void:
 	s.flow.stage="trading"
 	s.flow.rank=3
 	s.inv.opening_kit=false
-	s.level=2
+	s.level=1
+	s.feet=Vector2(Pack.Places.SHOP.kitchen[0],615)
 	s.day.day=4
 	root.add_child(panel)
 	var inv=s.inv

@@ -109,11 +109,21 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 		cx=lerpf(cx,feet.x+lead,sin(m.vertical_progress*PI))
 	var target := Vector2(clampf(cx,398.,1340.),feet.y-headroom+_look_down)
 	if m.s.harbor.roaming and not m.s.harbor.trail.road.is_empty(): target.x=cx
+	# 开张前，尽量让人物和能亲手操作的物件同框。楼梯移动沿用跟拍。
+	var frame:bool=m.follow and not m.stair and m.destination<0 and m.opening_target in ["door","bed","sign"]
+	if frame:
+		var point:Vector2=m.pin(m.opening_target)
+		_protected.append(point)
+		var span:float=620./(m.FOLLOW_SCALE*m.zoom)
+		target.x=clampf(clampf(target.x,point.x-span,point.x+span),feet.x-span,feet.x+span)
+		if m.places[m.opening_target][1]!=m.s.level:
+			var mix:=1.-smoothstep(span,span*2.,absf(feet.x-point.x))
+			target.y=lerpf(target.y,475. if m.s.level==2 else 522.,mix)
 	if reset:
 		m._tracked = target
 		return
 	# 临界阻尼的解析步进，短促转身时保留留白。上下楼时底板移动不会牵动视线。
-	var free := 6. if m.stair or together else 22.
+	var free := 6. if m.stair or together or frame else 22.
 	var error: Vector2 = m._tracked-target
 	error.x -= clampf(error.x,-free,free)
 	var rate := 13.8 if walking or m.stair else 10.2

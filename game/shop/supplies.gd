@@ -52,7 +52,7 @@ static func title(s,kind:String) -> String:
 		return "瓶装水 %d mL"%Goods.BOTTLES[kind][0]
 	return s.inv.info(kind).name
 
-static func local_buy(s,kind:String,date:int,left:int) -> String:
+static func local_buy(s,kind:String,date:int,left:int,receipt:Dictionary={}) -> String:
 	if not local_open(s): return "回店歇业后再进货。"
 	if not LOCAL.has(kind) or date!=s.day.day or left!=local_left(s,kind): return "摊上的货换过了，再挑一次。"
 	if left<=0: return "今天这份卖完了。"
@@ -67,6 +67,7 @@ static func local_buy(s,kind:String,date:int,left:int) -> String:
 	var flags:Dictionary=s.flow.flags
 	if flags.get("local_purchases",{}).get("day")!=date: flags.local_purchases={"day":date}
 	flags.local_purchases[kind]=LOCAL[kind].limit-left+1
+	receipt.uid=uid
 	return ""
 
 const INSPECTED:=["satchel","bulb","coil","cell","cloth"]

@@ -92,9 +92,12 @@ var _arriving := ""
 var _shutter_walk:=false
 var _last_cursor := Vector2.ZERO
 var _objects := {}
+var _bench_pin:=Vector2(578,389)
+var opening_target:=""
 var cross_guard:=""
 var _door_trip:=0
 var still_at_door:=false
+var _ladder_glint:=0.
 
 const Cutaway=preload("res://world/cutaway.gd")
 var _cutaway:=Cutaway.new()
@@ -182,6 +185,7 @@ func refresh(reset := false) -> void:
 	desk_front.visible = house.visible
 	if reset:
 		reach = 0.0
+		_ladder_glint=0.
 		at_desk = not s.away() and s.level == 1 and absf(s.feet.x-Places.SHOP.till[0])<50
 		goal = ""
 		stair = 0
@@ -208,6 +212,20 @@ func refresh(reset := false) -> void:
 	if places.has("bedside"): _objects.bedside=Rect2(288,351,60,54)
 	if s.flow.stage=="intro" and places.has("closet_home"): _objects.closet_home=Rect2(396,354,68,86)
 	if places.has("board"): _objects.board=preload("res://world/threshold.gd").BOARD
+	if places.has("handbench"):
+		# 工位共用一张桌。右端图纸仍可开工坊，摆上桌的家具沿用原来的热区。
+		_objects.handbench=Places.OBJECTS.build
+		if places.has("build"):
+			_objects.handbench=Rect2(511,334,136,129)
+			_objects.build=Rect2(647,334,164,129)
+		_bench_pin=Vector2(578,389)
+		for id:String in _objects:
+			if not id.begins_with("unit_") or places[id][1]!=2: continue
+			if _objects[id].has_point(_bench_pin) or absf(places[id][0]-_bench_pin.x)<18.:
+				# 靠灯处不能摆家具，给鼠标和键盘都留下独立站位。
+				_bench_pin=Vector2(624,390)
+				places.handbench[0]=624
+				break
 	if places.has("store") and not s.away() and not s.inv.built:
 		_objects.store = Rect2(places.store[0]-68,685,136,80)
 	if reset:
@@ -270,8 +288,13 @@ func _sync(delta := 0.0) -> void:
 			patrol.update_light(self)
 	guest.visit(self,delta)
 
+func blocked_ladder() -> void:
+	_ladder_glint=house.VerticalFixtures.GLINT_TIME
+	fixtures.queue_redraw()
+
 func _fit() -> void:
 	house.draw_fixtures(fixtures,s)
+	if _ladder_glint>0.: house.VerticalFixtures.glint(fixtures,_bloom,_ladder_glint)
 	# 楼面反光在角色和靴底阴影后面，不用一张光晕盖过衣物。
 	var late: bool = s.day.hour>=22
 	if not s.away():
@@ -375,7 +398,10 @@ func nearby() -> String:
 		# worktop accepts the installation action, including the clock end.
 		if k=="till" and not s.away() and s.flow.stage=="setup" and not s.flow.flags.has("till"):
 			delta=clampf(player.position.x,448.,702.)-player.position.x
-		if absf(delta)>(78 if s.flow.stage=="intro" and k in ["bedside","closet_home"] else 47): continue
+		if k in ["handbench","build"] and places.has("handbench"):
+			var desk:Rect2=_objects[k]
+			if player.position.x<desk.position.x or player.position.x>=desk.end.x: continue
+		elif absf(delta)>(78 if s.flow.stage=="intro" and k in ["bedside","closet_home"] else 47): continue
 		if k==_arriving or k==goal: return k
 		if k==_hover_id and active: return k
 		var distance := absf(delta)+(2.0 if delta*facing<0 else 0.0)
@@ -387,6 +413,7 @@ func nearby() -> String:
 	return closest
 
 func pin(id: String) -> Vector2:
+	if id=="handbench": return _bench_pin
 	if id.begins_with("vertical_ferry_"):
 		return Vector2(places[id][0]+40,765.-150.*places[id][1]-62)
 	if id=="district_event" and s.harbor.area=="fringe":
@@ -403,15 +430,19 @@ func at_pointer(world_pos: Vector2) -> String:
 		return _focus_id
 	var best := INF
 	var result := ""
+	var desk := ""
 	for k: String in _objects:
 		if lens.in_room and places[k][1]!=3: continue
 		var bounds: Rect2 = _objects[k]
+		if k in ["handbench","build"] and places.has("handbench"):
+			if bounds.has_point(world_pos): desk=k
+			continue
 		var distance := bounds.get_center().distance_to(world_pos)
 		var score := distance-(4.0/stage.scale.x if k==_hover_id else 0.0)
 		if score<best and (bounds.has_point(world_pos) or distance<22/stage.scale.x):
 			best = score
 			result = k
-	return result
+	return result if result!="" else desk
 
 func at_shutter_trial() -> bool:
 	return _arriving=="sign" and _shutter_walk
@@ -550,6 +581,10 @@ func update_view(delta: float, accepts_input: bool) -> void:
 		if accepts_input: _insert.advance(delta)
 		else: _clear_insert()
 	phase += delta
+	if _ladder_glint>0.:
+		if not places.has("vertical_apartment_2") or s.level!=2 or s.harbor.searched.has("closet"): _ladder_glint=0.
+		elif accepts_input: _ladder_glint=maxf(0.,_ladder_glint-delta)
+		fixtures.queue_redraw()
 	if accepts_input: landing_impact=move_toward(landing_impact,0.,delta/.24)
 	if street.visible and s.harbor.roaming:
 		street.trail_stage.pose(vertical_kind,vertical_x,vertical_progress,phase)
@@ -559,6 +594,10 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	building.opening.tick(self,delta)
 	reach = move_toward(reach,0.0,delta*3.4)
 	active = accepts_input
+	opening_target=""
+	if s.flow.guiding(s) and not s.away() and s.flow.report.is_empty():
+		var next:=preload("res://world/threshold.gd").guide(s)
+		if _objects.has(next): opening_target=next
 	_sync(delta)
 	var available: bool = (not s.flow.modern or s.flow.stage=="trading") and not s.away() and s.level==1 and not stair and (player.position.x<620 or (s.flow.modern and s.trade.serving and player.position.x<=820)) and machines.picking==""
 	if not available:
@@ -611,8 +650,7 @@ func _update_focus(delta: float) -> void:
 		target = _hover_id if _hover_id!="" else goal
 		if target=="" and destination<0:
 			if s.flow.guiding(s) and building.opening.scene=="":
-				var next:=preload("res://world/threshold.gd").guide(s)
-				if places.has(next) and places[next][1]==s.level: target=next
+				target=opening_target
 			elif _label_time>0 and (here!="door" or not s.flow.modern or s.day.raid=="fresh"): target=here
 		if not _objects.has(target) or not _on_screen(pin(target)): target=""
 	if on_board!=(_hover_id=="board"): details.queue_redraw()
@@ -628,6 +666,22 @@ func _update_focus(delta: float) -> void:
 
 func _on_screen(point: Vector2) -> bool:
 	return Rect2(10,10,1580,880).has_point(stage.to_global(point))
+
+func night_door_lit() -> bool:
+	return s.flow.modern and s.flow.stage=="trading" and not s.away() and places.has("door") and s.day.raid=="fresh" and s.flow.can_leave(s)==""
+
+# 歇业牌说的是生意。门把和门槛上另留一盏能照着出去的灯。
+func door_light(c:Node2D,handle:Vector2,sill:Vector2,width:float,ring:bool) -> void:
+	var warm:=Color("ffd493")
+	var span:=Vector2(width,width*1.14)
+	c.draw_texture_rect(_bloom,Rect2(handle-span*.5,span),false,Color(warm,.63 if _hover_id=="door" else .44))
+	c.draw_texture_rect(_bloom,Rect2(handle-span*.15,span*.3),false,Color("fff0c1",.68))
+	c.draw_texture_rect(_bloom,Rect2(sill-Vector2(width*.6,width*.06),Vector2(width*1.2,width*.12)),false,Color(warm,.47))
+	if ring:
+		c.draw_set_transform(handle,0,Vector2.ONE/stage.scale.x if c==marks else Vector2.ONE)
+		c.draw_arc(Vector2.ZERO,8,-1.85,3.45,32,Color("040608bb"),4.5,true)
+		c.draw_arc(Vector2.ZERO,8,-1.85,3.45,32,T.FOCUS,1.75,true)
+		c.draw_set_transform(Vector2.ZERO)
 
 func _pool(colors: PackedColorArray) -> GradientTexture2D:
 	var g := Gradient.new()
@@ -664,12 +718,23 @@ func _symbols() -> void:
 	var floor_focus: float = (765.0-player.position.y)/150.0
 	var emphasis := smoothstep(1.0,1.85,stage.scale.x)
 	if house.visible and not lens.in_room:
+		var lit:=opening_target if active and markers and destination<0 and not stair and building.opening.scene=="" else ""
 		for i in 4:
 			var shade := smoothstep(0.0,1.0,absf(i-floor_focus))
 			if stair and i in [s.level,s.level+stair]: shade*=1.-.78*stair_depth
+			if lit!="" and places.has(lit) and places[lit][1]==i: shade*=.32
 			if shade>0.0:
 				marks.draw_rect(Rect2(218,617-150*i,1094,150),Color("05080b",(0.17+(.65 if s.away() and s.flow.modern else .44)*emphasis)*shade))
 		_atmosphere()
+		if lit in ["sign","door","bed"] and _objects.has(lit):
+			var area:Rect2=_objects[lit]
+			var light:=Color("ffda93",.47 if _hover_id==lit else .29)
+			marks.draw_texture_rect(_bloom,area.grow(37),false,light)
+			if lit=="sign" and s.flow.stage=="setup":
+				for x in [234.,264.]:
+					marks.draw_texture_rect(_bloom,Rect2(x-13,490,26,23),false,Color("ffda93",.51))
+			else:
+				marks.draw_texture_rect(_bloom,Rect2(area.position.x-17,area.end.y-7,area.size.x+34,13),false,light)
 	_focus_rect = Rect2()
 	if not active or closeup.visible: return
 	if s.away():
@@ -697,6 +762,13 @@ func _symbols() -> void:
 	if not markers: return
 	var here := nearby()
 	var id := _focus_id
+	if night_door_lit() and not stair and destination<0:
+		door_light(marks,pin("door"),Vector2(302,614),93.,id!="door")
+	if places.has("handbench") and s.level==2 and not stair and destination<0 and id!="handbench" and here!="handbench":
+		marks.draw_set_transform(_bench_pin,0,Vector2.ONE/stage.scale.x)
+		marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608bb"),4.5,true)
+		marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,T.FOCUS,1.65,true)
+		marks.draw_set_transform(Vector2.ZERO)
 	if id=="" or not places.has(id): return
 	if s.market.flags.get("prologue",false) and id in ["book","till","stairs_down","bed"]: return
 	var pos := pin(id)
@@ -772,6 +844,7 @@ func _offer() -> void:
 
 func _verb(id: String, _locked:=false, _empty:=false) -> String:
 	if s.flow.modern:
+		if not s.away() and s.flow.stage=="trading" and id in ["kitchen","shelf"]: return places[id][2]
 		match id:
 			"bedside": return "拿起手机"
 			"closet_home":

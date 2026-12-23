@@ -21,6 +21,7 @@ const ConsumptionDialog = preload("res://ui/consumption_dialog.gd")
 const T = preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 const LootCrate = preload("res://ui/loot_crate.gd")
+const Places = preload("res://world/locations.gd")
 var _crate: LootCrate
 
 const INK := T.INK
@@ -78,6 +79,7 @@ var _initial_scale:=1.
 var _grasp:=Vector2.ZERO
 var _last_window:=Rect2()
 var _scene_key:=""
+var _counter_access:=false
 var _slot_rects:Dictionary={}
 var _menu:Array=[]
 var _menu_origin:=Vector2.ZERO
@@ -162,6 +164,7 @@ func connect_actions(session, dispatch: Callable) -> void:
 	_dispatch = dispatch
 	_snap=_inv.window_layout.get("snap",true)!=false
 	_scene_key=("%s/%s" % [str(session.harbor.area) if session.away() else str(session.level),_loc])
+	_counter_access=not session.away() and session.level==1 and session.feet.x<=820
 	var room:=_scene_key.get_slice("/",0)
 	# Start the two manipulable surfaces adjacent. Per-room positions take priority.
 	if _loc=="bag" and not _gear_access():
@@ -215,6 +218,8 @@ func connect_actions(session, dispatch: Callable) -> void:
 			if not session.flow.opening_product(piece): continue
 			_selected=piece.id
 			if piece.kind=="beef": break
+	if _loc=="kitchen" and session.flow.stage=="trading":
+		_selected=_first_provision()
 	_position_inspect(_focus_id())
 	queue_redraw()
 
@@ -593,7 +598,11 @@ func _cabinet_access() -> bool:
 		if _session.away() or _scene_key.get_slice("/",0)!=str(_session.level): return false
 		if _session.flow.stage=="trading":
 			if _loc=="shelf": return _session.level==1 and _session.feet.x<=820
-			if _loc=="kitchen" and _session.level==1: return _session.feet.x<=820
+			if _loc=="kitchen":
+				if _session.level!=1 or _session.flow.report or _session.ending: return false
+				# 柜旁按 E 打开与前场点击打开各自复核原来的活动范围。
+				if _counter_access: return _session.feet.x<=820
+				return absf(_session.feet.x-Places.SHOP.kitchen[0])<=47
 			if _loc=="store": return _inv.can_restock(_session,"store")
 	if not _loc.begins_with("unit_"): return true
 	if _session==null or not _inv.is_bin(_loc) or _session.away(): return false
@@ -888,9 +897,12 @@ func _quick(id: String) -> void:
 		_notice(reason, true)
 
 
+func _can_take_all() -> bool:
+	return _loc!="bag" and _held=="" and _windows[_loc].open and _windows.bag.open and _cabinet_access() and not _page_items().is_empty()
+
+
 func _take_all() -> void:
-	if _loc == "bag" or not _windows[_loc].open or not _windows.bag.open or not _cabinet_access():
-		return
+	if not _can_take_all(): return
 	_clear()
 	var moved := 0
 	var reason := ""
@@ -1093,6 +1105,35 @@ func _can_use(item:Dictionary) -> bool:
 	return not _session.away() and _scene_key.get_slice("/",0)==str(_session.level)
 
 
+func _first_provision()->String:
+	for it in _inv.list_at(_loc):
+		if it.get("personal",false): continue
+		if it.get("liquid","")=="water" and _inv.proof_floor(it)<60: continue
+		if _provision_op(it.id)!="": return it.id
+	return ""
+
+
+func _provision_op(id:String)->String:
+	if not _session or not _session.flow.modern or _session.flow.stage!="trading": return ""
+	if _held!="" or _boxing or _batch.size()>1 or _menu or _pour_source or is_instance_valid(_consumption): return ""
+	var item:Dictionary=_inv.items.get(id,{})
+	if item.get("loc","")!=_loc or not _inv.is_bin(_loc) or not _can_use(item) or _inv.fresh_factor(item)<=0: return ""
+	# 留货仍能从物品菜单处理，不随着鼠标经过变成柜边快捷操作。
+	if item.get("marked",false) or item.get("lock",false) or item.get("order_tags",[]): return ""
+	if item.get("order","")!="" or _session.trade.held_for(id)!="": return ""
+	var body=_session.body
+	if Consumables.FOOD.has(item.kind):
+		if body.food<body.FOOD or (body.water<body.WATER and Consumables.FOOD[item.kind][1]>0): return "eat"
+	elif item.get("ml",0)>0 and body.water<body.WATER: return "drink"
+	return ""
+
+
+func _provision_area()->Rect2:
+	var box:Rect2=_windows[_loc].rect
+	var span:=minf(156,box.size.x-292)
+	return Rect2(box.get_center().x-26-span*.5,box.end.y-65,span,58)
+
+
 func _select_pour(src:Dictionary,target:String) -> void:
 	var error:=Consumables.pour_error(_inv,src,_inv.items.get(target,{}))
 	if error!="":
@@ -1122,6 +1163,7 @@ func _finish_use(error:String,note:String,committed:bool) -> void:
 	focus_mode=Control.FOCUS_ALL
 	if is_visible_in_tree(): grab_focus()
 	if _inv.items.get(source.id,{}).get("kind","")==source.kind: _selected=source.id
+	elif committed and source.get("loc","")=="kitchen" and _loc=="kitchen": _selected=_first_provision()
 	if error!="": _notice(error,true)
 	elif note!="": _notice(note)
 	if committed: changed.emit()
@@ -1598,10 +1640,13 @@ func _gui_input(event: InputEvent) -> void:
 	var use := _use.has_point(_pointer) and _primary(focus)!=""
 	var hot := use or _close.has_point(_pointer) or _inspect.has_point(_pointer)
 	var container_active:=_window_at()==_loc and _loc!="bag"
+	var provision:=_provision_op(focus) if container_active and _provision_area().has_point(_pointer) else ""
+	hot=hot or provision!=""
 	var cargo := container_active and _held=="" and _manifest.has_point(_pointer) and _other_hold()!=""
 	var inner := container_active and _inner.has_point(_pointer) and _has_case()
 	hot = hot or cargo or inner
-	if not hot and _loc!="bag": hot = _held=="" and _take.has_point(_pointer) and not _page_items().is_empty()
+	var take:=container_active and _take.has_point(_pointer) and _can_take_all()
+	hot=hot or take
 	if _loc=="store" and _inv.store_pages>1:
 		hot = hot or _prev.has_point(_pointer) or _next.has_point(_pointer)
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND if hot else CURSOR_ARROW
@@ -1631,6 +1676,8 @@ func _gui_input(event: InputEvent) -> void:
 			_dispatch.call("case/"+_loc)
 		elif cargo:
 			_swap_hold()
+		elif provision!="":
+			_use_item(provision,_inv.items[focus])
 		elif use:
 			_press_primary(focus)
 		elif _inspect.has_point(_pointer):
@@ -1640,7 +1687,7 @@ func _gui_input(event: InputEvent) -> void:
 			closed.emit()
 		elif _held != "":
 			_drop(event.shift_pressed)
-		elif container_active and _take.has_point(_pointer) and not _page_items().is_empty():
+		elif take:
 			_take_all()
 		elif _pinned and _inv.items.has(_selected) and _hit()!="" and (over=="" or event.shift_pressed):
 			_held=_selected
@@ -1689,7 +1736,10 @@ func _draw() -> void:
 				var tone:=VALID if arrow.has_point(_pointer) else FAINT
 				draw_polyline(PackedVector2Array([at+Vector2.UP*9,at+side,at+Vector2.DOWN*9]),tone,2,true)
 			_text(_prev.end.x,_prev.get_center().y+T.px(20)*.36,"%d / %d" % [_page+1,_inv.store_pages],20,FAINT,105,HORIZONTAL_ALIGNMENT_CENTER)
-		if loc!="bag" and loc!="gear" and _held=="" and _windows.bag.open and not _page_items().is_empty():
+		if loc==_loc and loc!="bag":
+			var provision:=_provision_op(focus)
+			if provision!="": _button(_provision_area(),ConsumptionDialog.TITLES[provision],false)
+		if loc==_loc and _can_take_all():
 			_button(_take,_action(KeyMap.label(KEY_F),"全取"),loc=="opening_box")
 		if _crate and loc==_loc: _crate.paint_lid(self,win.rect)
 	if _crate and _windows.bag.open: _crate.paint_transfers(self,_inv,_grids.bag)

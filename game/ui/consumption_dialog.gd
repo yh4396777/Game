@@ -51,7 +51,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	if detail!="": T.label(self,detail,Rect2(1172-measure_width,224+inset,measure_width,56),T.px(19),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 	_preview=T.label(self,"",Rect2(428,463-inset,744,50),T.px(20))
 	_risk=T.label(self,warning,Rect2(428,519-inset,744,48),T.px(19),T.RUST)
-	var verb:String={"measure":"喝下","drink":"喝到解渴","pour":"倒入","eat":"吃掉","cell":"装入电池","test":"检测水质"}[action]
+	var verb:String={"measure":"喝下","drink":"喝下","pour":"倒入","eat":"吃掉","cell":"装入电池","test":"检测水质"}[action]
 	_ok=T.button(self,"还是喝" if warning!="" else verb,Rect2(890,601-inset,282,70),_commit,warning=="",T.px(23))
 	_cancel=T.button(self,"算了" if warning!="" else "取消",Rect2(428,601-inset,158,70),cancel)
 	if action=="test":
@@ -124,18 +124,17 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	if _choice: _choose(_choice.selected)
 	elif action=="eat":
 		var food:Array=C.FOOD[item.kind]
-		var gain:=mini(food[0],ceili(session.body.FOOD-session.body.food))
+		var gap:=ceili(session.body.FOOD-session.body.food)
+		var gain:=mini(food[0],gap)
 		var water:=mini(food[1],ceili(session.body.WATER-session.body.water))
-		_preview.text="饱腹 +%d"%gain if gain else "今天已经吃饱"
+		_preview.text="今天已经吃饱"
+		if gain:
+			_preview.text="饱腹 +%d"%gain+("，还差 %d"%(gap-gain) if gain<gap else "，吃完就饱了")
 		if water: _preview.text+="　补水 %d mL"%water
-		if item.kind=="beef": _preview.text+="　吃完留下空罐头盒"
+		if item.kind=="beef": _preview.text+="　留下空罐"
 	elif action=="drink":
 		var gap:=ceili(session.body.WATER-session.body.water)
-		if warning!="":
-			_preview.text="今天还缺 %d mL 水，喝到解渴或瓶里见底。"%gap
-		else:
-			var amount:=mini(item.ml,gap)
-			_preview.text="喝下 %d mL　"%amount+("还缺 %d mL 水"%(gap-amount) if gap>amount else "今天的水喝够了")
+		_preview_drink(mini(item.ml,gap))
 	if not _risk.text and action in ["eat","drink","measure","pour"]:
 		var kept:=preload("res://ui/item_text.gd").order_notes(session,item)
 		if kept: _risk.text="这份留给了客人，用了可能得另备一份。"
@@ -157,9 +156,29 @@ func _draw() -> void:
 func _set_amount(amount:int) -> void:
 	_qty.value=amount if amount>0 else _qty.max_value
 
+func _vessel()->String:
+	match _sample.vessel:
+		"empty_jug","flask": return "壶"
+		"empty_can": return "罐"
+	return "瓶"
+
+func _preview_drink(amount:int)->void:
+	var gap:=ceili(_s.body.WATER-_s.body.water)
+	var left:int=_sample.ml-amount
+	if C.warning(_sample)!="":
+		# 没验清的水不能按 1 mL 抵 1 mL 预告，也不能泄露真实水质。
+		_preview.text="今天还缺 %d mL 水"%gap if gap else "今天已喝够水"
+		if left>0:
+			_preview.text+="　喝多少取决于水质" if _op=="drink" else "　喝后%s里剩 %d mL"%[_vessel(),left]
+			return
+	else:
+		_ok.text="喝 %d mL"%amount
+		_preview.text="喝后还缺 %d mL 水"%(gap-amount) if gap>amount else ("今天的水就够了" if gap else "今天已喝够水")
+	_preview.text+=("　%s里剩 %d mL"%[_vessel(),left] if left else "　这%s会喝完"%_vessel())
+
 func _amount(value:float) -> void:
 	if _op=="measure":
-		_preview.text="喝完还剩 %d mL"%(_sample.ml-value)
+		_preview_drink(int(value))
 	elif _choice.selected>=0 and _choice.selected<_targets.size() and not _ok.disabled:
 		var b:Dictionary=_targets[_choice.selected]
 		_preview.text="倒完　原瓶 %d mL　另一瓶 %d mL"%[_sample.ml-value,b.ml+value]
@@ -256,18 +275,25 @@ func _commit() -> void:
 	match _op:
 		"eat":
 			reason=C.eat(inv,_s.body,_sample)
-			note="吃完了。"
+			if reason=="":
+				var gap:=ceili(_s.body.FOOD-_s.body.food)
+				note="饱腹还差 %d 点。"%gap if gap else "今天吃饱了。"
+				if _sample.kind=="beef": note+="留下一个空罐。"
 		"drink","measure":
 			var before:int=_s.body.illness
 			reason=C.drink(inv,_s.body,_sample,int(_qty.value) if _qty else -1)
 			if reason=="":
-				note="瓶中还剩 %d mL。"%inv.items[_sample.id].ml
+				var gap:=ceili(_s.body.WATER-_s.body.water)
+				var left:int=inv.items[_sample.id].ml
+				note="%s里还剩 %d mL，"%[_vessel(),left] if left else "%s空了，"%_vessel()
+				note+="还缺 %d mL 水。"%gap if gap else "今天的水喝够了。"
 				if _s.body.illness>before:
 					var line:String=_s.body.ILLNESS_LINES[_s.body.illness]
 					_s.day.record(line)
 					_s.market.flags.bad_drink=_s.day.day
 					if not _s.trade.dialogue_pending():
-						note=_s.body.illness_remark(_s.day.day)
+						var remark:String=_s.body.illness_remark(_s.day.day)
+						if remark!="": note=remark+("还缺 %d mL 水。"%gap if gap else "")
 		"pour":
 			reason=C.pour(inv,_sample,target,int(_qty.value))
 			note="已倒入 %d mL。"%_qty.value

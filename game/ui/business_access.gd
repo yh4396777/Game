@@ -10,8 +10,7 @@ static func has_order(s)->bool:
 	return not s.flow.deliveries.is_empty() or s.facilities.units.values().any(func(u):return u.has("eta"))
 
 static func slip(s)->bool:
-	if s.flow.stage=="walk": return s.flow.flags.has("plan")
-	if s.flow.stage in ["setup","ready"]: return not s.flow.flags.has("prints")
+	if s.flow.stage!="trading": return s.flow.plans_waiting()
 	return Stock.local_open(s) and has_order(s)
 
 static func plan(s,id:String)->bool:

@@ -122,12 +122,12 @@ func _messages() -> void:
 	var first=_day(1,1)
 	key(KEY_P)
 	hit("page/mail")
-	check(not on_screen("听说你开店") and not first.flow.flags.has("reply"),"no early AM01")
+	check(not on_screen("收银台装好了吧") and not first.flow.flags.has("reply"),"no early AM01")
 	for answer in 3:
 		var s=_day(2,1)
 		key(KEY_P)
 		hit("page/mail")
-		check(on_screen("听说你开店") and not on_screen("听说你准备开杂货铺"),"only AM01")
+		check(on_screen("收银台装好了吧") and not on_screen("听说你准备开杂货铺"),"only AM01")
 		hit("sms/%d"%answer)
 		var f:Dictionary=s.flow.flags
 		check(f.get("reply")==answer and not f.get("asked_port",true) and not f.has("port"),"reply without registration %d"%answer)

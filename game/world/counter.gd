@@ -832,6 +832,8 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 			window_film.queue_redraw()
 	plate_mesh.visible=_s.flow.modern and map.places.has("sign")
 	if plate_mesh.visible:
+		var lit:bool=map.opening_target=="sign" and map.active and map.markers
+		plate_mesh.modulate=Color(1.52,1.39,1.19) if lit and map._hover_id=="sign" else (Color(1.25,1.16,1.04) if lit else Color.WHITE)
 		var state:=0 if _s.flow.stage=="setup" else (2 if _s.day.shop=="open" or _lift>0. else 1)
 		if plate_state!=state:
 			if not T.reduced and plate_state>0: _turn_plate=.31
@@ -987,6 +989,18 @@ func _prompt() -> void:
 	if not visible or not _shop or not _shop.active or not _shop.markers: return
 	var hot: String = _shop._hover_id
 	var near:String=_shop.nearby()
+	if _shop.night_door_lit() and _shop.goal=="":
+		var grip:=projected(_point(391,453,DOOR))
+		_shop.door_light(_overlay,grip,projected(_point(455,611,DOOR)),178.,hot!="door" and near!="door")
+		if hot=="" and near=="sign": return
+	if _shop.opening_target=="sign" and plate_mesh.visible and _shop.goal=="":
+		var sign_at:Vector2=_pins.sign
+		_overlay.draw_texture_rect(_shop._bloom,Rect2(sign_at-Vector2(94,69),Vector2(188,138)),false,Color("ffdb98",.35 if hot=="sign" else .21))
+		if hot=="" and near!="sign":
+			var stud:=projected(_point(264,247,PLATE_DEPTH))
+			_overlay.draw_arc(stud,7,-1.85,3.45,32,Color("040608aa"),4.5,true)
+			_overlay.draw_arc(stud,7,-1.85,3.45,32,T.FOCUS,1.65,true)
+			return
 	if _s.flow.modern and not _pins.has(hot) and _shop.goal=="":
 		if near=="door" and _s.day.raid!="fresh": return
 		hot=near

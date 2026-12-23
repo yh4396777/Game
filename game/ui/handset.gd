@@ -336,10 +336,6 @@ func _home() -> void:
 	if f.stage!="trading":
 		if has_catalog(s) and not f.flags.has("prints"): ids.push_front(4)
 		_apps(ids)
-		if f.stage in ["setup","ready"] and f.flags.has("prints"):
-			var step:=_button(f.objective(s),"follow_task",Rect2(19,445,449,112),true)
-			step.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			step.set_meta("entry",true)
 		return
 	if Access.allows(s,"local_stock"): ids.push_front(6)
 	if Access.allows(s,"shop_rank"): ids.append(7)
@@ -386,8 +382,12 @@ func _home() -> void:
 		_button("领取回程货","coast",notice,true)
 	elif f.flags.has("hand_hint") and not s.bench.handmade and Access.allows(s,"desk","make"):
 		# 首次带回材料，不强制跳页。第一次做成后，仍能从店铺找到同一个工位。
-		var bench:=_button("手作台","desk/rack",notice,true)
-		if not f.unread(s): bench.set_meta("entry",true)
+		var product:=preload("res://shop/handcraft.gd").discovered(s)
+		if not Access.allows(s,"desk","make:0:"+product): return
+		var bench:=_button("手作台 · "+s.inv.info(product).name,"desk/make:0:"+product,notice,true)
+		if not f.unread(s):
+			bench.set_meta("entry",true)
+			bench.grab_focus()
 
 func _notification_sms() -> void:
 	var fresh:bool=f.unread(s)
@@ -427,7 +427,10 @@ func _apps(ids:Array) -> void:
 			b.set_meta("entry",true)
 			b.accessibility_name+=" · %d 条未读"%f.unread_count(s)
 			b.grab_focus()
-		if id==4: b.grab_focus()
+		if id==4:
+			b.set_meta("entry",true)
+			b.accessibility_name+=" · 阿莫斯发来的图纸"
+			b.grab_focus()
 		buttons.append(b)
 
 func _icon(b:Button,id:int) -> void:
@@ -465,6 +468,9 @@ func _icon(b:Button,id:int) -> void:
 		5: Icons.draw_item(b,"waterworks",Rect2(36,10,74,74),tint)
 		7: Icons.draw_item(b,"sign",Rect2(34,12,79,69),tint)
 	b.draw_set_transform(offset)
+	if id==4 and f.plans_waiting():
+		b.draw_circle(Vector2(110,10),8,Color("aa4534"),true,-1,true)
+		b.draw_circle(Vector2(110,10),8,Color("fcc39f"),false,1.6,true)
 	if id==0 and f.unread(s):
 		b.draw_circle(Vector2(110,10),16,Color("aa4534"),true,-1,true)
 		b.draw_circle(Vector2(110,10),16,Color("fcc39f"),false,1.6,true)
@@ -562,7 +568,7 @@ func _messages() -> void:
 	if s.day.day<2:
 		_text("还没有短信。",22,137,435,59,body_px,SEA)
 		return
-	var y:=_bubble("听说你开店了？你那张嘴，能把客人留下？",111)
+	var y:=_bubble("收银台装好了吧？就你那张嘴，能留住客人吗？",111)
 	if not f.flags.has("reply"):
 		for i in 3:
 			var option:=_reply(f.AMOS[i],"sms/"+str(i),Rect2(20,319+i*93,447,75))
@@ -570,7 +576,7 @@ func _messages() -> void:
 	else:
 		y=_bubble(f.AMOS[int(f.flags.reply)],y,true)
 		var replies:=["那会儿有几个回头客？","那你可得学会找零。","还是那副臭脾气。"]
-		y=_bubble(replies[int(f.flags.reply)]+"缺货找旧街摊，送到柜上。",y)
+		y=_bubble(replies[int(f.flags.reply)]+"缺货找旧街摊，他们送上门。",y)
 		if has_port_message(f.flags):
 			if f.flags.has("asked_port"): y=_bubble("成箱的货找谁？",y,true)
 			_bubble("港口 573-0914，提我。",y)
@@ -724,6 +730,11 @@ func _rank() -> void:
 	_balance()
 	var expand:=Access.facility(s,"expand")
 	var actions:=_actions() if Access.allows(s,"management") else []
+	var local:bool=s.coast.available(s) and f.rank<3 and not actions and not expand
+	if local:
+		var gifts:int=s.local_trade.progress.keys().filter(func(k):return not s.local_trade.claimed.has(k)).size()
+		var caption:="街坊生意" if not gifts else "街坊生意　·　有回礼"
+		_button(caption,"coast",Rect2(EDGE,ROW_Y+16,WIDTH,88),true).set_meta("entry",true)
 	if actions.size()==1 and actions[0][1]=="desk/rack" and not expand:
 		_workshop(Rect2(EDGE,ROW_Y,WIDTH,120))
 	else:
@@ -750,10 +761,12 @@ func _rank() -> void:
 			_button("%s   %d kg   −%s"%[offer.name,offer.kg,T.money(offer.price)],"upgrade_pack/"+str(s.inv.bag_tier),Rect2(17,434,454,65))
 		else:
 			_text("%s · %d kg　要 %s"%[offer.name,offer.kg,T.money(offer.price)],EDGE,431,WIDTH,69,body_px)
-	if s.coast.available(s): _button(("取回程货" if s.coast.receipt else "沿海货运") if f.rank>=3 else "街坊生意","coast",Rect2(17,525,454,63),f.rank>=3)
+	if not local and s.coast.available(s): _button(("取回程货" if s.coast.receipt else "沿海货运") if f.rank>=3 else "街坊生意","coast",Rect2(17,525,454,63),f.rank>=3)
 
 func _local_stock() -> void:
-	_text("直送售货区",EDGE,TOOL_Y,240,TOOL_H,body_px)
+	var single:bool=s.inv.sale_locations().slice(2)==[s.inv.SALES_BIN]
+	var destination:String=s.inv.bin_name() if single else ""
+	_text("直送"+destination if single and destination.length()<=5 else "直送售货柜",EDGE,TOOL_Y,262,TOOL_H,body_px)
 	_balance()
 	var recent:String=p.get_meta("local_item","")
 	var blocked:=""
@@ -797,7 +810,12 @@ func _local_stock() -> void:
 	elif available and not purchasable and s.inv.owned().any(func(it):return s.inv.sellable(it)):
 		_text("先卖几件手里的货，回点本。",20,530,447,60,body_px,SUN,1)
 	elif recent in Stock.LOCAL:
-		_text(s.inv.info(recent).name+"已送到售货区",22,538,443,48,body_px,SEA,1)
+		var item:Dictionary=s.inv.items.get(p.get_meta("local_uid",""),{})
+		if item.get("kind","")!=recent or not s.inv.is_bin(item.loc): return
+		var receipt:String="已送到"+s.inv.bin_name(item.loc)
+		if item.loc==s.inv.SALES_BIN and not p.has_meta("sourcing_order"):
+			_button(receipt+"  ›","go_stock/kitchen",Rect2(19,530,449,60)).accessibility_name=receipt+"，前往取货"
+		else: _text(receipt,22,538,443,48,body_px,SEA,1)
 	elif not f.flags.has("local_purchases") and f.rank==1 and not f.flags.get("sale_days",0):
 		_text("旧街摊　「阿莫斯打过招呼了。」",20,530,447,60,detail_px,SEA,1)
 
@@ -897,13 +915,14 @@ func _merchant_sign(b:Button,i:int) -> void:
 
 func _shop() -> void:
 	if f.stage!="trading":
+		_headline("阿莫斯")
 		for i in 2:
-			var y:=116+i*116
-			_item_icon("electronic" if i==0 else "metal",26,y,88)
-			_text("收银台" if i==0 else "薄柜",139,y,320,47,body_px)
-			_text("短木板、旧电子零件" if i==0 else "短木板、金属零件",139,y+50,326,42,body_px,SEA)
-		if f.stage=="setup" and not f.flags.has("prints"): _button("领取两张蓝图   ·   0 G","lesson/prints",Rect2(18,421,450,77),true)
-		else: _text("已领取" if f.flags.has("prints") else "回店后可以领取。",23,416,426,84,body_px,SEA,1)
+			var y:=146+i*130
+			_item_icon("plank",23,y+20,59)
+			_item_icon("electronic" if i==0 else "fitting",83,y+20,59)
+			_text("收银台" if i==0 else "薄柜",161,y,310,47,body_px)
+			_text("短木板、旧电子零件" if i==0 else "短木板、金属零件",161,y+51,312,48,detail_px,SEA)
+		if f.plans_waiting(): _button("收下两张图纸","lesson/prints",Rect2(18,458,450,77),true)
 		return
 	if p.page=="supply_log":
 		_manifest()

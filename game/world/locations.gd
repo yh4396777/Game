@@ -33,7 +33,7 @@ const OBJECTS := {
 	"store":Rect2(457,677,145,88), "fridge":Rect2(460,504,67,108),
 	"relief":Rect2(755,549,108,60), "tank":Rect2(660,646,200,108),
 	"tools":Rect2(430,704,79,57), "closet":Rect2(356,349,110,113),
-	"locker":Rect2(697,370,58,92), "radio":Rect2(551,379,50,41),
+	"locker":Rect2(697,365,58,97), "radio":Rect2(551,379,50,41),
 	"trunk":Rect2(1363,505,115,99),
 	"cold":Rect2(403,644,155,118), "office":Rect2(513,389,206,69),
 	"referral":Rect2(516,228,117,84),"phone":Rect2(283,361,76,78),"boarding":Rect2(1087,508,85,96),

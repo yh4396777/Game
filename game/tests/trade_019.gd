@@ -511,6 +511,20 @@ func counter_ui() -> void:
 	var grid=game.panel.get_children().filter(func(node):return node is Grid).front()
 	check(grid._read_only and grid._stock.size()==2 and not grid._eligible(a.id),"non-trading stock view")
 	check(root.gui_get_focus_owner()==grid,"keyboard focus on stock view")
+	var opened:=InputEventKey.new()
+	opened.pressed=true
+	opened.keycode=KEY_DOWN
+	root.push_input(opened,true)
+	opened.keycode=KEY_ENTER
+	root.push_input(opened,true)
+	check(game.panel.page=="pack" and game.panel.arg=="bag","键盘从库存打开随身包")
+	game.command("back")
+	check(game.panel.page=="counter_stock","取用后回到理货台")
+	grid=game.panel.get_children().filter(func(node):return node is Grid and node.is_visible_in_tree()).front()
+	var pt:Vector2=grid._grid_point(b)+grid._clip.position+Vector2(17,17-grid._scroll)
+	tap_grid(grid,pt)
+	check(game.panel.page=="pack" and game.panel.arg=="shelf" and s.inv.items[b.id].loc=="shelf","鼠标查货打开原柜，不自动拿取")
+	game.command("back")
 	game.command("back")
 	customer(s)
 	game.show_page("dialog")

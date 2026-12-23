@@ -6,8 +6,7 @@ const Growth=preload("res://shop/growth.gd")
 const Plan=preload("res://shop/order_planning.gd")
 
 static func _objective(g)->String:
-	var f=g.s.flow
-	return preload("res://ui/keymap.gd").hint(f.objective_key(),f.objective(g.s),g.panel.show_keys)
+	return g.s.flow.objective(g.s)
 
 static func done(g,reply:="",reset:=false) -> void:
 	g.panel.clear()
@@ -46,7 +45,7 @@ static func interact(g,id:String) -> bool:
 				if f.stage=="walk":
 					var msg:String=f.return_home(s)
 					if msg!="": g.toast(msg)
-					else: done(g,"阿莫斯发来的图纸，正好够装一台收银机、一个薄柜。",true)
+					else: done(g,"阿莫斯发来了两张图纸。",true)
 				else:
 					g.world.quiet=false
 					done(g,s.finish(true),true)
@@ -109,6 +108,10 @@ static func interact(g,id:String) -> bool:
 			if Growth.allows(s,"phone"): g.show_page("phone")
 		"delivery": g.show_page("delivery")
 		"records": g.command("records")
+		"handbench":
+			if g.world.nearby()==id and preload("res://ui/business_access.gd").allows(s,"desk","rack"):
+				g.panel.set_meta("desk_origin",["handbench",""])
+				g.show_page("desk","rack")
 		"build":
 			if f.stage=="trading": g.show_page("build")
 			else: g.toast(_objective(g))
@@ -138,12 +141,18 @@ static func back(g) -> bool:
 	if page=="desk" and g.panel.has_meta("desk_origin"):
 		var source:Array=g.panel.get_meta("desk_origin")
 		g.panel.remove_meta("desk_origin")
-		g.show_page(source[0],source[1])
+		if source[0]=="handbench": g.panel.clear()
+		else: g.show_page(source[0],source[1])
 		return true
 	if g.panel.get_meta("from_manager",false) and page in ["industry","skills","desk","build"] and (page!="industry" or g.panel.arg in ["staff","queue"]):
 		g.panel.set_meta("from_manager",false)
 		g.show_page("management")
 		return true
+	if page=="pack" and g.panel.get_meta("from_stock",false):
+		g.panel.remove_meta("from_stock")
+		if Stock.local_open(g.s) and g.s.level==1 and g.s.feet.x<=820:
+			g.show_page("counter_stock")
+			return true
 	if page=="pack" and g.panel.get_meta("counter_return","")!="":
 		var return_to:String=g.panel.get_meta("counter_return")
 		g.panel.set_meta("counter_return","")
@@ -240,14 +249,6 @@ static func command(g,op:String,param:String) -> bool:
 				if s.away() or d.shop=="open": g.toast("歇业时可管理。"); return true
 				p.set_meta("from_manager",true)
 			return false
-		"follow_task":
-			if page!="mobile" or f.stage not in ["setup","ready"]: return true
-			p.clear()
-			var goal:String=g.world.guide()
-			if goal!="" and g.world.places.has(goal):
-				if goal==g.world.nearby(): g.interact(goal)
-				else: g.world.request(goal)
-			return true
 		"phone_close":
 			if p.has_meta("sourcing_order"): p.remove_meta("sourcing_order")
 			if p.has_meta("facility_cart_back"): p.remove_meta("facility_cart_back")
@@ -356,7 +357,10 @@ static func command(g,op:String,param:String) -> bool:
 			return true
 		"wait","confirm": return true
 		"browse":
-			if page=="counter_stock" and param=="shelf": g.show_page("pack",param)
+			if page!="counter_stock" or not Stock.local_open(s) or s.level!=1 or s.feet.x>820: return true
+			if param in s.inv.sale_locations() and (param in ["shelf","bag","kitchen"] or s.facilities.remote(s,param)):
+				p.set_meta("from_stock",true)
+				g.show_page("pack",param)
 			return true
 		"records":
 			if d.shop=="open": g.toast("打烊再听。")
@@ -483,6 +487,11 @@ static func command(g,op:String,param:String) -> bool:
 			if not Stock.local_open(s): return true
 			if param=="delivery":
 				if page!="supply_log" or not f.deliveries.any(func(row):return row.eta<=s.day.day): return true
+			elif param=="kitchen":
+				var uid:String=p.get_meta("local_uid","")
+				if page!="local_stock" or not s.inv.items.has(uid) or not g.world.places.has(param): return true
+				var item:Dictionary=s.inv.items[uid]
+				if item.loc!=param or item.kind!=p.get_meta("local_item","") or item.origin!="旧街摊": return true
 			elif param=="till":
 				var blocked:String=p.get_meta("no_space_kind","")
 				if page!="local_stock" or blocked=="" or not Stock.private_bins(s) or Stock.stock_bin(s,blocked)!="": return true
@@ -497,8 +506,11 @@ static func command(g,op:String,param:String) -> bool:
 			if page!="local_stock" or param.get_slice_count(":")!=3: return true
 			var kind:=param.get_slice(":",0)
 			error=Plan.buy_error(p,kind,true)
-			if error=="": error=Stock.local_buy(s,kind,int(param.get_slice(":",1)),int(param.get_slice(":",2)))
-			if error=="": p.set_meta("local_item",kind)
+			var receipt:={}
+			if error=="": error=Stock.local_buy(s,kind,int(param.get_slice(":",1)),int(param.get_slice(":",2)),receipt)
+			if error=="":
+				p.set_meta("local_item",kind)
+				p.set_meta("local_uid",receipt.uid)
 		"add_cart","remove_cart":
 			if not Stock.STOCK.has(param): return true
 			var basket:Array=p.get_meta("cart",[])

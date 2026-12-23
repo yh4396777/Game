@@ -622,10 +622,15 @@ func _unhandled_input(ev: InputEvent) -> void:
 				else: world.request(id)
 			elif id!="" and s.flow.guiding(s) and id==Threshold.guide(s):
 				_follow_lesson()
+			elif s.flow.modern and not s.away() and not world.stair and world.places.has(id) and id in ["handbench","bed","closet_home","build"]:
+				if world.nearby()==id: interact(id)
+				else: world.request(id)
 			elif id.begins_with("unit_"):
 				if s.facilities.remote(s,id): _open_unit(id)
-				else: toast("走近设备按 E。")
-			elif s.flow.modern and not s.away() and s.level==1 and s.feet.x<=820 and id in ["door","sign","board","shelf","till","counter_phone"] and world.places.has(id):
+				elif not s.facilities.near(s,id): toast("够不着这台设备。")
+			elif s.flow.modern and not s.away() and s.level==1 and world.places.has(id) and (
+				(s.feet.x<=820 and id in ["door","sign","board","shelf","till","counter_phone"]) or
+				(id=="kitchen" and s.flow.stage=="trading" and (s.feet.x<=820 or world.nearby()==id))):
 				if world.stair: return
 				world.goal=""
 				world.destination=-1
@@ -638,7 +643,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 				if world.nearby()==id: interact(id)
 				else: world.request(id)
 			elif id != "" and not s.flow.modern: world.request(id)
-			elif id != "" and not s.away(): toast("请走近按 E。")
+			elif id!="" and not s.away() and not world.stair:
+				if world.nearby()==id: interact(id)
+				elif id in ["door","sign","kitchen"]: world.request(id)
+				else: toast("离得太远了。")
 
 func _follow_lesson() -> void:
 	if s.away() or not s.flow.guiding(s) or panel.visible or world.stair or world.building.opening.scene in ["mobile","bag"]: return
@@ -799,11 +807,14 @@ func interact(id: String) -> void:
 	if s.away():
 		if id.begins_with("vertical_"):
 			var prior_level:int=s.level
-			s.harbor.Vertical.use(s,id)
+			var obstruction:String=s.harbor.Vertical.use(s,id)
 			_sync(prior_level!=s.level)
 			if prior_level!=s.level:
 				world._fade=.0 if panel.quiet_motion else .22
 				notice.hide()
+			elif obstruction!="" and id=="vertical_apartment_2":
+				world.blocked_ladder()
+				audio.cue("latch")
 			checkpoint()
 			return
 		if s.harbor.is_crossing(id):
@@ -1120,9 +1131,6 @@ func command(id: String) -> void:
 	var d = s.day
 	var t = s.trade
 	var err := ""
-	if op=="follow_lesson":
-		_follow_lesson()
-		return
 	if s.flow.stage=="intro" and ((op=="bag" and not s.flow.pocket("bag")) or (op=="mobile" and not s.flow.pocket("mobile")) or op in ["bulletin","journal","atlas"]):
 		if not panel.visible: toast(s.flow.objective(s))
 		return
@@ -1665,7 +1673,13 @@ func command(id: String) -> void:
 	panel.clear()
 	_sync(op in ["depart","settle","new"])
 	if not s.flow.report.is_empty(): show_page("report")
-	elif op=="settle" and s.flow.modern and d.day==2: toast("阿莫斯托食堂送来一箱吃喝，送饭的姑娘还帮忙修好了卷闸门。去翻营业牌吧。")
+	elif op=="settle" and s.flow.modern and d.day==2:
+		if s.inv.list_at(s.inv.SALES_BIN).any(func(item):return item.origin=="阿莫斯的开业礼"):
+			# 开业这早只说一次吃喝，避免刚报完位置又随机抱怨没饭吃。
+			if s.body.hungry(): s.body.spoken.hunger=d.day
+			if s.body.thirsty(): s.body.spoken.thirst=d.day
+			toast("阿莫斯送的吃喝在一楼%s。"%s.inv.bin_name())
+			countdown=4.
 	if d.pressure>=5 and op!="new": show_page("end")
 	elif not s.flow.modern and op=="settle" and d.day==31: show_page("review")
 	if op=="new":

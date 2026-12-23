@@ -8,7 +8,8 @@ func _fresh(loc:="kitchen")->void:
 	s.flow.stage="trading"
 	s.flow.rank=4
 	s.inv.opening_kit=false
-	s.level=2
+	s.level=1
+	s.feet=Vector2(Pack.Places.SHOP.kitchen[0],615)
 	if loc=="store":
 		s.inv.built=true
 		s.inv.store_pages=2
@@ -131,11 +132,11 @@ func _reject()->void:
 	_button(slot,false)
 	check(s.inv.items==original,"途中取消")
 	_drag_to(uid,slot)
-	s.level=1
+	s.level=2
 	check(panel._placement("kitchen").error!="","柜子已不可达")
 	_button(slot,false)
 	check(s.inv.items==original,"松手再验位置权限")
-	s.level=2
+	s.level=1
 	_put("screw","kitchen",2,0)
 	_put("screw","kitchen",2,2)
 	_drag_to(uid,slot)

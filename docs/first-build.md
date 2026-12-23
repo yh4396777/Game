@@ -1,10 +1,10 @@
 # 雾港杂货铺 · 试玩指南
 
-## Windows 试玩版 0.6.0
+## Windows 试玩版 0.6.1
 
-登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/SHA256SUMS.txt) 核对文件。
+登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.1-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.1-win64/SHA256SUMS.txt) 核对文件。
 
-**需要新开一局。** 进度保存在 `%APPDATA%\FogHarborGrocer`，旧版进度不能继续，拒读时保留原文件。版本与恢复规则见[存档说明](operations.md#存档与续玩)。
+进度保存在 `%APPDATA%\FogHarborGrocer`。本次更新没有改变存档格式。若提示存档版本不兼容，原文件会保留，请另开新局。版本与恢复规则见[存档说明](operations.md#存档与续玩)。
 
 ## 从第一天开始
 

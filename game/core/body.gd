@@ -72,14 +72,14 @@ func remark(date:int,s=null) -> String:
 	var critical:bool=thirsty() and forecast().thirst>=4*WATER
 	var starving:bool=hungry() and forecast().hunger>=4*FOOD
 	if thirsty() and spoken.get("thirst",0)!=date:
-		lines.thirst="再找不到水，明天这家店就该换老板了。" if critical else "嗓子干得跟那帮企业狗的良心一样。"
+		lines.thirst="再找不到水，明天这家店就该换老板了。" if critical else "这破嗓子，咽口唾沫都刮得慌。"
 	if hungry() and spoken.get("hunger",0)!=date:
 		var flags:Dictionary=s.market.flags if s!=null else {}
 		lines.hunger="少吃一顿，省笔钱。"
 		if starving:
 			lines.hunger="再省这顿饭，明早就别指望起床了。"
 		elif flags.get("sold_last_can",-1)==date-1:
-			lines.hunger="昨天那个买走罐头的混蛋，现在应该吃得挺香吧。"
+			lines.hunger="早知道就把昨天那盒罐头留给自己了。"
 		elif flags.get("sold_last_food",-1)==date-1 and not has_food(s.inv):
 			lines.hunger="操，我居然把自己店里的吃的全卖了。"
 	var sickness:=illness_remark(date)

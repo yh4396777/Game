@@ -1,10 +1,10 @@
 # 雾港杂货铺
 
-## Windows 试玩版 0.6.0
+## Windows 试玩版 0.6.1
 
-登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/SHA256SUMS.txt) 核对文件。
+登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.1-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.1-win64/SHA256SUMS.txt) 核对文件。
 
-**需要新开一局。** 进度保存在 `%APPDATA%\FogHarborGrocer`，旧版进度不能继续，拒读时保留原文件。版本与恢复规则见[存档说明](docs/operations.md#存档与续玩)。
+进度保存在 `%APPDATA%\FogHarborGrocer`。本次更新没有改变存档格式。若提示存档版本不兼容，原文件会保留，请另开新局。版本与恢复规则见[存档说明](docs/operations.md#存档与续玩)。
 
 ## 从第一天开始
 
@@ -15,7 +15,7 @@
 - 进楼、换区都沿用本趟余量。回到铺门或从长街站牌乘车收工。捡到旧纸图后按 M 翻阅。更多见[夜探路线](docs/trail.md)。
 - 遇到撬锁时，移动鼠标或用左右键摆探针，按住左键或 E 试转。卡住就松开再调。锁芯转到底后还要压下把手，开柜后自己挑要带的东西。
 
-设计基准 v0.23.0，存档结构 8、内容 13、规则 9。参见[经济试算与复现](output/harbor-060/README.md)及[本版实机复查](docs/visual-audit.md#试玩版-060)。
+设计基准 v0.23.0，存档结构 8、内容 13、规则 9。参见[经济试算与复现](output/harbor-060/README.md)及[0.6.0 实机复查](docs/visual-audit.md#试玩版-060)。
 
 ## 工程
 
@@ -25,7 +25,7 @@
 
 [角色模型导出工具](tools/blender_cast.py) · [引擎与素材许可](game/NOTICE.md)
 
-**Windows 试玩版 v0.6.0**　[全局美术与动态表现规范](docs/art-direction.md) · [经营与剧情](docs/harbor-design.md) · [九区路线](docs/districts.md) · [实机审查](docs/visual-audit.md) · [工程现状](docs/architecture.md)
+**Windows 试玩版 v0.6.1**　[全局美术与动态表现规范](docs/art-direction.md) · [经营与剧情](docs/harbor-design.md) · [九区路线](docs/districts.md) · [实机审查](docs/visual-audit.md) · [工程现状](docs/architecture.md)
 
 从源码试玩可用 `py -3 tools/play.py desktop`。
 

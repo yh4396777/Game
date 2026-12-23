@@ -63,7 +63,7 @@ static func render(p)->void:
 					var job:Dictionary=parcel.current()
 					title=job.from+"　·　"+job.title
 					body=job.brief
-					cue="签收后收款 %d G，预计寄出两夜后送到。"%job.price
+					cue="预计两天送到，签收后收款 %d G。"%job.price
 					button="打开打包台"
 					if parcel.due:
 						body=parcel.status(s)+"。"

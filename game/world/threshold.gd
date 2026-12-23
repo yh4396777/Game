@@ -6,6 +6,7 @@ const WALK_OBJECTS:={
 }
 const Stock=preload("res://shop/supplies.gd")
 const Growth=preload("res://shop/growth.gd")
+const Access=preload("res://ui/business_access.gd")
 const Terminal=preload("res://art/terminal.png")
 const Props=preload("res://art/opening_objects.png")
 ## 开业准备及夜间支线共用场景交互点，位置统一为脚下坐标。
@@ -48,11 +49,14 @@ static func places(m) -> void:
 		if not f.flags.has("till"): a.erase("shelf")
 		if not f.flags.has("shelf") or not f.displayed(s): a.erase("sign")
 	elif f.stage=="trading":
+		a.kitchen[2]=s.inv.bin_name("kitchen")
+		a.shelf[2]="主陈列柜"
 		if f.guiding(s) and s.day.shop=="fresh": a.erase("bed")
 		if s.market.orders or s.market.debt or s.market.partner_count(s)>0 or s.market.offer(s):
 			a.board=[422,1,"订单板"]
 		if Growth.allows(s,"records"): a.records=[820,2,"唱机工坊"]
-		if not preload("res://ui/business_access.gd").allows(s,"build"): a.erase("build")
+		if not Access.allows(s,"build"): a.erase("build")
+		if Access.allows(s,"desk","rack"): a.handbench=[578,2,"手作台"]
 		a.erase("yard")
 		if f.deliveries.any(func(row):return row.eta<=s.day.day): a.delivery=[Stock.DELIVERY_X,1,"配送箱"]
 		if Growth.allows(s,"phone"): a.counter_phone=[569,1,"订购电话"]
@@ -83,14 +87,27 @@ static func draw(c:Node2D,m) -> void:
 	var s=m.s
 	if not s.flow.modern: return
 	if m.street.visible and s.flow.stage=="trading" and (not s.harbor.roaming or s.harbor.trail.at==s.harbor.trail.HOME): preload("res://world/line_bells.gd").draw(c,m)
-	if m.places.has("sign") and s.flow.stage!="setup":
-		var face:=Rect2(42,10 if s.day.shop=="open" else 618,690,602)
-		c.draw_texture_rect_region(SIGNS,Rect2(223,498,52,45.4),face)
+	if m.places.has("sign"):
+		if s.flow.stage=="setup":
+			# 玻璃上只留下两截挂链，装好后与同一对铆钉对齐。
+			for x in [159,548]:
+				c.draw_texture_rect_region(SIGNS,Rect2(223+(x-42)*.0754,498,5.4,16),Rect2(x,17,71,212),Color(1.65,1.42,1.13))
+		else:
+			var face:=Rect2(42,10 if s.day.shop=="open" else 618,690,602)
+			c.draw_texture_rect_region(SIGNS,Rect2(223,498,52,45.4),face)
 	if m.places.has("board"):
 		var paper:=Rect2(734,126,507,973)
 		c.draw_texture_rect_region(SIGNS,Rect2(BOARD.position+Vector2(1.8,2),BOARD.size),paper,Color("080c0eb5"))
 		c.draw_texture_rect_region(SIGNS,BOARD,paper,Color.WHITE if m._hover_id=="board" else Color("d4c9b5"))
 	if m.places.has("records") and s.harbor.area=="depot" and s.away(): s.records.scene(c,s)
+	if not s.away() and Growth.allows(s,"workshop"):
+		const Decor=preload("res://world/district_decor.gd")
+		var on:bool=m.places.has("handbench")
+		if on:
+			c.draw_texture_rect(m._bloom,Rect2(571,357,106,81),false,Color("ffca7b73"))
+			c.draw_texture_rect(m._bloom,Rect2(552,399,109,19),false,Color("ffda9368"))
+		c.draw_texture_rect(m._bloom,Rect2(606,406,36,6),false,Color("0b1117a6"))
+		c.draw_texture_rect_region(Decor.PROPS,Rect2(612,380,24,30),Decor.SAMPLES.lamp,Color.WHITE if on else Color("4f535b"))
 	if m.places.has("delivery"):
 		var orders:={}
 		for row in s.flow.deliveries:

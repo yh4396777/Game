@@ -103,6 +103,9 @@ func journey() -> void:
 	if not stairs(2) or not walk("vertical_apartment_2"): return
 	key(KEY_E)
 	check(not Vertical.opened(s,"apartment") and not g.notice.visible,"apartment mechanism remains closed without a route prompt")
+	check(g.world._ladder_glint>0. and g.world.at_pointer(Vector2(305,387))=="vertical_apartment_2","卡住的折梯亮起，梯顶可点")
+	check(g.world.at_pointer(Vector2(408,403))=="closet","反光把手命中衣柜")
+	await shot("ladder-latch")
 	search("closet")
 	Vertical.use(s,"vertical_apartment_2")
 	check(not Vertical.opened(s,"apartment"),"out of reach")

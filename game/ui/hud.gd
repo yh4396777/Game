@@ -14,7 +14,6 @@ var _blocked := false
 var captions := false
 var _condition:=""
 var _left:=0.
-var _lesson:Button
 var _unread:=false
 var reserves:=preload("res://ui/field_reserves.gd").new()
 
@@ -33,12 +32,6 @@ const Pocket = preload("res://ui/pocket_icons.gd")
 
 func _ready() -> void:
 	add_child(reserves)
-	_lesson=T.button(self,"",Rect2(),command.emit.bind("follow_lesson"))
-	_lesson.name="OpeningStep"
-	_lesson.hide()
-	_lesson.add_theme_color_override("font_outline_color",Color("080d10dd"))
-	_lesson.add_theme_constant_override("outline_size",5)
-	for state in ["hover","pressed"]: _lesson.add_theme_stylebox_override(state,T.keycap(Color("263838c0"),Color("829c9575")))
 	for kind in ["mobile","bag"]:
 		var b:=T.button(self,"",Rect2(713 if kind=="mobile" else 807,796,80,64),command.emit.bind(kind))
 		b.name=kind
@@ -52,7 +45,8 @@ func _app_icon(b:Button,kind:String) -> void:
 	var hot:=b.is_hovered() or b.has_focus()
 	T.shade(b,Rect2(-19,-15,118,94),Vector2(.5,.5),.84)
 	Pocket.draw(b,kind,hot,_unread and kind=="mobile")
-	if s.away() or (not hot and not (kind=="bag" and s.flow.stage=="intro")): return
+	var fresh:bool=kind=="mobile" and _unread and s.flow.guiding(s)
+	if s.away() or (not hot and not fresh and not (kind=="bag" and s.flow.stage=="intro")): return
 	var key:=Keys.label(KEY_P if kind=="mobile" else KEY_TAB)
 	var label:=b.accessibility_name+("   "+key if T.hints else "")
 	var px:=T.px(T.CAPTION)
@@ -66,24 +60,6 @@ func _process(delta: float) -> void:
 		_left=maxf(0.,_left-delta)
 		queue_redraw()
 
-func _guide(blocked:bool) -> void:
-	if not _lesson: return
-	_lesson.visible=not blocked and not s.away() and world.markers and s.flow.guiding(s) and world.building.opening.scene=="" and not s.trade.serving and not world.closeup.departing() and world.destination<0 and not world.stair and not s.flow.report
-	if not _lesson.visible: return
-	var target:=preload("res://world/threshold.gd").guide(s)
-	var key:=KEY_P if s.flow.objective_key()==KEY_P else KEY_E
-	if key==KEY_E and (not world.places.has(target) or (target in ["bedside","closet_home"] and world.nearby()==target and world._focus_id==target)):
-		_lesson.hide()
-		return
-	var caption:=Keys.hint(key,s.flow.objective(s),T.hints and (key==KEY_P or world.nearby() in ["",target]))
-	var px:=T.px(20)
-	if _lesson.text!=caption or _lesson.get_theme_font_size("font_size")!=px:
-		_lesson.text=caption
-		_lesson.accessibility_name=caption
-		_lesson.add_theme_font_size_override("font_size",px)
-		_lesson.size=Vector2(ceilf(T.FONT.get_string_size(caption,0,-1,px).x)+40,px+27)
-	_lesson.position=Vector2(T.SAFE.end.x-_lesson.size.x,37)
-
 func refresh(blocked: bool, active_page := "") -> void:
 	reserves.sync(s,blocked or world.stair or world.transitioning())
 	_blocked = blocked
@@ -92,9 +68,9 @@ func refresh(blocked: bool, active_page := "") -> void:
 	if s.flow.modern and not away and not blocked and not s.trade.serving and _condition!=s.body.status():
 		_condition=s.body.status()
 		_left=5. if _condition!="" else 0.
-	_guide(blocked)
-	if _unread!=s.flow.unread(s):
-		_unread=s.flow.unread(s)
+	var pending:bool=s.flow.unread(s) or s.flow.plans_waiting()
+	if _unread!=pending:
+		_unread=pending
 		if has_node("mobile"): get_node("mobile").queue_redraw()
 	for key in ["mobile","bag"]:
 		var button=get_node_or_null(key)

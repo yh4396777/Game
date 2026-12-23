@@ -177,7 +177,7 @@ func clear(switching:=false) -> void:
 	_motion=null
 	if not switching:
 		set_meta("handset_shown",false)
-		for transient in ["desk_origin","from_manager","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin"]:
+		for transient in ["from_stock","desk_origin","from_manager","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin"]:
 			if has_meta(transient): remove_meta(transient)
 	_remember()
 	_release_reading()
@@ -1016,7 +1016,7 @@ func _responses_data(g: Dictionary) -> Dictionary:
 			lines.append("再说一遍。")
 			actions.append("repeat_line")
 	elif g.id=="first":
-		lines=["有钱吗？","再说一遍。","今天没货。"]
+		lines=["有。想买多少的？","刚没听清，你说。","今天没货。"]
 		actions=["goods","repeat_line","no_stock"]
 	elif g.id=="dockworker":
 		lines=["别急。手里还剩多少？" if page=="dialog" else "再听一遍。","先让丫头吃上饭，我找找。","抱歉，今天帮不上。"]

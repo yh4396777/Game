@@ -104,7 +104,9 @@ static func closing_note(s,date:int)->String:
 	var news:=""
 	if s.flow.flags.get("last_sale",0)==date:
 		match Growth.sale_days(s):
-			1: news="街坊来收样了，手机「店铺」里有报价。"
+			1:
+				var gifts:bool=s.local_trade.progress.keys().any(func(k):return not s.local_trade.claimed.has(k))
+				news="街坊给店里留了回礼。" if gifts else "街坊在收样，送到就结钱。"
 			2: news="夜里带回的货，次日放上主柜能挂新货牌。"
 	var rows:Array=s.flow.flags.get("turnover",[])
 	if not rows or rows[0].date!=date: return news

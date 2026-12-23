@@ -4,6 +4,20 @@ const Vertical = preload("res://raid/vertical.gd")
 const Plates = preload("res://art/thresholds.png")
 const Rack = preload("res://art/fixtures.png")
 const Iron = preload("res://art/harbor_fittings.png")
+const GLINT_TIME:=1.65
+
+# 梯闩受力，随后衣柜的两只铜把手反光。和机关一样都在人物背后。
+static func glint(c:CanvasItem,light:Texture2D,remaining:float) -> void:
+	var t:=GLINT_TIME-remaining
+	var catch:=1.-smoothstep(.09,.55,t)
+	var handles:=smoothstep(.12,.44,t)*smoothstep(0.,.85,remaining)
+	for side in [-1,1]:
+		var bolt:=Vector2(Vertical.ROUTES.apartment.x+side*15,456)
+		c.draw_texture_rect(light,Rect2(bolt-Vector2(17,11),Vector2(34,22)),false,Color("ffbb67",.82*catch))
+		c.draw_line(bolt-Vector2(4,0),bolt+Vector2(4,0),Color("ffe7ac",catch),1.4,true)
+		var pull:=Vector2(407+side*5,403)
+		c.draw_texture_rect(light,Rect2(pull-Vector2(24,30),Vector2(48,60)),false,Color("ffd08c",.36*handles))
+		c.draw_texture_rect(light,Rect2(pull-Vector2(3,11),Vector2(6,16)),false,Color("fff2c2",handles))
 
 static func paint(c:CanvasItem,s,light:Texture2D) -> void:
 	if not Vertical.here(s): return
