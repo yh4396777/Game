@@ -451,6 +451,9 @@ func risks(s,items: Array,with_terms:=false) -> Array:
 func supply(s,kind: String,q: int) -> Dictionary:
 	var a = s.industry
 	var out := {"source":SOURCES.get(kind,"推销员"),"ready":0,"incoming":0}
+	if s.flow.modern and kind=="spirits":
+		out.source="云庭会所酒柜"
+		return out
 	if s.skills.RECIPES.has(kind):
 		out.source="二楼工作台"
 		if s.skills.preview(s,kind,true).get("quality",0)>=q:
@@ -676,9 +679,11 @@ func _partner_id(key: String,row: Dictionary) -> String:
 	return "supply-%s-%d" % [key,row.next]
 
 func partner_offer(s,key: String) -> Dictionary:
-	if s.flow.modern and not Growth.allows(s,"orders"): return {}
+	if s.flow.modern and (not Growth.allows(s,"orders") or s.trade.queue.any(func(g):return g.id=="first")): return {}
 	var proposal:=_partner_offer(s,key)
-	if s.flow.modern and proposal and s.flow.rank<3 and not _sourced(s,proposal.kind): return {}
+	if s.flow.modern and proposal and s.flow.rank<3 and not _sourced(s,proposal.kind):
+		# 前两批已交，酒吧会在报价里告诉老雷去哪里找烈酒。
+		if key!="bar" or proposal.kind!="spirits": return {}
 	return schedule(proposal) if s.flow.modern else proposal
 
 func _partner_offer(s,key:String) -> Dictionary:
@@ -710,6 +715,33 @@ func partner_count(s) -> int:
 	for key in partners:
 		if not partner_offer(s,key).is_empty(): count+=1
 	return count
+
+# 先看到报价才知道酒吧收哪种酒。只按亲手动过的酒柜、已带回的整瓶和下次固定补货算，
+# 不读取未开的柜子，也不把可能多出来的那瓶当作承诺。白天取货，交货日当晚已太迟。
+func spirits_terms(s,order:Dictionary)->Dictionary:
+	if not s.flow.modern or order.get("buyer","")!="bar": return {}
+	for line in Lines.rows(order):
+		if line.kind!="spirits": continue
+		var missing:int=Lines.target(line)-Lines.stock(s.inv,line)
+		if missing<=0: return {}
+		var cycle:Dictionary=s.inv.field.cycles.get("vault",{})
+		var signed:=orders.has(order.id)
+		if cycle.is_empty():
+			return {"wait":true,"note":"酒吧收云庭会所的烈酒，去一楼酒柜找整瓶。"}
+		if order.due<=s.day.day:
+			return {"wait":true,"note":"今天取货，夜里再去会所就迟了。"}
+		var due:int=cycle.due
+		if cycle.round>0 and due-s.inv.field.DAYS==s.day.day and s.day.raid=="fresh":
+			return {"wait":missing>1,"note":"云庭会所酒柜今天补货，今晚去一楼找整瓶烈酒。"}
+		if not signed and missing==1 and due==order.due:
+			return {"wait":true,"note":"会所酒柜要到取货当天才补酒。明天再谈交期。"}
+		if due>=order.due:
+			return {"wait":true,"note":"会所下次补酒赶不上取货。"+("还得找整瓶现货。" if signed else "等备齐再接。")}
+		var eta:=Relative.when(due,s.day.day)
+		if missing>1:
+			return {"wait":true,"note":"会所酒柜预计 %s补一瓶，%s。"%[eta,"还得另找现货" if signed else "先多备些再接"]}
+		return {"wait":false,"note":"云庭会所酒柜预计 %s补一瓶，得亲自带回来。"%eta}
+	return {}
 
 func tagged(item:Dictionary,id:String) -> bool:
 	return Lines.has_tag(item,id)
@@ -976,6 +1008,8 @@ func execute(s,action: String) -> String:
 			var proposal := worker_offer(s) if id=="worker" else offer(s,id=="tao")
 			if id.begins_with("supply-"): proposal=partner_offer(s,id.get_slice("-",1))
 			if proposal.is_empty() or proposal.id!=id: return "这份委托已处理"
+			var terms:=spirits_terms(s,proposal)
+			if terms.get("wait",false): return terms.note
 			if not proposal.has("buyer"): flags["signed:"+id]=true
 			orders[id]=proposal
 			if proposal.deposit>0: d.post(int(proposal.deposit),"定金",proposal.name,proposal.kind)

@@ -153,8 +153,8 @@ func weather() -> void:
 	s.day.day=16
 	s.flow.stage="trading"
 	s.flow.rank=2
-	s.day.cash=64
-	check(Stock.checkout(s,["water","meal"],0)!="" and s.flow.deliveries.is_empty() and s.day.cash==64,"basket atomic")
+	s.day.cash=59
+	check(Stock.checkout(s,["water","meal"],0)!="" and s.flow.deliveries.is_empty() and s.day.cash==59,"basket atomic")
 	check(Stock.checkout(s,["water"],0)=="" and s.day.cash==0 and s.flow.deliveries[0].eta==18,"port delay and one 50 G freight fee")
 	var data:Dictionary=s.dump()
 	data.flow.serial=0

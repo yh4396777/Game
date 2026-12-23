@@ -16,6 +16,7 @@ var _condition:=""
 var _left:=0.
 var _lesson:Button
 var _unread:=false
+var reserves:=preload("res://ui/field_reserves.gd").new()
 
 func setup(session, map) -> void:
 	s = session
@@ -31,6 +32,7 @@ const Keys = preload("res://ui/keymap.gd")
 const Pocket = preload("res://ui/pocket_icons.gd")
 
 func _ready() -> void:
+	add_child(reserves)
 	_lesson=T.button(self,"",Rect2(),command.emit.bind("follow_lesson"))
 	_lesson.name="OpeningStep"
 	_lesson.hide()
@@ -60,13 +62,13 @@ func _app_icon(b:Button,kind:String) -> void:
 	T.text(b,label,x,32+px*.35,px,T.FOCUS)
 
 func _process(delta: float) -> void:
-	if _left>0.:
+	if _left>0. and is_visible_in_tree() and not _blocked:
 		_left=maxf(0.,_left-delta)
 		queue_redraw()
 
 func _guide(blocked:bool) -> void:
 	if not _lesson: return
-	_lesson.visible=not s.away() and not blocked and world.markers and s.flow.guiding(s) and world.building.opening.scene=="" and not s.trade.serving and not world.closeup.departing() and world.destination<0 and not world.stair and not s.flow.report
+	_lesson.visible=not blocked and not s.away() and world.markers and s.flow.guiding(s) and world.building.opening.scene=="" and not s.trade.serving and not world.closeup.departing() and world.destination<0 and not world.stair and not s.flow.report
 	if not _lesson.visible: return
 	var target:=preload("res://world/threshold.gd").guide(s)
 	var key:=KEY_P if s.flow.objective_key()==KEY_P else KEY_E
@@ -75,14 +77,15 @@ func _guide(blocked:bool) -> void:
 		return
 	var caption:=Keys.hint(key,s.flow.objective(s),T.hints and (key==KEY_P or world.nearby() in ["",target]))
 	var px:=T.px(20)
-	if _lesson.text==caption and _lesson.get_theme_font_size("font_size")==px: return
-	_lesson.text=caption
-	_lesson.accessibility_name=caption
-	_lesson.add_theme_font_size_override("font_size",px)
-	_lesson.size=Vector2(ceilf(T.FONT.get_string_size(caption,0,-1,px).x)+40,px+27)
+	if _lesson.text!=caption or _lesson.get_theme_font_size("font_size")!=px:
+		_lesson.text=caption
+		_lesson.accessibility_name=caption
+		_lesson.add_theme_font_size_override("font_size",px)
+		_lesson.size=Vector2(ceilf(T.FONT.get_string_size(caption,0,-1,px).x)+40,px+27)
 	_lesson.position=Vector2(T.SAFE.end.x-_lesson.size.x,37)
 
 func refresh(blocked: bool, active_page := "") -> void:
+	reserves.sync(s,blocked or world.stair or world.transitioning())
 	_blocked = blocked
 	_page = active_page if blocked else ""
 	var away: bool = s.away()
@@ -218,7 +221,7 @@ func _body_note() -> void:
 	var font_width:=T.FONT.get_string_size(_condition,0,-1,px).x
 	var anchor:Vector2=world.stage.to_global(world.player.position-Vector2(0,113))
 	if world.closeup.visible and world.closeup.caster:
-		anchor=world.closeup.projected(world.closeup.caster.head.global_position)+Vector2(95.+font_width*.5,47.)
+		anchor=world.closeup.projected(world.closeup.caster.head.global_position)+Vector2(95.+font_width*.5,-26.)
 	var pos:=Vector2(clampf(anchor.x-font_width*.5,60.,1540.-font_width),clampf(anchor.y-24.,149.,606.))
 	var alpha:=smoothstep(0.,.42,_left)
 	var area:=Rect2(pos-Vector2(14,px+5),Vector2(font_width+28,px+17))

@@ -176,6 +176,8 @@ func _night() -> void:
 	var outside=_read("night")
 	check(outside.away() and outside.inv.field.departed==16,"departure checkpoint")
 	g.interact("exit")
+	check(g.panel.page=="retreat" and _read("night").away(),"door prompt retains the departure checkpoint")
+	g.command("finish_at_door")
 	var home=_read("night")
 	check(home.day.raid=="returned" and home.finish(true)=="" and home.flow.can_leave(home)!="","return checkpoint, no second journey")
 	s.level=2

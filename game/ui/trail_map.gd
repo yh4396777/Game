@@ -123,13 +123,22 @@ static func _door(p) -> void:
 		extras.append(["领取%s　%d 分" % [s.inv.info(ticket.kind).name, ticket.q], "claim"])
 	if s.can_seek_aid(): extras.append(["求助一餐一水 · 放弃夜探", "aid"])
 	var w := 700 if T.large else 568
+	var air:=preload("res://raid/air.gd")
+	var seconds:=air.capacity(s)
+	var spare:=seconds>air.BASE
 	var height := (394 if T.large else 335) + extras.size() * 64
+	if reason.is_empty(): height+=123 if T.large else 89
 	var pen := _sheet(p, Rect2(1490-w, 461-height*.5, w, height))
 	p.card.pivot_offset = p.card.size*.5
 	p.card.rotation = -.018
 	var tide: String = {"low":"低潮", "east":"东街涨潮", "west":"西街涨潮"}[s.harbor.tide(s.day.day)]
 	var weather := "%02d:00　%s　%s" % [s.day.hour, s.weather_name(), tide]
-	var note := "今晚只能出门一趟。" if reason.is_empty() else reason
+	var note := reason
+	if reason.is_empty():
+		var time:=preload("res://ui/field_reserves.gd").clock(seconds)
+		note="滤罐  "+time+("　出门装入背包里的滤芯 ×1" if spare else "　今晚只走一趟")
+		note+="\n耗尽就撤回，带不回新找到的东西。"
+		if spare: note+="\n标成自留的滤芯不消耗。"
 	p.card.accessibility_name = weather + "。" + note
 	pen.draw.connect(_note.bind(pen, w, weather, note))
 	var y := height - extras.size()*64 - 109

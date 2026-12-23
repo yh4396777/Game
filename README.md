@@ -1,17 +1,21 @@
 # 雾港杂货铺
 
-本版存档格式为 3。旧版进度无法继续，请新开一局。版本不符时不会自动覆盖原文件。详见[存档说明](docs/operations.md#存档与续玩)。
+## Windows 试玩版 0.6.0
 
-当前分支是 Windows 测试版 0.6.0-dev，设计基准为 v0.19.0。GitHub 的 v0.5.0 发行包仍为旧版。
+登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/SHA256SUMS.txt) 核对文件。
 
-## 开始游戏
+**需要新开一局。** 进度保存在 `%APPDATA%\FogHarborGrocer`，旧版进度不能继续，拒读时保留原文件。版本与恢复规则见[存档说明](docs/operations.md#存档与续玩)。
 
-双击本地构建的 `dist/FogHarbor.exe`。程序未签名，不需要另装 Godot。游戏沿用 `%APPDATA%\FogHarborGrocer`，只恢复当前局的最近有效进度。旧试玩进度不导入。新开一局前请确认是否还需要原进度。
+## 从第一天开始
 
-1. 先查旧柜，再到旧街找工具。按 A / D 移动，W / S 走楼梯，E 就近互动。回店装收银台和薄柜、挂牌，睡醒后翻牌营业。
-2. Tab 开包，P 看手机，J 看日志。吃喝由你主动决定。睡前可以取消结算，回去补给。死亡结束本局。
-3. 打烊后从铺门向东出发。W / S 换层，E 或点击操作。带旧布条的断栏处可以单向跳到软袋上，落地可能惊动附近巡逻。捡到旧纸图后按 M 翻阅。回到铺门或从长街的站牌乘车结束当晚。次晚可在晾衣巷接回上次乘车的站点。
-4. Esc 暂停，F1 查键位。可在设置里重新绑定操作，切换大字、深底或减弱动态。
+- A / D 移动，W / S 走楼梯，E 靠近互动。也可以点击场景里的物件。先听听床头手机的动静。P 看手机，J 翻日志，Tab 或 B 开包，Esc 返回，F1 查当前键位。
+- 在旧街拿齐开店用的东西后，留意来路的街灯。回店领蓝图、安收银台和薄柜、摆货挂牌。第二天可以翻牌开张。
+- 物品可以在打开的容器间拖动。靠边会贴齐，窄缝里会试着转向。R 手动旋转。吃喝由你决定，睡前还能回去补给。
+- 打烊后每晚可以夜探一次。滤罐有 6 分钟。手作台用过滤组件和布料做备用滤芯，带在包里出门会装一只，多 90 秒。自留和已许给客人的留在包里。滤罐耗尽会撤回，这趟未消耗的新物拿不回来。
+- 进楼、换区都沿用本趟余量。回到铺门或从长街站牌乘车收工。捡到旧纸图后按 M 翻阅。更多见[夜探路线](docs/trail.md)。
+- 遇到撬锁时，移动鼠标或用左右键摆探针，按住左键或 E 试转。卡住就松开再调。锁芯转到底后还要压下把手，开柜后自己挑要带的东西。
+
+设计基准 v0.23.0，存档结构 8、内容 13、规则 9。参见[经济试算与复现](output/harbor-060/README.md)及[本版实机复查](docs/visual-audit.md#试玩版-060)。
 
 ## 工程
 
@@ -21,7 +25,7 @@
 
 [角色模型导出工具](tools/blender_cast.py) · [引擎与素材许可](game/NOTICE.md)
 
-**Windows 试玩版 v0.5.0**　[全局美术与动态表现规范](docs/art-direction.md) · [经营与剧情](docs/harbor-design.md) · [九区路线](docs/districts.md) · [实机审查](docs/visual-audit.md) · [工程现状](docs/architecture.md)
+**Windows 试玩版 v0.6.0**　[全局美术与动态表现规范](docs/art-direction.md) · [经营与剧情](docs/harbor-design.md) · [九区路线](docs/districts.md) · [实机审查](docs/visual-audit.md) · [工程现状](docs/architecture.md)
 
 从源码试玩可用 `py -3 tools/play.py desktop`。
 

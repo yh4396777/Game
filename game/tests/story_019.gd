@@ -247,6 +247,8 @@ func profile() -> bool:
 
 func partners() -> bool:
 	var s=state(42)
+	# 酒吧的第四批另收两瓶烈酒，先备好可以当面交付的整瓶。
+	for i in 2: check(s.inv.add("spirits","bag",72,"会所酒柜")!="","bar stock")
 	for key in s.market.PARTNERS:
 		s.market.introduce(s,key,"上次成交")
 		s.market.partners[key].next=42

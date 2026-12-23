@@ -219,7 +219,13 @@ static func estimate(s,order:Dictionary,basket:Array=[]) -> Dictionary:
 	var result:={"links":[],"notes":[],"risk":false}
 	var notes:Array=result.notes
 	var links:Array=result.links
-	var cash:int=s.day.cash+(0 if s.market.orders.has(order.id) else order.deposit)
+	var terms:Dictionary=s.market.spirits_terms(s,order)
+	if terms:
+		notes.append(terms.note)
+		result.risk=true
+		result.wait_for_stock=terms.wait
+	var cash:int=s.day.cash
+	if not s.market.orders.has(order.id) and not terms.get("wait",false): cash+=order.deposit
 	var lines:=Lines.rows(order)
 	var purchases:=[]
 	var needs:=[]
@@ -241,6 +247,7 @@ static func estimate(s,order:Dictionary,basket:Array=[]) -> Dictionary:
 		if k=="water" and line.min_q>60:
 			notes.append("按量交货　先验质，再分装" if line.has("ml") else "整瓶交货　须逐瓶验质")
 			continue
+		if k=="spirits" and terms: continue
 		if k not in Stock.STOCK or (60 if k in Stock.INSPECTED else 50)<line.min_q:
 			notes.append_array(_production(s,line,need.left,order.due))
 			result.risk=true

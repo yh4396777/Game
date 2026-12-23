@@ -638,7 +638,7 @@ func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	for mat in [caster.surface,caster.complexion,caster.finish]:
 		mat.set_shader_parameter("window_light",Vector4(.09,.13,.17,-.92)*(1.-smoothstep(350.,879.,x)))
 	var pace:float=_s.body.pace() if _s.flow.modern else 1.
-	var cycle:float=caster.steps.walking_cycle(2.04*_shop.player.CYCLE_PX,pace,_s.body.thirst>0.)
+	var cycle:float=caster.steps.walking_cycle(2.04*_shop.player.CYCLE_PX,pace,_s.body.thirsty())
 	caster.set_stride(cycle,KEEPER_HEIGHT)
 	caster.condition(_s)
 	caster.study_kind=_shop.building.keeper.study_kind
@@ -987,7 +987,9 @@ func _prompt() -> void:
 	if not visible or not _shop or not _shop.active or not _shop.markers: return
 	var hot: String = _shop._hover_id
 	var near:String=_shop.nearby()
-	if _s.flow.modern and not _pins.has(hot) and _shop.goal=="": hot=near
+	if _s.flow.modern and not _pins.has(hot) and _shop.goal=="":
+		if near=="door" and _s.day.raid!="fresh": return
+		hot=near
 	if not _shop.places.has(hot) or not _pins.has(hot) or (hot=="till" and between_guests()): return
 	var p: Vector2 = _pins[hot]
 	if hot=="sign": p+=Vector2(63.,1.)

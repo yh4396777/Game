@@ -25,6 +25,7 @@ const REST := 1.85
 var untimed := false
 var elapsed_trip := 0.0
 var remaining := DURATION
+var air_capacity:=0.
 var health := 3
 var lethal := false
 var patrol_x := 1170.0
@@ -85,7 +86,7 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=f
 	_resolved = false
 	escaped = false
 	exit_time = 0.0
-	remaining = float(seconds)
+	if air_capacity==0.: remaining=float(seconds)
 	exit_x = float(door[0])
 	exit_level = int(door[1])
 	patrols.clear()
@@ -225,7 +226,7 @@ func pulse(x: float,level: int,sneaking:=false) -> String:
 func begin(pressure: int) -> void:
 	lethal = false
 	prepare(int(DURATION), [EXIT_X,1], [1], [])
-	# 无时限夜探只在真实碰撞时记伤。旧版限时路线保留原结算。
+	# 现代夜探只在真实碰撞时记伤。滤罐耗尽单独处理。
 	health = 2 if not untimed and pressure >= 2 else 3
 	grace = 0.0
 	exit_time = 0.0
@@ -359,7 +360,17 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool, r
 				actor.dir = 1 if x>actor.x else -1
 				last_alert = true
 
-func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
+func breathe(delta:float) -> bool:
+	if air_capacity<=0.: return false
+	remaining=maxf(0.,remaining-maxf(0.,delta))
+	# 消除逐帧相减落在整秒两侧的浮点尾差，避免表盘与夜探结算相差一秒。
+	var whole:=roundf(remaining)
+	if absf(remaining-whole)<=TIME_EPSILON: remaining=whole
+	if remaining>0.: return false
+	_resolved=true
+	return true
+
+func tick(delta: float, x: float, floor_id: int, sneaking: bool, use_air:=true) -> String:
 	last_hit = false
 	wound_detail=""
 	committed=false
@@ -370,7 +381,8 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
 	# 三个时钟只消耗同一段有效时间。先截到本帧内的首个终点，
 	# 再模拟到该时刻（含端点），使同刻耗尽体力优先于撤离和超时。
 	var to_door := maxf(0,HOLD-exit_time) if at_exit else INF
-	var elapsed := maxf(0,minf(delta,minf(remaining,to_door))) if health>0 else 0.0
+	var cutoff:=INF if air_capacity>0. and not use_air else remaining
+	var elapsed := maxf(0,minf(delta,minf(cutoff,to_door))) if health>0 else 0.0
 	var parts := ceili(elapsed*30)
 	var dt := elapsed/maxi(1,parts)
 	var s=encounter.session() if untimed and not patrols.is_empty() else null
@@ -402,6 +414,7 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
 	_sync()
 	elapsed_trip+=elapsed
 	if not untimed: remaining = maxf(0,remaining-elapsed)
+	elif use_air: breathe(elapsed)
 	if remaining<=TIME_EPSILON: remaining=0.0
 	if at_exit:
 		exit_time+=elapsed
@@ -416,6 +429,7 @@ func dump() -> Dictionary:
 	return {"lethal":lethal,"pulse_dir":pulse_dir,"pulse_floor":pulse_floor,
 		"flare":flare,"flare_x":flare_from.x,"flare_y":flare_from.y,
 		"encounter":encounter.dump(),"elapsed_trip":elapsed_trip,"time": remaining, "health": health, "x": patrol_x, "direction":direction,
+		"air_capacity":air_capacity,
 		"slip":slip,"sway":sway,"rest":rest,"shaken":shaken,"echo":echo,
 		"forewarn":forewarn,"heads_up":heads_up,"quiet":_was_quiet,
 		"grace":grace, "hold":exit_time, "escaped":escaped, "patrols":patrols.duplicate(true),
@@ -424,10 +438,12 @@ func dump() -> Dictionary:
 func restore(data: Dictionary) -> bool:
 	for key in ["lethal","forewarn","quiet","escaped"]:
 		if not data.get(key) is bool: return false
-	for key in ["pulse_dir","pulse_floor","flare","flare_x","flare_y","elapsed_trip","time","health","x","direction",
+	for key in ["pulse_dir","pulse_floor","flare","flare_x","flare_y","elapsed_trip","time","air_capacity","health","x","direction",
 			"slip","sway","rest","shaken","echo","heads_up","grace","hold","exit_x","exit_level","cleared"]:
 		if typeof(data.get(key)) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(data[key]): return false
 	if not data.get("patrols") is Array or not data.get("encounter") is Dictionary: return false
+	if data.air_capacity<0 or data.air_capacity>DURATION: return false
+	if data.time<0 or data.time>DURATION or data.elapsed_trip<0: return false
 	var fight:Dictionary=data.encounter
 	if not fight.get("cycle") is String or not fight.get("landed") is bool or not fight.get("cargo") is String: return false
 	if not Equipment.Mods.valid_attack(fight): return false
@@ -453,6 +469,7 @@ func restore(data: Dictionary) -> bool:
 	cleared = int(data.cleared)
 	elapsed_trip=float(data.elapsed_trip)
 	remaining = float(data.time)
+	air_capacity=float(data.air_capacity)
 	health = int(data.health)
 	patrol_x = float(data.x)
 	direction = int(data.direction)

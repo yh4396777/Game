@@ -62,6 +62,37 @@ static func check(
 	return ""
 
 
+## 只试仍盖住指针的真实占格。边缘能贴齐，其余位置最多移一格，不挪旁边的货。
+## 区域与占用格都用库存坐标，因此翻到仓库第二页也不会贴回第一页。
+static func fit_at_pointer(area:Rect2i,taken:Dictionary,shape:String,rot:int,grip:Vector2i,
+		cursor:Vector2i,manual:bool=false)->Vector3i:
+	var best:=Vector3i(-1,-1,-1)
+	if not area.has_point(cursor) or taken.has(cursor): return best
+	var score:=INF
+	for turn in (1 if manual else 4):
+		var offsets:=cells(shape,rot)
+		var last:=area.end-bounds(shape,rot)
+		var edge:=(cursor-grip).clamp(area.position,last.max(area.position))
+		for point in offsets:
+			var anchor:=cursor-point
+			var distance:=point.distance_squared_to(grip)
+			if anchor!=edge and (manual or distance>2): continue
+			var cost:=distance*4+mini(turn,4-turn)
+			if cost>=score: continue
+			var fits:=true
+			for cell in offsets:
+				if not area.has_point(anchor+cell) or taken.has(anchor+cell):
+					fits=false
+					break
+			if fits:
+				best=Vector3i(anchor.x,anchor.y,rot)
+				score=cost
+		if turn==0 and best.z>=0: return best
+		grip=rotate_grip(shape,rot,grip)
+		rot=rotate(rot)
+	return best
+
+
 ## Search all four orientations at the current layout. Never reshuffle other items.
 static func first_fit(
 	size: Vector2i, taken: Dictionary, shape: String, start_rot: int = 0

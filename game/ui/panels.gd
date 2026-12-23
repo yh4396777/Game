@@ -103,6 +103,8 @@ func _remember() -> void:
 func _restore_focus(key: String) -> void:
 	if get_viewport().gui_get_focus_owner() or key=="guest": return
 	var remembered: String=_focus_memory.get(key,"")
+	# 上次只剩付钱的选择时，下一次仍先落在可浏览的入口。
+	if page=="shop_rank" and remembered.begins_with("upgrade_"): return
 	for b in _choices:
 		if remembered!="" and b.get_meta("intent","")==remembered and b.is_visible_in_tree() and not b.disabled:
 			b.grab_focus()
@@ -175,7 +177,7 @@ func clear(switching:=false) -> void:
 	_motion=null
 	if not switching:
 		set_meta("handset_shown",false)
-		for transient in ["sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin"]:
+		for transient in ["desk_origin","from_manager","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin"]:
 			if has_meta(transient): remove_meta(transient)
 	_remember()
 	_release_reading()
@@ -357,7 +359,7 @@ func _card(title: String, w: int, h: int, with_close := true) -> void:
 func _right(body: String, y: int, sz := 24, tone := T.PAPER) -> Label:
 	return T.label(card,body,Rect2(0,y,card.size.x-12,44),sz,tone,HORIZONTAL_ALIGNMENT_RIGHT)
 
-func _choice(title: String, body: String, confirm: String, id: String) -> void:
+func _choice(title: String, body: String, confirm: String, id: String, cancel_text := "返回") -> void:
 	var px:=T.px(T.BODY)
 	var face:=T.story()
 	var line:=T.px(34)
@@ -388,9 +390,10 @@ func _choice(title: String, body: String, confirm: String, id: String) -> void:
 		text.custom_minimum_size=Vector2(w-132,height)
 	else: text=_label("\n".join(rows),44,y,w-88,height,px,tone)
 	Reading.typeset(text,px,line)
-	var cancel:=_btn("返回","back",31,button_y,144,false,button_h,px)
+	var cancel_w:=maxi(144,ceili(T.FONT.get_string_size(cancel_text,0,-1,px).x)+40)
+	var cancel:=_btn(cancel_text,"back",31,button_y,cancel_w,false,button_h,px)
 	if id!="back":
-		var button_w:=clampi(ceili(T.FONT.get_string_size(confirm,0,-1,T.px(T.ACTION)).x)+96,190,w-224)
+		var button_w:=clampi(ceili(T.FONT.get_string_size(confirm,0,-1,T.px(T.ACTION)).x)+96,190,w-cancel_w-80)
 		var accept:=_btn(confirm,id,w-32-button_w,button_y,button_w,true,button_h,T.px(T.ACTION))
 		if id.begins_with("lesson/"):
 			accept.grab_focus()

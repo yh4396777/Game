@@ -46,8 +46,11 @@ void vertex() {
 }
 void fragment() {
 	if (visibility<1. && fract(dot(floor(FRAGCOORD.xy),vec2(.75487766,.56984029)))>=visibility) discard;
+	// The head stores a second UV chart on skin and eyes. It contains
+	// neither a wardrobe finish nor cavity data on either side of the face.
+	bool portrait_uv=UV.x>3.5 && UV.x<5.5 && UV2.y>0.;
 	vec3 n=normalize(NORMAL);
-	if (dot(n,VIEW)<0.) n=-n;
+	if (!portrait_uv && dot(n,VIEW)<0.) n=-n;
 	// 工作灯在头顶略靠前。横穿灯下时肩、脸和鞋面依次改变入射角。
 	float placed=step(.001,body_frame.w);
 	float height=clamp(body.y,0.,1.);
@@ -57,12 +60,25 @@ void fragment() {
 	float rain=.5+.5*sin(local.y*.36+sin(local.x*.17)+local.z*.21);
 	vec3 cloth;
 	if (UV.x>3.5) {
-		cloth=pigment(local,UV);
-		if(abs(UV.x-4.)<.1 && UV2.y>0.) {
+		if(portrait_uv && abs(UV.x-4.)<.1) {
 			vec3 dye=texture(lei_skin,UV2).rgb;
-			// The portrait chart ends below the jaw and behind the ears.
-			vec3 throat=vec3(.32,.157,.102)*(.94+.06*rain);
-			cloth=mix(throat,dye*1.16,COLOR.a);
+			// The reference already carries a portrait light. Retain the
+			// scar and beard detail without baking that light into the skin.
+			vec3 skin=dye*vec3(.84,.76,.70);
+			vec3 throat=vec3(.437,.266,.19)*(.94+.06*rain);
+			float under_jaw=1.-smoothstep(2.,17.,local.y);
+			throat*=1.-.18*under_jaw*(1.-smoothstep(-12.,6.,local.x));
+			cloth=mix(throat,skin,COLOR.a);
+		} else if (portrait_uv && abs(UV.x-5.)<.1) {
+			vec2 iris=(UV2-vec2(.5,.516))/.45;
+			float radius=length(iris);
+			vec3 amber=mix(vec3(.035,.022,.016),vec3(.34,.193,.087),smoothstep(.16,.21,radius));
+			amber*=1.-.73*smoothstep(.25,.43,radius);
+			cloth=mix(amber,vec3(.62,.53,.44),smoothstep(.415,.49,radius));
+			cloth*=1.-.44*smoothstep(-.14,.32,iris.y);
+			cloth+=vec3(.65,.59,.52)*(1.-smoothstep(.01,.074,length(iris-vec2(.15,.09))));
+		} else {
+			cloth=pigment(local,UV);
 		}
 	} else if (UV.x>1.99 && pattern.z>0.) {
 		vec2 flat_uv=UV-vec2(2.,0.);
@@ -98,7 +114,7 @@ void fragment() {
 		cloth=texture(canvas,portrait.xy+UV*portrait.zw).rgb * COLOR.rgb;
 	}
 	// Machined fittings use vertex colours, with brushed wear in joint space.
-	float finish_id=floor(UV2.x+.5);
+	float finish_id=portrait_uv ? -1. : floor(UV2.x+.5);
 	bool alloy=UV.x<0. && (finish_id==0. || finish_id==5.);
 	if (UV.x<0.) {
 		float scuff=.5+.5*sin(local.y*1.68+local.x*.39);
@@ -151,7 +167,10 @@ void fragment() {
 	base+=twill*.043*rim*skylight+float(finish_id==6.)*.054*skylight*sky_spec;
 	base+=(skylight*.28+lamp*falloff)*(.01+.15*moisture)*spec*(.74+.26*rain);
 	base+=skylight*sky_spec*moisture*(.033+.115*shoulder+.085*puddle);
-	base+=vec3(.23,.27,.29)*torch*max(0.,dot(n,normalize(vec3(.54,-.64,.7))))*COLOR.a;
+	// Face alpha is the blend to the throat, not a light mask. The lamp
+	// points ahead of the hand. Only a little reflected light reaches skin.
+	vec3 torch_return=portrait_uv ? cloth*.19 : vec3(.23,.27,.29)*COLOR.a;
+	base+=torch_return*torch*max(0.,dot(n,normalize(vec3(.54,-.64,.7))));
 	if (dot(spill.rgb,spill.rgb)>0.) {
 		vec3 incident = (VIEW_MATRIX*vec4(source_point,1.)).xyz-VERTEX;
 		float r=max(.02,length(incident));

@@ -42,7 +42,7 @@ static func _shared(s,id:String,info:Dictionary,spec:Dictionary)->String:
 		var kind:String=spec.out.keys()[0]
 		if recipe.need.has(kind):
 			return "成品入柜后，%s可接着用。"%f.units[other].name
-	return "两台机器选同一只柜，就能接着加工。"
+	return "整件投料，先用快过期的。"
 
 static func show(p,id:String,info:Dictionary)->void:
 	var s=p.s
@@ -84,7 +84,7 @@ static func show(p,id:String,info:Dictionary)->void:
 	var notice:="每天早上收成品，少一整批就开工。"
 	if active:
 		notice="停用后不退料，这批做好了要亲手领。" if u.batch else "每天早上查库存，少一整批就做。"
-	if spec.need.has("water"): notice+="\n留一整瓶饮用水，留用和做过记号的货不动。"
+	if spec.need.has("water"): notice+="\n先留 %d mL 水，未检的要先验。自留和标记的货不动。"%s.body.WATER
 	elif spec.need.has("meal"): notice+="\n留一份口粮，留用和做过记号的货不动。"
 	else: notice+="　留用和做过记号的货不动。"
 	p._paragraph(notice,48,530,wide,86,T.px(18),T.SOFT)

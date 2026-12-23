@@ -242,12 +242,13 @@
     "tank": {
       "area": "apartment",
       "local": ["raw", "water"],
-      "fixed": ["water_small", "water_large"]
+      "fixed": ["water_small", "water_large", "pipe", "pipe", "filter", "seal"]
     },
     "closet": {
       "area": "apartment",
       "parts": ["umbrella"],
-      "local": ["cup", "cloth", "umbrella"]
+      "local": ["cup", "cloth", "umbrella"],
+      "fixed": ["cord"]
     },
     "locker": {
       "area": "apartment",
@@ -388,6 +389,7 @@
       "stock": ["wine", "cigar", "beef", "cup"],
       "draws": 1,
       "weights": {"spirits": 1, "cloth": 2, "glass_ship": 1},
+      "fixed": ["spirits"],
       "supply": ["wine", "cup", "cloth"]
     }
   }

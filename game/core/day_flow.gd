@@ -1,6 +1,6 @@
 extends RefCounted
 ## 只保存不能由 Day、Trade 和真实库存还原的里程碑。金币始终由 Day 记账。
-const VERSION := "design-v0.22.0"
+const VERSION := "design-v0.23.0"
 const Growth=preload("res://shop/growth.gd")
 const Prices=preload("res://shop/street_prices.gd")
 const COST := [0,0,390,1100,2800,6400,13600,28000]
@@ -88,14 +88,14 @@ func objective(s) -> String:
 			if not flags.has("bag"): return "从旧柜取下缝好的背包"
 			return "下楼，从临街门去旧街"
 		"walk":
-			if not flags.has("lost"): return "跨过废井旁的路障"
-			if not flags.has("plan"): return "看看街边小店卖什么"
-			return "取齐开店物资，向左回家" if not complete(s) else "从街口回家"
+			if not flags.has("lost"): return "清仓的箱子在废井后头。"
+			if not flags.has("plan"): return "街边那家店还开着。"
+			return "木箱里还有开店用的东西。" if not complete(s) else "开店的东西齐了。"
 		"setup":
 			if not flags.has("prints"): return "打开手机，领取开店蓝图"
 			if not flags.has("till"): return "在一楼柜台位置装好收银台"
 			if not flags.has("shelf"): return "在柜台右侧架起薄柜"
-			if not displayed(s): return "打开薄柜，摆上一件商品" if s.inv.owned().any(func(a):return a.kind in ["water","beef","cup"] and a.get("ml",1)>0) else "查看空薄柜"
+			if not displayed(s): return "打开薄柜，摆上一件商品" if s.inv.owned().any(opening_product) else "查看空薄柜"
 			return "在临街门旁的玻璃上挂起营业牌"
 		"ready": return "上床睡觉，明天开始营业"
 	if not report.is_empty(): return "请确认打烊报告"
@@ -122,12 +122,12 @@ func complete(s) -> bool:
 	for i in s.inv.list_at("bag"): left.erase(i.kind)
 	return left.is_empty()
 
+func opening_product(item:Dictionary)->bool:
+	return item.kind in ["beef","cup"] or (item.kind=="water" and item.get("ml",0)>0)
+
 func displayed(s) -> bool:
-	if not s.inv.list_at("shelf").is_empty(): return true
-	if not flags.has("view_shelf"): return false
-	for it in s.inv.owned():
-		if it.kind in ["beef","cup","water"] and it.get("ml",1)>0: return false
-	return true
+	if s.inv.list_at("shelf").any(opening_product): return true
+	return flags.has("view_shelf") and not s.inv.owned().any(opening_product)
 
 func _take(s,kinds:Array) -> bool:
 	var remove:=[]
@@ -283,7 +283,9 @@ func restore(data:Dictionary,s) -> bool:
 	if not counter_book.restore(data.counter_book,s): return false
 	if not Prices.valid(s,flags): return false
 	if stage=="intro" and flags.has("bag") and not flags.has_all(["mobile","read_tip"]): return false
-	for key in ["mobile","read_tip","bag","read_shop_sms","hand_hint","tried_feature"]:
+	if flags.has("hand_hint"):
+		if stage!="trading" or not flags.hand_hint is String or flags.hand_hint not in preload("res://shop/handcraft.gd").DISCOVERY: return false
+	for key in ["mobile","read_tip","bag","read_shop_sms","tried_feature"]:
 		if flags.has(key) and flags[key]!=true: return false
 	if stage=="intro" and flags.has("read_tip") and not flags.has("mobile"): return false
 	for key in ["sale_days","last_sale"]:

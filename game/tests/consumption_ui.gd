@@ -87,16 +87,43 @@ func _opening() -> void:
 	_key(KEY_ESCAPE)
 	_key(KEY_F)
 	check(state.flow.complete(state) and state.inv.list_at("opening_box").is_empty(),"one keyboard action for opening kit")
+	view.setup(state.inv,"bag","随身包",T.FONT)
+	view.connect_actions(state,Callable())
+	await process_frame
+	check(not view._windows.has("gear"),"旧街先整理清仓物件，未出现空装备栏")
+	var seen:=[]
+	view.inspect_requested.connect(func(id):seen.append(id))
+	_key(KEY_V)
+	_key(KEY_H)
+	check(seen.is_empty() and state.inv.held=="","快捷键不能提前打开检视或装备")
+	var water:Dictionary=state.inv.list_at("bag").filter(func(it):return it.kind=="water").front()
+	view._center_on(water.id)
+	var mouse:=InputEventMouseButton.new()
+	mouse.position=view._pointer
+	mouse.button_index=MOUSE_BUTTON_RIGHT
+	mouse.pressed=true
+	view._gui_input(mouse)
+	mouse.pressed=false
+	view._gui_input(mouse)
+	check(view._menu.map(func(entry):return entry[0])==["drink","measure"],"清仓物资能吃喝，暂不出现售货、固定和丢弃")
+	await _shot("opening-water")
+	_key(KEY_ESCAPE)
 	state.inv.finish_run(true)
 	state.flow.stage="setup"
+	for step in ["prints","till","shelf"]: state.flow.do_step(state,step)
+	state.flow.flags.view_shelf=true
+	var plate:String=state.carried("open_plate").id
+	check(state.inv.move(plate,"shelf")=="" and not state.flow.displayed(state),"薄柜里的营业牌不算商品")
+	state.flow.do_step(state,"sign")
+	check(state.flow.stage=="setup" and state.inv.move(plate,"bag")=="","还有可卖的货时，先陈列再挂牌")
 	view.setup(state.inv,"shelf","薄柜",T.FONT)
 	view.connect_actions(state,Callable())
 	# The physical desktop cursor may overlap the test window at some sizes.
 	view.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	check(view._primary(view._focus_id())=="display","first shelf selects a sale item")
+	check(view._primary(view._focus_id())=="display" and state.inv.items[view._focus_id()].kind=="beef","首次陈列优先选首客需要的罐头")
 	await _shot("shelf")
 	_key(KEY_E)
-	check(state.inv.list_at("shelf").size()==1,"display selected item")
+	check(state.inv.list_at("shelf").size()==1 and state.flow.displayed(state),"display selected item")
 	view.free()
 
 func _gear() -> void:
@@ -165,6 +192,46 @@ func _gear() -> void:
 	panel.connect_actions(state,Callable())
 	_tap(panel._sort_area("kitchen").get_center())
 	check(state.inv.items[locked].x==5 and state.inv.items[locked].y==3 and state.inv.items[loose].x==0 and state.inv.items[loose].y==0,"cabinet sort preserves locked goods")
+	panel.free()
+	panel=prior
+
+func _mending() -> void:
+	var state:=Session.new()
+	state.new_game(119)
+	state.flow.stage="trading"
+	state.flow.rank=1
+	state.inv.opening_kit=false
+	state.day.cash=0
+	var prior:=panel
+	panel=Pack.new()
+	root.add_child(panel)
+	panel.setup(state.inv,"bag","随身包",T.FONT)
+	panel.connect_actions(state,Callable())
+	var spare:=state.inv.add("spare_filter","bag",55,"手作台")
+	panel._selected=spare
+	await process_frame
+	_key(KEY_E)
+	check(state.inv.items[spare].get("personal",false) and Pack.ReturnFilter.available(state)=="","出发前用键盘自留")
+	_menu(spare,"personal")
+	check(Pack.ReturnFilter.available(state)==spare and panel._focus_id()==spare,"右键取消自留，不扣滤芯")
+	panel._pinned=true
+	await _shot("filter-ready")
+	for pair in [["gloves","patch"],["fire_axe","kit"]]:
+		var gear:=state.inv.add(pair[0],"bag",70,"随身")
+		var part:=state.inv.add(pair[1],"bag",47,"手作台")
+		state.inv.items[gear].uses_left=0
+		panel._center_on(gear)
+		_tap(panel._pointer,MOUSE_BUTTON_RIGHT)
+		check(panel._menu.any(func(entry):return entry[0]=="mend" and "47" in entry[1]),"显示实际消耗和品质")
+		await _shot("mend-"+pair[1])
+		state.inv.items[part].marked=true
+		panel._menu_action("mend")
+		check(state.inv.items.has(part) and state.inv.items[gear].uses_left==0,"临时标记时旧报价失效")
+		state.inv.items[part].erase("marked")
+		_menu(gear,"mend")
+		panel._menu_action("mend")
+		check(not state.inv.items.has(part) and not state.inv.items[gear].has("uses_left") and state.day.cash==0,"用实物修好原件，重复输入不收费")
+		state.inv.remove(gear)
 	panel.free()
 	panel=prior
 
@@ -254,6 +321,7 @@ func _run() -> void:
 				root.size=Vector2i(int(sizes[0]),int(sizes[1]))
 	await _opening()
 	await _gear()
+	await _mending()
 	s.new_game(42)
 	s.flow.stage="trading"
 	root.add_child(panel)
@@ -269,12 +337,29 @@ func _run() -> void:
 	panel._large=true
 	await process_frame
 	panel._selected=water
+	check(panel._primary(cell)=="fit_cell" and panel._primary(instrument)=="cell","电池和检测器两端都能装入")
+	_menu(cell,"fit_cell")
+	check(panel._consumption._sample.id==instrument and panel._consumption._targets[0].id==cell,"从电池打开正确的检测器")
+	_escape()
+	check(s.inv.items.has(cell) and commits==0,"装入前可以反悔")
+	panel._selected=water
 	check(panel._primary(water)=="drink","uncharged instrument does not hide drinking")
 	_key(KEY_E)
 	await process_frame
 	_layout(panel._consumption)
 	check(root.gui_get_focus_owner()==panel._consumption._cancel,"risky action is opt-in")
+	check(panel._consumption._change.visible and panel._consumption._change.text=="先验水" and "1500 mL" in panel._consumption._preview.text,"可从风险处直接验水")
 	await _shot("risk")
+	panel._consumption._change.pressed.emit()
+	await process_frame
+	_layout(panel._consumption)
+	check(panel._consumption._op=="test" and panel._consumption._change.text=="装入电池","缺电时指向装入操作")
+	await _shot("no-cell")
+	panel._consumption._change.pressed.emit()
+	await process_frame
+	_layout(panel._consumption)
+	check(panel._consumption._op=="cell" and s.inv.items.has(cell),"仍须确认装入")
+	await _shot("insert")
 	_key(KEY_ESCAPE)
 	check(root.gui_get_focus_owner()==panel and panel._focus_id()==water,"cancel returns keyboard focus to water")
 	_menu(water,"measure")
@@ -285,13 +370,19 @@ func _run() -> void:
 	panel._consumption._slider.value=700
 	check(panel._consumption._qty.value==700 and panel._consumption._preview.text.contains("800 mL"),"amount and projection")
 	check(panel._consumption._ok.accessibility_description.contains("800 mL"),"accessible preview follows the selected amount")
+	panel._consumption._change.pressed.emit()
+	panel._consumption._drink.pressed.emit()
+	check(panel._consumption._op=="measure" and panel._consumption._qty.value==700,"去验水再返回，仍是刚挑的分量")
 	_escape()
 	check(not is_instance_valid(panel._consumption) and s.inv.items[water].ml==1500 and commits==0,"cancel does not consume")
-	_menu(instrument,"cell")
+	_key(KEY_E)
+	panel._consumption._change.pressed.emit()
+	panel._consumption._change.pressed.emit()
 	await process_frame
 	_layout(panel._consumption)
 	panel._consumption._ok.pressed.emit()
 	check(not s.inv.items.has(cell) and commits==1,"battery replacement")
+	check(panel._focus_id()==water and s.inv.items[water].proof==0,"装好后选回水瓶，尚未耗电")
 	check(panel._primary(water)=="test","charged instrument gives a test action for unknown water")
 	_menu(water,"test")
 	var modal:=panel._consumption
@@ -327,6 +418,8 @@ func _run() -> void:
 	_menu(soup,"eat")
 	await process_frame
 	_layout(panel._consumption)
+	check("饱腹 +45" in panel._consumption._preview.text and "300 mL" in panel._consumption._preview.text,"先看汤能补多少")
+	await _shot("soup")
 	panel._consumption._ok.pressed.emit()
 	check(not s.inv.items.has(soup) and s.inv.items[water].ml==490 and commits==5,"only requested food")
 	_menu(water,"drink")

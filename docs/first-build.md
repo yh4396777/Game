@@ -1,12 +1,19 @@
 # 雾港杂货铺 · 试玩指南
 
-## Windows 试玩版 v0.5.0
+## Windows 试玩版 0.6.0
 
-登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.5.0-win64/FogHarbor.exe)。Windows x64 版已内嵌资源，双击即可开始。存档保存在 `%APPDATA%\FogHarborGrocer`。本版未签名，可用同一发布页的 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.5.0-win64/SHA256SUMS.txt) 核对文件。
+登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.0-win64/SHA256SUMS.txt) 核对文件。
 
-选「开始游戏」。先查看旧柜和随身包，再到旧城收集物资。回店后安装收银台和薄柜、上架挂牌，睡一晚后开张。A / D 移动，E 互动，Tab 打开背包，P 打开手机，J 查看日志。
+**需要新开一局。** 进度保存在 `%APPDATA%\FogHarborGrocer`，旧版进度不能继续，拒读时保留原文件。版本与恢复规则见[存档说明](operations.md#存档与续玩)。
 
-打烊后确认报告，选择夜探或上床休息。每晚可出发一次，换区沿用本次行程，无倒计时。店铺成长见[街坊生意与沿海货运](coastal.md)。只支持当前存档格式。旧版进度无法继续，需新开一局。
+## 从第一天开始
+
+- A / D 移动，W / S 走楼梯，E 靠近互动。也可以点击场景里的物件。先听听床头手机的动静。P 看手机，J 翻日志，Tab 或 B 开包，Esc 返回，F1 查当前键位。
+- 在旧街拿齐开店用的东西后，留意来路的街灯。回店领蓝图、安收银台和薄柜、摆货挂牌。第二天可以翻牌开张。
+- 物品可以在打开的容器间拖动。靠边会贴齐，窄缝里会试着转向。R 手动旋转。吃喝由你决定，睡前还能回去补给。
+- 打烊后每晚可以夜探一次。滤罐有 6 分钟。手作台用过滤组件和布料做备用滤芯，带在包里出门会装一只，多 90 秒。自留和已许给客人的留在包里。滤罐耗尽会撤回，这趟未消耗的新物拿不回来。
+- 进楼、换区都沿用本趟余量。回到铺门或从长街站牌乘车收工。捡到旧纸图后按 M 翻阅。更多见[夜探路线](trail.md)。
+- 遇到撬锁时，移动鼠标或用左右键摆探针，按住左键或 E 试转。卡住就松开再调。锁芯转到底后还要压下把手，开柜后自己挑要带的东西。
 
 ## 从源码运行
 

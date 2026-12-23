@@ -2,41 +2,65 @@ extends RefCounted
 ## 工位旁的小件台。按实物编号复核，试排能放进背包后才一次提交。
 const Inventory=preload("res://pack/inventory.gd")
 const Orders=preload("res://shop/order_lines.gd")
+const Gear=preload("res://pack/field_gear.gd")
+const FILTER_SECONDS:=90
+const MENDING:={"gloves":"patch","raincoat":"patch","fire_axe":"kit","slug_pistol":"kit"}
 const RECIPES:={
 	"patch":["cloth"],
+	"spare_filter":["filter","cloth"],
 	"gloves":["patch","cord"],
 	"kit":["screw","wire","cloth"],
 	"packaging":["cloth","cord"],
 	"flashlight":["tin","lens","wire","cell"]
 }
 const USE:={
-	"patch":"加一根棉绳，能接着缝手套。也能留着包保温壶。",
-	"gloves":"放进背包就能戴，也能留给来买手套的客人。",
-	"kit":"旧机的坏件拆到托盘上，用一包就能补焊一件。",
-	"packaging":"垫好衬布，扎紧棉绳。食品包装台做套餐时用得上。",
-	"flashlight":"装在背包里，走夜路时打开，能照到更远的地方。"
+	"patch":"缝制手套，修补手套和雨衣",
+	"spare_filter":"出门用一只，夜探多 %d 秒"%FILTER_SECONDS,
+	"gloves":"戴着爬水管，能多背 3 kg",
+	"kit":"补焊零件，修斧头和气枪",
+	"packaging":"打包食品套餐",
+	"flashlight":"照得远，也容易被巡逻的人发现"
 }
+
+# 记下实际带回的那件材料。日志、入口和工位共用同一份成品索引。
+const DISCOVERY:={
+	"cloth":"patch","filter":"spare_filter","cord":"packaging","patch":"gloves",
+	"wire":"kit","screw":"kit","tin":"flashlight","lens":"flashlight","cell":"flashlight"
+}
+
+static func discovered(s)->String:
+	return DISCOVERY.get(s.flow.flags.get("hand_hint",""),"")
 
 static func known(s)->bool:
 	if not s.flow.modern or s.flow.stage!="trading": return false
-	if s.bench.handmade or s.flow.flags.get("hand_hint",false): return true
+	if s.bench.handmade or s.flow.flags.has("hand_hint"): return true
 	if s.flow.acknowledged<2: return false
 	for item in s.inv.items.values():
-		if item.kind in ["cloth","cord","patch","wire","screw","tin","lens","cell"] and item.home=="" and s.inv.is_owned_location(item.loc): return true
+		if item.kind in DISCOVERY and item.home=="" and s.inv.is_owned_location(item.loc): return true
 	return false
 
-static func hint(s)->String:
+static func shown(s,kind:String)->bool:
+	if not RECIPES.has(kind) or not known(s): return false
+	if s.bench.handmade or kind=="patch" or kind==discovered(s): return true
+	# 第一批只摆出眼前材料能接着做的活。做过一件，才翻开整本小件样册。
+	for part in RECIPES[kind]:
+		if part=="cloth": continue
+		if s.inv.count_kind(part)>0: return true
+	return false
+
+static func first_material(s)->String:
 	if not known(s) or s.bench.handmade: return ""
 	for item in s.inv.list_at("bag"):
 		if s.flow.counter_book.arrivals and not s.flow.counter_book.arrivals.has(item.id): continue
-		if not _free(s,item) or _promised(s,item): continue
-		var reason:String={
-			"cloth":"布料能裁成布贴。","cord":"棉绳配布料，能扎成包装。","patch":"布贴加棉绳能缝手套。",
-			"wire":"铜线能做修理包。","screw":"螺丝能做修理包。","tin":"铁皮盒能做手电。",
-			"lens":"玻璃片能做手电。","cell":"干电池能做手电。"
-		}.get(item.kind,"")
-		if reason!="": return reason+"手机「店铺」的经营管理里，手作台能做小件。"
+		if item.kind in DISCOVERY and _free(s,item) and not _promised(s,item): return item.kind
 	return ""
+
+static func hint(s,source:="")->String:
+	if source=="": source=first_material(s)
+	if source not in DISCOVERY: return ""
+	var time:="明早" if s.day.hour>=22 else ""
+	var action:String={"cloth":"能裁成","cord":"配布料能扎成","patch":"配棉绳能缝成","filter":"配布料能做"}.get(source,"能做")
+	return time+"手作台 · "+s.inv.info(source).name+action+s.inv.info(DISCOVERY[source]).name+"。"
 
 static func _free(s,item:Dictionary)->bool:
 	if not Orders.owned(s.inv,item) or item.id==s.inv.held or s.trade.held_for(item.id)!="": return false
@@ -48,9 +72,34 @@ static func _promised(s,item:Dictionary)->bool:
 	# 即使没盖订单戳，也不把履约仅剩的材料裁掉。
 	return not preload("res://shop/transfer_advice.gd").gaps(s,[item.id]).is_empty()
 
+static func spare(s,kind:String)->Dictionary:
+	# 留高品质货给柜台。同品质按实物编号决定，存读后仍指向原件。
+	var selected:={}
+	for it in s.inv.list_at("bag"):
+		if it.kind!=kind or not _free(s,it) or _promised(s,it): continue
+		if selected.is_empty() or it.q<selected.q or (it.q==selected.q and it.id<selected.id):
+			selected=it
+	return selected
+
+static func repair_offer(s,piece:Dictionary)->Dictionary:
+	if not MENDING.has(piece.get("kind")) or not s.flow.modern or s.flow.stage!="trading": return {}
+	if s.ending or s.flow.report or Gear.fee(s,piece)<=0: return {}
+	var part:=spare(s,MENDING[piece.kind])
+	if not part: return {}
+	return {"piece":piece.duplicate(true),"part":part.duplicate(true)}
+
+static func mend(s,offer:Dictionary)->String:
+	var piece:Dictionary=s.inv.items.get(offer.get("piece",{}).get("id",""),{})
+	if not offer or repair_offer(s,piece)!=offer: return "东西换过了，重新挑一次吧。"
+	s.inv.remove(offer.part.id)
+	piece.erase("uses_left")
+	s.day.record("用%s修好了%s。"%[s.inv.info(offer.part.kind).name,s.inv.info(piece.kind).name])
+	s.changed()
+	return ""
+
 static func quote(s,kind:String,fine:=false)->Dictionary:
 	var plan:={"kind":kind,"ids":[],"missing":[],"held":[],"quality":0,"cost":0,"ticket":"","error":""}
-	if not known(s) or not RECIPES.has(kind):
+	if not shown(s,kind):
 		plan.error="还没备好做小件的材料。"
 		return plan
 	var sum:=0

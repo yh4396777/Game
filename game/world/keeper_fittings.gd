@@ -45,16 +45,31 @@ static func _glasses(m) -> void:
 			for v:Vector3 in [p,q,r,r,q,s]:
 				mesh.set_normal(Vector3(-.6,sin(a),side*cos(a)).normalized())
 				mesh.add_vertex(v)
-		for segment in [[Vector3(-35,37,0),Vector3(-34,37,side*4.)],
-				[Vector3(-27,38,side*18.),Vector3(4,40,side*23.)]]:
-			var d:=Vector3.UP*.72
-			var p:Vector3=segment[0]
-			var q:Vector3=segment[1]
-			mesh.set_normal(Vector3(-.6,.5,side).normalized())
-			for v in [p-d,p+d,q+d,q+d,q-d,p-d]: mesh.add_vertex(v)
+		# Anchor both ends in the annulus. Flat strips used to float in
+		# front of the nose and disappear when the actor turned sideways.
+		var bridge:=_lens(PI-.36,side,1.055)
+		var hinge:=_lens(.27,side,1.055)
+		_wire(mesh,Vector3(-32.18,38.1,0),bridge,.61)
+		_wire(mesh,hinge,Vector3(-22,37.95,side*19.1),.72)
+		_wire(mesh,Vector3(-22,37.95,side*19.1),Vector3(3,40,side*22.85),.62)
+		_wire(mesh,Vector3(3,40,side*22.85),Vector3(7,35,side*20.7),.68)
 	mesh.index()
 	eyewear=mesh.commit()
 	piece.mesh=eyewear
+
+static func _wire(mesh:SurfaceTool,start:Vector3,end:Vector3,radius:float)->void:
+	var axis:=(end-start).normalized()
+	var lateral:=axis.cross(Vector3.UP).normalized()
+	var height:=axis.cross(lateral)
+	for i in 12:
+		var a:=TAU*i/12.
+		var b:=TAU*(i+1)/12.
+		var p:=cos(a)*lateral+sin(a)*height
+		var q:=cos(b)*lateral+sin(b)*height
+		for j in [0,1,3,3,2,0]:
+			var n:=p if j<2 else q
+			mesh.set_normal(n)
+			mesh.add_vertex((start-axis*.18 if j%2==0 else end+axis*.18)+n*radius)
 
 static func _piece(parent: Node3D, m, parts: Array) -> void:
 	var mesh := SurfaceTool.new()

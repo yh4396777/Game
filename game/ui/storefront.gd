@@ -57,7 +57,9 @@ static func view(p,id:String,arg:String) -> void:
 		"shutter":
 			p._choice("提前打烊","今天不能再开门。已约好取货和专程来访的客人仍要接待。","确认打烊","shut")
 		"sleep": _sleep(p)
-		"retreat": p._choice("撤回店铺","归还未用的搜获物，买下的物品保留，不退款。今晚不能再出门。","确认撤回","return_now")
+		"retreat":
+			if arg=="door": p._choice("现在回店？","回店就结束今晚的夜探。","回店","finish_at_door","继续夜探")
+			else: p._choice("撤回店铺","归还未用的搜获物，买下的物品保留，不退款。今晚不能再出门。","确认撤回","return_now")
 		"shades": p._choice("那副墨镜",s.records.counter.shades_offer(s),"买回  −3,000 G","redeem")
 		"report": _report(p,f.report)
 
@@ -115,6 +117,33 @@ static func _report(p,r:Dictionary) -> void:
 	action.accessibility_name="收好账单，确认打烊报告"
 	action.set_meta("entry",true)
 
+static func _provisions(s,risks:Array)->String:
+	# 只指向能动的实物或今晚确实能到的现货，不把未检测的水算作饮水。
+	var water:bool=s.body.water<s.body.WATER and (not risks or "长期缺水" in risks)
+	var food:bool=s.body.food<s.body.FOOD and (not risks or "长期饥饿" in risks)
+	var unknown:=""
+	var meal:=""
+	for it in s.inv.owned():
+		if it.home!="" or it.get("order_tags",[]) or it.get("order","")!="" or s.trade.held_for(it.id)!="": continue
+		var place:String=s.inv.bin_name(it.loc) if s.inv.is_bin(it.loc) else {"bag":"随身包","shelf":"薄柜","store":"仓库"}[it.loc]
+		if water and it.get("liquid","")=="water":
+			if s.inv.proof_floor(it)>=60: return place+"里有已验的饮用水。"
+			if it.proof==0: unknown=place+"里的水还没验。"
+		if food and Stock.Goods.FOOD.has(it.kind) and s.inv.fresh_factor(it)>0:
+			meal=place+"里有"+s.inv.info(it.kind).name+"。"
+	if meal!="": return meal
+	if Stock.local_open(s):
+		var available:=[]
+		var cash:int=s.day.cash
+		for kind in ["water","meal","bread"]:
+			if not (water if kind=="water" else food): continue
+			if Stock.local_left(s,kind)>0 and cash>=Stock.LOCAL[kind].cost and Stock.stock_bin(s,kind)!="":
+				available.append("已验的水" if kind=="water" else s.inv.info(kind).name)
+				cash-=Stock.LOCAL[kind].cost
+				if kind!="water": break
+		if available: return "手机「旧街补货」有"+"和".join(available)+"。"
+	return unknown
+
 static func _sleep(p)->void:
 	var s=p.s
 	var d=s.day
@@ -136,9 +165,14 @@ static func _sleep(p)->void:
 	if s.flow.stage=="ready": lines.append("明早开张，开业金 100 G。")
 	elif d.raid=="fresh" and not risks: lines.append("睡下就错过今晚的夜探。")
 	if s.facilities.chillers().size()>s.power.energy: lines.append("储能不足，部分冷柜今晚按常温保存。")
-	if state!="" and not risks: lines.append("醒来时会"+state.replace("  ","、")+"。")
 	if risks:
 		lines=["、".join(risks)+"，现在睡下会永久结束本局。"]
+	if s.flow.stage=="trading" and (s.body.food<s.body.FOOD or s.body.water<s.body.WATER):
+		lines.append("今天"+s.body.daily_need()+"。")
+		var source:=_provisions(s,risks)
+		if source!="": lines.append(source)
+	elif state!="" and not risks:
+		lines.append(("今天已补足，明早仍会" if s.flow.stage=="trading" else "醒来时会")+state.replace("  ","、")+"。")
 	var px:=T.px(21)
 	var width:=662 if p.large_type else 512
 	var max_width:=914 if p.large_type else 686

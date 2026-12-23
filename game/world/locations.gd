@@ -43,6 +43,7 @@ const OBJECTS := {
 }
 
 static func object_rect(s, id: String) -> Rect2:
+	if s.flow.stage=="walk": return preload("res://world/threshold.gd").WALK_OBJECTS.get(id,Rect2())
 	if id=="roof_access": return s.facilities.Catalog.LADDER
 	if s.away() and s.harbor.roaming and s.harbor.area=="street":
 		var tr = s.harbor.trail

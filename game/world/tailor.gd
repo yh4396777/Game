@@ -10,7 +10,7 @@ static var base_pattern:=OS.get_environment("FOG_KEEPER_BASE")=="1"
 static func _detail(m,parent:Node3D,id:String) -> void:
 	var part:=MeshInstance3D.new()
 	part.name=id
-	part.material_override=m.surface
+	part.material_override=m.complexion if id=="Auricle" else m.surface
 	part.mesh=FieldKit.get_item_mesh(FieldKit.find_item_by_name(id))
 	parent.add_child(part)
 

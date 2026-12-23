@@ -5,6 +5,7 @@ const Trade = preload("res://shop/trade.gd")
 const Workshop = preload("res://shop/workshop.gd")
 const Inventory = preload("res://pack/inventory.gd")
 const Run = preload("res://raid/run.gd")
+const Air = preload("res://raid/air.gd")
 
 var local_trade=preload("res://shop/street_trade.gd").new()
 var coast=preload("res://shop/coastal.gd").new()
@@ -104,7 +105,9 @@ func enter(area := "") -> String:
 		inv.extra_slots = 0
 		return error
 	if flow.stage=="intro": flow.walk(self)
-	else: records.depart(self)
+	else:
+		Air.start(self)
+		records.depart(self)
 	day.record("进入"+harbor.title())
 	return ""
 
@@ -115,9 +118,12 @@ func finish(success: bool) -> String:
 		die(["探索事故"])
 		return "营业终止"
 	if flow.stage=="walk": return flow.return_home(self)
+	var exhausted:bool=Air.active(self) and run.remaining<=0.
+	if exhausted: success=false
 	harbor.finish(self,success)
 	harbor.roaming=false
 	harbor.trail.road={}
+	run.air_capacity=0.
 	inv.finish_run(success)
 	if not lit(): torch=""
 	records.finish(self,success)
@@ -127,8 +133,18 @@ func finish(success: bool) -> String:
 	feet = Vector2(305,615)
 	level = 1
 	var result := "撤离成功" if success else "撤离失败 · 本趟新物已退回"
+	if exhausted: result="滤罐耗尽，已撤回店里。本趟未用的搜获物已退回。"
 	if flow.modern and not success and run.health<=0: result="伤重撤回 · 本趟未消耗的新物已退回"
 	day.record(result)
+	# 店门和站台都要等实物入账后才认出可用的手作材料。
+	if success and flow.modern and not flow.flags.has("hand_hint") and not flow.counter_book.arrivals.is_empty():
+		const Craft=preload("res://shop/handcraft.gd")
+		var source:=Craft.first_material(self)
+		if source!="":
+			var hint:=Craft.hint(self,source)
+			flow.flags.hand_hint=source
+			day.record(hint)
+			return hint
 	return result
 
 func close_day(use_can := false,supper_cost:=0) -> String:
@@ -333,6 +349,9 @@ func restore(data: Dictionary) -> bool:
 	if not stitch.restore(data.stitch) or not stitch.valid(self): return false
 	if not run.restore(data.run): return false
 	if not flow.restore(data.flow,self): return false
+	if not Air.valid(self):
+		restore_issue="夜探滤罐余量无效"
+		return false
 	if flow.modern:
 		for item in inv.items.values():
 			if item.get("order","")!="": return false

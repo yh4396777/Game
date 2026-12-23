@@ -47,3 +47,14 @@
 - [请出示证件](https://steamcommunity.com/app/239030/screenshots/)和[奇异园艺](https://steamcommunity.com/app/1574580/screenshots/)可用来比对纸张、桌面与手边物件的比例。查看单据时，优先保证数量、价格和操作可读。
 - [死亡空间界面设计访谈](https://inventinginteractive.com/2013/07/10/interview-dino-ignacio-dead-space/)可用于复核时间、余量、状态应出现在哪里。把手、旋钮和搭扣的点击范围应落在画中物件上。
 - [Pentiment](https://steamcommunity.com/app/1205520/screenshots/)和[Hades](https://interfaceingame.com/games/hades/)可用来比对说话者、正文与留白。中文大字模式下，优先给台词留完整行距。
+
+## 试玩版 0.6.0 的手机与现场操作
+
+| 参考画面 | 先看什么、如何选择 | 雾港的操作、取消与反馈 |
+| --- | --- | --- |
+| [《集合啦！动物森友会》手机和手作](https://www.nintendo.com/au/news-and-articles/start-deserted-island-life-right-with-these-animal-crossing-new-horizons-tips/) | 收到配方后，再从手机里核对所需材料。 | 先看带回来的螺丝能做什么，再看缺的料。工位里看图标和数量，确认制作才扣料。 |
+| [《波斯王子 失落的王冠》记忆碎片](https://www.ubisoft.com/en-us/game/prince-of-persia/news-updates/72RTKP9W7jiO9avMv9CGRt/use-the-eye-of-the-wanderer) | 记下当时遇到的障碍，等有能力时回看。 | 材料记录记住当时那件实物。改天能开工时可直达对应配方，退出仍在原记录。 |
+| [《女神异闻录 5》手机列表](https://medium.com/design-bootcamp/is-persona-5s-ui-a-hit-or-a-miss-077c8dd94d43) | 先分清选中哪条消息，随后才看正文与回应。 | 暖色细线表示焦点。短信与日志固定位置，未读角标跟着信封。机身三键始终负责返回、主页、收起。 |
+| [《银松镇》](https://stopgame.ru/game/silver_pines)和[《这是我的战争》](https://fr.gamesplanet.com/game/this-war-of-mine-complete-edition-steam-key--2882-8) | 先从场景和实物辨认能摸到的目标，选中后才细看。 | 旧街先看灯光和可接近的物件，走近才有键位。可以中止行走，开空箱不会自动返家。 |
+| [《奥日与萤火意志》探索实机](https://www.neoseeker.com/ori-and-the-will-of-the-wisps/Gorlek_Ore) | 从画面边缘读资源，中心留给人物与地形。 | 墨条放在左下角，滤罐与体力同向变化。过场让出画面，返回时显示实际余量。 |
+| [《上古卷轴 V》撬锁操作](https://assets.ctfassets.net/rporu91m20dc/1poliwondakI2QwKQMY2QI/b79ecee4541dd1ba7c7a85b453f0e9b2/manual_skyrim-le_pc_en-us.pdf#page=10) | 调角度和试转分开，锁芯行程表现阻力。 | 松手回弹，失焦清除张力。锁芯转过后还需压下把手，柜门打开不代拿物品。 |

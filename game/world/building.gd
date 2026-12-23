@@ -295,7 +295,7 @@ func sync(map) -> void:
 	var body:float=map.lens.room.SCALE if chamber else 1.
 	var base_cycle:=maxf(154. if moving else 0.,Motion.CYCLE_PX*body)
 	var pace:float=map.s.body.pace() if map.s.flow.modern else 1.
-	map.player.cycle_px=keeper.steps.walking_cycle(base_cycle,pace,map.s.body.thirst>0.)
+	map.player.cycle_px=keeper.steps.walking_cycle(base_cycle,pace,map.s.body.thirsty())
 	_structure.visible = not chamber
 	for wall: Sprite3D in _walls: wall.visible = not chamber
 	_keeper(map,chamber)

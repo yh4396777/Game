@@ -106,6 +106,8 @@ func shot(label:String) -> void:
 			check(choice.get_theme_font_size("font_size")==body,label+" 操作字号 "+choice.text)
 		for l:Label in g.panel.find_children("*","Label",true,false):
 			if not l.is_visible_in_tree() or l.text.is_empty(): continue
+			if g.panel.page=="local_stock" and l.text.begins_with("今日余"):
+				check(l.get_line_count()==1,label+" 数量和补给值同一行 "+l.text)
 			if g.panel.page=="cart":
 				var area:=l.get_rect()
 				var height:=l.get_minimum_size().y
@@ -115,7 +117,21 @@ func shot(label:String) -> void:
 					if not str(action.get_meta("intent","")).begins_with("checkout/"): continue
 					check(area.end.y<=action.position.y,label+" 清单遮住付款操作 "+l.text)
 			var px:=l.get_theme_font_size("font_size")
-			check(px in [body,detail] or (g.panel.page=="mobile" and px==Handset.CLOCK_PX and l.text.ends_with(":00")),label+" 异常字号 "+str(px)+" "+l.text)
+			var title:bool=l.get_meta("handset_heading",false) and l.get_theme_font("font")==preload("res://ui/theme.gd").story() and px==roundi(Handset.HEADING_PX*(1.5 if g.panel.large_type else 1.))
+			check(title or px in [body,detail] or (g.panel.page=="mobile" and px==Handset.CLOCK_PX and l.text.ends_with(":00")),label+" 异常字号 "+str(px)+" "+l.text)
+			if l.get_meta("app_title",false):
+				check(l.get_line_count()==1 and px==body and l.position.x==55,label+" 固定应用标题 "+l.text)
+			if title: check(l.get_line_count()==1,label+" 标题换行 "+l.text)
+			if l.get_parent() is Control and l.get_parent().size==Handset.DISPLAY.size:
+				check(l.position.x>=0 and l.get_rect().end.x<=Handset.DISPLAY.size.x+1 and l.get_rect().end.y<=Handset.DISPLAY.size.y+1,label+" 文字超出机身 "+l.text)
+		if g.panel.page=="mobile" and g.s.flow.stage!="intro":
+			var centers:={}
+			for b:Button in g.panel._choices:
+				var action:String=b.get_meta("intent","")
+				centers[action]=b.get_rect().get_center()
+				var pos:int={"page/mail":1,"page/mail:opening":1,"page/bulletin":2,"page/local_stock":0,"page/supply_log":0}.get(action,-1)
+				if action=="page/supply_log" and g.s.flow.stage=="trading": continue
+				if pos!=-1: check(centers[action].distance_to(Vector2(88.5+155*pos,262))<1.,label+" 跨阶段固定入口 "+action)
 		var primary:Array=g.panel._choices.filter(func(b):return b.is_visible_in_tree() and not b.disabled and b.get_meta("primary",false))
 		check(primary.size()<=1,label+" 手机同屏最多突出一个操作")
 	if g.panel.page=="mail" and g.panel.arg!="notices":
@@ -130,7 +146,10 @@ func shot(label:String) -> void:
 	if DisplayServer.get_name()=="headless": return
 	for i in 6: await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(OS.get_environment("APPDATA")+"/"+label+".png")
+	var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
+	if folder=="": folder=OS.get_environment("APPDATA")
+	DirAccess.make_dir_recursive_absolute(folder)
+	root.get_texture().get_image().save_png(folder.path_join(label+".png"))
 
 func _opening_message() -> void:
 	var f=g.s.flow
@@ -216,6 +235,7 @@ func _local_stock() -> void:
 	hit("page/mail")
 	hit("page/local_stock")
 	check(on_screen("售货区") and on_screen("今日余 4 水质≥60") and on_screen("500 mL"),"看清送货区域、数量和规格")
+	check(on_screen("今日余 2 饱腹+100") and on_screen("今日余 1 饱腹+35"),"能比较口粮和面包补多少")
 	check(on_screen("阿莫斯打过招呼"),"开张初次接洽旧街摊")
 	await shot("street-goods")
 	click(Vector2(1042,240),MOUSE_BUTTON_RIGHT)
@@ -228,34 +248,34 @@ func _local_stock() -> void:
 	g.command("local_buy/water:2:4")
 	check(not on_screen("阿莫斯打过招呼"),"首次购买后不再重复引荐")
 	var bottles:Array=s.inv.owned().filter(func(i):return i.kind=="water")
-	check(bottles.size()==1 and s.day.cash==84 and s.day.receipts.size()==1,"同一报价只进一次")
-	check(bottles and s.inv.sellable(bottles[0]) and bottles[0].cost==16 and s.inv.proof_floor(bottles[0])==60,"交给售货区，有进价和饮用证明")
+	check(bottles.size()==1 and s.day.cash==90 and s.day.receipts.size()==1,"同一报价只进一次")
+	check(bottles and s.inv.sellable(bottles[0]) and bottles[0].cost==10 and s.inv.proof_floor(bottles[0])==60,"交给售货区，有进价和饮用证明")
 	g._background(true)
 	g._background(false)
 	key(KEY_DOWN)
 	key(KEY_ENTER)
-	check(s.inv.count_kind("meal")==1 and s.day.cash==74,"恢复后键盘进一份口粮")
+	check(s.inv.count_kind("meal")==1 and s.day.cash==80,"恢复后键盘进一份口粮")
 	hit("local_buy/bread:2:1")
-	check(s.day.cash==62 and stock.local_left(s,"bread")==0 and on_screen("已送到售货区"),"当日补货配额")
+	check(s.day.cash==68 and stock.local_left(s,"bread")==0 and on_screen("已送到售货区"),"当日补货配额")
 	s.day.cash=3
 	g.show_page("local_stock",g.panel.arg)
-	check(g.panel._choices.any(func(b): return b.disabled and "还差 13 G" in b.text and "16 G" in b.text),"现金不足显示原价和差额")
+	check(g.panel._choices.any(func(b): return b.disabled and "还差 7 G" in b.text and "10 G" in b.text),"现金不足显示原价和差额")
 	await shot("street-short")
 	g.command("local_buy/cup:2:1")
 	check(s.day.cash==3 and s.inv.count_kind("cup")==0,"现金不足不能进货")
-	s.day.cash=62
+	s.day.cash=68
 	g.show_page("local_stock",g.panel.arg)
 	var restored=preload("res://core/session.gd").new()
-	check(restored.restore(JSON.parse_string(JSON.stringify(s.dump()))) and stock.local_left(restored,"bread")==0 and restored.day.cash==62,"读档不重置配额或收费")
+	check(restored.restore(JSON.parse_string(JSON.stringify(s.dump()))) and stock.local_left(restored,"bread")==0 and restored.day.cash==68,"读档不重置配额或收费")
 	restored.day.day+=1
 	check(stock.local_left(restored,"bread")==1 and stock.local_buy(restored,"bread",2,1)!="","跨日恢复配额，旧报价作废")
 	s.day.shop="open"
-	check(stock.local_buy(s,"meal",2,1)!="" and s.day.cash==62,"营业中不插入进货")
+	check(stock.local_buy(s,"meal",2,1)!="" and s.day.cash==68,"营业中不插入进货")
 	s.day.shop="fresh"
 	while s.inv.add("cup","kitchen",50,"占位")!="": pass
 	var full:Dictionary=s.inv.dump()
 	hit("local_buy/cup:2:1")
-	check(s.inv.dump()==full and stock.local_left(s,"cup")==1 and s.day.cash==62,"货柜满时不扣款、不发货、不占名额")
+	check(s.inv.dump()==full and stock.local_left(s,"cup")==1 and s.day.cash==68,"货柜满时不扣款、不发货、不占名额")
 	g.step(4.)
 	g.show_page("local_stock",g.panel.arg)
 	check(on_screen("副柜放不下") and g.panel._choices.any(func(b):return b.disabled and "柜里放不下" in b.text),"再次打开时提前指出满柜")
@@ -404,6 +424,14 @@ func _exercise_handset() -> void:
 	check(g.panel.page=="shop_rank","return from management")
 	hit("page/mobile")
 	await shot("apps-normal")
+	var apps:=root.gui_get_focus_owner()
+	for b:Button in g.panel._choices:
+		if b.get_meta("intent","")=="page/mail": b.grab_focus()
+	key(KEY_DOWN)
+	check(root.gui_get_focus_owner().get_meta("intent","") in ["phone","page/suppliers"],"向下进入同一列的经营应用")
+	key(KEY_UP)
+	check(root.gui_get_focus_owner().get_meta("intent","")=="page/mail","回到同列短信")
+	apps.grab_focus()
 	hit("page/suppliers")
 	await shot("suppliers-normal")
 	hit("supplier/0")
@@ -484,12 +512,12 @@ func _exercise_handset() -> void:
 	check(s.day.cash==400 and s.flow.deliveries.is_empty(),"no pre-charge")
 	hit("page/cart")
 	hit("remove_cart/meal")
-	s.day.cash=73
+	s.day.cash=68
 	g.show_page("cart")
 	var blocked:=false
 	for b in g.panel._choices:
 		if b.get_meta("intent","")=="checkout/0":
-			blocked=b.disabled and "还差 1 G" in b.text and "74 G" in b.text
+			blocked=b.disabled and "还差 1 G" in b.text and "69 G" in b.text
 	check(blocked,"insufficient balance blocks checkout and preserves the total")
 	await shot("cart-short")
 	s.day.cash=30
@@ -520,7 +548,7 @@ func _exercise_handset() -> void:
 	hit("page/cart")
 	hit("checkout/0")
 	g.command("checkout/0")
-	check(s.day.cash==326 and s.flow.deliveries.size()==2,"only two orders")
+	check(s.day.cash==331 and s.flow.deliveries.size()==2,"only two orders")
 	check(g.panel.page=="supply_log","manifest")
 	check(on_screen("一楼右侧配送箱") and on_screen("预计明天到") and not g.panel._choices.any(func(b):return b.get_meta("intent","")=="go_stock/delivery"),"付款后给出实际取货位置与日期，未到不可领取")
 	check(on_screen("2 件") and not on_screen("已到货") and not on_screen("口粮"),"付款只报这一箱，不展示虚构的到货行")
@@ -655,7 +683,7 @@ func _soup_from_counter() -> void:
 	var before:int=s.day.cash
 	hit("checkout/2")
 	g.command("checkout/2")
-	check(s.day.cash==before-96 and s.flow.deliveries.size()==2 and s.flow.deliveries[0].eta==4,"one charge and freight from phone")
+	check(s.day.cash==before-91 and s.flow.deliveries.size()==2 and s.flow.deliveries[0].eta==4,"one charge and freight from phone")
 	hit("phone_close")
 	_sleep()
 	s.level=1

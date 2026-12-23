@@ -1,0 +1,96 @@
+extends SceneTree
+## 用实际导入的头部复查两个眼球和下颌。带 -- --shots 时还对比材质和雨夜光照。
+const Keeper = preload("res://world/keeper_3d.gd")
+var errors := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok:bool, label:String) -> void:
+	if not ok:
+		push_error(label)
+		errors+=1
+
+func inspect(m) -> void:
+	var skull:MeshInstance3D=m.head.get_node("Skull")
+	var skin:Texture2D=m.complexion.get_shader_parameter("lei_skin")
+	check(skin!=null and skin.get_width()>1000 and skull.material_override==m.complexion,"脸部贴图与材质")
+	check(m.head.get_node("Auricle").material_override==m.complexion,"耳廓与脸部光照一致")
+	var data:=skull.mesh.surface_get_arrays(0)
+	var xyz:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+	var slots:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+	var atlas:PackedVector2Array=data[Mesh.ARRAY_TEX_UV2]
+	var colors:PackedColorArray=data[Mesh.ARRAY_COLOR]
+	var eyes:=[Rect2(.5,.5,0,0),Rect2(.5,.5,0,0)]
+	var cheek:=[0,0]
+	var valid:=true
+	for i in xyz.size():
+		var p:=xyz[i]
+		var uv:=atlas[i]
+		var side:=int(p.z>0)
+		if slots[i].x==5:
+			eyes[side]=eyes[side].expand(uv)
+		elif slots[i].x==4 and absf(p.z)>16 and p.y>21 and p.y<36 and colors[i].a>.4:
+			cheek[side]+=1
+			valid=valid and absf(uv.x-.5)<.27
+	for i in 2:
+		check(cheek[i]>50 and valid,"鬓角不取原画里的耳朵")
+		check(eyes[i].get_center().is_equal_approx(Vector2(.5,.5)) and eyes[i].size.distance_to(Vector2(.9,.9))<.001,"眼球各自展开")
+	for worn in [false,true,false]:
+		m.wear_glasses(worn)
+		check(m.head.get_node("Glasses").visible==worn and skull.material_override==m.complexion,"摘戴眼镜不换肤")
+
+func shot(folder:String, name_tag:String) -> Image:
+	for i in 3: await process_frame
+	await RenderingServer.frame_post_draw
+	var frame:=root.get_texture().get_image()
+	if name_tag!="":
+		check(frame.save_png(folder.path_join(name_tag+".png"))==OK,"保存 "+name_tag)
+	return frame
+
+func render(m) -> void:
+	var folder:=OS.get_environment("FOG_FACE_SHOTS")
+	if folder=="": folder=ProjectSettings.globalize_path("res://../build/keeper-face")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var cam:=Camera3D.new()
+	root.add_child(cam)
+	cam.projection=Camera3D.PROJECTION_ORTHOGONAL
+	cam.size=.405
+	cam.near=.01
+	cam.current=true
+	cam.environment=Environment.new()
+	cam.environment.background_mode=Environment.BG_COLOR
+	cam.environment.background_color=Color("#383d40")
+	var center:Vector3=m.head.to_global(Vector3(-3,28,0))
+	for angle in [0,44,-44,86,-86]:
+		var a:=deg_to_rad(angle)
+		cam.global_position=center+m.head.global_basis.orthonormalized()*Vector3(-cos(a),.05,sin(a))
+		cam.look_at(center)
+		m.lighting(Color(.70,.77,.87),Color(.8,.64,.48),-.5)
+		m.wear_glasses(false)
+		m.complexion.set_shader_parameter("torch",0.)
+		m.complexion.set_shader_parameter("wet",0.)
+		var face:=await shot(folder,"face"+str(angle))
+		if angle==0:
+			# Changing the leather swatch used to recolour exactly half of Lei's face.
+			var swatch:=Image.create_empty(4,4,false,Image.FORMAT_RGB8)
+			swatch.fill(Color.BLACK)
+			m.complexion.set_shader_parameter("hide_grain",ImageTexture.create_from_image(swatch))
+			var dark:=await shot(folder,"")
+			check(face.get_data()==dark.get_data(),"更换皮革样本不影响皮肤")
+			m.complexion.set_shader_parameter("hide_grain",null)
+		m.wear_glasses(true)
+		await shot(folder,"shades"+str(angle))
+		m.lighting(Color(.27,.37,.48),Color(.55,.37,.21),.64)
+		m.complexion.set_shader_parameter("torch",1.)
+		m.complexion.set_shader_parameter("wet",.45)
+		await shot(folder,"night"+str(angle))
+
+func run() -> void:
+	var actor:=Keeper.new()
+	root.add_child(actor)
+	actor.set_process(false)
+	inspect(actor)
+	if "--shots" in OS.get_cmdline_user_args(): await render(actor)
+	print("Keeper face failures ",errors)
+	quit(int(errors!=0))

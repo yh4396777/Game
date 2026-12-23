@@ -342,14 +342,20 @@ func play() -> void:
 	for i in 36: g.step(1./60.)
 	key(KEY_TAB)
 	var before:float=s.run.elapsed_trip
+	var air:float=s.run.remaining
 	var start:Vector2=s.feet
 	key(KEY_K)
 	g.step(.1,1)
-	ok(s.run.elapsed_trip>before and s.feet==start and g.panel.page=="pack","bag allows world tick but no movement")
+	ok(s.run.elapsed_trip>before and s.run.remaining==air and s.feet==start and g.panel.page=="pack","bag allows world tick but no movement or air loss")
 	key(KEY_ESCAPE)
-	for i in 600: s.run.tick(1.,s.run.exit_x,s.run.exit_level,true)
-	ok(not s.run.escaped and s.run.exit_time==0. and s.run.health>0,"unlimited")
+	for i in 60: s.run.tick(1.,s.run.exit_x,s.run.exit_level,true)
+	ok(not s.run.escaped and s.run.exit_time==0. and s.run.health>0 and is_equal_approx(s.run.remaining,air-60.),"standing at the door uses air without automatic escape")
 	savepoint("field")
+	if not bells:
+		key(KEY_E)
+		ok(g.panel.page=="retreat" and g.panel.arg=="door" and s.away(),"waiting in doorway keeps the trip safe")
+		key(KEY_ESCAPE)
+		for i in 14: g.step(1./60.,1)
 	travel("exit")
 	ok(not s.away() and s.enter()!="","once")
 	if bells: ok(s.harbor.lines.requested.has("tools"),"resupply requested on safe return")

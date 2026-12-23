@@ -223,7 +223,8 @@ static func contract(p,o:Dictionary,booking:=false) -> void:
 	L.right(p,"%s　%d G"%[amount,o.total],edge-390,y,390,54,24,T.GOLD)
 	y+=62
 	if not on_delivery:
-		L.right(p,"现收定金 %d G　交货尾款 %d G"%[o.deposit,o.total-o.deposit],x,y,edge-x,52,21)
+		var advance:="接单收定金" if plan.get("wait_for_stock",false) else "现收定金"
+		L.right(p,"%s %d G　交货尾款 %d G"%[advance,o.deposit,o.total-o.deposit],x,y,edge-x,52,21)
 		y+=58
 	if hints:
 		p._line(y+6)
@@ -235,6 +236,7 @@ static func contract(p,o:Dictionary,booking:=false) -> void:
 	safe.grab_focus()
 	if not modern and m.orders.size()>=3: L.right(p,"三笔委托已满",425,foot,318,56,22,T.RUST)
 	elif not modern and s.day.pressure>=4: L.right(p,"压力过高，暂缓接单",401,foot,342,56,22,T.RUST)
+	elif plan.get("wait_for_stock",false): L.right(p,"先备烈酒",edge-249,foot,249,60,22,T.RUST)
 	else: L.button(p,"收下预订" if booking else "接下委托","booking" if booking else "deal/accept:"+o.id,edge-249,foot,249,true)
 
 static func _stock(p) -> void:

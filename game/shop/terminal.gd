@@ -7,15 +7,26 @@ static func contacts() -> Dictionary:
 		_directory=preload("res://core/content.gd").table("contacts")
 	return _directory
 
+const PORT_NUMBER:="5730914"
+
+static func known(s,code:String) -> bool:
+	if not s.flow.modern: return contacts().has(code)
+	var flags:Dictionary=s.flow.flags
+	if code==PORT_NUMBER:
+		return flags.has("port") or s.trade.clues.has("number") or flags.has("reply") and flags.get("asked_port",false)
+	# 旧街接散件。其余商号随整箱货单给出号码，座机旧分机不在手机通讯录里。
+	if code=="05": return s.flow.rank>=2 and s.day.day>=3
+	return code=="01" or s.flow.rank>=2 and code in ["02","03","04"]
+
 static func quote(s,number: String,kind: String) -> Dictionary:
+	if s.flow.modern: return {}
 	var contact: Dictionary=contacts().get(number,{})
 	var offer: Array=contact.get("stock",{}).get(kind,[])
 	if offer.is_empty() or s.inv.info(kind).is_empty(): return {}
 	var price := int(offer[0])
 	var key := "call-"+number+"-"+kind
 	var reason := ""
-	if s.flow.modern and s.shop_level()<2: reason="Lv.2 开通供应商"
-	elif s.away() or s.day.shop=="open" or s.day.hour>=18 or s.day.pressure>=5: reason="白天歇业时送货"
+	if s.away() or s.day.shop=="open" or s.day.hour>=18 or s.day.pressure>=5: reason="白天歇业时送货"
 	elif s.market.flags.get(key,0)==s.day.day: reason="今日售罄"
 	elif s.day.cash<price: reason="还差 %d G"%(price-s.day.cash)
 	else: reason=s.inv.room_for(kind,"bag")

@@ -1,5 +1,9 @@
 extends RefCounted
 const BOARD:=Rect2(360,466,32,61)
+const WALK_OBJECTS:={
+	"exit":Rect2(201,526,78,89), "well":Rect2(440,551,89,70),
+	"stall":Rect2(622,508,96,107), "opening_box":Rect2(829,565,75,50),
+}
 const Stock=preload("res://shop/supplies.gd")
 const Growth=preload("res://shop/growth.gd")
 const Terminal=preload("res://art/terminal.png")
@@ -48,7 +52,7 @@ static func places(m) -> void:
 		if s.market.orders or s.market.debt or s.market.partner_count(s)>0 or s.market.offer(s):
 			a.board=[422,1,"订单板"]
 		if Growth.allows(s,"records"): a.records=[820,2,"唱机工坊"]
-		if not Growth.allows(s,"management"): a.erase("build")
+		if not preload("res://ui/business_access.gd").allows(s,"build"): a.erase("build")
 		a.erase("yard")
 		if f.deliveries.any(func(row):return row.eta<=s.day.day): a.delivery=[Stock.DELIVERY_X,1,"配送箱"]
 		if Growth.allows(s,"phone"): a.counter_phone=[569,1,"订购电话"]
@@ -101,8 +105,8 @@ static func draw(c:Node2D,m) -> void:
 		if s.facilities.fixed_levels.shelf>=2:
 			c.draw_rect(Rect2(713,523,101,4),Color("b99464"))
 	if s.flow.stage=="walk":
-		_prop(c,Rect2(440,551,89,70),Rect2(36,120,560,449),Color("908986"))
-		_prop(c,Rect2(829,565,75,50),Rect2(8,771,610,413),Color("948c81"))
+		_prop(c,WALK_OBJECTS.well,Rect2(36,120,560,449),Color("908986"))
+		_prop(c,WALK_OBJECTS.opening_box,Rect2(8,771,610,413),Color("948c81"))
 	if m.places.has("broker"): s.records.counter.scene(c,m.places.has("shades"))
 
 static func _prop(c:Node2D,target:Rect2,source:Rect2,tint:Color) -> void:

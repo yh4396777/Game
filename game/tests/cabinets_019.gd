@@ -235,7 +235,7 @@ func _parcels() -> bool:
 	var old:Dictionary=rows[2].duplicate(true)
 	var snapshot:=inv.dump()
 	var preview:=Supply.preview(s,rows[1])
-	check(preview.id=="parcel_2" and preview.ml==500 and preview.proof==0 and preview.cost==14 and inv.dump()==snapshot,"preview has bottle state without issue")
+	check(preview.id=="parcel_2" and preview.ml==500 and preview.proof==0 and preview.cost==Supply.STOCK.water and inv.dump()==snapshot,"preview has bottle state without issue")
 	var result:=Supply.collect_many(s,[1,3,1],true)
 	check(result.moved==0 and result.remaining==2 and result.reason!="" and f.deliveries.size()==4 and inv.dump()==snapshot,"arrival checks and deduplication")
 	s.day.day=11

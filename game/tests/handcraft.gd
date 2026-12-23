@@ -3,8 +3,16 @@ extends "res://tests/hands.gd"
 const Craft=preload("res://shop/handcraft.gd")
 const Growth=preload("res://shop/growth.gd")
 const Plans=preload("res://shop/facility_catalog.gd")
+const Filter=preload("res://shop/return_filter.gd")
+const Air=preload("res://raid/air.gd")
 
 func _still(name:String)->void:
+	var card:Control=game.panel.card
+	if card:
+		var spills:PackedStringArray=[]
+		for label in card.find_children("*","Label",false,false):
+			if label.position.x+label.get_minimum_size().x>card.size.x-32: spills.append(label.text)
+		check(spills.is_empty(),name+" · 文字越界 "+", ".join(spills))
 	var folder:=OS.get_environment("FOG_HANDCRAFT_SCREEN")
 	if folder=="" or DisplayServer.get_name()=="headless": return
 	for n in 4: await process_frame
@@ -101,6 +109,58 @@ func _checks()->void:
 		data.bench.handmade=1
 		check(not Session.new().restore(data),"错误制作记录拒读")
 
+func _filter_trip()->void:
+	var s:=Session.new()
+	s.new_game(11)
+	_workshop(s)
+	s.day.day=2
+	s.day.shop="closed"
+	s.day.hour=18
+	s.day.raid="fresh"
+	s.harbor.morning(s)
+	check(s.enter("trail")=="" and s.run.remaining==360,"未带备用滤芯")
+	var t=s.harbor.trail
+	s.feet.x=t.gates().trail_laundry.x
+	check(s.harbor.cross(s,"trail_laundry")=="","走到晾衣巷")
+	s.feet.x=t.current().door
+	check(s.harbor.cross(s,"path_site")=="" and s.harbor.area=="apartment","走进公寓")
+	for pair in [["tank","filter"],["closet","cloth"]]:
+		var items:=s.inv.list_at(pair[0]).filter(func(it):return it.kind==pair[1])
+		check(items and s.inv.move(items[0].id,"bag")=="","从公寓带回 "+pair[1])
+	s.finish(true)
+	check(s.close_day()=="" and Craft.shown(s,Filter.KIND),"带回原料才看见备用滤芯")
+	var cash:int=s.day.cash
+	var plan:=Craft.quote(s,Filter.KIND)
+	var made:=[]
+	check(Craft.make(s,Filter.KIND,false,plan.ticket,made)=="" and made.size()==1 and s.day.cash==cash,"只耗用过滤组件和布料")
+	if not made: return
+	var uid:String=made[0]
+	var it:Dictionary=s.inv.items[uid]
+	check(s.inv.count_kind("filter")==0 and s.inv.count_kind("cloth")==0 and Filter.available(s)==uid,"只产出一只")
+	for flag in ["personal","marked","lock","order","order_tags"]:
+		it[flag]={"order":"lab","order_tags":["lab"]}.get(flag,true)
+		check(Filter.available(s)=="" and not Filter.spend(s,uid) and s.inv.items.has(uid),"保护 "+flag)
+		it.erase(flag)
+	s.market.orders["lab"]={"kind":Filter.KIND,"qty":1,"min_q":1}
+	check(not Filter.spend(s,uid),"只剩履约货时不动")
+	s.market.orders.clear()
+	check(s.inv.hold(uid)=="" and Filter.available(s)=="","不动手持件")
+	s.inv.hold("")
+	check(s.inv.move(uid,"kitchen")=="" and Air.capacity(s)==360 and not Filter.spend(s,uid),"留在副柜就不带")
+	check(s.inv.move(uid,"bag")=="" and Air.capacity(s)==450,"拿回包中，出发前能看见真实时长")
+	check(s.enter("trail")!="" and s.inv.items.has(uid),"白天不能误耗")
+	var buyer:=preload("res://shop/walk_ins.gd")._match(s,[s.inv.items[uid]],{})
+	check(buyer.get("id","")=="porter" and s.trade.price_for(s.inv,uid,buyer)>0,"也能卖给码头搬运工")
+	s.day.shop="closed"
+	s.day.hour=18
+	s.flow.acknowledged=s.day.day
+	check(s.enter("trail")=="" and s.run.remaining==450 and not s.inv.items.has(uid),"出发消耗一只并多出 90 秒")
+	check(s.enter("trail")!="" and not Filter.spend(s,uid),"重复输入不再装入")
+	s.run.remaining=405.
+	var copy:=Session.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and copy.run.remaining==405 and copy.run.air_capacity==450,"夜探同版续玩 "+copy.restore_issue)
+	check(not copy.inv.items.has(uid),"读档不补发")
+
 func _play()->void:
 	game=Main.new()
 	game.sandbox=true
@@ -113,22 +173,41 @@ func _play()->void:
 	var s=game.s
 	_workshop(s)
 	check(not Craft.known(s) and not Growth.allows(s,"workshop"),"空店无陌生入口")
+	var cord:String=s.inv.add("cord","shelf",72,"配餐台")
+	game._sync(true)
+	game.step(.3)
+	game.show_page("shop_rank")
+	await _still("entrance")
+	_press_desk("desk/rack")
+	check(_text_present("线手套") and _text_present("棉绳") and _text_present("布贴") and _text_present("0 / 1") and _text_present("1 / 1"),"工位对齐显示缺料和在手实物")
+	check(not _text_present("还缺") and game.panel._choices.any(func(b):return b.text=="查看用料" and b.get_meta("intent","")=="desk/make:0:gloves"),"只留一个查看用料动作")
+	await _still("gloves")
+	_press_desk("desk/make:0:gloves",true)
+	check(_action("desk_do/make:")=="" and _text_present("缺 1 件") and _text_present("品质 72"),"缺料时只可查看布贴")
+	await _still("gloves-missing")
+	for b in game.panel._choices:
+		if b.text=="查看布贴用料":
+			click(b.get_global_rect().get_center())
+			break
+	check(game.panel.arg=="make:0:patch" and _action("desk/stock:0:cloth")!="" and s.inv.items.has(cord),"从缺布贴转去看布")
+	key(KEY_ESCAPE)
+	check(game.panel.page=="shop_rank","取消回到开工的店铺页")
 	var cloth:String=s.inv.add("cloth","bag",64,"公寓衣柜")
 	check(Craft.known(s) and "布料" in Craft.hint(s) and Growth.allows(s,"workshop"),"捎回才有入口")
 	s.inv.items[cloth].cost=4
-	s.inv.add("cord","shelf",72,"配餐台")
 	game._sync(true)
 	game.step(.3)
-	game.show_page("management")
+	game.show_page("shop_rank")
 	_press_desk("desk/rack")
 	check(_text_present("布贴"),"空工位可见小件")
 	await _still("first")
 	_press_desk("desk/make:0:patch",true)
+	check(_action("desk/make:0:spare_filter")=="","没见过过滤组件时不展开滤芯")
 	var cmd:=_action("desk_do/make:patch:")
-	check(cmd!="","实物预览")
+	check(cmd!="" and _text_present("材料成本 4 G") and not _text_present("只耗材料"),"只列本次成本和成品")
 	await _still("preview")
 	key(KEY_ESCAPE)
-	check(game.panel.page=="management" and s.inv.items.has(cloth),"取消回经营管理")
+	check(game.panel.page=="shop_rank" and s.inv.items.has(cloth),"取消回到店铺页")
 	game.command(cmd)
 	check(s.inv.items.has(cloth),"关闭后旧操作无效")
 	_press_desk("desk/rack",true)
@@ -151,10 +230,33 @@ func _play()->void:
 	_press_desk(_action("desk_do/make:gloves:"))
 	check(s.inv.count_kind("gloves")==1 and s.inv.count_kind("cord")==0 and s.inv.count_kind("patch")==0,"两步手套")
 	check(_action("desk/make:0:patch")!="","能回到布贴")
+	var piece:String=s.inv.add("filter","bag",65,"公寓水箱")
+	var fabric:String=s.inv.add("cloth","bag",55,"公寓衣柜")
+	s.inv.items[piece].cost=22
+	s.inv.items[fabric].cost=4
+	game.notice.hide()
+	_press_desk("desk/make:0:spare_filter",true)
+	check(_text_present("90 秒") and _text_present("过滤组件") and _text_present("材料成本 26 G"),"出门用途、材料和成本")
+	await _still("filter")
+	var make:=_action("desk_do/make:spare_filter:")
+	var cash:int=s.day.cash
+	_press_desk(make)
+	game.command(make)
+	check(s.day.cash==cash and s.inv.count_kind("spare_filter")==1 and Filter.available(s)!="","重复确认不多做，成品直接放进背包")
+	s.inv.add("filter","shelf",66,"公寓水箱")
 	for part in ["screw","wire","cloth","cord","cell","tin","lens","patch"]: s.inv.add(part,"shelf",66,"样料")
 	s.inv.add("cell","bag",88,"样料")
+	game.notice.hide()
+	game.panel.deep_ink=true
+	_press_desk("desk/make:0:flashlight",true)
+	await _still("full-ink")
 	game.panel.large_type=true
-	game.show_page("desk","make:0:flashlight")
+	_press_desk("desk/rack",true)
+	await _still("first-large-ink")
+	game.panel.deep_ink=false
+	_press_desk("desk/make:0:spare_filter",true)
+	await _still("filter-large")
+	_press_desk("desk/make:0:flashlight",true)
 	await _still("full")
 	_press_desk("desk/make:0:flashlight:fine")
 	while s.inv.add("cup","bag",40,"装满背包")!="": pass
@@ -168,6 +270,7 @@ func _play()->void:
 func _run()->void:
 	_checks()
 	_production()
+	_filter_trip()
 	await _play()
 	print("Handcraft ",passed," passed, ",failed," failed")
 	quit(int(failed>0))

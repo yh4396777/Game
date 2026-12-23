@@ -82,7 +82,15 @@ static func populate(s) -> void:
 	var row: Dictionary = trail.current()
 	var bin_id: String = row.bin if trail.road.is_empty() else Roads.bin_id(trail.road)
 	if bin_id == "" or not trail.due(bin_id, s.day.day): return
-	# 路边箱逐夜补缺。已经留在箱里的物品和本次尚未带回的物品都占用存量。
+	# 夜里只换掉这只箱里变质的原装鲜货。玩家留下的物件、在途货和装备继续占位。
+	var origin: String = h.title() + " · " + Receptacles.label(bin_id)
+	if trail.stamps.has(bin_id):
+		for item in s.inv.list_at(bin_id):
+			if item.origin != origin or item.home != "" or s.inv.fresh_factor(item) > 0: continue
+			if item.get("marked",false) or item.get("personal",false) or item.get("lock",false): continue
+			if item.get("order","") != "" or item.get("order_tags",[]) or item.has("cost"): continue
+			if s.inv.field.protected.has(item.id) or s.inv.field.sources.has(item.id): continue
+			s.inv.remove(item.id)
 	preload("res://raid/wing_gear.gd").seed(s, row, bin_id)
 	var cargo: Array = trail.cargo(bin_id, s.day.day, s.draw_seed)
 	var left: int = cargo.size()
@@ -93,7 +101,7 @@ static func populate(s) -> void:
 	var rng = h._rng(s, "%s/%d" % [bin_id, s.day.day])
 	for kind in cargo:
 		if left <= 0: break
-		if s.inv.add(kind, bin_id, h.quality(rng), h.title() + " · "+Receptacles.label(bin_id)) != "": left -= 1
+		if s.inv.add(kind, bin_id, h.quality(rng), origin) != "": left -= 1
 	trail.stamp(bin_id, s.day.day)
 
 static func through(m, axis: int) -> String:

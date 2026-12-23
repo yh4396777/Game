@@ -155,7 +155,7 @@ func tick(dt: float,axis: int,blocked: bool) -> void:
 	time+=dt
 	var old:=place
 	var pace:float=get_parent().s.body.pace()
-	var cycle:float=actor.steps.walking_cycle(CYCLE,pace,s.body.thirst>0.)
+	var cycle:float=actor.steps.walking_cycle(CYCLE,pace,s.body.thirsty())
 	actor.set_stride(cycle,435.*1.7/CAMERA_SIZE)
 	if not blocked:
 		if axis:

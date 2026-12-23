@@ -89,8 +89,8 @@ func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
 	if s.has_method("wearing_glasses"): wear_glasses(s.wearing_glasses())
 	posture.x=smoothstep(.06,.9,float(s.inv.weight())/s.inv.LIMIT)
 	posture.z=clampf((3.-s.run.health)*.5 if s.away() else s.day.pressure*.24,0.,1.)
-	_hungry=s.flow.modern and s.body.hunger>0.
-	_dry=s.flow.modern and s.body.thirst>0.
+	_hungry=s.flow.modern and s.body.hungry()
+	_dry=s.flow.modern and s.body.thirsty()
 	if s.flow.modern:
 		posture.z=maxf(posture.z,clampf((1.0-s.body.pace())*2.0+s.body.illness*.18,0.,1.))
 	posture.w=float(sneak and s.away())

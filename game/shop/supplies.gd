@@ -9,7 +9,7 @@ const DAILY:=12
 const INDUSTRIAL:=["cap","energy","tester","tester_basic","tester_pro","test_cell","coil","wire","cell","bulb","scrap_radio","flashlight","lens","kit"]
 const STOCK:={"sealed_container":30,"industrial_part":120,"insulation":65,"cracker":6,"paste":12,"soda":14,"nutrition":32,"dinner":45,"vegetable":10,"bottle":12,"card":5,"document":8,"bread":12,"juice":24,"soup":28,"fish":26,"meat":32,"milk":18,
 	"water_large":85,"water_small":10,"apple":8,"tester_basic":40,"tester":120,"tester_pro":350,"test_cell":28,
-	"meal":10,"water":14,"beef":57,"cup":4,"coffee":27,"flashlight":15,
+	"meal":10,"water":9,"beef":57,"cup":4,"coffee":27,"flashlight":15,
 	"empty_bottle":12,"electronic":65,"pipe":12,"filter":22,"energy":7,"seal":11,"raw":5,
 	"metal":4,"wood":3,"screw":2,"cloth":4,"cap":25,"gloves":14,"boots":35,"raincoat":36,
 	"grain_seed":12,"leaf_seed":14,"grape_seed":20,"cigar":24,"beer":16,"wax":4,"cord":6,"lens":9,
@@ -21,7 +21,7 @@ const SIZE:=Vector2i(COLUMNS,ROWS)
 
 # 旧街摊只送现货。按每种实物分别记当天已进数量，不占港口运单或配额。
 const LOCAL:={
-	"water":{"cost":16,"limit":4},
+	"water":{"cost":10,"limit":4},
 	"meal":{"cost":10,"limit":2},
 	"bread":{"cost":12,"limit":1},
 	"cup":{"cost":4,"limit":1}

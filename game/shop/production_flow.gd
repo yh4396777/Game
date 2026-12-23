@@ -93,30 +93,35 @@ static func _protected(s,item:Dictionary)->bool:
 	if item.has("device") or item.has("part") or item.has("battery") or item.has("inlay") or item.has("sewn"): return true
 	return s.display.placements.has(item.id) or s.inv.field.state(item.kind)!=""
 
-static func _reserve(s,bin_id:String,need:Dictionary)->Dictionary:
-	# 先在别处保留生活用的一餐一水，再逐行分配订单。两份约定不能占同一件。
+static func _reserve(s,bin_id:String,need:Dictionary,gap:Dictionary={})->Dictionary:
+	# 按实际余量先留够一天，再逐行分配订单。未验的水只能候补，不能假定可喝。
 	var keep:={}
 	if not s.market.orders and not need.has("meal") and not need.has("water"): return keep
 	var stock:Array=s.inv.owned()
 	stock.sort_custom(func(a,b):
 		if (a.loc==bin_id)!=(b.loc==bin_id): return a.loc!=bin_id
 		return a.id<b.id)
-	for kind in ["meal","water"]:
-		if not need.has(kind): continue
-		var spare:=""
-		for it in stock:
-			if it.home!="" or not _full(s,it): continue
-			if kind=="water":
-				if it.kind not in ["water","distilled","water_large"]: continue
-			elif it.kind!=kind: continue
-			if s.trade.held_for(it.id)!="" or it.get("order_tags",[]) or it.get("order","")!="": continue
-			# 优先保留已知可饮用的一瓶，不读取未检测水的隐藏品质。
-			if kind=="water" and s.inv.proof_floor(it)<60:
-				if spare=="": spare=it.id
-				continue
-			spare=it.id
-			break
-		if spare!="": keep[spare]="留一份口粮" if kind=="meal" else "留一瓶饮水"
+	var meal:bool=need.has("meal")
+	var ml:int=int(s.body.WATER) if need.has("water") else 0
+	var untested:=[]
+	for it in stock:
+		if not meal and ml<=0: break
+		if it.home!="" or s.trade.held_for(it.id)!="" or it.get("order_tags",[]) or it.get("order","")!="": continue
+		if meal and it.kind=="meal" and _full(s,it):
+			keep[it.id]="留一份口粮"
+			meal=false
+		if ml<=0 or it.get("liquid","")!="water": continue
+		if s.inv.proof_floor(it)>=60:
+			keep[it.id]="饮水留 %d mL"%s.body.WATER
+			ml-=it.ml
+		elif it.proof==0 and it.kind not in ["raw","rainwater"]:
+			untested.append(it)
+	for it in untested:
+		if ml<=0: break
+		keep[it.id]="留作饮水，待验"
+		ml-=it.ml
+	if ml>0: gap.water=ml
+	if meal: gap.meal=1
 	if s.market.orders:
 		var available:=stock.filter(func(it):return it.get("order_tags",[]) or it.get("order","")!="" or not _protected(s,it))
 		for entry in Orders.allocation(s.inv,s.market.orders,available,keep,true):
@@ -169,7 +174,8 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 	if s.power.energy<1 and not refuel:
 		q.status="缺 1 点储能，用能源券充电"
 		return q
-	var keep:=_reserve(s,bin_id,spec.need)
+	var gap:={}
+	var keep:=_reserve(s,bin_id,spec.need,gap)
 	var left:Dictionary=spec.need.duplicate()
 	var excluded:={}
 	# 先用快过期的货，再用低品级材料，保留好货给柜台。
@@ -193,6 +199,10 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 		var missing:String=left.keys()[0]
 		var prefix:String=excluded[missing]+"，另备" if excluded.has(missing) else "柜里缺"
 		q.status=prefix+C.material_name(s.inv,missing)+" ×%d"%left[missing]
+		if missing=="water" and gap.has(missing):
+			q.status="预留饮水还差 %d mL，另备 %d 瓶投料"%[gap.water,left.water]
+		elif missing=="meal" and gap.has(missing):
+			q.status="算上自留的一份，还缺口粮 ×%d"%(left.meal+gap.meal)
 		return q
 	var spent:Array=q.ids.duplicate()
 	if s.power.energy<1:

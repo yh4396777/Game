@@ -167,9 +167,9 @@ def whiskers():
     idx = head["mesh"]
     off, n, count = data["meshes"][idx]
     tris = np.frombuffer(buf, "<i", count, off+n*32).reshape(-1,3)
-    keeper_portrait.sculpt(read,record,idx,tris)
+    skin = keeper_portrait.sculpt(read,record,idx,tris)
     keeper_portrait.ears(record)
-    keeper_portrait.hair(Detail,read,idx)
+    keeper_portrait.hair(Detail,read,idx,skin)
     # Item 'shades' explicitly mentions the keeper's own left temple repair.
     repair = Detail()
     for i in range(4):

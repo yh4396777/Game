@@ -501,6 +501,15 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			_surface(c,Rect2(-20,-42,40,84),ivory)
 			for x in range(-15,20,6): c.draw_line(Vector2(x,-35),Vector2(x,34),tin,2)
 			for y in [-40,30]: _surface(c,Rect2(-23,y,46,12),sea)
+		"spare_filter":
+			_surface(c,Rect2(-17,-44,34,19),brass)
+			for y in [-40,-34]: c.draw_line(Vector2(-19,y),Vector2(20,y),dark,3)
+			_surface(c,Rect2(-35,-26,70,63),sea.darkened(.24))
+			for x in range(-29,32,8): c.draw_line(Vector2(x,-20),Vector2(x,27),tin,3)
+			for y in [-29,27]: _surface(c,Rect2(-39,y,78,11),brass)
+			_surface(c,Rect2(-36,-8,72,27),ivory)
+			_disk(c,Vector2(0,5),13,red,dark)
+			for x in [-5,0,5]: c.draw_line(Vector2(x,-2),Vector2(x,12),dark,2)
 		"disc_night","disc_boat","disc_seat":
 			var label:Color={"disc_night":sea,"disc_boat":red,"disc_seat":brass}[k]
 			_surface(c,Rect2(-45,-42,83,86),label.darkened(.26))

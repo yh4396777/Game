@@ -5,7 +5,7 @@ const COUNTS:=["miss","sold"]
 const Growth=preload("res://shop/growth.gd")
 
 const ERRANDS:={
-	"porter":["meal","bread","water","gloves","screw","wood","wire","cell","flashlight","cup","cracker","soda","beef","kit","soup","tin","coil"],
+	"porter":["meal","bread","water","gloves","screw","wood","wire","cell","flashlight","cup","cracker","soda","beef","kit","soup","tin","coil","spare_filter"],
 	"keeper":["cup","soap","meal","milk","water","tin","wood","cloth","apple","bottle","beef","soup","dinner","juice","packaging","bread","clock","lamp"],
 	"clerk":["bread","meal","soda","milk","water","umbrella","oilskin","raincoat","cup","cloth","screw","cracker","paste","packaging","cord","cell","gloves"],
 	"baker":["apple","grain","milk","water","cup","grape","wood","cloth","packaging","vegetable","bottle"],

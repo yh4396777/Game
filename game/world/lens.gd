@@ -166,6 +166,11 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		in_room = chamber
 	room.visible = chamber
 	var shot: float = m.zoom * (_street_shot(m,delta,feet) if m.follow else 1.0)
+	if m.follow and m.s.flow.stage=="walk":
+		# 清仓这段路让街灯和木箱同框。走过箱子再跟人，保留手动缩放。
+		shot=1.88*m.zoom
+		center.x=minf(center.x,maxf(560.,feet.x-582./shot))
+		center.y=minf(center.y,734.-450./shot)
 	if m.s.flow.modern and m.follow and m.auto_zoom and m.s.away() and m.house.visible:
 		# Hold the same lens across adjacent landings. Manual zoom remains available.
 		shot*=1.34

@@ -136,7 +136,7 @@
   },
   "cord": {
     "name": "棉绳", "price": 3, "grams": 105, "shape": "1",
-    "tags": ["材料", "零件"], "sources": ["shipment", "vendor"],
+    "tags": ["材料", "零件"], "sources": ["closet", "shipment", "vendor"],
     "description": "配布贴缝手套，配布料扎包装。木工台做风铃也要一根。"
   },
   "spring": {
@@ -326,8 +326,8 @@
   },
   "spirits": {
     "name": "烈酒", "price": 38, "grams": 800, "shape": "1/1",
-    "tags": ["加工", "酒坊"], "sources": ["workshop"],
-    "description": "谷物的另一种去处，等待两夜后才有货可卖。"
+    "tags": ["加工", "酒坊"], "sources": ["vault"],
+    "description": "瓶颈烙着云庭会所的蜡印。酒吧只收没开过的整瓶。"
   },
   "wine": {
     "name": "葡萄酒", "price": 48, "grams": 900, "shape": "1/1",
@@ -373,9 +373,10 @@
   "industrial_part": {"name":"工业零件","price":120,"grams":550,"shape":"11","tags":["零件","金属"],"sources":[],"description":"港区起重机的替换齿轮，纸包里还带着机油。"},
   "insulation": {"name":"绝缘材料","price":65,"grams":180,"shape":"1","tags":["化工商品","材料"],"sources":[],"description":"防潮纸裹着一卷绝缘带。"},
   "sealed_container": {"name":"密封容器","price":30,"grams":210,"shape":"1","tags":["日用品","容器"],"sources":[],"description":"诊所用的空样品盒，封条完好。"},
-  "pipe": {"name": "塑料管", "price": 18, "grams": 175, "shape": "11", "tags": ["零件", "建造"], "sources": [], "description": "截面用铅笔写着楼号。"},
-  "seal": {"name": "密封材料", "price": 16, "grams": 120, "shape": "1", "tags": ["化工商品", "建造"], "sources": [], "description": "边缘粘着一小圈细砂。"},
-  "filter": {"name": "过滤组件", "price": 38, "grams": 320, "shape": "11", "tags": ["零件", "净水"], "sources": [], "description": "封条写着本月到港的批号。"},
+  "pipe": {"name": "塑料管", "price": 18, "grams": 175, "shape": "11", "tags": ["零件", "建造"], "sources": ["tank", "terminal"], "description": "截面用铅笔写着楼号。接雨水和装过滤器各用一根。"},
+  "seal": {"name": "密封材料", "price": 16, "grams": 120, "shape": "1", "tags": ["化工商品", "建造"], "sources": ["tank", "terminal"], "description": "边缘粘着一小圈细砂，能封住水管接头。"},
+  "filter": {"name": "过滤组件", "price": 38, "grams": 320, "shape": "11", "tags": ["零件", "净水"], "sources": ["tank", "terminal"], "description": "水箱里的过滤组件。可留给净水设备，也能配布料改成夜探用的备用滤芯。"},
+  "spare_filter": {"name": "备用滤芯", "price": 46, "grams": 390, "shape": "1", "tags": ["工具", "夜探"], "sources": [], "description": "手作台改过的滤芯。放在背包里，出门用一只，夜探多 90 秒。自留的不用。"},
   "energy": {"name": "能源券", "price": 10, "grams": 10, "shape": "1", "tags": ["文件","能源"], "sources": [], "description": "背面盖着电站的蓝印。"},
   "distilled": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},
   "rainwater": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},

@@ -40,6 +40,15 @@ static func _consume(left:Dictionary,kind:String,n:=1) -> void:
 		left[kind]-=n
 		if left[kind]<=0: left.erase(kind)
 
+# 一级店还没有批发清单。图纸标的是同规格备件的出处，不承诺当晚还剩几件。
+static func fitting_note(s,missing:Dictionary)->String:
+	if s.flow.rank!=1: return ""
+	for kind in ["pipe","filter","seal"]:
+		if missing.has(kind): return "雨巷公寓地下室的水箱用同款备件。"
+	for kind in ["metal","wood","screw"]:
+		if missing.has(kind): return "雨巷公寓地下室有个工具箱。"
+	return ""
+
 static func source(s,missing:Dictionary,cart:Array) -> Dictionary:
 	if not missing or s.away() or s.day.shop=="open": return {}
 	var f=s.facilities

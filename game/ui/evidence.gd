@@ -57,6 +57,8 @@ var _show_keys := true
 var _detail_offset:=0
 var _detail_limit:=0
 var _model_view:ItemView
+const LockTension=preload("res://ui/lock_tension.gd")
+var tension:LockTension
 
 func setup(p) -> void:
 	host = p
@@ -69,6 +71,7 @@ func setup(p) -> void:
 	if kind=="lock":
 		_inner = p.arg in host.s.CASES
 		keyed = not _inner and host.s.key_in_bag()
+		if p.s.flow.modern: tension=LockTension.new(p.s.draw_seed,p.arg)
 	if kind=="inspect":
 		var item:Dictionary=host.s.inv.items[p.arg]
 		kind = item.kind
@@ -81,6 +84,9 @@ func setup(p) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if _model_view: _model_view.dragging=false
+		if tension:
+			tension.reset()
+			queue_redraw()
 		_clear_grip()
 		_snap = false
 		_return_arc = false
@@ -116,6 +122,17 @@ func _direction() -> int:
 
 func _process(delta: float) -> void:
 	if _finished: return
+	if tension and _picking():
+		if not _allowed() or not is_visible_in_tree(): return
+		if tension.pressure or tension.direction or tension.turn>0.:
+			if tension.advance(delta,host.sound):
+				stage=1
+				tension.relax()
+				_clear_grip()
+				host.sound.cue("latch")
+				_flash=1.
+			queue_redraw()
+		return
 	if _miss>0:
 		_miss = maxf(0,_miss-delta)
 		queue_redraw()
@@ -263,6 +280,7 @@ func _choose(id: String) -> void:
 	match id:
 		"key","pick":
 			if stage>0 or not _either(): return
+			if tension: tension.reset()
 			keyed=id=="key"
 			phase=0.0
 			_return_arc=false
@@ -340,6 +358,7 @@ func _locker() -> void:
 		_option(PICK_SLOT,"pick",("2　" if _show_keys else "")+"撬锁",not keyed)
 	var twist := phase if keyed else 1.0-absf(2.0*phase-1.0)
 	if stage==1: twist=1.0 if keyed else 0.0
+	if tension and not keyed: twist=tension.turn
 	if keyed:
 		draw_set_transform(LOCK_PLATE,twist*TURN-0.14,Vector2.ONE*0.88)
 		draw_texture_rect(KEY,Rect2(-9,-53,388,194),false,Color("c2c8cb"))
@@ -350,11 +369,17 @@ func _locker() -> void:
 		draw_set_transform(LOCK_PLATE-LOCK_PLATE.rotated(twist*TURN),twist*TURN)
 		_facet(LOCK,disc,Color("d4d9dc"))
 		draw_set_transform(Vector2.ZERO)
-		if stage==0: _seal(twist)
+		if tension:
+			if stage==0: tension.draw(self,LOCK_PLATE)
+		elif stage==0: _seal(twist)
 	if stage==0:
 		if keyed:
 			_wheel(LOCK_PLATE,194,-0.14,TURN-0.14,twist)
 			_hint("转动","E + →")
+		elif tension:
+			if tension.jam: _hint("卡住了，松手调角度","")
+			elif _hot or tension.mouse: _hint("移动探针　按住试转","")
+			else: _hint("调角度　试转","← →　按住 E")
 		elif _miss>0:
 			_hint(_reason,"")
 		else:
@@ -760,8 +785,27 @@ func _input(ev: InputEvent) -> void:
 		_use()
 		return
 	if key not in GRIPS and not DIRECTIONS.has(key): return
+	# The E release that followed opening the panel belongs to the world.
+	# Swallowing it here leaves the interaction key latched after Escape.
+	if key in GRIPS and not ev.pressed and _grip!=key: return
 	get_viewport().set_input_as_handled()
 	if ev.echo or drag or _snap or not _allowed(): return
+	if tension and _picking():
+		if tension.mouse: return
+		if key in GRIPS:
+			if ev.pressed and not tension.pressure:
+				tension.pressure=true
+				_grip=key
+				tension.direction=0
+			elif not ev.pressed and key==_grip:
+				tension.relax()
+				_grip=0
+		elif not tension.pressure:
+			var side:=1 if DIRECTIONS[key]==KEY_RIGHT else (-1 if DIRECTIONS[key]==KEY_LEFT else 0)
+			if ev.pressed: tension.direction=side
+			elif side==tension.direction: tension.direction=0
+		queue_redraw()
+		return
 	if key in GRIPS:
 		if ev.pressed and _grip==0:
 			_miss=0.0
@@ -799,6 +843,18 @@ func _gui_input(ev: InputEvent) -> void:
 				break
 	mouse_default_cursor_shape = CURSOR_DRAG if drag else (CURSOR_POINTING_HAND if _hot else CURSOR_ARROW)
 	queue_redraw()
+	if tension and _picking() and _allowed() and (option=="" or tension.mouse):
+		if ev is InputEventMouseMotion and (_mouse-LOCK_PLATE).length()<=280.:
+			tension.point(_mouse-LOCK_PLATE)
+		if ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
+			if ev.pressed and not tension.pressure and (_mouse-LOCK_PLATE).length()<=280.:
+				tension.point(_mouse-LOCK_PLATE)
+				tension.pressure=true
+				tension.mouse=true
+				tension.direction=0
+			elif not ev.pressed and tension.mouse: tension.relax()
+			accept_event()
+		if not ev is InputEventMouseButton or ev.button_index!=MOUSE_BUTTON_RIGHT: return
 	if ev is InputEventMouseButton:
 		if _detail_limit and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_detail_offset=clampi(_detail_offset+(-1 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 1),0,_detail_limit)

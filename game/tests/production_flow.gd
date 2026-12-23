@@ -82,6 +82,9 @@ func chain()->bool:
 	teach(s,stove,"meal")
 	teach(s,grow,"grain")
 	teach(s,water,"clean")
+	var reserve:=supply(s,"water_large","bag")
+	s.inv.items[reserve].proof=1
+	s.inv.items[reserve].ml=1000
 	var bottles:=[]
 	for n in 6: bottles.append(supply(s,"raw","kitchen",5))
 	supply(s,"grain_seed","kitchen",12)
@@ -143,8 +146,9 @@ func blocked()->bool:
 	s.inv.items[token].marked=true
 	check(f.auto_set(s,stove,"meal",1,"bag")!="" and f.auto_set(s,stove,"soup",1)!="","只取指定柜与已学会配方")
 	success(f.auto_set(s,stove,"meal",2,box,true))
-	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("饮水"),"保留一瓶饮水")
-	supply(s,"water","bag")
+	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("饮水还差 1000 mL"),"只留一瓶还差一升，投料另算")
+	var reserve:=supply(s,"water_large","bag")
+	s.inv.items[reserve].proof=1
 	advance(s)
 	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("能源券"),"无电不扣料，不动标记券")
 	s.inv.items[token].marked=false
@@ -264,6 +268,9 @@ func spoiled()->bool:
 	s.inv.items[old].age=Goods.LIFE
 	var drinking:=supply(s,"water")
 	s.inv.items[drinking].proof=1
+	var reserve:=supply(s,"water_large","bag")
+	s.inv.items[reserve].proof=1
+	s.inv.items[reserve].ml=1000
 	var pure:=supply(s,"distilled")
 	success(f.auto_set(s,stove,"soup",1))
 	check(not f.units[stove].batch and s.inv.items.has(pure),"过期原料不投")

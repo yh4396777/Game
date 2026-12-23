@@ -64,6 +64,22 @@ def refine_profile(pts, skin, edges):
         avg = np.stack([np.bincount(rows, weights=v[cols], minlength=len(pts))/count
                         for v in pts.T], axis=1)
         pts += (avg-pts)*(.54*zone[:,None])
+    # Round the turn under the beard, then carry the jaw up behind the
+    # masseter. Leave the crease below the lip and the tip of the chin.
+    jaw = side*smooth(1., 7., y)*smooth(19., 9., y)
+    pts[:,1] += jaw*(.85*field(13., 7., 8., 5.)-.34*field(0., 6., 5., 3.))
+    pts[:,0] -= jaw*(.69*field(4., 7., 6., 4.)+.36*field(11., 6., 10., 4.))
+    pts[:,2] += jaw*np.sign(z)*.54*field(16., 4., 12., 5.)
+    # A curved nasolabial fold and a separate corner plane turn the lip
+    # towards the cheek. Keep the centre line out of the blink weight.
+    fold = field(5.6+.37*(23.-y), 1.15, 20., 5.25)
+    pts[:,0] += front*(.48*fold+.38*field(7.3,1.42,15.5,1.9)
+                      -.58*field(11.,3.5,21.3,5.6)-.51*field(12.,4.8,28.,3.4))
+    pts[:,2] += side*np.sign(z)*(.74*field(15.,4.5,27.,4.2)-.51*field(17.,4.,20.,4.))
+    # Cut back below the mandibular angle so the neck begins behind the
+    # beard, with a shallow groove from under the ear towards the collar.
+    hollow = smooth(-23.,-11.,x)*smooth(3.,-6.,x)*skin
+    pts[:,2] -= np.sign(z)*hollow*1.12*field(15.,5.,8.+.43*(x+13.),3.9)
 
 
 def sculpt(read, record, index, tris):
@@ -170,18 +186,33 @@ def sculpt(read, record, index, tris):
     u += neck*(.5+.186*np.sign(z)-u)
     t += neck*(.978-t)
     # Ears and sideburns on the outside of the cranium, away from the eye.
-    side = smooth(-14.,-2.,x)*smooth(12.,21.,a)*smooth(9.,23.,y)
-    u += side*(.5+np.sign(z)*(.303+.041*smooth(-5.,5.,x))-u)
-    t += side*(np.interp(y,[17,26,35,42,54],[.67,.58,.45,.376,.21])-t)
+    # Unwrap around the *final* temple, using depth as the horizontal axis
+    # once the cheek turns away from camera. Keep the painted ears outside
+    # the chart, without stretching a single column across the sideburns.
+    px,py,pz = pts.T
+    side = smooth(-26.,-20.,px)*smooth(12.,16.,abs(pz))*smooth(9.,21.,py)
+    hairline = np.interp(px,[-26,-21,-14,-5,4],[.204,.227,.246,.267,.269])
+    u += side*(.5+np.sign(z)*hairline-u)
+    slope = .0033*(px+17.)*smooth(15.,25.,py)*smooth(45.,36.,py)
+    t += side*(np.interp(py,[12,19,26,35,42,54],[.73,.61,.54,.415,.328,.21])+slope-t)
+    # Store the two corneal axes relative to their own globe. The radius
+    # and catchlight are resolved per fragment, including during a blink.
+    for sign in (-1.,1.):
+        eye = (slots[:,0] == 5) & (sign*pz>0.)
+        for axis,uv in [(pz,u),(py,t)]:
+            lo,hi = axis[eye].min(),axis[eye].max()
+            uv[eye] = .05+.9*(axis[eye]-lo)/(hi-lo)
     if n[(x < -29) & (y>23) & (y<29),0].mean()>0: n *= -1
     geo.calc_loop_triangles()
     tone = np.ones((len(n),4))
     # Soft transition to unprojected throat and mastoid skin, especially
     # behind the mandibular angle. Exclude hair and glasses from the neck.
     tone[:,3] = smooth(-4.,6.,y)*smooth(8.,-7.,x)*smooth(-.12,.84,1.-neck)
-    tone[:,3] *= 1.-smooth(-12.,-5.,x)*smooth(13.,18.,a)*smooth(10.,25.,y)*smooth(45.,34.,y)
+    tone[:,3] *= 1.-smooth(-13.,-5.,x)*smooth(12.,18.,a)*smooth(9.,20.,y)*smooth(45.,34.,y)
+    tone[:,3] *= 1.-smooth(-17.,-7.,x)*smooth(21.,10.,y)
     record("Skull", pts, n, slots, tone, np.column_stack((u,t)),
            [tri.vertices[:] for tri in geo.loop_triangles])
+    return pts[skin]
 
 
 def ears(record):
@@ -191,7 +222,7 @@ def ears(record):
     na, nr = 104, 46
     for sign in (1.,-1.):
         center = len(vertices)
-        vertices.append((-.6,30.,sign*18.8))
+        vertices.append((-.6,30.,sign*19.2))
         colors.append((.24,.10,.065,0.))
         for k in range(1,nr+1):
             r = k/nr
@@ -211,13 +242,20 @@ def ears(record):
                 cav = bump(-1.22,28.75,2.27,2.37)
                 lobe = bump(-2.71,23.15,2.7,2.6)
                 inner = 1.76*anti+1.55*fork+1.98*tragus+lip-2.46*cav+1.34*lobe
-                height = 20.95+.22*x+1.92*helix+1.20*inner
+                # Slope into the temple at the tragus. The back rim stands
+                # away from the skull, the lobe rolls smoothly underneath.
+                height = 20.76+.29*x+1.74*helix+1.04*inner
                 height += .66*bump(-2.65,29.4,1.22,1.74)-.55*bump(.25,32.1,1.32,1.01)
-                height = height+(16.35-height)*smoothstep(.89,1.,r)
-                height = 18.8+(height-18.8)*smoothstep(0.,.19,r)
+                # Widen the attachment only in front. Blend the tragus and
+                # lobule into the temporal plane, leaving the helix free.
+                root = smoothstep(.05,-.8,c)*smoothstep(.95,.32,s)
+                x -= 2.65*root*smoothstep(.52,1.,r)
+                start = .79+.08*c+.04*s-.13*root
+                height += (16.4+1.4*root-height)*smoothstep(start,1.,r)
+                height = 19.2+(height-19.2)*smoothstep(0.,.19,r)
                 vertices.append((x,h,sign*height))
-                shade = .77+.17*helix+.09*inner-.23*cav
-                colors.append((.48*shade,.215*shade,.138*shade,0.))
+                shade = .81+.13*helix+.07*inner-.17*cav+.06*root
+                colors.append((.52*shade,.30*shade,.212*shade,0.))
                 a = center+1+(k-1)*na+j
                 b = center+1+(k-1)*na+(j+1)%na
                 if k==1: faces.append((center,a,b))
@@ -236,7 +274,7 @@ def smoothstep(a,b,t):
     return f*f*(3.-2.*f)
 
 
-def hair(detail, read, index):
+def hair(detail, read, index, skin):
     # Broad volume, combed lock, then flyaways. All of them are in head space.
     rng = Random(2145)
     h = detail()
@@ -276,7 +314,7 @@ def hair(detail, read, index):
     size = len(a)
     for i, line in enumerate(points):
         for j, pt in enumerate(line):
-            dark=.025+.019*math.cos(29*a[j]-float(f[i,0])*8.)**2
+            dark=.055+.041*math.cos(29*a[j]-float(f[i,0])*8.)**2
             h.v.append(pt)
             h.col.append((dark,dark*.92,dark*.89,0.))
             h.kind.append([6,.35])
@@ -308,8 +346,8 @@ def hair(detail, read, index):
         altitude = rng.uniform(1.0,3.9) if lead else rng.uniform(.4,2.1)
         if j%8==0: altitude *= 1.37
         r = rng.uniform(.17,.67) if lead else rng.uniform(.14,.59)
-        tint = .016+rng.random()**3*.064
-        if 1.15<abs(a0)<1.84 and start>.72: tint*=2.
+        tint = .041+rng.random()**3*.137
+        if 1.15<abs(a0)<1.84 and start>.72: tint*=1.75
         path, diam = [], []
         for t in np.linspace(0.,1.,9):
             u = a0+sign*(t*sweep*(.48+across*.52)+wave*math.sin(math.tau*t))
@@ -330,4 +368,23 @@ def hair(detail, read, index):
             end = rng.uniform(.57,1.02)
             path = [Vector((p[0]+x, 58+(p[1]-58)*end, side*(p[2]+z))) for p in turns]
             h.cord(path, [.22,.27,.25,.23,.21,.16,.13,.07,.014], (.038,.031,.027),6,5)
+    # Root fine sideburns in the finished cheek, bridging the hair cap
+    # and beard. Fit each strand to its own side of the asymmetric jaw.
+    x,y,z = skin.T
+    for sign in (-1.,1.):
+        patch = skin[(x>-21)&(x<-4)&(y>10)&(y<49)&(sign*z>13)]
+        for j in range(192):
+            crown = rng.uniform(17.,45.)
+            root = rng.uniform(-15.5,-8.)-.29*max(0.,28.-crown)
+            length = rng.uniform(2.,6.)
+            curl = rng.uniform(-.65,1.1)
+            path = []
+            for t in np.linspace(0.,1.,6):
+                px = root+curl*math.sin(t*3.)+t*np.clip((crown-30.)*.22,-2.,2.)
+                py = crown-length*t
+                weights = np.exp(-((patch[:,0]-px)**2+(patch[:,1]-py)**2)/1.65)
+                depth = np.average(patch[:,2],weights=weights)
+                path.append((px,py,depth+sign*(.45*math.sin(t*2.65)-.12)))
+            tone = .22+.14*rng.random()**2
+            h.cord(path,[.105,.177,.152,.119,.075,.01],(tone,tone*.86,tone*.77),6,5)
     h.save("Salt")

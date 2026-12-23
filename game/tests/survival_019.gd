@@ -56,7 +56,7 @@ func boundaries()->void:
 			var clone=Body.new()
 			check(clone.restore(bread.dump(),6) and clone.hunger==325 and clone.pace()==0.8,"fifth night")
 			clone.consume(100,0)
-			check(clone.hunger==0 and clone.pace()==1.0,"sixth day meal")
+			check(clone.hunger==275 and not clone.hungry() and clone.pace()==1.0,"sixth day meal")
 	bread.consume(35,1500)
 	check(not bread.sleep(7),"day seven")
 	var sick=Body.new()

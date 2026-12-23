@@ -11,6 +11,8 @@ const Phone = preload("res://shop/terminal.gd")
 var voice=preload("res://core/voice.gd").new()
 const Pages=preload("res://ui/storefront.gd")
 const Actions=preload("res://ui/store_actions.gd")
+const Threshold=preload("res://world/threshold.gd")
+const Handset=preload("res://ui/handset.gd")
 var record_desk=preload("res://ui/record_desk.gd").new()
 var beat_hud=preload("res://ui/beat_hud.gd").new()
 var s = Session.new()
@@ -30,7 +32,10 @@ var _stored_turn:={}
 var panel = preload("res://ui/panels.gd").new()
 var layout = preload("res://ui/placement.gd").new()
 var overlay := CanvasLayer.new()
+var _scene_ui:=Node2D.new()
+var _notice_layer:=Node2D.new()
 var notice: Label
+var _notice_area:=Rect2()
 var countdown := 0.0
 var autosave := 0.0
 var paused := false
@@ -94,10 +99,11 @@ func _ready() -> void:
 		for n in mini(audio.levels.size(),_saved_settings.volumes.size()):
 			audio.volume(n,float(_saved_settings.volumes[n]))
 	add_child(overlay)
-	overlay.add_child(beam)
-	overlay.add_child(beat_hud)
+	overlay.add_child(_scene_ui)
+	_scene_ui.add_child(beam)
+	_scene_ui.add_child(beat_hud)
 	beat_hud.setup(self)
-	overlay.add_child(hud)
+	_scene_ui.add_child(hud)
 	hud.setup(s,world)
 	hud.command.connect(command)
 	overlay.add_child(field_wheel)
@@ -116,7 +122,8 @@ func _ready() -> void:
 	record_desk.setup(self)
 	overlay.add_child(layout)
 	layout.setup(self)
-	notice = T.label(overlay,"",Rect2(375,709,850,58),23,T.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
+	overlay.add_child(_notice_layer)
+	notice = T.label(_notice_layer,"",Rect2(375,709,850,58),23,T.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
 	var wash:=Control.new()
 	notice.add_child(wash)
 	wash.show_behind_parent=true
@@ -128,6 +135,7 @@ func _ready() -> void:
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	notice.add_theme_font_override("font",T.FONT)
 	notice.hide()
+	world._curtain.visibility_changed.connect(_sync_transition)
 	_loaded = true
 	_sync()
 	_launch_warning=saves.warning
@@ -306,8 +314,14 @@ func _sync(reset := false) -> void:
 		_echo_source={}
 	if reset or not voice.tracked_session: voice.observe(s)
 	world.refresh(reset)
+	_sync_transition()
 	audio.scene(s.away(),s.day.hour>=18)
 	hud.refresh(panel.visible,panel.page)
+
+func _sync_transition() -> void:
+	# 只收起场景上的信息，保留各按钮原有的解锁状态和提示的剩余阅读时间。
+	_scene_ui.visible=not world.transitioning()
+	_notice_layer.visible=_scene_ui.visible or panel.visible or layout.visible
 
 func _remark(id: String,reason := "") -> void:
 	var phrase: String=voice.take(s,id)
@@ -316,31 +330,53 @@ func _remark(id: String,reason := "") -> void:
 
 func toast(text: String) -> void:
 	if text.is_empty() or _auto_failure and panel.page=="save_error": return
-	var px:=T.px(22)
+	_place_notice(text,_notice_region())
+	_sync_transition()
+	notice.show()
+	countdown=maxf(2.4,text.length()*.09)
+
+func _notice_region() -> Rect2:
 	var region:=Rect2(62,591,1476,150) if s.flow.modern else Rect2(62,644,1476,204)
+	if Session.Air.active(s): region=Rect2(62,520,1476,150)
 	if panel.visible or layout.visible:
 		region=Rect2(64,44,1472,134)
+		# 手机可拖动，没有常规卡片。在机身外留白较多的一侧放提示。
+		if panel.visible and s.flow.modern and panel.page in Handset.PAGES:
+			for child in panel.get_children():
+				if child is Handset and child.is_visible_in_tree() and not child.is_queued_for_deletion():
+					var body:Rect2=child.bezel.get_global_rect()
+					var left:=body.position.x
+					var right:=1600.-body.end.x
+					return Rect2(58. if left>=right else body.end.x+46.,208,maxf(left,right)-104.,604)
 		if panel.visible and is_instance_valid(panel.card):
 			var rect: Rect2=panel.card.get_rect()
 			if rect.position.x>=425: region=Rect2(58,208,rect.position.x-104,604)
 			elif rect.end.y<=780: region=Rect2(62,rect.end.y+12,1476,844-rect.end.y)
 			elif rect.position.y<134: region=Rect2(62,20,1476,70)
+	return region
+
+func _place_notice(text:String,region:Rect2) -> void:
+	_notice_area=region
+	var px:=T.px(22)
 	var width:=minf(region.size.x,T.FONT.get_multiline_string_size(text,0,-1,px).x+40)
 	var height:=T.FONT.get_multiline_string_size(text,0,width-2,px).y+19
 	notice.add_theme_font_size_override("font_size",px)
+	# 先用这条消息的宽度换行，避免沿用上一条短消息的最小高度，挤到下方的手机和背包。
+	notice.size.x=width
 	notice.text=text
 	notice.size=Vector2(width,height)
 	var bottom:=741. if s.flow.modern and not panel.visible else 851.
-	notice.position=Vector2(region.get_center().x-width*.5,clampf(region.end.y-height,32,bottom-height))
-	notice.show()
-	countdown=maxf(2.4,text.length()*.09)
+	notice.position=Vector2(region.get_center().x-width*.5,clampf(region.end.y-notice.size.y,32,bottom-notice.size.y))
 
 func _process(delta: float) -> void:
 	if not _loaded: return
 	step(delta,int(Input.is_action_pressed("harbor_right"))-int(Input.is_action_pressed("harbor_left")))
 
 func step(delta: float, axis := 0) -> void:
-	if countdown > 0:
+	_sync_transition()
+	if countdown > 0 and notice.is_visible_in_tree():
+		var region:=_notice_region()
+		if region!=_notice_area: _place_notice(notice.text,region)
 		countdown -= delta
 		if countdown <= 0: notice.hide()
 	if opening.visible or paused or focus_lost or field_wheel.visible or s.day.pressure >= 5: return
@@ -370,6 +406,11 @@ func step(delta: float, axis := 0) -> void:
 	elif halls.visible:
 		halls.tick(delta,axis,panel.visible)
 	elif not panel.visible and not layout.visible:
+		# 行走前扣本帧的空气。楼梯、站台、出入口即使在移动回调中换区，也不会跳过耗时。
+		if Session.Air.active(s) and not world.transitioning() and s.run.breathe(delta):
+			world.quiet=false
+			Actions.done(self,s.finish(false),true)
+			return
 		world.navigate(delta,axis,world.quiet)
 		if world.road_seam:
 			world.road_seam=false
@@ -403,9 +444,10 @@ func step(delta: float, axis := 0) -> void:
 		if s.flow.modern: checkpoint()
 	# 夜探整理背包时世界照常推进，移动与交锋输入仍由面板拦截。
 	var field_running:bool=(not panel.visible or panel.page=="pack") if s.flow.modern else panel.page not in ["pack","inspect","echo","hold"]
-	if s.run.untimed and not s.run.patrols.is_empty() and (world._fade>0. or world._curtain.visible): field_running=false
+	if s.run.untimed and not s.run.patrols.is_empty() and world.transitioning(): field_running=false
 	if s.away() and s.flow.stage!="walk" and field_running:
-		var outcome: String = s.run.tick(delta,world.player.position.x,s.level if not world.stair else -1,world.quiet)
+		# 背包内巡逻照常推进，滤罐只由上方场景步进结算。
+		var outcome: String = s.run.tick(delta,world.player.position.x,s.level if not world.stair else -1,world.quiet,false)
 		if s.run.last_alert:
 			audio.cue("warn")
 			if panel.captions and (not s.run.untimed or panel.visible): toast("脚步声靠近")
@@ -541,8 +583,9 @@ func _input(ev: InputEvent) -> void:
 			"down": world.stairs(-1)
 			"use":
 				if not beat_hud.interact():
-					if world.nearby()=="" and s.flow.guiding(s): _follow_lesson()
-					else: interact(world.nearby())
+					var near:String=world.nearby()
+					if near=="" and s.flow.guiding(s) and not s.away(): _follow_lesson()
+					else: interact(near)
 			"markers":
 				if s.away(): return
 				world.toggle_markers()
@@ -574,7 +617,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 				else: toast("请靠近设施。")
 		MOUSE_BUTTON_LEFT:
 			var id: String = world.at_pointer(world.stage.to_local(ev.position))
-			if id!="" and s.flow.guiding(s) and id==preload("res://world/threshold.gd").guide(s):
+			if s.flow.stage=="walk" and world.places.has(id):
+				if world.nearby()==id: interact(id)
+				else: world.request(id)
+			elif id!="" and s.flow.guiding(s) and id==Threshold.guide(s):
 				_follow_lesson()
 			elif id.begins_with("unit_"):
 				if s.facilities.remote(s,id): _open_unit(id)
@@ -595,11 +641,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 			elif id != "" and not s.away(): toast("请走近按 E。")
 
 func _follow_lesson() -> void:
-	if not s.flow.guiding(s) or panel.visible or world.stair or world.building.opening.scene in ["mobile","bag"]: return
+	if s.away() or not s.flow.guiding(s) or panel.visible or world.stair or world.building.opening.scene in ["mobile","bag"]: return
 	if s.flow.objective_key()==KEY_P:
 		command("mobile")
 		return
-	var target:=preload("res://world/threshold.gd").guide(s)
+	var target:=Threshold.guide(s)
 	if not world.places.has(target): return
 	if world.nearby()==target: interact(target)
 	else: world.request(target)
@@ -831,6 +877,7 @@ func show_page(id: String, param := "") -> void:
 		var recovering:=_auto_failure and id in ["slots","slot_write","slot_read"]
 		if not recovering and id not in ["report","save_error","load_menu","reset","settings"]: id="report"
 	if _closing and id=="report": return
+	if s.flow.modern and not preload("res://ui/business_access.gd").allows(s,id,param): return
 	if s.away() and s.harbor.city.preview!="": s.harbor.city.cancel()
 	if panel.has_meta("sourcing_order") and id not in ["local_stock","supply","cart","supply_log"]:
 		panel.remove_meta("sourcing_order")
@@ -1342,6 +1389,7 @@ func command(id: String) -> void:
 			checkpoint()
 			return
 		"inspect":
+			if s.flow.modern and s.flow.stage!="trading": return
 			if panel.page!="pack" or not s.inv.items.has(param) or s.inv.items[param].loc not in [panel.arg,"bag"]: return
 			_container = panel.arg
 			_inspected = param

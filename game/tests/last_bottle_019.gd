@@ -152,7 +152,7 @@ func _visit(sell:bool) -> void:
 	grid=_grid()
 	if not grid: return
 	check(g.panel.sale_ids.is_empty() and "余量" in grid._stale and _amount()==4800,"200 mL invalidates quote")
-	check(s.body.thirst==0 and s.inv.items[last].ml==800 and s.inv.items[last].proof==3,"hydration and evidence")
+	check(not s.body.thirsty() and s.body.thirst==2250 and s.inv.items[last].ml==800 and s.inv.items[last].proof==3,"hydration and evidence")
 	grid._select([last])
 	check(grid._quote.price==80 and s.inv.items[tester].battery.charge==0,"reprice once")
 	_persist("D23 reprice")
@@ -208,7 +208,7 @@ func _trip(sell:bool,certified:bool) -> void:
 	_persist("D23 return",true)
 	_walk("bed","sleep")
 	_press("settle/safe")
-	check(s.day.day==24 and s.day.raid=="fresh" and s.body.thirst==0 and s.market.orders.has("lab"),"morning")
+	check(s.day.day==24 and s.day.raid=="fresh" and s.body.thirst==2250 and s.body.thirsty() and s.market.orders.has("lab"),"morning")
 	_persist("D24 morning",true)
 
 func _pickup(sell:bool,certified:bool) -> void:

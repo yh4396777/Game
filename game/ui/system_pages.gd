@@ -131,7 +131,7 @@ static func _help(p) -> void:
 	var sections:=[0]
 	if f.pocket("bag"): sections.append(1)
 	if trading: sections.append(2)
-	if trading or p.s.away(): sections.append(3)
+	if trading and (not f.modern or p.s.away() or f.acknowledged>=2): sections.append(3)
 	var page:=int(p.get_meta("help_section",0))
 	if page not in sections: page=0
 	var keys:Array=HELP[page][1].duplicate(true)
@@ -146,12 +146,29 @@ static func _help(p) -> void:
 	elif page==3:
 		for pair in [[0,KEY_SHIFT],[2,KEY_R],[3,KEY_Q],[4,KEY_SPACE],[5,KEY_K]]: keys[pair[0]][0]=KeyMap.label(pair[1])
 		keys[1][0]=KeyMap.label(KEY_F)+" / "+KeyMap.label(KEY_L)
+		if trading:
+			var inv=p.s.inv
+			if f.modern:
+				if inv.count_kind("slug_pistol")==0: keys[5][1]="近身回应"
+				if inv.count_kind("echo")==0:
+					keys[3][1]="接话"
+					keys.remove_at(2)
+				if inv.count_kind("flashlight")==0: keys.remove_at(1)
+			if inv.held!="" or inv.equipped.has("武器") or inv.list_at("bag").any(func(it):return it.kind in preload("res://ui/field_wheel.gd").KINDS):
+				keys.append([KeyMap.label(KEY_1)+" / 右键","按住换手持，松开选定"])
+			if not p.s.harbor.trail.stories.maps().is_empty(): keys.append([KeyMap.label(KEY_M),"翻看旧纸图"])
+			if p.s.Air.active(p.s):
+				keys.append(["滤罐","剩余时间"])
+				keys.append(["三道墨痕","可承受的伤势"])
 	if page==0:
 		if not trading: keys.remove_at(3)
 		if intro:
 			keys.remove_at(5)
 			if f.pocket("mobile"): keys.insert(3,[KeyMap.label(KEY_P),"手机"])
 	elif page==1:
+		if not trading:
+			keys.remove_at(7)
+			keys[0][1]="背包"
 		if intro: keys.remove_at(6)
 		if not trading: keys.remove_at(4)
 	var w:=1020 if T.large else 908

@@ -9,6 +9,7 @@ const Fluid = preload("res://shop/facility_fluid.gd")
 const Guide = preload("res://shop/facility_guidance.gd")
 const Production=preload("res://ui/production.gd")
 const Supply = preload("res://shop/supplies.gd")
+const Access = preload("res://ui/business_access.gd")
 const TABS := {"shop":"设备图纸","furniture":"家具成品","pending":"待摆放","owned":"已安装","stored":"已收纳","expand":"扩建"}
 const ROWS := 5
 
@@ -39,11 +40,14 @@ static func _button(p,text:String,intent:String,x:int,y:int,width:int,main:=fals
 		b.set_meta("entry",true)
 	return b
 
+static func _linked(step:Dictionary) -> bool:
+	return step.has("target") or step.has("cart") or step.has("plan")
+
 static func _offer(p,step:Dictionary,x:int,y:int,w:int,main:=false) -> void:
 	if not step: return
 	if step.has("target") and p.s.facilities.roof_station:
 		p._label(step.label.replace("去","前往"),x,y,w,56,T.px(18),T.SOFT)
-	elif step.has("target") or step.has("cart") or step.has("plan"):
+	elif _linked(step):
 		p.set_meta("facility_step",step)
 		_button(p,step.label,"next",x,y,w,main)
 	else: p._paragraph(step.label,x,y,w,56,T.px(18),T.SOFT)
@@ -94,15 +98,11 @@ static func _listing(p,intent:String,title:String,price:String,y:int,detail:="",
 static func _page(p,tab:String,ix:int) -> void:
 	var s=p.s
 	var f=s.facilities
-	p._card("设备与扩建",954,762)
+	p._card("设备与扩建" if s.shop_level()>=2 else "设施商城",954,762)
 	if tab in ["shop","furniture","expand"]: p._label("%d G"%s.day.cash,628,26,210,47,T.px(22),T.GOLD).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var tabs:=[]
 	for key in TABS:
-		if tab!=key:
-			if key in ["furniture","expand"] and s.shop_level()<2: continue
-			if key=="owned" and not f.units.values().any(func(u):return u.level>=0): continue
-			if key=="stored" and not f.units.values().any(func(u):return u.level<0 and not u.has("eta")): continue
-			if key=="pending" and not f.units.values().any(func(u):return u.has("eta")): continue
+		if tab!=key and s.flow.modern and not Access.facility(s,key): continue
 		tabs.append(key)
 	var tab_width:=floori(876./tabs.size())
 	for i in tabs.size():
@@ -134,8 +134,8 @@ static func _page(p,tab:String,ix:int) -> void:
 			else: groups[1].append(id)
 		entries=groups[0]+groups[1]+groups[2]+groups[3]
 	if s.flow.modern:
-		if tab=="shop": entries=entries.filter(func(k): return C.PLANS[k][1]<=s.shop_level() or f.known.has(k))
-		if tab=="expand": entries=entries.filter(func(k):return C.EXTRA[k][1]<=s.shop_level() and (C.EXTRA[k][3]=="" or f.expansions.has(C.EXTRA[k][3])))
+		if tab=="shop": entries=entries.filter(func(k): return Access.plan(s,k))
+		if tab=="expand": entries=entries.filter(func(k):return Access.expansion(s,k))
 	var count:=maxi(1,ceili(entries.size()/float(ROWS)))
 	ix=clampi(ix,0,count-1)
 	p.set_meta("facility_listing",tab+":"+str(ix))
@@ -218,13 +218,19 @@ static func _plan(p,key:String) -> void:
 		p._label("%d / %d"%[have,row[3][kind]],x+254,y,111,50,T.px(19),T.RUST if missing.has(kind) else T.MINT)
 		n+=1
 	p._line(390)
+	var note:=Guide.fitting_note(p.s,missing) if owned or p.s.shop_level()>=row[1] else ""
 	if owned:
-		var caption:="背包里还缺　"+C.list_text(p.s.inv,missing) if missing else "定好位置再用料。"
+		var step:=Guide.source(p.s,missing,p.get_meta("cart",[])) if missing else {}
+		var caption:="把缺的材料放进背包。" if missing else "定好位置再用料。"
+		if not step and note!="": caption=note
+		if step and not _linked(step):
+			caption=step.label
+			step={}
 		var mount:bool=f.roof_station==2 and key in C.ROOF_PLANS and f.roof_device()==""
 		if f.roof_station and not mount and not missing: caption="料齐了，回店就能装。"
 		p._paragraph(caption,49,418,759,104,T.px(19),T.RUST if missing else T.MINT)
 		_button(p,"取消追踪" if f.tracked==key else "追踪材料","track:"+key,50,546,224)
-		if missing: _shortage(p,missing,361,546,450,true)
+		if missing: _offer(p,step,361,546,450,true)
 		elif mount: _button(p,"安装到引水台","fit:"+key,548,546,263,true)
 		elif not f.roof_station: _button(p,"开始摆放","place:"+key,548,546,263,true)
 	elif f.source(p.s,key)!="":
@@ -232,6 +238,7 @@ static func _plan(p,key:String) -> void:
 		_button(p,"领取图纸","redeem:"+key,457,546,353,true)
 	else:
 		var caption:="图纸只买一次，每装一台都要备料。"
+		if note!="": caption+="\n"+note
 		if p.s.day.cash<row[2]: caption+="还差 %d G。"%(row[2]-p.s.day.cash)
 		p._paragraph(caption,51,426,759,98,T.px(20),T.SOFT)
 		_button(p,"购买蓝图　%d G"%row[2],"buy:"+key,457,546,353,true).disabled=p.s.shop_level()<row[1] or p.s.day.cash<row[2]
@@ -834,7 +841,7 @@ static func view(p,value:String) -> void:
 		var row:Array=C.EXTRA[id]
 		var where:String={
 			"ground":"一楼 B 室往东加宽，可放大型设备。\n每日可多送 1 份样品。",
-			"up":"二楼 D 室东侧加个工位，能放二级蒸馏机。三级需连通屋顶外梯旁的安装区。",
+			"up":"二楼 D 室东侧加个工位，能放二级蒸馏机。",
 			"roof":"二楼外梯通往集雨槽，屋顶可另装 1 台水处理设备。酸雨时暂停。\n出航可选明日潮。",
 			"base":"地下室能摆设备，作物晒不到太阳。\n回程货品质 +12，上限 95。",
 			"third":"三楼能并排放几台大机器。地上培养谷物、葡萄有日照加成。",

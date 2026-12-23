@@ -16,7 +16,7 @@ static func open(p,id:String) -> void:
 	p._label("需金属板、金属零件或短木板" if tool=="" else "借力 · "+tool+"，用后保留",766,216,493,58,T.px(21))
 	p._btn("撞破门板","gate/smash",748,287,414,false,67).disabled=p.s.body.stamina<Access.FORCE
 	p._label("体力 −12 · 惊动附近的巡逻者",766,354,493,58,T.px(21),Color("f6bf93"))
-	p._btn("退后","back",748,447,414,false,60)
+	p._btn("退后","back",748,447,414,false,60).grab_focus()
 	p.shortcuts[KEY_1]="gate/pry"
 	p.shortcuts[KEY_2]="gate/smash"
 

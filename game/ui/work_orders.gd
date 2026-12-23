@@ -6,6 +6,8 @@ const D=preload("res://shop/device.gd")
 const Stock=preload("res://core/stock_text.gd")
 const B=preload("res://shop/bench.gd")
 const Craft=preload("res://shop/handcraft.gd")
+const Access=preload("res://ui/business_access.gd")
+const Growth=preload("res://shop/growth.gd")
 const SmallGoods=preload("res://ui/handcraft.gd")
 const Tabs={"rack":"工位","mail":"寄修","stock":"旧货行","parts":"零件盒","claims":"往来"}
 
@@ -30,11 +32,11 @@ static func _rows(s,tab:String) -> Array:
 			for d in b.rack.values():
 				rows.append([d.id,s.inv.info(D.actual_kind(d)).name,_tag(b,d),D.actual_kind(d)])
 			for item in s.inv.owned():
-				if (item.kind in D.MODELS or item.kind=="port_tone") and item.get("order","")=="" and item.home=="" and s.trade.held_for(item.id)=="":
+				if Growth.repair_item(s,item):
 					rows.append([item.id,s.inv.info(item.kind).name,"库存",item.kind])
 		"stock":
 			for k in B.OFFERS:
-				if b.bought.get(k,0)==s.day.day: continue
+				if b.bought.get(k,0)==s.day.day or not Access.bench_offer(s,k): continue
 				var row:Array=B.OFFERS[k]
 				var kind:String="port_tone" if row[0] in D.SLOTS else row[0]
 				rows.append([k,b.offer_name(s,k),"%d G"%row[1],kind])
@@ -62,7 +64,9 @@ static func render(p) -> void:
 	if s.flow.modern:
 		tabs.erase("mail")
 		tabs.erase("claims")
-		if Craft.known(s): tabs.make="小件"
+		if not Access.desk(s,"parts"): tabs.erase("parts")
+		if not Access.desk(s,"stock"): tabs.erase("stock")
+		if Access.desk(s,"make"): tabs.make="小件"
 	if not tabs.has(tab): tab="rack"
 	var rows:=_rows(s,tab)
 	var page:=clampi(int(p.arg.get_slice(":",1)),0,maxi(0,(rows.size()-1)/6)) if ":" in p.arg else 0
@@ -79,6 +83,10 @@ static func render(p) -> void:
 		return
 	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
+	if tab=="rack" and not rows and tabs.has("make"):
+		p.paint(6,Rect2(34,202,409,394))
+		SmallGoods.invite(p)
+		return
 	if rows.size()>6:
 		if page>0: L.button(p,"‹","desk/%s:%d"%[tab,page-1],44,652,67)
 		L.label(p,"%d / %d"%[page+1,ceili(rows.size()/6.0)],143,656,135,49)
@@ -106,9 +114,7 @@ static func render(p) -> void:
 		L.label(p,{"rack":"没有待检的旧物","mail":"今天没有新寄件","stock":"这批货已售完","parts":"盒里还没有零件","claims":"尚无往来"}[tab],56,264,400,70,25,T.SOFT)
 		if not s.flow.modern and tab=="rack" and b.pending(s): L.button(p,"查看来件","desk/mail",772,645,262,true)
 		elif s.flow.modern:
-			if tab=="rack" and tabs.has("make"):
-				SmallGoods.invite(p)
-			elif tab!="rack" and _rows(s,"rack"):
+			if tab!="rack" and _rows(s,"rack"):
 				L.button(p,"回工位","desk/rack",796,651,244,true)
 			elif tab!="stock":
 				for row in _rows(s,"stock"):
@@ -133,7 +139,9 @@ static func render(p) -> void:
 		var row:Array=B.OFFERS[id]
 		var target:="放上工位" if row[0] in D.MODELS else ("放入零件盒" if row[0] in D.SLOTS else "带回店里")
 		_header(p,b.offer_name(s,id),"仅此一件　·　"+target,"port_tone" if row[0] in D.SLOTS else row[0])
-		L.paragraph(p,row[3],493,313,566,275,22)
+		var description:String=row[3]
+		if s.flow.modern and id=="cloth" and not s.facilities.known.has("mill"): description="一小匹斜纹布。能裁布贴，也能配棉绳扎包装。"
+		L.paragraph(p,description,493,313,566,275,22)
 		if row[0] in D.MODELS and b.rack.size()>=B.RACK:
 			L.button(p,"工位满了，去收一台","desk/rack",692,648,359,true)
 		elif row[0] in D.SLOTS and b.box.size()>=B.BOX:
@@ -337,5 +345,6 @@ static func commit(game,param:String) -> void:
 	s.changed()
 	game._sync()
 	game.audio.cue("coin" if op in ["buy","part","sell","deliver","rebuy","pay"] else "insert")
+	if s.flow.modern and not Access.desk(s,page): page="rack"
 	game.show_page("desk",page)
 	game.checkpoint()

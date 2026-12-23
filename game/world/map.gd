@@ -25,6 +25,7 @@ var stage := Node2D.new()
 var closeup = preload("res://world/counter.gd").new()
 var at_desk := false
 var marks := Node2D.new()
+var _street_key:=T.keycap(Color("102129ef"),T.FOCUS)
 var desk_front := Node2D.new()
 var details:=Node2D.new()
 var fixtures := Node2D.new()
@@ -92,6 +93,8 @@ var _shutter_walk:=false
 var _last_cursor := Vector2.ZERO
 var _objects := {}
 var cross_guard:=""
+var _door_trip:=0
+var still_at_door:=false
 
 const Cutaway=preload("res://world/cutaway.gd")
 var _cutaway:=Cutaway.new()
@@ -190,6 +193,7 @@ func refresh(reset := false) -> void:
 		stair_phase = ""
 		destination = -1
 		player.position = s.feet
+		if s.flow.stage=="walk" and not s.flow.flags.has("lost"): facing=1
 		player.pose(facing,false)
 		_tracked = _focus()
 		lens.reset()
@@ -236,7 +240,22 @@ func refresh(reset := false) -> void:
 	building.sync(self)
 	_cutaway.sync(self)
 
+func transitioning() -> bool:
+	# 到站与室内近景的遮幕有各自的时长，换景当帧也要计入。
+	return visible and (_fade>0. or _curtain.visible)
+
+func at_night_door() -> bool:
+	if not s.away() or not s.harbor.roaming or s.harbor.area!="street" or stair: return false
+	var trail=s.harbor.trail
+	return trail.road.is_empty() and trail.at==trail.HOME and s.harbor._close(s,trail.HOME_X)
+
 func _sync(delta := 0.0) -> void:
+	# 从铺门出发和原地续玩都先保护这一步。离开门前范围才解除，等候、开包不算离开。
+	if s.away() and s.harbor.roaming and _door_trip!=s.run.get_instance_id():
+		_door_trip=s.run.get_instance_id()
+		still_at_door=at_night_door()
+	elif still_at_door and not at_night_door():
+		still_at_door=false
 	for i in watchers.size():
 		var patrol = watchers[i]
 		patrol.visible = s.away() and i<s.run.patrols.size() and (not s.run.patrols[i].gone or s.run.patrols[i].delay>0)
@@ -485,6 +504,8 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 				arrived.emit(id)
 				_arriving = ""
 				_shutter_walk=false
+				# 进旧街时已重置朝向，不把走到店门的最后一步带到室外。
+				if id=="door" and s.flow.stage=="walk": before=player.position
 		else:
 			destination = -1
 	if not stair:
@@ -592,7 +613,7 @@ func _update_focus(delta: float) -> void:
 			if s.flow.guiding(s) and building.opening.scene=="":
 				var next:=preload("res://world/threshold.gd").guide(s)
 				if places.has(next) and places[next][1]==s.level: target=next
-			elif _label_time>0: target=here
+			elif _label_time>0 and (here!="door" or not s.flow.modern or s.day.raid=="fresh"): target=here
 		if not _objects.has(target) or not _on_screen(pin(target)): target=""
 	if on_board!=(_hover_id=="board"): details.queue_redraw()
 	if _focus_id!=target:
@@ -652,6 +673,9 @@ func _symbols() -> void:
 	_focus_rect = Rect2()
 	if not active or closeup.visible: return
 	if s.away():
+		if s.flow.stage=="walk":
+			_old_street()
+			return
 		if s.harbor.city.preview!="" and nearby()=="district_event":
 			_offer()
 			return
@@ -694,6 +718,37 @@ func _symbols() -> void:
 	var label := _verb(id)
 	if label!="": _caption(pos,label,tint,Keys.label(KEY_E) if show_keys else "")
 
+func _old_street() -> void:
+	if building.opening.scene!="" or transitioning(): return
+	var id:=preload("res://world/threshold.gd").guide(s)
+	if not _objects.has(id): return
+	var at:=Vector2(231,554) if id=="exit" else pin(id)-Vector2(0,16)
+	var tint:=Color("afffe2") if id=="exit" else T.FOCUS
+	if id=="exit": street._glow(marks,at,159,130,Color(tint,.46))
+	street._glow(marks,at,103,78,Color(tint,.36))
+	street._glow(marks,Vector2(at.x,613),119,14,Color(tint,.45))
+	if not markers or destination>=0: return
+	var here:=nearby()
+	var close_by:bool=here==id or (here=="opening_box" and (_hover_id==here or not s.inv.list_at(here).is_empty()))
+	if close_by and show_keys:
+		# 按键只落在伸手可及的物件上，清空的箱子仍可重开。
+		var bounds:Rect2=_objects[here]
+		var side:=1 if player.position.x<=bounds.get_center().x else -1
+		var key_at:=bounds.get_center()+Vector2(side*(bounds.size.x*.5-12),-bounds.size.y*.3)
+		var key:=Keys.label(KEY_E)
+		var px:=T.px(T.CAPTION)
+		var width:=T.FONT.get_string_size(key,0,-1,px).x+21
+		var badge:=Rect2(-width*.5,-px*.5-7,width,px+14)
+		marks.draw_set_transform(key_at,0,Vector2.ONE/stage.scale.x)
+		marks.draw_style_box(_street_key,badge)
+		T.text(marks,key,badge.position.x,px*.36,px,T.FOCUS,width,HORIZONTAL_ALIGNMENT_CENTER)
+		marks.draw_set_transform(Vector2.ZERO)
+		if here==id: return
+	marks.draw_set_transform(at,0,Vector2.ONE/stage.scale.x)
+	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608bb"),4.5,true)
+	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,tint,1.65,true)
+	marks.draw_set_transform(Vector2.ZERO)
+
 func _offer() -> void:
 	var rows: PackedStringArray = s.harbor.city.preview.split("\n")
 	var px := T.px(T.BODY)
@@ -721,7 +776,7 @@ func _verb(id: String, _locked:=false, _empty:=false) -> String:
 			"bedside": return "拿起手机"
 			"closet_home":
 				if s.flow.stage=="intro": return "背上旧包"
-			"door": return "出门"
+			"door": return "出门" if s.flow.can_leave(s)=="" else "临街门"
 			"counter_phone": return "拨号"
 			"clock": return "查看目标"
 			"sign": return "挂上" if s.flow.stage=="setup" else ("翻牌" if s.day.shop!="closed" else "已打烊")

@@ -39,21 +39,17 @@ static func interact(g,id:String) -> bool:
 			"exit":
 				if s.harbor.area!="street": return true
 				if s.harbor.roaming:
-					var trail = s.harbor.trail
-					if not trail.road.is_empty() or trail.at!=trail.HOME or not s.harbor._close(s,trail.HOME_X): return true
+					if not g.world.at_night_door(): return true
+					if g.world.still_at_door:
+						g.show_page("retreat","door")
+						return true
 				if f.stage=="walk":
 					var msg:String=f.return_home(s)
 					if msg!="": g.toast(msg)
 					else: done(g,"阿莫斯发来的图纸，正好够装一台收银机、一个薄柜。",true)
 				else:
 					g.world.quiet=false
-					var reply:String=s.finish(true)
-					if reply=="" and not f.flags.has("hand_hint") and not f.counter_book.arrivals.is_empty():
-						reply=preload("res://shop/handcraft.gd").hint(s)
-						if reply!="":
-							f.flags.hand_hint=true
-							d.record(reply)
-					done(g,reply,true)
+					done(g,s.finish(true),true)
 				return true
 			"well","stall":
 				var response:String=f.do_step(s,id)
@@ -139,6 +135,11 @@ static func back(g) -> bool:
 	if page=="coast": return preload("res://ui/coastal.gd").back(g)
 	if preload("res://ui/coastal.gd").resume(g): return true
 	if preload("res://ui/neighbourhood.gd").back(g): return true
+	if page=="desk" and g.panel.has_meta("desk_origin"):
+		var source:Array=g.panel.get_meta("desk_origin")
+		g.panel.remove_meta("desk_origin")
+		g.show_page(source[0],source[1])
+		return true
 	if g.panel.get_meta("from_manager",false) and page in ["industry","skills","desk","build"] and (page!="industry" or g.panel.arg in ["staff","queue"]):
 		g.panel.set_meta("from_manager",false)
 		g.show_page("management")
@@ -225,12 +226,17 @@ static func command(g,op:String,param:String) -> bool:
 	var error:=""
 	var to:=page
 	if page=="report" and op!="ack": return true
+	if not preload("res://ui/business_access.gd").command(g,op,param): return true
 	if op=="coast" or page=="coast" and op=="voyage": return preload("res://ui/coastal.gd").act(g,param)
 	if preload("res://ui/neighbourhood.gd").act(g,op,param): return true
 	match op:
 		"industry","skills","desk","build":
-			if page=="management":
-				if not Growth.allows(s,"management") or op=="desk" and not Growth.allows(s,"workshop"): return true
+			if op=="desk" and page in ["mobile","shop_rank","bulletin","management"]:
+				var access=preload("res://ui/business_access.gd")
+				if not access.offered(p,"desk/"+param) or not access.allows(s,"desk",param): return true
+				p.set_meta("desk_origin",[page,arg])
+			elif page=="management":
+				if not Growth.allows(s,"management"): return true
 				if s.away() or d.shop=="open": g.toast("歇业时可管理。"); return true
 				p.set_meta("from_manager",true)
 			return false
@@ -435,8 +441,13 @@ static func command(g,op:String,param:String) -> bool:
 			g._next_guest()
 			done(g,"港口工人　「好。下了工我来取。」")
 			return true
+		"finish_at_door":
+			if page=="retreat" and arg=="door" and g.world.still_at_door and g.world.at_night_door():
+				g.world.quiet=false
+				done(g,s.finish(true),true)
+			return true
 		"return_now":
-			if s.away() and f.stage=="trading" and page=="retreat":
+			if s.away() and f.stage=="trading" and page=="retreat" and arg=="":
 				g.world.quiet=false
 				done(g,s.finish(false),true)
 			return true
@@ -541,8 +552,8 @@ static func command(g,op:String,param:String) -> bool:
 		g._sync()
 		g.show_page(to,arg)
 		if op=="upgrade_shop":
-			if f.rank==2: g.toast("供应商送来了货单。用手机订货，在一楼配送箱取货。")
-			elif f.rank==3: g.toast("船行开通了沿海货运。手机「店铺」里可以选港装货。")
+			if f.rank==2: g.toast("批发货单到了。整箱货送到一楼配送箱。")
+			elif f.rank==3: g.toast("船行来信了。店里现在能接沿海货运。")
 		g.audio.cue("paper" if op in ["sms","ask_port","register_port"] else "coin")
 		g.checkpoint()
 	return true

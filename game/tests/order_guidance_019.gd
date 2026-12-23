@@ -313,7 +313,7 @@ func _inn() -> void:
 	var id:String=order.id
 	var start:int=s.day.cash
 	g.show_page("market","partner:keeper")
-	check(order.total==83 and on_screen("旧街已检水") and on_screen("48 G") and on_screen("余 35 G") and on_screen("港口未检水") and on_screen("92 G"),"三瓶已检水现在就能补，港口未检水还要运费")
+	check(order.total==83 and on_screen("旧街已检水") and on_screen("30 G") and on_screen("余 53 G") and on_screen("港口未检水") and on_screen("77 G"),"三瓶已检水现在就能补，港口未检水还要运费")
 	s.flow.flags.local_purchases={"day":8,"water":3}
 	var partial:=Plan.estimate(s,order)
 	check("今日余 1" in "".join(partial.notes) and "仍缺 2" in "".join(partial.notes),"按旧街当天余量算缺口")
@@ -356,7 +356,7 @@ func _inn() -> void:
 		if item.kind=="water" and item.origin=="旧街摊": hit("order_item/"+item.id)
 	await shot("inn-delivery"+suffix)
 	hit("order_submit/"+id)
-	check(not s.market.orders.has(id) and s.day.cash==start+35,"实收定金加尾款，扣进货费后多 35 G")
+	check(not s.market.orders.has(id) and s.day.cash==start+53,"实收定金加尾款，扣进货费后多 53 G")
 
 func _city_offer() -> void:
 	_morning(8)

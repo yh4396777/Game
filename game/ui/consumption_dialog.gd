@@ -9,6 +9,8 @@ var _s
 var _access:Callable
 var _op:String
 var _sample:Dictionary
+var _water:Dictionary={}
+var _measured:=0
 var _targets:Array=[]
 var _choice:OptionButton
 var _qty:SpinBox
@@ -57,6 +59,9 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 		_drink=T.button(self,"返回饮用",Rect2(890,601-inset,282,70),_switch.bind("drink"),false,T.px(21))
 		_change.hide()
 		_drink.hide()
+	elif action in ["drink","measure"] and item.get("liquid","")=="water" and item.proof==0:
+		if session.inv.items.values().any(func(i):return C.TESTERS.has(i.kind) and access.call(i)):
+			_change=T.button(self,"先验水",Rect2(621,601-inset,242,70),_switch.bind("test"),true,T.px(21))
 	if action in ["pour","test","cell"]:
 		_choice=OptionButton.new()
 		add_child(_choice)
@@ -101,7 +106,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 		_qty.size=Vector2(228,64)
 		_qty.min_value=1
 		_qty.max_value=item.ml
-		_qty.value=item.ml
+		_qty.value=_measured if action=="measure" and _measured>0 else item.ml
 		_qty.suffix="mL"
 		_slider=HSlider.new()
 		add_child(_slider)
@@ -117,8 +122,20 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 
 		_amount(_qty.value)
 	if _choice: _choose(_choice.selected)
-	elif action=="eat": _preview.text="吃完留下空罐头盒。" if item.kind=="beef" else "吃掉一份"
-	elif action=="drink": _preview.text="喝到解渴或瓶里见底。"
+	elif action=="eat":
+		var food:Array=C.FOOD[item.kind]
+		var gain:=mini(food[0],ceili(session.body.FOOD-session.body.food))
+		var water:=mini(food[1],ceili(session.body.WATER-session.body.water))
+		_preview.text="饱腹 +%d"%gain if gain else "今天已经吃饱"
+		if water: _preview.text+="　补水 %d mL"%water
+		if item.kind=="beef": _preview.text+="　吃完留下空罐头盒"
+	elif action=="drink":
+		var gap:=ceili(session.body.WATER-session.body.water)
+		if warning!="":
+			_preview.text="今天还缺 %d mL 水，喝到解渴或瓶里见底。"%gap
+		else:
+			var amount:=mini(item.ml,gap)
+			_preview.text="喝下 %d mL　"%amount+("还缺 %d mL 水"%(gap-amount) if gap>amount else "今天的水喝够了")
 	if not _risk.text and action in ["eat","drink","measure","pour"]:
 		var kept:=preload("res://ui/item_text.gd").order_notes(session,item)
 		if kept: _risk.text="这份留给了客人，用了可能得另备一份。"
@@ -170,9 +187,11 @@ func _choose(index:int) -> void:
 		_change.visible=cost>remaining and _s.inv.items.values().any(func(i):return i.kind=="test_cell" and i.charge>0 and _access.call(i))
 		if cost>remaining:
 			_ok.disabled=true
+			_change.text="更换电池" if b.has("battery") else "装入电池"
 			_risk.text="电池没电了。" if b.has("battery") else "还没装电池。"
+			if not _change.visible: _risk.text+="得找一块有电的检测电池。"
 	elif _op=="cell":
-		_preview.text="旧电池会放进刚腾出的格子。" if _sample.has("battery") else "装好后电量 %d 格"%b.charge
+		_preview.text="旧电池会放进刚腾出的格子。" if _sample.has("battery") else "装好后，选中水瓶就能验水。"
 	else:
 		var error:=C.pour_error(_s.inv,_sample,b)
 		_ok.disabled=error!=""
@@ -189,12 +208,18 @@ func _choose(index:int) -> void:
 	_risk.visible=_risk.text!=""
 	_ok.accessibility_description=_preview.text+"　"+_risk.text
 
-# A flat instrument does not prevent drinking. The fallback opens a new
-# confirmation with the original snapshot, never committing either action.
+# 验水、装电池、继续饮用都要单独确认。切换时仍核对原来的水瓶和仪器。
 func _switch(action:String) -> void:
-	if _done or _op!="test" or _choice.selected<0: return
+	if _done: return
+	if action=="test":
+		if _op not in ["drink","measure"]: return
+		if _op=="measure":
+			if _qty.get_line_edit().has_focus(): _qty.apply()
+			_measured=int(_qty.value)
+	elif _op!="test" or _choice.selected<0: return
 	var item:Dictionary=_targets[_choice.selected] if action=="cell" else _sample
-	if action=="drink" and _s.body.water>=_s.body.WATER: action="measure"
+	if action=="cell": _water=_sample
+	if action=="drink" and (_measured>0 or _s.body.water>=_s.body.WATER): action="measure"
 	if not _access.call(item) or _s.inv.items.get(item.id,{})!=item:
 		_done=true
 		finished.emit("手里的东西换过了，再挑一次。","",false)
@@ -203,6 +228,10 @@ func _switch(action:String) -> void:
 		remove_child(child)
 		child.queue_free()
 	_choice=null
+	_qty=null
+	_slider=null
+	_change=null
+	_drink=null
 	_targets=[]
 	open(_s,action,item,_access)
 	queue_redraw()

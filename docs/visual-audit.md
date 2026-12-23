@@ -1,5 +1,18 @@
 # 雾港杂货铺 · 全场景美术与动态复查
 
+## 试玩版 0.6.0
+
+Godot 4.8，1280 × 720。可逐张打开同一批实机画面。设计参考见[手机与现场操作](ui-sources.md#试玩版-060-的手机与现场操作)。
+
+| 路径 | 实机复查 | 已验证 |
+| --- | --- | --- |
+| 首日到开张 | [初次来信](../output/harbor-060/screens/first.png) · [拿齐货后](../output/harbor-060/screens/street.png) | 先读短信再取包。旧街远处按 E 不代走。实物可点，走近才有键位。拿完货点亮街灯，箱边按 E 仍开箱。 |
+| 手机与手作 | [桌面](../output/harbor-060/screens/phone.png) · [店铺](../output/harbor-060/screens/shop.png) · [日志](../output/harbor-060/screens/notes.png) · [工位](../output/harbor-060/screens/desk.png) | 短信、日志与现货固定在上排。先看实物和用途，确认后扣料。按拿到的材料找回原配方，九种材料分别复查。同一趟回店后，夜里只看开工时间，次晨可直接进工位。 |
+| 夜探 | [余量](../output/harbor-060/screens/night.png) · [撬锁](../output/harbor-060/screens/lock.png) · [背包](../output/harbor-060/screens/pack.png) · [回店转场](../output/harbor-060/screens/cut.png) | 不计算返程。开包停表，换区和读档不重装滤罐。锁芯失焦释放，压把手后仍须手动取货。不同格宽之间拖放，预览和落点共用同一个计算。 |
+| 老雷 | [修整前](../output/harbor-060/screens/keeper-before.png) · [修整后](../output/harbor-060/screens/keeper-after.png) | 同机位正脸，另看两侧 44° 和 86° 的皮肤、墨镜与夜灯。重做颌颈、颧骨、眼睑、耳廓和鬓角。分离服装与皮肤的采样，收住手电过曝。 |
+
+图形测试覆盖普通、大字、深墨及部分减弱动态组合。桌面应用齐全、低余量和背包窄缝使用专门准备的场景。没有对所有显示器、改键组合或初次接触游戏的真人样本作验证。[经济试算](../output/harbor-060/README.md)单独列出方法和边界。
+
 ## 六区室内与值守
 
 - [六区路线与复查方法](night-atlas.md)。OpenGL 抓取 79 个主机位、34 个上层、6 个偷听点和 12 个楼内捷径端点各两种开关态，合计 143 张。巡查缩略图后调整了地下墙脚、水面、书架、床铺与宴厅摆设。门框、部分墙面与同类家具仍复用。尚未逐张复核全分辨率及所有天气。落料桥新增的击断状态由轮盘测试另拍。
