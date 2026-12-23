@@ -20,11 +20,11 @@ func check(ok:bool,reason:String)->void:
 func run()->void:
 	var card:=Button.new()
 	root.add_child(card)
-	card.text="试收 93.6"
+	card.text="第 3 日　试收 93.6　预计明天到　2 天后取货"
 	card.set_meta("intent","sell/P00025")
 	check(Copy.leak(root)=="","commands retain real identifiers")
 	for field in ["text","tooltip_text","accessibility_name","accessibility_description"]:
-		for value in ["P00025","旧灯 · R10256","来自 P00025-AB","unit_17"]:
+		for value in ["P00025","旧灯 · R10256","来自 P00025-AB","unit_17","第 4 日到","第6日达","第 8 天交件","第 9 日完工"]:
 			card.set(field,value)
 			check(Copy.leak(root)!="",field+" misses "+value)
 		card.set(field,"")

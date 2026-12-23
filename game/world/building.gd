@@ -15,6 +15,9 @@ const TREADS := Motion.TREADS
 const Keeper = preload("res://world/keeper_3d.gd")
 var opening=preload("res://world/opening_performance.gd").new()
 const RESIDENTS := {
+	"clerk":["buyer",Vector2(815,615),-1,98.],
+	"engineer":["buyer",Vector2(1040,615),-1,104.],
+	"keeper":["buyer",Vector2(1040,615),1,102.],
 	"stallholder":["vendor",Vector2(643,615),-1,105.],
 	"neighbour":["buyer",Vector2(584,615),1,97.],
 	"liang":["vendor",Vector2(608,315),1,104.],
@@ -45,12 +48,15 @@ var _structure := MultiMeshInstance3D.new()
 var _motion := Node2D.new()
 var _actors: Array[Dictionary] = []
 var _residents := [Motion.new(),Motion.new(),Motion.new(),Motion.new()]
+var _receiving_run:=0
 var _walls: Array[Sprite3D] = []
 var _apartment := -1
 var _parts: Array[Transform3D] = []
 var _colors: Array[Color] = []
 var _pixels := Vector2i.ZERO
 var _handover
+var _works:=preload("res://world/yard_machine.gd").new()
+var _vertical:=preload("res://world/vertical_pose.gd").new()
 
 static func point(x: float,y: float,z: float) -> Vector3:
 	return Vector3(x-MID.x,MID.y-y,z)*UNIT
@@ -66,6 +72,7 @@ func setup(map) -> void:
 	camera.position.z = FOCAL*UNIT
 	camera.current = true
 	view.add_child(_structure)
+	view.add_child(_works)
 	_image.texture = view.get_texture()
 	add_child(_projected)
 	add_child(_image)
@@ -92,21 +99,38 @@ func _actor(actor: Motion) -> void:
 	_motion.add_child(actor)
 	_actors.append({"actor":actor,"model":null,"shade":null,"contacts":[],"ground":null})
 
+func _family_at(s,ids:Array) -> void:
+	var here:String=s.harbor.area
+	var table:String=s.neighbours.table(s)
+	var home:bool=table in ["supper","listening"] or s.market.flags.get("reunion",false) or s.neighbours.father_day>0
+	if here==("ferry" if home else "depot"): ids.append("liang")
+	if here=="ferry" and not s.harbor.boarded:
+		ids.append("lan")
+		if s.harbor.informed: ids.append("family")
+	if not s.flow.modern or s.flow.stage!="trading": return
+	# 旧磅房的取餐记录会跨夜保留。只有本趟作证或明确为食堂摆桌才离开轮渡。
+	# 两种场次都有过的旧档无法判明本趟的主办人，此时优先保留配餐台。
+	var r=s.records
+	var witness:bool=r.route=="witness" and r.settled_on==r.trip
+	var meal:bool=r.booked==r.trip and r.flags.has("rack") and not r.flags.has("replay")
+	# 交完最后一箱也等玩家离开轮渡才换场，避免人从手边突然消失。
+	var receiving:bool=_receiving_run==s.run.get_instance_id() or s.run.carrying()
+	var visiting:bool=(witness or meal) and table=="" and not receiving and s.run.encounter.freight(s).is_empty()
+	if here==("depot" if visiting else "ferry"):
+		ids.append("xiaoman")
+		if here=="ferry": _receiving_run=s.run.get_instance_id()
+
 func _residents_at(m) -> void:
 	var harbor = m.s.harbor
+	if harbor.area!="ferry": _receiving_run=0
 	var ids := []
 	if m.s.flow.stage=="walk": ids=["stallholder","neighbour"]
 	elif m.s.away():
 		match harbor.area:
-			"depot":
-				ids.append("liang")
-				if m.s.flow.modern and m.s.records.flags.has("rack"): ids.append("xiaoman")
-			"ferry":
-				if m.s.neighbours.father_ready(m.s): ids.append("liang")
-				if not harbor.boarded:
-					ids.append("lan")
-					if harbor.informed: ids.append("family")
-				if m.s.flow.modern and m.s.flow.stage=="trading": ids.append("xiaoman")
+			"street":
+				for key in preload("res://shop/street_contacts.gd").visitors(m.s):
+					ids.append(m.s.local_trade.BONDS[key].partner)
+			"depot","ferry": _family_at(m.s,ids)
 			"club": ids.append("steward")
 			"subway": ids.append("dealer")
 	for i in _residents.size():
@@ -119,6 +143,11 @@ func _residents_at(m) -> void:
 			resident._guest_id = ids[i]
 		resident.position = spec[1]
 		resident.pose(spec[2],false)
+		if harbor.area=="street" and harbor.roaming:
+			var gap_x:float=m.player.position.x-resident.position.x
+			if absf(gap_x)<172.:
+				resident.pose(1 if gap_x>0 else -1,false)
+				if absf(gap_x)<78.: resident.travel("reach",0)
 		if ids[i]=="liang" and harbor.area=="ferry":
 			resident.position=Vector2(832,615)
 			resident.pose(-1,false)
@@ -173,7 +202,7 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
 		look="announcer"
 	model.as_guest(actor._character(),actor._guest_id,look)
-	model.speaking=actor._guest_id in ["stallholder","neighbour"]
+	model.speaking=actor._guest_id in ["stallholder","neighbour"] or (actor._guest_id in ["clerk","engineer","keeper"] and m.street.visible and absf(actor.position.x-m.player.position.x)<70.)
 	model.examining=(actor._guest_id=="liang" and m.s.harbor.area=="ferry") or actor._guest_id=="neighbour"
 	model.study_kind="water" if actor._guest_id=="neighbour" else ""
 	var feet := actor.position
@@ -199,6 +228,7 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	height*=1.-.07*passing
 	model.basis = Basis(Vector3.UP,yaw).scaled_local(Vector3(cos(yaw),1,1)*height*UNIT*k/1.7)
 	var reach := .67 if actor._phase=="reach" else 0.
+	if actor._phase=="hurt": reach=.92
 	model.set_stride(actor.cycle_px,height)
 	model.condition(m.s,false,actor._exposed,m.weather.temperature)
 	model.perform(actor._phase,actor.stride,actor._direction,reach,false,actor._rain,m.phase)
@@ -258,6 +288,7 @@ func sync(map) -> void:
 	map.player.update_light(map)
 	if not map.stage.visible: return
 	_project(map.stage)
+	_works.sync(map)
 	var chamber: bool = map.lens.in_room
 	# 远离柜台的快速移动采用跑姿。缩短支撑期并拉大步幅，脚步声仍跟随落地。
 	var moving:bool=map.player._phase=="walk" and not map.quiet and not map.closeup.visible
@@ -269,6 +300,7 @@ func sync(map) -> void:
 	for wall: Sprite3D in _walls: wall.visible = not chamber
 	_keeper(map,chamber)
 	_residents_at(map)
+	map.street.trail_stage.folk.stage(map)
 	for row in _actors: _stage_actor(map,row,chamber)
 	# 所有手部动作到位后再计算瞬时光源，双方看到的闪光在同一帧。
 	LocalLight.apply(keeper,map,map.player.position,map.stair_depth)
@@ -279,6 +311,8 @@ func sync(map) -> void:
 			row.ground.sync(map,row.actor,row.model,0.)
 
 func _keeper(m, chamber: bool) -> void:
+	_vertical.restore(keeper)
+	_works.restore(keeper)
 	var actor = m.player
 	var depth: float = m.stair_depth
 	var z := REAR*depth
@@ -297,6 +331,10 @@ func _keeper(m, chamber: bool) -> void:
 	var phase: String = actor._phase
 	var look: int = m.facing
 	var stride: float = actor.stride
+	keeper.transit=m.vertical_kind
+	keeper.transit_dir=m.stair
+	keeper.elevation=m.vertical_progress
+	keeper.impact=m.landing_impact
 	keeper.condition(m.s,m.quiet,actor._exposed,m.weather.temperature)
 	var dispatch:bool=m.s.away() and m.s.run.carrying() and not m.stair
 	if _handover and not dispatch:
@@ -320,7 +358,9 @@ func _keeper(m, chamber: bool) -> void:
 		lean=0.
 	if phase in ["up","down"]:
 		var track:=FLAT if m.s.away() and not m.street.visible else SHOP
-		keeper.set_stride(2.*(track.y-track.x)/TREADS,108.*scale_factor,HEIGHT*(1. if phase=="up" else -1.)/TREADS)
+		var span:float=track.y-track.x
+		if m.vertical_kind!="": span=17. if m.vertical_kind=="pipe" else 152.
+		keeper.set_stride(2.*span/TREADS,108.*scale_factor,HEIGHT*(1. if phase=="up" else -1.)/TREADS)
 	else:
 		keeper.set_stride(actor.cycle_px,108.*scale_factor)
 	if m.s.away():
@@ -336,6 +376,11 @@ func _keeper(m, chamber: bool) -> void:
 			var shot:float=run.encounter.time
 			lean=smoothstep(0.,.085,shot)*(1.-smoothstep(.17,.55,shot))
 			look=run.pulse_dir
+		elif run.untimed and run.encounter.cycle=="chop":
+			phase="pulse"
+			var chop:float=run.encounter.time
+			lean=smoothstep(.14,.34,chop)*(1.-smoothstep(.41,.72,chop))
+			look=run.pulse_dir
 		elif run.untimed and run.encounter.cycle=="hit":
 			phase="pulse"
 			var beat:float=run.encounter.time/run.encounter.SPAN.hit
@@ -350,12 +395,17 @@ func _keeper(m, chamber: bool) -> void:
 			phase="call"
 			lean=sin(PI*run.echo/run.FADE)
 	opening.prepare(self)
-	if opening.scene!="" and phase!="walk":
-		look=1
+	if opening.scene!="" and (phase!="walk" or opening.scene in opening.gear.SPAN):
+		look=-1 if opening.scene=="mobile" else 1
 		phase="idle"
+		if opening.scene in opening.gear.SPAN:
+			var t:float=opening.seconds
+			lean=.54*smoothstep(.04,.41,t)*(1.-smoothstep(.43,.78,t))
 		if opening.scene=="well": lean=.38*sin(PI*clampf(opening.seconds/2.12,0.,1.))
 	keeper.perform(phase,stride,look,lean,m.s.lit(),actor._rain,m.phase)
-	opening.pose(self)
+	if m.vertical_kind!="" or m.landing_impact>0.: _vertical.align(self,m)
+	opening.pose(self,m)
+	_works.hold(m)
 	actor.illuminate(keeper)
 	_ground(actor,keeper,_shadow,_contacts,point(feet.x,feet.y,z),scale_factor,depth)
 	var wet: bool = actor._mirror and not chamber

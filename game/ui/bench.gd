@@ -61,8 +61,13 @@ static func render(p) -> void:
 		var label: String = s.inv.info(kind).name
 		var y := 187+row*73
 		if key=="repair": label = "翻新收音机"
-		L.icon(p,"scrap_radio" if key=="repair" else kind,55,y,54)
-		choice(L.button(p,label,_path(tab,key,best,page),117,y,183,false,61,22),key==selected,true)
+		var row_button:=L.button(p,"",_path(tab,key,best,page),43,y,348,false,61,22)
+		choice(row_button,key==selected,true)
+		row_button.accessibility_name=label
+		if tab=="strip": row_button.accessibility_name+="　%d 分"%s.inv.items[key].q
+		elif tab=="fit" and a.installed.has(key): row_button.accessibility_name+="　已装"
+		L.icon(p,"scrap_radio" if key=="repair" else kind,55,y+3,54)
+		L.label(p,label,117,y,183,61,22)
 		if tab=="strip": L.label(p,"%d 分" % s.inv.items[key].q,306,y+5,86,48,19,T.SOFT)
 		elif tab=="fit":
 			if a.installed.has(key): L.label(p,"已装",306,y+5,86,48,19,T.MINT)
@@ -120,7 +125,7 @@ static func _assembly(p,tab: String,key: String,best: bool) -> Dictionary:
 	var a = s.skills
 	var kind: String = a.output(key)
 	var plan: Dictionary = a.preview(s,key,best)
-	var detail := "%d 分" % plan.quality if plan.error=="" else str(plan.error)
+	var detail := "预计 %d 分" % plan.quality if plan.error=="" else str(plan.error)
 	if plan.error=="" and plan.cost>0: detail+="     材料 %d G" % plan.cost
 	if detail.begins_with("还缺") or not a.knows("assembly"): detail=""
 	_heading(p,kind,plan.label,detail)
@@ -160,7 +165,7 @@ static func _strip(p,id: String) -> Dictionary:
 	var item: Dictionary = s.inv.items[id]
 	var product: String = s.inv.info(item.kind).name
 	_heading(p,item.kind,product,_details(item))
-	L.label(p,"拆解后仅回收",449,303,580,42,22,T.RUST)
+	L.label(p,"拆了就装不回去，只能拿回",449,303,580,42,22,T.RUST)
 	var y := 376
 	for good in s.skills.returns(s,id):
 		L.icon(p,good.kind,453,y,60)
@@ -179,7 +184,7 @@ static func _details(item:Dictionary)->String:
 static func _fit(p,kind: String) -> Dictionary:
 	var s = p.s
 	var a = s.skills
-	_heading(p,kind,s.inv.info(kind).name,S.FITTINGS[kind])
+	_heading(p,kind,s.inv.info(kind).name,"开店前听听客人缺什么货" if kind=="chime" else S.FITTINGS[kind])
 	if a.installed.has(kind):
 		if kind=="chime":
 			var forecast: String = s.industry.forecast(s)

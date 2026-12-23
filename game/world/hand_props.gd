@@ -15,13 +15,15 @@ static func hold(m,kind: String,side: int) -> void:
 			m.complexion.set_shader_parameter("held_size",Vector2.ZERO)
 		return
 	var palm: Node3D=m.joints["Hand"+str(side)]
-	if m.parcel and m.parcel.name!=kind:
+	var tune:String=m.tools.tune if kind in ["fire_axe","slug_pistol"] else ""
+	if m.parcel and (m.parcel.name!=kind or m.parcel.get_meta("tune","")!=tune):
 		m.parcel.get_parent().remove_child(m.parcel)
 		m.parcel.queue_free()
 		m.parcel=null
 	if not m.parcel:
 		m.parcel=Node3D.new()
 		m.parcel.name=kind
+		m.parcel.set_meta("tune",tune)
 		palm.add_child(m.parcel)
 		_make(m,m.parcel,kind)
 	if m.parcel.get_parent()!=palm: m.parcel.reparent(palm,false)
@@ -31,6 +33,12 @@ static func hold(m,kind: String,side: int) -> void:
 	var radius:=Vector2(6.,6.)
 	var scale:=Vector3(.62,.54,.44)
 	var shift:=-4.
+	if kind in ["fire_axe","slug_pistol"]:
+		m.parcel.position=Vector3(-4,-18,-11*side)
+		m.parcel.rotation=Vector3(0,0,PI*.5)
+		m.parcel.scale=Vector3.ONE
+		m.complexion.set_shader_parameter("held_size",Vector2(5.6,5.6) if kind=="fire_axe" else Vector2(6.6,5.6))
+		return
 	match kind:
 		"echo","receiver","radio":
 			radius=Vector2(8.,4.8)
@@ -59,6 +67,10 @@ static func hold(m,kind: String,side: int) -> void:
 static func _make(m,body: Node3D,kind: String) -> void:
 	var boxes: Array=[]
 	var rods: Array=[]
+	if kind in ["fire_axe","slug_pistol"]:
+		boxes=preload("res://world/field_tools.gd").build(m,body,kind)
+		if boxes: _boxes(body,m,boxes)
+		return
 	match kind:
 		"echo","receiver","radio":
 			boxes.append([Vector3.ZERO,Vector3(36,32,13),DARK])

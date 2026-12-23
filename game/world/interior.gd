@@ -81,7 +81,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 	var fan:Dictionary=s.bench.rack.get(s.bench.sample.get("id",""),{})
 	_fan_display=not fan.is_empty() and s.bench.D.saleable(fan) and s.bench.D.state(fan).runs
 	_open = s.day.shop=="open"
-	var fitting_out:bool=not _raid and s.flow.modern and not s.flow.legacy and s.flow.stage in ["intro","setup"]
+	var fitting_out:bool=not _raid and s.flow.modern and s.flow.stage in ["intro","setup"]
 	_bare_counter=fitting_out and not s.flow.flags.has("till")
 	_bare_wall=fitting_out and not s.flow.flags.has("shelf")
 	_gate = Vector2(s.run.exit_x,765-150*s.run.exit_level-129)

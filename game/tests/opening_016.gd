@@ -58,6 +58,39 @@ func film() -> void:
 	if root.get_texture().get_image().save_png(path)!=OK: fail+=1
 	frames+=1
 
+func pickup_gear() -> void:
+	var h=g.hud
+	var f=g.s.flow
+	for code in [KEY_P,KEY_TAB,KEY_B,KEY_J]: key(code)
+	ok(not g.panel.visible and not h.get_node("mobile").visible and not h.get_node("bag").visible,"no pockets before picking up")
+	travel("bedside")
+	key(KEY_P)
+	ok(not g.panel.visible and not h.get_node("mobile").visible,"finish unplugging first")
+	for i in 45: g.step(1./60.)
+	await shot("pickup-phone")
+	savepoint("pickup-phone")
+	for i in 50: g.step(1./60.)
+	ok(h.get_node("mobile").visible and not h.get_node("bag").visible and not g.world.places.has("closet_home"),"phone only")
+	await shot("phone-only")
+	key(KEY_P)
+	ok(g.panel.page=="mobile","read notification")
+	await shot("notification")
+	key(KEY_ENTER)
+	ok(g.panel.page=="mail" and f.flags.has("read_tip"),"opening SMS")
+	await shot("opening-sms")
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	ok(not g.panel.visible and g.world.places.has("closet_home"),"back to room")
+	key(KEY_TAB)
+	ok(not g.panel.visible,"need to pick up the bag")
+	travel("closet_home")
+	for i in 48: g.step(1./60.)
+	await shot("pickup-bag")
+	savepoint("pickup-bag")
+	for i in 60: g.step(1./60.)
+	ok(h.get_node("bag").visible and f.can_leave(g.s)=="","bag usable after fitting")
+	await shot("both-pockets")
+
 func play() -> void:
 	bells=OS.get_cmdline_user_args().has("--bells")
 	snap=DisplayServer.get_name()!="headless"
@@ -81,15 +114,14 @@ func play() -> void:
 	for i in 84:
 		g.step(1./60.)
 		if i%2 and clip: await film()
-	ok(g.world._focus_id=="closet_home","local first hint")
+	ok(g.world._focus_id=="bedside","local first hint")
 	await shot("first016")
 	if clip:
 		for axis in [1,0,-1,0]:
 			for i in (18 if axis else 10):
 				for k in 2: g.step(1./60.,axis)
 				await film()
-	travel("closet_home","pack")
-	key(KEY_ESCAPE)
+	await pickup_gear()
 	key(KEY_TAB)
 	ok(g.panel.page=="pack","Tab")
 	await shot("pack016")
@@ -156,6 +188,10 @@ func play() -> void:
 	ok(s.day.day==2 and s.day.cash==100 and s.shop_level()==1 and s.day.pressure==0,"day two")
 	ok(s.enter()!="" and s.close_day()!="","day two gates")
 	savepoint("before")
+	ok(not g.panel.visible,"no unsolicited phone dialog")
+	await shot("morning016")
+	key(KEY_P)
+	g.command("page/mail")
 	await shot("mail016")
 	g.command("sms/1")
 	key(KEY_ESCAPE)
@@ -164,8 +200,7 @@ func play() -> void:
 	for i in 14: g.step(.016)
 	await shot("apps016")
 	g.command("phone")
-	await shot("dial016")
-	key(KEY_ESCAPE)
+	ok(g.panel.page=="mobile","no switchboard before a contact")
 	g.command("page/suppliers")
 	await shot("supply016")
 	key(KEY_ESCAPE)
@@ -185,6 +220,11 @@ func play() -> void:
 			await shot("stomach016" if age==5. else "dry016")
 		for i in 90: g.step(1./60.)
 	travel("sign","gate")
+	ok(g.panel._choices.any(func(b):return b.get_meta("intent","")=="page/local_stock"),"restock from gate")
+	g.command("page/local_stock")
+	ok(g.panel.page=="local_stock","show same-day goods")
+	key(KEY_ESCAPE)
+	ok(g.panel.page=="gate","back to sign")
 	await shot("sign016")
 	ok(g.world.closeup.target(g.world.closeup._pins.sign)=="sign","window sign hit")
 	var counter=g.world.closeup
@@ -279,13 +319,14 @@ func play() -> void:
 	await shot("report016")
 	g.command("ack")
 	ok(not s.flow.ack(s) and s.flow.acknowledged==2,"one ack")
+	ok(not s.flow.guiding(s) and not g.hud._lesson.visible,"no guidance after first report")
 	savepoint("ack")
 	travel("door","night")
 	await shot("routes016")
 	key(KEY_ESCAPE)
 	ok(s.day.raid=="fresh","map cancellation")
 	travel("door","night")
-	g.command("depart/street")
+	g.command("depart/trail")
 	ok(s.away(),"depart")
 	if bells:
 		var lines=s.harbor.lines

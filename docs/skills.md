@@ -1,26 +1,24 @@
-# 遇到具体任务时如何选择技能
+# 雾港开发资料索引
 
-本仓库的领域技能负责本项目的输入、交接与验收。12 个技术技能来自 [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/badbc5682364339aa7976984c8348c8a754c2671/skills)，调研时仓库约 1.53 万星。均在项目的 `.agents/skills/` 中，无需全局安装。未安装上游的全局路由、钩子或可执行脚本。按具体问题挑一到两份技术资料，避免把所有内容放进每个 Agent。
+项目技能入口为 [`$fog-harbor`](../.agents/skills/fog-harbor/SKILL.md)。想试玩法、查性能或重构，见[独立开发工作流](solo-workflow.md)。想批量加夜探地点、剧情视角或人物，见[内容模板](content.md)。
 
-| 卡在哪里 | 先由谁负责 | 技术技能 |
+场景批改使用[同机位取景与对照](scene-audit.md)，镜头和关卡依据见[视频观察](field-observations.md)与[本地书稿笔记](book-lenses.md)。这些是同一入口下按需查阅的资料。
+
+下表保留 `fogharbor/skills` 下的 9 项项目经验和 12 项技术资料，按具体问题手动选读。它们不会作为 21 个独立技能自动加载。
+
+| 遇到的问题 | 雾港经验 | 技术细节 |
 | --- | --- | --- |
-| 背包层级、HUD 与商店切换、手柄焦点回不来 | UI、交互 | [game-ui-ux](../.agents/skills/game-ui-ux/SKILL.md) |
-| 容器挤压、窗口缩放、焦点邻居、透明面板吃点击 | UI、Godot 工程 | [godot-ui-control](../.agents/skills/godot-ui-control/SKILL.md) |
-| 开包按键穿透、重绑定冲突、控制器输入丢失 | 交互、遭遇 | [input-systems](../.agents/skills/input-systems/SKILL.md) |
-| 横版相机转向、跟随抖动、边界和遮挡 | 关卡、美术 | [camera-systems](../.agents/skills/camera-systems/SKILL.md) |
-| 不可达目标、回程卡死、路径前置互锁 | 关卡、QA | [level-design](../.agents/skills/level-design/SKILL.md) |
-| 纵深层级、光照、材质和表现预算 | 美术指导 | [game-visuals](../.agents/skills/game-visuals/SKILL.md) |
-| 提示重复、台词与环境声争抢、状态切换 | 声音设计 | [audio-design](../.agents/skills/audio-design/SKILL.md) |
-| 分支条件、叙事标记、退出后恢复 | 编剧、编辑 | [dialogue-systems](../.agents/skills/dialogue-systems/SKILL.md) |
-| 一个实例改变所有物品、批量内容加载 | 背包、架构、工具 | [godot-resources](../.agents/skills/godot-resources/SKILL.md) |
-| 结算中断、存档槽、版本迁移 | 架构、QA | [save-systems](../.agents/skills/save-systems/SKILL.md) |
-| 无界面测试没断言、报错仍返回成功 | 工程、QA | [godot-gdscript-headless-testing](../.agents/skills/godot-gdscript-headless-testing/SKILL.md) |
-| 导出预设、模板、构建后资源丢失 | 构建负责人 | [godot-export](../.agents/skills/godot-export/SKILL.md) |
+| 不知道参考玩法为何有效 | [竞品研究](../fogharbor/skills/raid-research/SKILL.md) | [关卡和可达性](../fogharbor/skills/level-design/SKILL.md) |
+| 夜探路线重复、前景挡住交互点 | [横版路线与遭遇](../fogharbor/skills/sideview-encounters/SKILL.md) | [镜头跟随](../fogharbor/skills/camera-systems/SKILL.md)、[光照与层次](../fogharbor/skills/game-visuals/SKILL.md) |
+| 满包、旋转或撤离后物品数不对 | [背包与撤离](../fogharbor/skills/pack-extraction/SKILL.md) | [同版结算与恢复](operations.md#存档与续玩) · [存档技术资料](../fogharbor/skills/save-systems/SKILL.md)仅查原子写入和完整性校验 |
+| 带回了货，次日经营没变化 | [跨系统追踪](../fogharbor/skills/raid-studio/SKILL.md)、[经营与供需](../fogharbor/skills/store-economy/SKILL.md) | [资源加载与实例共享](../fogharbor/skills/godot-resources/SKILL.md) |
+| 台词与交易结果不符、演出中断 | [叙事与原稿](../fogharbor/skills/story-editing/SKILL.md) | [对话分支](../fogharbor/skills/dialogue-systems/SKILL.md)、[声音反馈](../fogharbor/skills/audio-design/SKILL.md) |
+| 关背包后误触、焦点丢失 | [界面与交互](../fogharbor/skills/raid-interface/SKILL.md) | [信息层级](../fogharbor/skills/game-ui-ux/SKILL.md)、[控件布局](../fogharbor/skills/godot-ui-control/SKILL.md)、[按键与重绑定](../fogharbor/skills/input-systems/SKILL.md) |
+| 无法稳定复现，或测试报错仍通过 | [测试与观察](../fogharbor/skills/raid-playtest/SKILL.md) | [无界面测试](../fogharbor/skills/godot-gdscript-headless-testing/SKILL.md) |
+| 新模块跨共享状态，导出后资源缺失 | [模块与架构](../fogharbor/skills/godot-modules/SKILL.md) | [构建与导出](../fogharbor/skills/godot-export/SKILL.md) |
 
-## 未覆盖的问题
+## 来源和校验
 
-先说明缺的是领域判断、技术 API、实测证据还是用户决定。技术缺口先核对对应版本的 [Godot 文档](https://docs.godotengine.org/en/stable/)，再用 GitHub 查相同引擎、版本、输入类型和故障的高星技能，读实际 SKILL.md 与依赖。查星数、最近维护、测试、许可证和副作用。未定位根因时不要为了装技能而装技能。
+在仓库根目录运行 `py -3 studio.py doctor` 检查上表的入口、配套引用和上游文件。技术资料取自 [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/badbc5682364339aa7976984c8348c8a754c2671/skills)，保留[来源与校验值](../third_party/gamedev-skills/source.json)、[Apache 2.0](../third_party/gamedev-skills/LICENSE) 和 [NOTICE](../third_party/gamedev-skills/NOTICE)。
 
-例如 [Claude Code Game Studios 的 UX 审查](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/main/.claude/skills/ux-review/SKILL.md) 与[平衡检查](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/main/.claude/skills/balance-check/SKILL.md)可帮助查漏，但依赖其自有配置与命令，作为评审参考。技能不能替代用户意图、授权或实际测试。与项目冲突的自动审批、外部服务与生成指令不得启用。
-
-上游来源、提交、文件哈希在 [source.json](../third_party/gamedev-skills/source.json)，随附 [Apache 2.0](../third_party/gamedev-skills/LICENSE) 和 [NOTICE](../third_party/gamedev-skills/NOTICE)。更新走独立的 `codex/skills` 分支，先审差异，重新验证来源、许可证、技能入口、引用和自动化影响。不要在原文里混写本项目策略。
+[工作流](solo-workflow.md)另按需引用 pstack 的四项工程原则，保留 [MIT 许可](../third_party/pstack/LICENSE)。这些原文与项目技能入口独立于上表的 21 项检查。

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Equipment=preload("res://pack/field_gear.gd")
 const DURATION := 480.0
 const EXIT_X := 320.0
 const HOLD := 2.0
@@ -49,9 +50,26 @@ var forewarn := false
 var heads_up := 0.0
 var _was_quiet := false
 var encounter=preload("res://raid/encounter.gd").new()
+const Patrol = preload("res://raid/patrol_sense.gd")
+var _foot := Vector2.INF
+var _resuming := false
 
 func link(s) -> void:
 	encounter.link(s)
+	if _resuming and s.harbor.roaming:
+		# 读档后先重新给出警告，防止从冲撞接触帧直接结算伤害。
+		for actor in patrols:
+			if not actor.gone and actor.state in ["alert","rush"]:
+				actor.state="alert"
+				actor.delay=maxf(WINDUP,actor.delay)
+				actor.erase("sense")
+	_resuming=false
+
+func noise(x:float, level:int, radius:=390.) -> void:
+	var s=encounter.session()
+	if not untimed or not s or not s.harbor.roaming or not active(s): return
+	for actor:Dictionary in patrols:
+		Patrol.hear(actor,x,level,radius)
 
 func active(s) -> bool:
 	return s.away() and s.ending.is_empty() and health>0 and not lethal and not escaped and remaining>0 and not _resolved
@@ -59,9 +77,11 @@ func active(s) -> bool:
 func carrying() -> bool:
 	return untimed and encounter.cycle=="carry"
 
-# 保留单巡逻旧存档的坐标接口。实际移动、碰撞和绘制使用同一组脚点。
+# 实际移动、碰撞和绘制使用同一组脚点。
 func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=false) -> void:
 	encounter.cancel()
+	_foot=Vector2.INF
+	_resuming=false
 	_resolved = false
 	escaped = false
 	exit_time = 0.0
@@ -85,6 +105,8 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=f
 			entry.dir = 1
 		if index < saved.size() and saved[index] is Dictionary:
 			var old: Dictionary = saved[index]
+			if old.has("sense"): Patrol.restore(entry,old.sense)
+			if old.has("peaceful"): entry.peaceful=old.peaceful
 			if old.get("named",false)==true: entry.named=true
 			if old.get("started",false)==true:
 				entry.merge({"started":true,"marks":clampi(int(old.get("marks",3)),0,3),
@@ -94,10 +116,13 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=f
 			entry.x = clampf(float(old.get("x",entry.x)),418,1192)
 			entry.dir = 1 if old.get("dir",entry.dir)>0 else -1
 			entry.gone = bool(old.get("gone",false))
+			if entry.gone and old.get("down",false)==true: entry.down=true
 			if old.get("state") in ["alert","rush","rest","leave"]:
 				entry.state = old.state
 				if old.get("delay") is float or old.get("delay") is int:
 					entry.delay = clampf(old.delay,0.0,RECOVER)
+			# 进门时不会重播前一次离开前尚未结束的受击动画。
+			if crossing and entry.get("down",false): entry.delay=0.
 		patrols.append(entry)
 	_sync()
 
@@ -106,14 +131,27 @@ func _sync() -> void:
 	patrol_x = patrols[0].x
 	direction = patrols[0].dir
 
+func reassess(s) -> void:
+	if not s.harbor.roaming: return
+	for actor:Dictionary in patrols:
+		actor.peaceful=s.harbor.trail.People.peaceful(s,actor.floor)
+		if not actor.peaceful or actor.gone: continue
+		if is_same(actor,encounter.target): encounter.cancel()
+		if actor.state in ["alert","rush"] or actor.get("sense",{}).get("task") in ["challenge","watch"]:
+			actor.state="walk"
+			actor.delay=0.
+			actor.erase("sense")
+
 # 从门槛、近路或渡船真正落脚后再布置巡逻。不用于读档，不填回已消去的墨痕。
 func land(s) -> void:
 	if not untimed or s.flow.stage!="trading": return
+	reassess(s)
 	for actor: Dictionary in patrols:
 		if actor.gone: continue
 		if actor.state in ["alert","rush"]:
 			actor.state="walk"
 			actor.delay=0.
+			actor.erase("sense")
 		if actor.floor!=s.level: continue
 		grace=maxf(grace,ARRIVAL)
 		actor.x=maxf(actor.x,_lane_start(actor))
@@ -130,7 +168,7 @@ func _lane_start(actor:Dictionary) -> float:
 	if not untimed or actor.floor!=1: return 418.
 	var s=encounter.session()
 	if not s or s.harbor.area!="ferry": return 418.
-	return 912. if s.neighbours.father_ready(s) else 697.
+	return 912. if s.neighbours.table(s)!="" else 697.
 
 func danger(s) -> bool:
 	if not untimed or not active(s) or grace>0. or slip>0.: return false
@@ -141,6 +179,7 @@ func danger(s) -> bool:
 
 func nearby(x: float, level: int, reach := 150.0) -> bool:
 	for actor: Dictionary in patrols:
+		if actor.get("peaceful",false): continue
 		if not actor.gone and actor.floor == level and absf(x-actor.x) <= reach:
 			return true
 	return false
@@ -154,7 +193,7 @@ func confront(x: float, level: int, session = null) -> String:
 		if actor.gone or actor.floor != level or absf(x-actor.x)>125: continue
 		var played: bool = session!=null and session.use_echo()
 		if not played:
-			if health <= 1: return "体力不足，按 Shift 静步绕行"
+			if health <= 1: return "体力不够了，放轻脚步绕过去。"
 			health -= 1
 		echo = FADE
 		actor.state = "leave"
@@ -168,12 +207,12 @@ func confront(x: float, level: int, session = null) -> String:
 	return "附近没有巡逻"
 
 # Same proximity and stamina cost as a call. A pulse never consumes a recording.
-func pulse(x: float,level: int) -> String:
-	if untimed: return encounter.command(self,"hit",x,level)
+func pulse(x: float,level: int,sneaking:=false) -> String:
+	if untimed: return encounter.command(self,"hit",x,level,sneaking)
 	if grace>0 or slip>0: return "脚步还没站稳"
 	for actor in patrols:
 		if actor.gone or actor.floor!=level or absf(actor.x-x)>125: continue
-		if health<=1: return "体力不足，按 Shift 静步绕行"
+		if health<=1: return "体力不够了，放轻脚步绕过去。"
 		pulse_dir=1 if actor.x>x else -1
 		confront(x,level)
 		echo=0.
@@ -194,8 +233,13 @@ func begin(pressure: int) -> void:
 	rest = 0
 	forewarn = false
 
+func _raincoat(s) -> bool:
+	return s.harbor.area=="street" and Equipment.ready(s.inv,"躯干","raincoat") and s.weather_name() in ["雨天","暴雨","酸雨"]
+
 func evade_cost(s) -> float:
-	return 6.+4.*s.inv.weight()/float(s.inv.limit())
+	var relief:=2. if Equipment.ready(s.inv,"脚部","boots") else 0.
+	if _raincoat(s): relief+=1.
+	return 6.+4.*s.inv.weight()/float(s.inv.limit())-relief
 
 func evade(x: float, level: int, dir: int) -> bool:
 	if carrying(): return false
@@ -208,6 +252,8 @@ func evade(x: float, level: int, dir: int) -> bool:
 			encounter._say("脚下发软，试试静步绕开。")
 			return false
 		s.body.stamina-=cost
+		Equipment.spend(s.inv,"脚部","boots")
+		if _raincoat(s): Equipment.spend(s.inv,"躯干","raincoat")
 		# 起手时就按下提示键也应有效，不能等玩家闪完后再转身锁定。
 		for actor: Dictionary in patrols:
 			if not actor.gone and actor.floor==level and actor.state=="alert" and absf(x-actor.x)<=EVADE_REACH:
@@ -243,19 +289,23 @@ func _bump(actor: Dictionary) -> void:
 	var s=encounter.session()
 	if untimed and s and s.away():
 		s.body.injury=mini(2,s.body.injury+1)
-		s.body.stamina=maxf(0.,s.body.stamina-15.)
+		var loss:=10. if Equipment.spend(s.inv,"头部","cap") else 15.
+		s.body.stamina=maxf(0.,s.body.stamina-loss)
 		lethal=health<=0 and s.harbor.area=="depot" and actor.floor==0
 		if lethal:
 			s.die(["探索事故"])
 
-func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -> void:
+func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool, roaming=null, lit:=false, mist:=false) -> void:
 	if actor.get("flash",0.)>0: actor.flash=maxf(0.,actor.flash-dt)
 	var same: bool = actor.floor==level
 	var gap := absf(actor.x-x)
 	var active_dt := minf(dt,actor.delay)
 	actor.delay = maxf(0.0,actor.delay-dt)
 	if actor.gone:
-		if actor.delay>0: actor.x = clampf(actor.x+dt*actor.dir*98,418,1192)
+		if actor.delay>0 and not actor.get("down",false): actor.x = clampf(actor.x+dt*actor.dir*98,418,1192)
+		return
+	if roaming and actor.state!="rush":
+		Patrol.advance(self,roaming,actor,dt,x,level,quiet,lit,mist)
 		return
 	# 冲撞接触后退开半步。避让也适用于玩家停在巡逻员脚点的情形。
 	if untimed and same and gap<CLEARANCE and actor.state!="rush" and slip<=0.:
@@ -283,8 +333,9 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool) -
 				actor.flash_x = actor.x+actor.dir*26.
 		"rush":
 			# 短促的追逐有固定方向。离开这层或在接触时侧闪，追逐就会落空。
+			var ahead:bool=not roaming or (x-actor.x)*actor.dir>=0.
 			actor.x = clampf(actor.x+active_dt*actor.dir*RUSH_SPEED,418,1192)
-			if same and minf(gap,absf(x-actor.x))<=CONTACT+RUSH_SPEED*TIME_EPSILON:
+			if same and ahead and minf(gap,absf(x-actor.x))<=CONTACT+RUSH_SPEED*TIME_EPSILON:
 				_bump(actor)
 			elif not same or actor.delay<=0: _recover(actor)
 		_:
@@ -322,10 +373,21 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool) -> String:
 	var elapsed := maxf(0,minf(delta,minf(remaining,to_door))) if health>0 else 0.0
 	var parts := ceili(elapsed*30)
 	var dt := elapsed/maxi(1,parts)
+	var s=encounter.session() if untimed and not patrols.is_empty() else null
+	var roaming=s if s and s.harbor.roaming else null
+	var lit:bool=roaming and s.lit()
+	var mist:bool=roaming and s.harbor.area=="street" and (s.weather_name() in ["浓雾","暴雨"] or
+		s.harbor.TrailRun.StreetLife.obscured(s.harbor.trail))
+	if roaming and parts:
+		var stride:=absf(_foot.x-x)
+		if not sneaking and _foot.y==floor_id and stride>.1 and stride<=elapsed*540.+1.:
+			for actor in patrols:
+				Patrol.hear(actor,x,floor_id,88. if mist else 132.,true)
+		_foot=Vector2(x,floor_id)
 	for i in parts:
-		if untimed: encounter.step(self,dt,x,floor_id)
+		if untimed: encounter.step(self,dt,x,floor_id,sneaking)
 		for actor: Dictionary in patrols:
-			_advance(actor,dt,x,floor_id,sneaking)
+			_advance(actor,dt,x,floor_id,sneaking,roaming,lit,mist)
 		_was_quiet = sneaking
 		slip = maxf(0,slip-dt)
 		grace = maxf(0,grace-dt)
@@ -359,21 +421,37 @@ func dump() -> Dictionary:
 		"grace":grace, "hold":exit_time, "escaped":escaped, "patrols":patrols.duplicate(true),
 		"exit_x":exit_x, "exit_level":exit_level,"cleared":cleared}
 
-func restore(data: Dictionary) -> void:
-	lethal=data.get("lethal",false)==true
-	var saved: Array = data.get("patrols",[])
-	var floors := saved.map(func(a): return clampi(int(a.floor),0,3))
-	if not data.has("patrols"):
-		saved = [{"x":data.x,"dir":data.direction}]
-		floors = [1]
-	prepare(0, [data.get("exit_x",EXIT_X),data.get("exit_level",1)],floors,saved)
-	if data.get("encounter",{}) is Dictionary: encounter.restore(self,data.get("encounter",{}))
-	pulse_dir=1 if data.get("pulse_dir",1)>0 else -1
-	pulse_floor=clampi(int(data.get("pulse_floor",1)),0,3)
-	flare=clampf(float(data.get("flare",0)),0.,FLASH)
-	flare_from=Vector2(float(data.get("flare_x",0)),float(data.get("flare_y",0)))
-	cleared = int(data.get("cleared",0))
-	elapsed_trip=float(data.get("elapsed_trip",0))
+func restore(data: Dictionary) -> bool:
+	for key in ["lethal","forewarn","quiet","escaped"]:
+		if not data.get(key) is bool: return false
+	for key in ["pulse_dir","pulse_floor","flare","flare_x","flare_y","elapsed_trip","time","health","x","direction",
+			"slip","sway","rest","shaken","echo","heads_up","grace","hold","exit_x","exit_level","cleared"]:
+		if typeof(data.get(key)) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(data[key]): return false
+	if not data.get("patrols") is Array or not data.get("encounter") is Dictionary: return false
+	var fight:Dictionary=data.encounter
+	if not fight.get("cycle") is String or not fight.get("landed") is bool or not fight.get("cargo") is String: return false
+	if not Equipment.Mods.valid_attack(fight): return false
+	if typeof(fight.get("elapsed")) not in [TYPE_INT,TYPE_FLOAT]: return false
+	var floors:=[]
+	for actor in data.patrols:
+		if not actor is Dictionary or not actor.get("gone") is bool: return false
+		if actor.has("peaceful") and not actor.peaceful is bool: return false
+		if actor.get("peaceful",false) and (actor.get("live",false) or actor.get("state") in ["alert","rush"]): return false
+		# JSON 数值读回为 float。数组成员检查区分 1 和 1.0，先验数值再比值。
+		for key in ["dir","floor","x"]:
+			if typeof(actor.get(key)) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(actor[key]): return false
+		if absf(actor.dir)!=1. or actor.floor<0 or actor.floor>3 or actor.floor!=int(actor.floor): return false
+		floors.append(int(actor.floor))
+	lethal=data.lethal
+	prepare(0,[data.exit_x,data.exit_level],floors,data.patrols)
+	_resuming=true
+	encounter.restore(self,fight)
+	pulse_dir=1 if data.pulse_dir>0 else -1
+	pulse_floor=clampi(int(data.pulse_floor),0,3)
+	flare=clampf(float(data.flare),0.,FLASH)
+	flare_from=Vector2(float(data.flare_x),float(data.flare_y))
+	cleared = int(data.cleared)
+	elapsed_trip=float(data.elapsed_trip)
 	remaining = float(data.time)
 	health = int(data.health)
 	patrol_x = float(data.x)
@@ -382,11 +460,12 @@ func restore(data: Dictionary) -> void:
 	exit_time = float(data.hold)
 	escaped = bool(data.escaped)
 	_resolved = escaped or remaining<=0 or health<=0
-	slip = clampf(float(data.get("slip",0)),0,SLIP)
-	sway = 1 if int(data.get("sway",1))>0 else -1
-	rest = clampf(float(data.get("rest",0)),0,REST)
-	shaken = clampf(float(data.get("shaken",0)),0,0.26)
-	echo = clampf(float(data.get("echo",0)),0,FADE)
-	forewarn = data.get("forewarn",false)
-	heads_up = clampf(float(data.get("heads_up",0)),0,1.55)
-	_was_quiet = data.get("quiet",false)
+	slip = clampf(float(data.slip),0,SLIP)
+	sway = 1 if int(data.sway)>0 else -1
+	rest = clampf(float(data.rest),0,REST)
+	shaken = clampf(float(data.shaken),0,0.26)
+	echo = clampf(float(data.echo),0,FADE)
+	forewarn = data.forewarn
+	heads_up = clampf(float(data.heads_up),0,1.55)
+	_was_quiet = data.quiet
+	return true

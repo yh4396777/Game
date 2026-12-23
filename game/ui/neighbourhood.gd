@@ -16,13 +16,19 @@ static func render(p)->void:
 	if p.page=="listening":
 		_listening(p)
 		return
+	var tabs:Array=n.visible_jobs(s)
 	var tab:String=p.arg.get_slice(":",0)
-	if tab not in TABS: tab="foley"
+	if tabs.is_empty():
+		p.clear()
+		return
+	if tab not in tabs:
+		tab=tabs.front()
+		p.arg=tab
 	L.open(p,"街坊委托",1080,742,1320,780)
-	L.right(p,"第 %d 日     %d G"%[s.day.day,s.day.cash],607,22,339,52,23,T.GOLD)
+	if tab in ["stock","theatre","case"]: L.right(p,"%d G"%s.day.cash,607,22,339,52,23,T.GOLD)
 	p._line(93)
 	var i:=0
-	for key in TABS:
+	for key in tabs:
 		var b:=L.button(p,"  "+TABS[key],"keep/"+key,37,121+i*82,257,false,64)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		L.mark(b,key==tab,true)
@@ -34,40 +40,52 @@ static func render(p)->void:
 		"stock": _stock(p,int(arg))
 		"case": _case(p,arg)
 		_:
-			var title:String=TABS[tab]
-			var body:=""
+			var row:Dictionary=Desk.JOBS[tab]
+			var title:String=n.sender(tab)
+			var body:String=row.more
 			var cue:=""
 			var button:=""
 			var accepted:bool=n.is_taken(s,tab)
 			match tab:
 				"foley":
-					title="小满   /   末班船"
-					body="「老板，能不能帮我录一趟末班船？」\n「那条船八年前就拆了。」\n「我知道。我要它回来的时候。」"
-					cue="录满四秒，至少四种声源。酬金 160 G。"
+					body="小满想把渡船靠岸的声音录给父亲。\n她借来了录音机。卷闸门听着像跳板，别的声音也能用店里的东西试。"
+					cue="录满四秒，至少四种声源。\n酬金 %d G，缺的道具每样租 %d G。"%[s.foley.FEE,s.foley.RENT]
 					if s.foley.delivered:
-						body="「爹说，那班船开过防波堤的时候，总要慢一慢。」\n小满在带盒背面写下了你的名字。"
-						cue="夜探轮渡餐厅，找靠窗的老梁。" if n.father_ready(s) else "第 %d 日，去轮渡餐厅。"%(s.foley.delivered+3)
+						body="小满收下了带子，在盒子背面写下你的名字。\n「靠岸那一下，我差点跑出去接船。」"
+						cue=n.family_news(s)
 					button="打开拟音台"
 				"vitrine":
-					title="电车售票员   /   鲸与船"
-					body="「儿子从街上看见一头鲸。我在车上，看见一条船。」"
-					cue="两幅剪影都要吻合。酬金 180 G。" if not s.display.delivered else "设计费已收。售出陈设会改变投影。"
+					body="售票员留下两张画。想让橱窗里的旧货投出两道影子，从街边看像鲸，从电车上看像船。"
+					cue="两幅各达 %d%%，酬金 %d G。\n陈列的货仍可出售，卖掉后影子会变。"%[s.display.GOAL,s.display.FEE] if not s.display.delivered else "设计费已收。售出陈设会改变投影。"
 					button="布置橱窗"
 				"parcel":
-					title="离港的包裹   /   "+s.parcel.status(s)
-					body="「吃的放在上面，船票压在下面。那张合影……等他走远了再看。」"
-					if s.parcel.count: body="旧码头的人把你的地址写在了包装纸上。\n来信里，又夹着一份新托付。"
-					cue="寄出两夜后收信。"
+					var parcel=s.parcel
+					var job:Dictionary=parcel.current()
+					title=job.from+"　·　"+job.title
+					body=job.brief
+					cue="签收后收款 %d G，预计寄出两夜后送到。"%job.price
 					button="打开打包台"
-			var row:Array=Desk.JOBS[tab]
+					if parcel.due:
+						body=parcel.status(s)+"。"
+						cue="签收后收款 %d G。"%job.price
+						button=""
+					elif parcel.unread:
+						body="包裹已签收。"+job.from+"捎来了回信。"
+						cue="已收 %d G。"%job.price
+						button="读回信"
+					elif parcel.offered:
+						body=parcel.introduction()
+						cue=parcel.materials(s)
+						button="看托寄要求"
 			L.label(p,title,346,119,694,54,25,T.GOLD)
-			L.paragraph(p,body,346,213,670,216,23)
-			if not accepted:
-				cue="第 %d 日起可接单。"%row[0]
-				if s.day.day>=row[0]: L.button(p,"回信接下","agree/"+tab,354,616,271,true)
-			if accepted or tab!="parcel":
-				L.button(p,button,"studio/"+tab,705,616,303,true)
-			L.paragraph(p,cue,346,454,657,105,21,T.SOFT)
+			var top:=182 if p.large_type else 213
+			var terms:=480 if p.large_type else 454
+			L.paragraph(p,body,346,top,670,terms-top-12,23)
+			if n.can_accept(s,tab):
+				L.button(p,"回信接下","agree/"+tab,354 if n.can_use(s,tab) else 705,616,303,true)
+			if button!="" and n.can_use(s,tab):
+				L.button(p,button,"studio/"+tab,705,616,303,accepted)
+			L.paragraph(p,cue,346,terms,657,117,21,T.SOFT)
 
 static func _stock(p,page:int)->void:
 	var s=p.s
@@ -99,7 +117,7 @@ static func _street(p)->void:
 		L.paragraph(p,desc[2] if n.spread.has(k) else desc[1],342,y+48,676,78,19)
 		i+=1
 	if n.catch_day:
-		L.button(p,"取一份雨水","take_rain",337,625,278,true)
+		L.button(p,"取一份雨水","take_rain",337,625,278)
 	else:
 		L.label(p,"开门展示，次日传开。",336,623,402,60,19,T.SOFT)
 	L.button(p,"去摆放","studio/vitrine",773,626,236,true)
@@ -111,7 +129,7 @@ static func _theatre(p)->void:
 	L.label(p,"银桥戏院   /   海燕双轨唱机",342,115,659,59,25,T.GOLD)
 	if id=="":
 		L.icon(p,"turntable",386,205,192)
-		L.paragraph(p,"旧货行里来了一台双轨唱机。\n\n舞厅只收没有杂音的。可纸袋里还有一张名片……",607,192,411,345,21)
+		L.paragraph(p,"小满听过你录的船声，捎来一张旧货行的名片。\n银桥戏院的双轨唱机有杂音。舞厅只肯收修好的。",607,192,411,345,21)
 		L.button(p,"收下唱机   −33 G","theatre/buy",587,601,395,true)
 		return
 	if t.buyer!="":
@@ -145,6 +163,14 @@ static func _theatre(p)->void:
 	L.button(p,"检视唱机","theatre/inspect",752,625,252,true)
 
 static func _listening(p)->void:
+	if p.arg=="message":
+		var line:="我是食堂的小满。您从南堤来？我爹老梁在那边开车，您见过他吗？"
+		if p.s.trade.clues.has("met:foley"): line="雷老板，您去过南堤？我爹那辆车好几天没回来了。"
+		p._choice("轮渡餐厅 · 小满",line,"见着了，他平安。","family/message")
+		return
+	if p.arg=="supper":
+		p._choice("轮渡餐厅 · 小满","那天您捎完信，我就多摆了双筷子。\n今天爹总算登记完了。您也坐下吃口热的吧。","坐下吃饭","family/supper")
+		return
 	p._card("轮渡餐厅   /   靠窗的桌子",895 if not p.large_type else 1090,494)
 	p._line(86)
 	var width:=int(p.card.size.x)-102
@@ -156,11 +182,6 @@ static func _listening(p)->void:
 static func _case(p,arg:String)->void:
 	var s=p.s
 	var c=s.neighbours.casebook
-	if c.plate.is_empty():
-		L.label(p,"未洗出的相片",343,121,668,65,25,T.GOLD)
-		L.paragraph(p,"「店开门的时候，我能在街角拍张照吗？」\n\n有人总来拍旧物。试试把红鸟挂在手表上方，留着它们开一次门。",343,220,661,296)
-		L.button(p,"布置橱窗","studio/vitrine",708,623,303,true)
-		return
 	var photo:Dictionary=c.plate
 	var canvas:=Node2D.new()
 	p.card.add_child(canvas)
@@ -171,8 +192,9 @@ static func _case(p,arg:String)->void:
 		L.paragraph(p,"「你还留着这张照片。谢谢。」",350,405,638,152)
 		return
 	if not c.active:
-		L.paragraph(p,"拍立得的角已经翘了。等照片的主人回来。",342,423,651,125)
-		if c.ready(s): L.button(p,"接下寻物","agree/case",708,600,295,true)
+		var asked:bool=s.neighbours.can_accept(s,"case")
+		L.paragraph(p,c.dialogue(s)[4] if asked else "拍立得的角已经翘了。等照片的主人回来。",342,423,651,125)
+		if asked: L.button(p,"接下寻物","agree/case",708,600,295,true)
 		return
 	for i in 3:
 		var title:String=["听证词","翻到背面","查去向"][i]
@@ -232,10 +254,25 @@ static func back(g)->bool:
 		p.clear()
 	elif p.page=="neighbours":
 		if p.arg=="theatre:confirm": g.show_page("neighbours","theatre")
+		elif p.get_meta("neighbour_origin","")=="mail":
+			g.show_page("mail","letter:"+str(p.get_meta("neighbour_sender","")))
 		else: g.show_page(p.get_meta("neighbour_origin","counter_stock"))
 	else: return false
 	g.checkpoint()
 	return true
+
+static func sound_trial(g,visit:bool)->void:
+	var s=g.s
+	if not visit and (s.level!=1 or not g.world.at_shutter_trial() or s.day.shop=="open"): return
+	if not s.neighbours.try_sound(s): return
+	g.world.closeup.test_shutter()
+	var sound=preload("res://world/foley_audio.gd").new()
+	g.add_child(sound)
+	sound.disposable=true
+	sound.start([s.foley.hit(s,4,0,78)])
+	if visit: g.show_page("more")
+	else: g.show_page("mail","letter:foley")
+	g.checkpoint()
 
 static func act(g,op:String,param:String)->bool:
 	var p=g.panel
@@ -245,59 +282,88 @@ static func act(g,op:String,param:String)->bool:
 		s.changed()
 		g.checkpoint()
 		return true
-	if op=="replay" and p.page=="listening":
+	if op=="family":
+		if p.page!="listening" or param!=p.arg or param not in ["message","supper"] or param!=n.table(s): return true
+		if not s.away() or s.harbor.area!="ferry" or not s.harbor._close(s,794): return true
+		var result:String=s.market.family_visit(s,param)
+		if result!="": g.toast(result); return true
+		if param=="message": s.trade.clues.family_message=s.day.day
+		p.clear()
+		s.changed()
+		g._sync()
+		g.checkpoint()
+		g.toast("小满把饭盒捂在怀里。「我就知道。他总得把人送齐了才肯走。」" if param=="message" else "老梁给小满夹了一筷子菜。「往后那份饭，我自己来领。」")
+		return true
+	if op=="replay" and p.page=="listening" and p.arg=="" and n.father_ready(s):
 		s.foley.play(p.card)
 		return true
-	if op=="keep_accept":
+	if op=="try_shutter":
+		var visit:bool=p.page=="more" and p._responses and s.trade.serving
+		var letter:bool=p.page=="mail" and p.arg=="letter:foley" and s.day.shop!="open"
+		if visit: sound_trial(g,true)
+		elif letter and not s.away() and not n.tried(s) and not n.unread(s,"foley") and g.world.places.has("sign") and not g.world.stair:
+			p.clear()
+			g.world.request("sign",true)
+		return true
+	if op=="keep_accept" or op=="dismiss" and s.trade.current().has("keepsake"):
 		var guest:Dictionary=s.trade.current()
-		if p.page!="more" or not s.trade.serving or not guest.has("keepsake"): return true
-		n.accept(s,guest.keepsake)
+		if p.page not in ["dialog","more"] or not p._responses or not s.trade.serving or not guest.has("keepsake"): return true
+		if op=="keep_accept" and (p.page!="more" or not n.accept(s,guest.keepsake)): return true
 		s.trade.dismiss(s.day)
+		var memo:String="%s发来一条短信，提到了《%s》。"%[n.sender(guest.keepsake),n.subject(guest.keepsake)]
+		s.day.record(memo)
 		g._next_guest()
 		p.clear()
 		g._sync()
 		if not s.flow.report.is_empty(): g.show_page("report")
-		g.toast("收市后在柜台或手机查看街坊委托。")
+		else: g.toast(memo)
 		g.checkpoint()
 		return true
 	if op=="neighbours":
-		if p.page not in ["counter_stock","management","mobile"] or s.day.shop=="open" or s.away() or s.flow.stage!="trading": return true
+		if s.day.shop=="open" or s.away() or s.flow.stage!="trading": return true
+		if p.page=="mail":
+			if param not in n.visible_jobs(s) or param not in n.letters(s) or p.arg!="letter:"+param: return true
+			p.set_meta("neighbour_sender",param)
+		elif p.page not in ["counter_stock","management","mobile"] or param!="": return true
+		if not n.has_invitation(s): return true
 		p.set_meta("neighbour_origin",p.page)
-		g.show_page("neighbours")
+		g.show_page("neighbours",param)
 		return true
 	if p.page!="neighbours" or s.day.shop=="open" or s.away() or s.flow.stage!="trading": return false
 	var to:String=p.arg
+	var tab:=to.get_slice(":",0)
+	var tabs:Array=n.visible_jobs(s)
+	if tab not in tabs: return false
 	var reply:=""
 	var t=n.theatre
 	match op:
 		"keep":
 			to="theatre:confirm" if param=="confirm" else param
+			if to.get_slice(":",0) not in tabs or (param=="confirm" and tab!="theatre"): return true
 		"studio":
-			if param in WORK and (param!="parcel" or s.parcel.accepted): g.show_page(param)
+			if param in WORK and (tab==param or (param=="vitrine" and tab=="street")) and n.can_use(s,param): g.show_page(param)
 			return true
 		"agree":
-			if param=="case":
-				if not n.casebook.ready(s): return true
-			elif not Desk.JOBS.has(param) or s.day.day<Desk.JOBS[param][0]: return true
-			n.accept(s,param)
+			if tab!=param or not n.accept(s,param): return true
 			to=param
 		"stall":
-			if not to.begins_with("stock"): return true
+			if tab!="stock": return true
 			reply=n.buy(s,param)
 		"take_rain":
-			if n.catch_day==0: return true
+			if tab!="street" or n.catch_day==0: return true
 			if s.inv.add("raw","bag",54,"檐下 · 第 %d 日"%n.catch_day)!="":
 				n.catch_day=0
 				reply="收起一份原水。"
 			else: reply="背包放不下，水还留在檐下。"
 		"clue":
-			if not n.casebook.active or param not in ["0","1","2"]: return true
+			if tab!="case" or not n.casebook.active or param not in ["0","1","2"]: return true
 			n.casebook.evidence |= 1<<int(param)
 			to="case:"+param
 		"solve":
+			if tab!="case": return true
 			reply=n.casebook.resolve(s,param)
 		"theatre":
-			if not to.begins_with("theatre"): return true
+			if tab!="theatre": return true
 			to="theatre"
 			match param:
 				"buy": reply=t.acquire(s)

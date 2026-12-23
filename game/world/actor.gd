@@ -138,6 +138,24 @@ func _outside(m, dusk: float, rain: float) -> void:
 	_window(position.x+(145. if m.pier.visible else -145.),580.,.79-.08*late+.13*rain)
 	if m.street.visible:
 		var street = m.street
+		if street.trail_stage.visible:
+			_sky=_sky.lerp(m.light_scheme.ambient,.52)
+			if street.trail_stage.blackout:
+				_sky=_sky.darkened(.29)
+				_window_power*=.6
+			for light in street.trail_stage.lights:
+				_lamp(light.x,light.y,light.radius,light.tint,light.power)
+			if street.trail_stage.avenue.visible:
+				for pane in street.trail_stage.avenue.windows:
+					_lamp(pane.x,pane.y,pane.radius,pane.tint,pane.power)
+			# 受光按脚下的真实扫光范围，影子仍从灯头的方向投出。
+			var device=street.trail_stage.device
+			var beam:float=device.illumination(position)
+			if beam>0.:
+				_key+=device.beam_tint()*beam
+				_side+=clampf((device.position.x-position.x)/59.,-1.,1.)*beam
+				_power+=beam
+			return
 		for i in 3:
 			var strength:float = street.door_light(i)
 			_lamp(street.DOORS[i],615.,152.,street.HUES[i],.82*strength)
@@ -168,7 +186,8 @@ func update_light(m) -> void:
 	var depth: float = m.stair_depth if _role=="player" else 0.
 	var dusk := smoothstep(13.,19.,m.weather.hour)
 	var rain: float = m.weather.intensity
-	_exposed = m.street.visible or m.pier.visible or backyard
+	var covered:bool=m.street.visible and m.street.trail_stage.visible and m.street.trail_stage.inside
+	_exposed = (m.street.visible and not covered) or m.pier.visible or backyard
 	_damp = m.weather.rain_at(position) if _exposed else 0.
 	_rain = _damp>.03
 	# 躲进檐下，雨滴立即停，衣料随温度与风慢慢变干。同帧重绘不能再推进一次。
@@ -202,7 +221,11 @@ func update_light(m) -> void:
 	# 身体穿门时跨越两侧的照明范围，脚点跨过门槛不再使整个人瞬间变色。
 	var boundary:bool=(not away or m.s.harbor.area=="apartment") and not m.lens.in_room
 	var outdoors:=smoothstep(1292.,1336.,position.x) if boundary else float(_exposed)
-	if outdoors>0. and outdoors<1.:
+	if covered:
+		_sky=m.light_scheme.ambient.darkened(.12)
+		for light in m.street.trail_stage.lights:
+			_lamp(light.x,light.y,light.radius,light.tint,light.power)
+	elif outdoors>0. and outdoors<1.:
 		_transmission=1.-outdoors
 		_interior(m,away,dusk,rain)
 		var indoor_sky:=_sky
@@ -213,6 +236,11 @@ func update_light(m) -> void:
 	elif _exposed: _outside(m,dusk,rain)
 	elif m.lens.in_room and not away: _bedroom(m,dusk,rain)
 	else: _interior(m,away,dusk,rain)
+	if m.street.visible and m.street.trail_stage.visible and _role=="player" and m.vertical_kind!="":
+		# 两层之间，金属踏面和井道侧壁将上口的光反射回衣物，避免半途变黑。
+		var reflected:=sin(PI*m.vertical_progress)
+		_window(m.vertical_x+96.,275.,.43*reflected)
+		_sky=_sky.lightened(.095*reflected)
 	if depth>0.: _window(1178.,348.,depth*(.80-.34*dusk))
 	var shade := 1.-depth*.11
 	_sky *= shade
@@ -227,6 +255,11 @@ func update_light(m) -> void:
 	if away: albedo=Color("6b7272") if m.s.harbor.area!="club" else Color("ac7256")
 	elif position.y>655.: albedo=Color("545559")
 	albedo=albedo.lerp(Color("756953") if m.pier.visible else Color("546977"),outdoors)
+	if away:
+		albedo=albedo.lerp(m.light_scheme.floor,.78)
+		if not m.street.visible:
+			_sky=_sky.lerp(m.light_scheme.ambient,.22)
+			_key=_key.lerp(_key*m.light_scheme.lamp,.23)*float(m.light_scheme.light)
 	var returned:=(_sky*.35+_key*.91+Color(.49,.67,.83)*_window_power*.41)*albedo
 	_bounce=Vector3(returned.r,returned.g,returned.b)*(.37-.18*_film)*shade
 

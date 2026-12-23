@@ -1,0 +1,21 @@
+{
+  "profiles": {
+    "shop":     {"ambient":"acb5bd","lamp":"ffda9d","floor":"927052","light":1.00,"saturation":0.98,"exposure":1.00},
+    "interior": {"ambient":"94a9b8","lamp":"ffc789","floor":"786d61","light":0.94,"saturation":0.94,"exposure":1.02},
+    "quay":     {"ambient":"8199b0","lamp":"ffd594","floor":"596e76","light":0.90,"saturation":0.93,"exposure":1.04},
+    "roof":     {"ambient":"8faabf","lamp":"ffcf93","floor":"627986","light":0.80,"saturation":0.87,"exposure":1.03},
+    "canal":    {"ambient":"79a6b2","lamp":"ffd18d","floor":"4e7476","light":0.82,"saturation":0.89,"exposure":1.04},
+    "tenement": {"ambient":"93a6b3","lamp":"ffcb84","floor":"656a6a","light":0.81,"saturation":0.92,"exposure":1.05},
+    "market":   {"ambient":"9f9cab","lamp":"ffbd79","floor":"807266","light":0.89,"saturation":0.91,"exposure":1.02},
+    "works":    {"ambient":"859c9e","lamp":"ffcc82","floor":"796b54","light":0.82,"saturation":0.89,"exposure":1.03},
+    "loft":     {"ambient":"929ba5","lamp":"ffc587","floor":"927052","light":0.83,"saturation":0.91,"exposure":1.04},
+    "tunnel":   {"ambient":"789199","lamp":"f5be78","floor":"4d615d","light":0.86,"saturation":0.88,"exposure":1.02}
+  },
+  "areas": {"street":"quay","pier":"quay","depot":"loft","factory":"works","subway":"tunnel","scrapyard":"works","fringe":"roof","club":"market"},
+  "roads": ["tenement","canal","works","market","quay"],
+  "overrides": {
+    "trail/shop":{"lamp":"ffca7c","light":0.92},
+    "trail/kite":{"ambient":"859db6","exposure":1.01},
+    "area/club":{"lamp":"ff967d"}
+  }
+}

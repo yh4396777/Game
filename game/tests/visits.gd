@@ -52,7 +52,9 @@ func _regulars() -> bool:
 	var s := session()
 	var id: String = s.inv.add("beef","shelf",35,"食品站")
 	var t=s.trade
-	check(t.regulars().size()==6 and t.hold(s.inv,id,"office")!="","regular quality")
+	var regulars: Dictionary = t.regulars()
+	check(regulars.has_all(["john","bar","office","broker","engineer","collector"]), "original regulars")
+	check(t.hold(s.inv,id,"office")!="","regular quality")
 	check(t.hold(s.inv,id,"bar")=="" and t.held_for(id)=="酒吧老板","hold specific can")
 	t.open(s.day)
 	t.start_service()
@@ -68,7 +70,7 @@ func _regulars() -> bool:
 	t.start_service()
 	check(t.quote(s.inv,id)==105 and s.sell(id)=="" and t.held_for(id)=="" and s.day.cash==165,"bar premium and release")
 	var names:={}
-	for date in range(2,8):
+	for date in range(2,2 + regulars.size()):
 		var day=Session.Day.new()
 		day.day=date
 		day.exposure=8
@@ -76,7 +78,7 @@ func _regulars() -> bool:
 		visitors.generate(day,3)
 		for g in visitors.queue:
 			if g.get("regular",false): names[g.id]=true
-	check(names.size()==6,"all six regulars can enter")
+	check(names.has_all(regulars.keys()),"all registered regulars can enter")
 	return true
 
 func _pickup() -> bool:

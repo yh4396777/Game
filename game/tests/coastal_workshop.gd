@@ -64,11 +64,11 @@ func ship_local(s,k:String,id:String)->void:
 func till(group:bool)->void:
 	var s=fresh()
 	if not group:
-		var legacy:Dictionary=s.dump()
-		legacy.erase("coast")
-		legacy.erase("local_trade")
-		s=Session.new()
-		check(s.restore(JSON.parse_string(JSON.stringify(legacy))) and s.coast.trips==0 and not s.local_trade.progress,"旧档不要求新增账册")
+		for section in ["coast","local_trade"]:
+			var incomplete:Dictionary=s.dump()
+			incomplete[section]={}
+			check(not Session.new().restore(JSON.parse_string(JSON.stringify(incomplete))),"不能用空对象代替账册 "+section)
+		s=reload_shop(s,"未开展业务的账册")
 	done(s.trade.open(s.day,s.market.orders),"接单")
 	while s.day.shop=="open":
 		s.trade.start_service()

@@ -44,9 +44,65 @@ const OBJECTS := {
 
 static func object_rect(s, id: String) -> Rect2:
 	if id=="roof_access": return s.facilities.Catalog.LADDER
+	if s.away() and s.harbor.roaming and s.harbor.area=="street":
+		var tr = s.harbor.trail
+		var levels = s.harbor.TrailRun.Layout
+		if id in s.harbor.TrailRun.Yards.Puzzles.LEVERS:
+			var spot:=preload("res://raid/yards.gd").station(s,tr.road.index)
+			if not spot or spot.done or spot.level!=s.level: return Rect2()
+			var controls:Dictionary=s.harbor.TrailRun.Yards.Puzzles.points(spot)
+			if not controls.has(id): return Rect2()
+			return Rect2(controls[id][0]-38,665-150*s.level,76,100)
+		if id=="street_fixture":
+			var fixture:Array=s.harbor.TrailRun.StreetLife.point(s)
+			if fixture: return Rect2(fixture[0]-30,668-150*s.level,60,97)
+			return Rect2()
+		if id=="road_folk":
+			var person:=preload("res://raid/road_folk.gd").point(s)
+			if not person: return Rect2()
+			return Rect2(person[0]+12,660-150*s.level,70,105)
+		if id=="road_device": return Rect2(777,629-150*s.level,78,136)
+		if id in ["level_up","level_down","level_drop","road_steps"]:
+			var dir:int=s.harbor.TrailRun.Decks.change(s) if id=="road_steps" else (1 if id=="level_up" else -1)
+			var path:Dictionary=s.harbor.TrailRun.Vertical.point(s,dir,"drop" if id=="level_drop" else "normal")
+			if not path: return Rect2()
+			var floor_y:float=765-150*s.level
+			if path.kind=="drop": return Rect2(path.entry-14,floor_y-24,88,69)
+			var span:float=absf(path.entry-path.exit)
+			var width:=maxf(51.,span*.74)
+			var center:float=lerpf(path.entry,path.x,.58)
+			return Rect2(center-width*.5,floor_y-(124 if dir>0 else 45),width,128)
+		if id=="exit": return Rect2(tr.HOME_X-47,496,94,119)
+		if id.begins_with("street_contact_"):
+			return Rect2(preload("res://shop/street_contacts.gd").places(s)[id][0]-34,500,68,115)
+		if id.begins_with("waybox_"):
+			var at:float=tr.Roads.spots(tr.road,s.level)[id][0]
+			return preload("res://raid/receptacles.gd").bounds(id,Vector2(at,765-150*s.level))
+		if id in ["road_board","road_stop"]: return Rect2((tr.Roads.BOARD if id=="road_board" else 827)-42,629-150*s.level,84,136)
+		if id in tr.Roads.SPURS and tr.road:
+			var portal:Dictionary=tr.Roads.portals(tr.road.line,tr.road.index)
+			if portal.has(id): return Rect2(portal[id]-38,633-150*s.level,76,132)
+		if id.begins_with("bypass_"):
+			var route:Dictionary=s.harbor.TrailRun.Access.routes(s)[id]
+			var height:=136 if id=="bypass_pipe" else 51
+			return Rect2(route.x-39,765-150*route.level-height,78,height)
+		if id=="wing_person":
+			var p:Dictionary=tr.People.resident(s)
+			return Rect2(p.x-34,652-150*p.level,68,113) if p else Rect2()
+		if id.begins_with("case_"):
+			var point:Array=tr.Cases.points(s).get(id,[])
+			if not point: return Rect2()
+			return Rect2(point[0]-51,765-150*point[1]-123,102,123)
+		if id.begins_with("story_"): return tr.stories.bounds(s,id)
+		if id=="path_site": return Rect2(tr.current().door-46,624-150*levels.base(tr.at),92,141)
+		if id.begins_with("trail_box_"):
+			return preload("res://raid/receptacles.gd").bounds(id,Vector2(tr.current().box,765-150*levels.sections[tr.at].box))
+		if id.begins_with("trail_"):
+			var gate: Dictionary=tr.gates()[id]
+			return Rect2(gate.x-42,652-150*levels.floor_at(tr.at,gate),84,113)
 	if id.begins_with("unit_"): return s.facilities.bounds(id)
 	if id=="till" and s.inv.sale_locations(true).size()>3: return Rect2(448,502,264,61)
-	if not s.away() and s.flow.modern and not s.flow.legacy:
+	if not s.away() and s.flow.modern:
 		if id=="bed": return Rect2(225,401,119,64)
 		if id=="book": return Rect2(304,360,42,33)
 	if id=="exit" and s.harbor.area=="street": return Rect2(s.run.exit_x-47,496,94,119)
@@ -79,6 +135,7 @@ static func object_rect(s, id: String) -> Rect2:
 static func get_map(s) -> Dictionary:
 	var map: Dictionary = (RAID if s.away() else SHOP).duplicate(true)
 	if s.away():
+		if s.harbor.roaming and s.harbor.area=="street": return s.harbor.TrailRun.places(s)
 		match s.harbor.area:
 			"pier":
 				return {"to_street":[s.harbor.BACK_DOORS.pier,1,"返回港湾街"],"sail":[s.harbor.BOW,1,"登船　→　南堤仓库"]}
@@ -95,7 +152,8 @@ static func get_map(s) -> Dictionary:
 				if s.harbor.tide(s.day.day)=="low": map.shore = [s.harbor.FORESHORE,1,"潮滩货箱"]
 			"ferry":
 				map = FERRY.duplicate(true)
-				if s.neighbours.father_ready(s): map.listening=[794,1,"老梁 · 末班船"]
+				var table:String=s.neighbours.table(s)
+				if table!="": map.listening=[794,1,{"message":"给食堂捎口信","supper":"靠窗那桌 · 晚饭","listening":"老梁 · 末班船"}[table]]
 			"depot":
 				map = DEPOT.duplicate(true)
 				if s.day.day<3 and s.inv.list_at("shipment").is_empty(): map.erase("shipment")
@@ -108,6 +166,9 @@ static func get_map(s) -> Dictionary:
 			if s.flow.modern:
 				map.erase("exit")
 				map.merge(s.harbor.Vertical.places(s))
+			if s.harbor.roaming:
+				map.to_street = [s.harbor.BACK_DOORS[area],1,"返回"+s.harbor.trail.current().name]
+				return map
 			if s.harbor.Passages.street(s,area):
 				map.to_street = [s.harbor.BACK_DOORS[area],1,"回到港湾街"]
 			var gates:Dictionary=s.harbor.Passages.gates(s)
@@ -138,7 +199,7 @@ static func get_map(s) -> Dictionary:
 			map.bed[2] = "夜结"
 		if s.day.shop == "open":
 			map.till[2] = s.trade.current().get("name","收银台")
-		if s.flow.modern and not s.flow.legacy:
+		if s.flow.modern:
 			map.bed=[284,2,map.bed[2]]
 			map.book=[343,2,"港区日志"]
 			if not s.facilities.expansions.has("third"): map.erase("stairs_down")

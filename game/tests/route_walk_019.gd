@@ -90,7 +90,7 @@ func run()->void:
 	s.day.day=4
 	s.day.hour=18
 	s.day.shop="closed"
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	var h=s.harbor
 	check(s.enter("walk_factory")=="","departure")
 	var trip:int=s.records.trip

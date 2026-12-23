@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## Work slips reuse the same focus, close and input handling as the counter.
 const T = preload("res://ui/theme.gd")
 const I = preload("res://shop/industry.gd")
@@ -7,7 +8,7 @@ const Bench = preload("res://ui/bench.gd")
 const TABS := {"queue":"排产","automation":"流水线","sites":"扩建","fields":"农田","staff":"排班","hire":"招聘"}
 const NAMES := {"kitchen":"后厨","bag":"背包","store":"地下仓库","shelf":"货架"}
 const HINTS := {"耐心":"满餐再减 1 压力","精耕":"首块收获多 1 份","统筹":"两台可扩批",
-	"善整理":"再多 1 格","会招呼":"首笔散客多 2 G","节俭":"日薪已减 1","细心":"预知一笔需求"}
+	"善整理":"再多 1 格","会招呼":"首笔散客多 2 G","节俭":"日薪已减 1","细心":"留意街坊缺什么"}
 
 static func render(p) -> void:
 	var s = p.s
@@ -30,9 +31,10 @@ static func render(p) -> void:
 	if tab=="line": title = I.STATIONS.get(key,"后院工坊")
 	L.open(p,title)
 	if tab in ["queue","staff","hire","sites","automation","fields","rota","accounts"]:
-		L.right(p,"第 %d 天     %02d:00" % [s.day.day,s.day.hour],485,28,253,48,20,T.SOFT)
+		L.right(p,"%02d:00" % s.day.hour,485,28,253,48,20,T.SOFT)
 	if section in ["staff","hire"]: L.right(p,"%d G" % s.day.cash,752,27,222,50,24,T.GOLD)
 	var tabs:=TABS.duplicate()
+	if s.day.day<8 and section!="automation": tabs.erase("automation")
 	if s.flow.modern:
 		tabs.erase("staff")
 		tabs.erase("hire")
@@ -77,12 +79,12 @@ static func _queue(p) -> void:
 		var status:String=a.busy(s,bench)
 		var plan:Dictionary=a.plans.get(bench,{})
 		var recipes:Array=I.RECIPES.keys().filter(func(kind):return I.RECIPES[kind].bench==bench)
-		var product:String=plan.get("kind",recipes.front())
+		var product:String=plan.get("kind","")
 		if a.jobs.has(bench): product=a.jobs[bench][0].kind
-		L.icon(p,product,46,y+5,48)
+		if product!="": L.icon(p,product,46,y+5,48)
 		L.button(p,I.STATIONS[bench]+(" Ⅱ" if lv==2 else ""),"industry/line:"+bench,107,y,150)
 		if status=="":
-			status="%d / %d 件"%[plan.get("ids",[]).size(),a.capacity(s,bench)] if a.capacity(s,bench) else "批位已借出"
+			status="%d / %d 件"%[plan.get("ids",[]).size(),a.capacity(s,bench)] if a.capacity(s,bench) else "工位借出去了"
 			var step:=358/recipes.size()
 			for i in recipes.size():
 				var kind:String=recipes[i]
@@ -114,7 +116,7 @@ static func _recipe(p, kind: String, page: int) -> void:
 	var selected: Array = plan.get("ids",[]) if plan.get("kind") == kind else []
 	var origin:String=p.arg.get_slice(":",3)
 	var stop: String = a.busy(s,bench)
-	var due := "即时完工" if not recipe.nights else "第 %d 天完工" % (s.day.day+recipe.nights)
+	var due := "即时完工" if not recipe.nights else Relative.when(s.day.day+recipe.nights,s.day.day)+"完工"
 	if stop != "": due = stop
 	L.icon(p,kind,48,180,64)
 	L.label(p,"%s  →  %s" % [s.inv.info(recipe.source).name,s.inv.info(kind).name],124,186,495,54,25)
@@ -147,6 +149,12 @@ static func _recipe(p, kind: String, page: int) -> void:
 		var y := 319+62*j
 		if items.size()==1 and a.duty.get("scientist")!="legend_scientist" and (plan.is_empty() or plan.kind==kind): y=263
 		var label: String = "撤下" if item.id in selected else "选用"
+		if item.id in selected or ((plan.is_empty() or plan.kind==kind) and selected.size()<a.capacity(s,bench)):
+			var row:=L.button(p,"","work/pick:"+kind+":"+item.id,43,y,980,false,51)
+			L.mark(row,item.id in selected,true)
+			row.accessibility_name="%s　%s　%d 分　%s"%[label,s.inv.info(recipe.source).name,item.q,NAMES[item.loc]]
+			if item.get("cost",0): row.accessibility_name+="　成本 %d G"%item.cost
+			L.right(p,label,862,y,130,48,21)
 		L.icon(p,recipe.source,51,y,47)
 		L.label(p,"%d 分" % item.q,116,y,96,47,23)
 		L.label(p,NAMES[item.loc],217,y,129,47,20,T.SOFT)
@@ -155,10 +163,7 @@ static func _recipe(p, kind: String, page: int) -> void:
 			if o.kind==kind and a.level(s,bench)>0: req=maxi(req,int(o.min_q))
 		var tag: String = "差 %d 分" % (req-item.q) if item.q<req else ""
 		L.label(p,tag,357,y,124,47,19,T.RUST if item.q<req else T.SOFT)
-		if item.get("cost",0): L.right(p,"成本 %d G" % item.cost,480,y,167,47,20,T.SOFT)
-		L.right(p,"参考 %d G" % s.trade.suggested(s.inv,{"kind":kind,"q":item.q}),665,y,166,47,20,T.SOFT)
-		if item.id in selected or ((plan.is_empty() or plan.kind==kind) and selected.size()<a.capacity(s,bench)):
-			L.mark(L.button(p,label,"work/pick:"+kind+":"+item.id,869,y,156,false,48),item.id in selected,true)
+		if item.get("cost",0): L.right(p,"成本 %d G" % item.cost,658,y,167,47,20,T.SOFT)
 	p._line(633)
 	L.pager(p,"industry/item:"+kind+":",page,pages,":"+origin,309)
 	if not a.plans.is_empty(): _btn(p,"核对开工单","industry/review",803,653,222,true)
@@ -193,7 +198,7 @@ static func _review(p) -> void:
 		var total:=0
 		for id in plan.ids:
 			var item: Dictionary = s.inv.items.get(id,{})
-			if item.is_empty(): parts.append("原料缺失")
+			if item.is_empty(): parts.append("还缺原料")
 			elif item.get("cost",0):
 				parts.append(str(item.q))
 				total+=int(item.cost)
@@ -202,12 +207,12 @@ static func _review(p) -> void:
 		L.label(p,"%s × %d" % [s.inv.info(plan.kind).name,plan.ids.size()],111,y,204,50,21)
 		L.label(p,"/".join(parts)+" 分",316,y,213,50,20,T.SOFT)
 		L.right(p,"成本 %d G"%total,531,y,169,50,20,T.SOFT)
-		L.label(p,"第 %d 天完工" % (s.day.day+recipe.nights) if recipe.nights else "即时完工",724,y,176,50,20,T.SOFT)
+		L.label(p,Relative.when(s.day.day+recipe.nights,s.day.day)+"完工" if recipe.nights else "即时完工",724,y,176,50,20,T.SOFT)
 		_btn(p,"撤下","work/clear:"+bench,915,y,100)
 		y += 62
 	p._line(632)
 	_btn(p,"返回排产","industry/queue",44,653,196)
-	if err == "": _btn(p,"扣料并开工","work/submit",766,653,260,true)
+	if err == "": _btn(p,"用料开工","work/submit",766,653,260,true)
 
 static func _sites(p) -> void:
 	var s = p.s
@@ -256,7 +261,7 @@ static func _site(p,key: String) -> void:
 	elif s.day.shop=="open": blocked = "歇业后施工"
 	elif s.day.hour>=18: blocked = "明早可施工"
 	elif key=="field" and a.fields.size()-int(a.extra_plot>=0)>=6: blocked = "已有六块地"
-	elif a.jobs.has(key) or a.plans.has(key): blocked="请先结清这一台的批次"
+	elif a.jobs.has(key) or a.plans.has(key): blocked="这台还有活，先收走成品或撤下开工单。"
 	_summary(p,blocked if blocked!="" else when,491,T.RUST if blocked!="" or s.day.misses_opening() else T.PAPER)
 	_btn(p,"返回","back",42,637,174)
 	if blocked!="": return
@@ -264,7 +269,7 @@ static func _site(p,key: String) -> void:
 		if s.day.day>=3: _btn(p,"托运订货","market/freight",745,637,263,true)
 		return
 	if key == "store" and not s.inv.built:
-		_btn(p,"首仓选址","project/store",745,637,263,true)
+		_btn(p,"选仓库位置","project/store",745,637,263,true)
 	elif key == "waterworks" and not s.day.waterworks:
 		_btn(p,"供水台选址","project/waterworks",745,637,263,true)
 	elif lv < 2 and s.day.hour < 18:
@@ -325,7 +330,7 @@ static func _plot(p,index: int,page: int) -> void:
 		line = ""
 	elif not planting:
 		label = "%d 号地 · %s   已浇 %d / %d 晚" % [index+1,s.inv.info(field.kind).name,field.scores.size()-1,I.GROWTH[field.kind]]
-		line = "当前均分 %d" % I.grade(field.scores)
+		line = "种子和用水平均 %d 分" % I.grade(field.scores)
 	L.label(p,label,49,185,717,56,26)
 	if not planting: L.right(p,"饮用水余 %d 份"%s.inv.count_kind("water"),762,185,268,56,21,T.SOFT)
 	if line!="": _summary(p,line,245)
@@ -336,7 +341,7 @@ static func _plot(p,index: int,page: int) -> void:
 		return
 	if not planting and not field.water.is_empty():
 		var note := "已分%s %d 分" % [s.inv.info(field.water.kind).name,field.water.q]
-		if not old: note += "    ·    今夜浇水后 %d 分" % I.grade(field.scores+[field.water.q])
+		if not old: note += "    ·    留给今晚浇地"
 		_summary(p,note,350,T.MINT)
 		_btn(p,"取回这份水","work/water:%d:return" % index,758,653,252,true)
 		return
@@ -354,11 +359,11 @@ static func _plot(p,index: int,page: int) -> void:
 		var caption := "播种" if planting else "分水"
 		var warn := false
 		if not planting:
-			note = "温室用水" if old else "浇后 %d 分" % I.grade(field.scores+[item.q])
+			if old: note = "温室用水"
 			if item.kind == "water" and s.inv.count_kind("water") <= maxi(1,s.market.reserve.water):
 				warn = true
 				action = "give"
-				note += "   ·   今晚将缺水" if s.inv.count_kind("water")==1 else "   ·   占用生活预留"
+				note += "   ·   最后一瓶饮用水" if s.inv.count_kind("water")==1 else "   ·   留着喝的水"
 				caption = "确认动用"
 		L.label(p,note,372,y,428,46,20,T.RUST if warn else T.SOFT)
 		_btn(p,caption,"work/%s:%d:%s" % [action,index,item.id],816,y,197)
@@ -368,10 +373,14 @@ static func _story(p,tab:String) -> void:
 	var s=p.s
 	var a=s.industry
 	var garden:=tab=="garden"
-	var title:="周禾　·　盐水温室" if garden else "许澄　·　停摆的实验楼"
+	var title:="盐水温室" if garden else "停摆的实验楼"
+	if garden and a.garden.found: title="周禾　·　盐水温室"
+	elif not garden and a.lab!="": title="许澄　·　实验楼"
 	p.paint(7 if garden else 6,Rect2(-16,229,349,353))
 	L.label(p,title,376,186,655,64,26).add_theme_font_override("font",T.story())
-	var line:="「这盆醒了。旁边的再等一晚。」" if garden else "「停电那一分钟，正好没人签名。」"
+	var line:="「停电那一分钟，正好没人签名。」"
+	if garden:
+		line=["窗台上留着两盆土。","「这盆醒了。旁边的再等一晚。」","「都冒芽了。」"][a.garden.rounds] if a.garden.found else "玻璃上结了一圈盐霜。"
 	L.label(p,line,369,265,658,56,24).add_theme_font_override("font",T.story())
 	if garden:
 		if a.garden.rounds==2:
@@ -408,10 +417,10 @@ static func _accounts(p) -> void:
 	var a = s.industry
 	var d = s.day
 	var book: Dictionary = a.accounts
-	L.label(p,"沈棠   ·   无人认领的账本",50,189,941,58,27,T.PAPER).add_theme_font_override("font",T.story())
+	L.label(p,"无人认领的账本" if d.day<5 else "沈棠   ·   无人认领的账本",50,189,941,58,27,T.PAPER).add_theme_font_override("font",T.story())
 	_btn(p,"回到排班","industry/staff",42,651,198)
 	if d.day<5:
-		_summary(p,"夹在封皮里的便条只写了一行字。第五天，我会来拿。",287)
+		_summary(p,"封皮里夹着一张取件条，约的是%s。"%Relative.when(5,d.day),287)
 		return
 	if book.resolution != "":
 		if int(book.due)>d.day:
@@ -424,15 +433,15 @@ static func _accounts(p) -> void:
 		var offer: Dictionary = a.bookings.get(str(d.day),{})
 		if offer.is_empty():
 			var tomorrow: bool = a.bookings.has(str(d.day+1))
-			_summary(p,"已留下今日首位缺货散客的请求。明早再决定是否接单。" if tomorrow else "沈棠当班时会记下首位缺货散客的请求。次日由你决定是否接下。",405,T.MINT)
+			_summary(p,"沈棠记下了客人缺的货。明早看看要不要接。" if tomorrow else "信封里还没放新的预订。",405,T.MINT)
 			return
 		var minimum: String="   ≥ %d 分" % offer.min_q if offer.min_q>1 else ""
 		_summary(p,"%s的预订    %s × %d%s" % [offer.name,s.inv.info(offer.kind).name,offer.qty,minimum],363,T.PAPER)
 		var deal: Dictionary = s.market.offer_booking(s,offer)
 		if deal.is_empty():
-			_summary(p,"暂时不能签约。今天不接，明天就作废。",438,T.RUST)
+			_summary(p,"这笔预订还接不下，只保留到今晚。",438,T.RUST)
 		else:
-			_summary(p,"第 %d 日夜结前交    现收定金 %d G    交货收 %d G" % [deal.due,deal.deposit,deal.total-deal.deposit],411,T.GOLD)
+			_summary(p,"%s睡前交货    定金 %d G    尾款 %d G" % [Relative.when(deal.due,d.day),deal.deposit,deal.total-deal.deposit],411,T.GOLD)
 			_summary(p,"违约退定金，声望 −6" if deal.deposit else "违约声望 −6",462,T.RUST)
 		_btn(p,"婉拒","work/book:decline",351,513,210)
 		if not deal.is_empty(): _btn(p,"接为正式订单","work/book:accept",713,513,319,true)
@@ -480,7 +489,7 @@ static func _line_detail(p,bench: String) -> void:
 		if a.busy(s,bench)=="" and s.inv.count_kind(recipe.source)>0:
 			_btn(p,"选料","industry/item:"+kind+source,746,y+6,121)
 		if s.day.day>=8 and level and rule.get("kind")!=kind:
-			_btn(p,"排明早","work/schedule:"+kind+":1:need",874,y+6,152)
+			_btn(p,"每天补缺","work/schedule:"+kind+":1:need",874,y+6,152)
 		y+=81
 	p._line(493)
 	if not rule.is_empty():
@@ -490,9 +499,7 @@ static func _line_detail(p,bench: String) -> void:
 		_btn(p,"不限分数" if rule.min_q==1 else "≥ %d 分" % rule.min_q,"work/schedule:%s:%d:%s" % [rule.kind,next,rule.mode],409,515,157)
 		_btn(p,"补缺" if rule.mode=="need" else "满产","work/schedule:%s:%d:%s" % [rule.kind,rule.min_q,mode],613,515,155)
 		_btn(p,"停机","work/stop:"+bench,867,515,145)
-	elif s.day.day<8:
-		_summary(p,"第 8 天开放流水线",518)
-	elif level:
+	elif level and s.day.day>=8:
 		_summary(p,"07:00 补缺",518)
 	p._line(627)
 	_btn(p,"返回流水线" if auto else "返回排产","back",40,651,221)
@@ -507,7 +514,7 @@ static func _automation(p) -> void:
 	_btn(p,"夜班翻新","industry/repair",849,177,166)
 	if s.day.day<8:
 		p.paint(6,Rect2(-13,227,340,339))
-		L.label(p,"第 8 天开放",386,322,554,56,23,T.SOFT)
+		L.label(p,"先亲自安排这批活。",386,322,554,56,23,T.SOFT)
 		return
 	_summary(p,"每天 07:00    ·    合并开工 1 小时",181)
 	var y := 238
@@ -523,7 +530,7 @@ static func _automation(p) -> void:
 			L.label(p,name,252,y,220,49,20)
 			L.label(p,"补缺" if rule.mode=="need" else "满产",474,y,105,45,20,T.PAPER)
 			var why: String = a.busy(s,bench)
-			if why=="": why=a.stopped.get(bench,"明早开工")
+			if why=="": why=a.stopped.get(bench,"明早看库存" if rule.mode=="need" else "明早备料")
 			L.label(p,why,568,y,272,49,20,T.MINT if a.running(s,bench) else T.SOFT)
 		_btn(p,"设置","industry/line:"+bench+"::automation",852,y,167)
 		y+=65
@@ -588,7 +595,7 @@ static func _crew(p,tab:String,key:String,page:int) -> void:
 	var count:=maxi(1,ceili(people.size()/5.0))
 	page=mini(page,count-1)
 	if hire and s.day.day>=5:
-		_summary(p,"次晨到岗    第 %d 天换新"%(s.day.day+3-(s.day.day-5)%3),180)
+		_summary(p,"签约后明早到岗    %s换一批人选"%Relative.when(s.day.day+3-(s.day.day-5)%3,s.day.day),180)
 	elif rota:
 		var wage:=0
 		for id in a.shifts.values(): wage+=int(a.crew[id].pay)
@@ -602,7 +609,7 @@ static func _crew(p,tab:String,key:String,page:int) -> void:
 			L.button(p,"撤回代售" if s.market.authorised else "授权代售","work/delegate",487,175,178)
 	if people.is_empty():
 		p.paint(5,Rect2(0,251,355,377))
-		if s.day.day<5: L.label(p,"第 5 天开放招聘",420,353,532,58,24)
+		if s.day.day<5: L.label(p,"还没有人来应聘",420,353,532,58,24)
 		else: L.button(p,"查看人选","industry/hire",645,388,267,true)
 		return
 	var selected:String=key

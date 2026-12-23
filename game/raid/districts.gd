@@ -1,18 +1,12 @@
 extends RefCounted
+const Relative = preload("res://core/relative_time.gd")
 ## 栈桥以北。玩家、寻路、物件、光标和存档都用同一组脚点。
-const SITES := {
-	"factory":{"room":"lathe","stock":[543,1],"event":[692,2,"拉下料闸"],"lamp":Color("feb076")},
-	"office":{"room":"counterfeit","stock":[695,1],"event":[479,2,"看采购单"],"lamp":Color("a7dded")},
-	"subway":{"room":"barter","stock":[528,1],"event":[665,0,"问价"],"lamp":Color("ef8b7d")},
-	"scrapyard":{"room":"circuit","stock":[684,1],"event":[466,0,"拆机壳"],"lamp":Color("a8d8c0")},
-	"fringe":{"room":"relay","stock":[508,1],"event":[699,3,"接通中继"],"lamp":Color("9fc5ed")},
-	"club":{"room":"vault","stock":[705,1],"event":[522,3,"听管家说"],"lamp":Color("ffd591")}
-}
-const CONTRACTS := {
-	"office":{"kind":"flask","name":"银厦采购","min_q":65,"qty":2,"total":98},
-	"club":{"kind":"glass_ship","name":"云庭会所","min_q":80,"qty":1,"total":148}
-}
+const Night = preload("res://raid/night_catalog.gd")
+const Lines = preload("res://shop/order_lines.gd")
+static var SITES: Dictionary = Night.INDEX.sites
+static var CONTRACTS: Dictionary = Night.INDEX.contracts
 const INTERVAL := 6
+const DELIVERY_DAYS := 3
 const PRICE := 38
 # 报价只在现场保留。成功的订单、采购和环境变化分别由经营、库存和夜探快照持有。
 var preview := ""
@@ -28,7 +22,7 @@ static func places(s) -> Dictionary:
 	var points := {"exit":[s.run.exit_x,s.run.exit_level,"撤离"],"district_event":site.event.duplicate()}
 	points[site.room] = stock
 	if not available(s):
-		points.district_event[2] = "第 %d 日再来" % next_day(s,s.harbor.area)
+		points.district_event[2] = Relative.when(next_day(s,s.harbor.area),s.day.day)+"再来"
 	elif s.harbor.area=="fringe" and s.harbor.searched.has("relay_call"):
 		points.district_event[2] = "听回音" if s.harbor.searched.has("relay_lit") else "答复北岸"
 	return points
@@ -38,7 +32,7 @@ static func bounds(area: String, id: String) -> Rect2:
 	var event := id=="district_event"
 	if not event and id!=site.room: return Rect2()
 	var target: Array = site.event if event else site.stock
-	if event and area in ["subway","club","office"]:
+	if event and site.action in ["purchase","contract"]:
 		return Rect2(target[0]-109,765-target[1]*150-108,150,108)
 	if event and area=="fringe": return Rect2(target[0]-147,765-target[1]*150-103,195,103)
 	if event and area=="factory": return Rect2(target[0]-45,765-target[1]*150-75,40,44)
@@ -56,26 +50,31 @@ func inspect(s) -> String:
 	if not SITES.has(h.area) or not s.run.active(s): return ""
 	var site: Dictionary = SITES[h.area]
 	if not h._close(s,site.event[0],site.event[1]): return ""
-	if h.area=="fringe": return _relay(s)
+	if site.action=="relay": return _relay(s)
 	var stamp := "last:"+str(h.area)
 	if not available(s):
-		return "下回再来　·　第 %d 日" % next_day(s,h.area)
-	if h.area in ["factory","scrapyard"]:
-		var kind := "coil" if h.area=="factory" else "cell"
-		var origin := "机厂余料" if h.area=="factory" else "废机拆件"
+		return Relative.when(next_day(s,h.area),s.day.day)+"再来。"
+	if site.action=="produce":
+		var kind: String = site.product
+		var origin: String = site.origin
 		var grade: int = h.quality(h._rng(s,origin+str(s.day.day)))
 		if s.inv.add(kind,site.room,grade,origin)=="": return "先腾出"+str(h.ROOMS[site.room])+"的位置"
 		h.searched[stamp] = s.day.day
 		return h._record(s,"%s里多了一件%s。" % [h.ROOMS[site.room],s.inv.info(kind).name])
-	var shop: bool = h.area=="subway"
+	var shop: bool = site.action=="purchase"
+	var deadline:=Relative.when(s.day.day+DELIVERY_DAYS,s.day.day)
 	if preview=="":
 		if shop:
-			preview = "「这张卡，港口的老师傅还认。」\n藏品卡 ×1　85 分　付 %d G\n买下放进背包，撤离失败仍保留" % PRICE
+			preview = "「这张卡，港口的老师傅还认。」\n藏品卡 1 张　品质 85　付 %d G\n买下就归你，撤离失败也能保留" % PRICE
 		else:
 			var job: Dictionary = CONTRACTS[h.area]
-			preview = "「夜班的两个伙计，想喝口热的。」\n" if h.area=="office" else "「他想带一艘雾港的船回家。」\n"
-			preview += "%s ×%d　至少 %d 分　第 %d 日交\n无定金　交货收 %d G　失约声望 −6" % [
-				s.inv.info(job.kind).name,job.qty,job.min_q,s.day.day+3,job.total]
+			preview = site.quote+"\n"
+			preview += "%s %d%s　品质至少 %d\n" % [
+				s.inv.info(job.kind).name,job.qty,Lines.unit(job),job.min_q]
+			if s.flow.modern:
+				preview += "%s到店取货　无定金　交货收 %d G" % [deadline,job.total]
+			else:
+				preview += "%s交　无定金　交货收 %d G　失约声望 −6" % [deadline,job.total]
 		_shown_at = s.run.elapsed_trip
 		return ""
 	# 双击、按键连发不会签单，也不能反复点同一笔交易。
@@ -84,7 +83,8 @@ func inspect(s) -> String:
 	var error := _purchase(s) if shop else _sign(s)
 	if error!="": return error
 	h.searched[stamp] = s.day.day
-	return h._record(s,"废线夜市 · 藏品卡入包" if shop else "接下%s的委托。" % CONTRACTS[h.area].name)
+	if shop: return h._record(s,"废线夜市 · 藏品卡入包，付 %d G" % PRICE)
+	return h._record(s,"%s的委托签好了，%s交货。" % [CONTRACTS[h.area].name,deadline])
 
 func _purchase(s) -> String:
 	if s.day.cash<PRICE: return "还差 %d G" % (PRICE-s.day.cash)
@@ -99,14 +99,15 @@ func _purchase(s) -> String:
 	return ""
 
 func _sign(s) -> String:
-	if s.market.orders.size()>=3: return "交货箱已满"
-	if s.day.pressure>=4: return "压力过高，暂缓接单"
+	if s.market.orders.size()>=3: return "手上还有三笔单子，先交一笔。"
+	if s.day.pressure>=4: return "压力太大，先歇一歇。"
 	var id := "city-%s-%d" % [s.harbor.area,s.day.day]
 	if s.market.flags.has("signed:"+id) or s.market.orders.has(id): return "这份委托已处理"
 	var order: Dictionary = CONTRACTS[s.harbor.area].duplicate()
-	order.merge({"id":id,"due":s.day.day+3,"deposit":0})
+	order.merge({"id":id,"due":s.day.day+DELIVERY_DAYS,"deposit":0})
 	s.market.orders[id] = order
 	s.market.flags["signed:"+id] = true
+	if s.harbor.area=="club": s.run.reassess(s)
 	return ""
 
 func _relay(s) -> String:

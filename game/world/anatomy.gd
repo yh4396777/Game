@@ -1,7 +1,8 @@
 extends RefCounted
 ## Single-surface head meshes baked by Blender. Pigment, cloth and the two
 ## bendable hands share the same rain, lamps and fill as the animation rig.
-const KEEPER=preload("res://art/anatomy/vic.res")
+const KEEPER=preload("res://art/anatomy/lei.res")
+const BASE_HEAD=preload("res://art/anatomy/vic.res")
 const LEFT=preload("res://art/anatomy/left.res")
 const RIGHT=preload("res://art/anatomy/right.res")
 

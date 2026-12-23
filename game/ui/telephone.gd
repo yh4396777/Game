@@ -1,6 +1,7 @@
 extends Control
 ## The key caps, display and contact pages share one coordinate space.
 const T = preload("res://ui/theme.gd")
+const Icons = preload("res://ui/icons.gd")
 const Phone = preload("res://shop/terminal.gd")
 const Plate = preload("res://art/terminal.png")
 const Ink := T.PEN
@@ -29,7 +30,8 @@ func _draw() -> void:
 		var area:=Rect2(916,132,657,635) if T.large else Rect2(984,214,599,466)
 		T.shade(self,area.grow(80),Vector2(.47,.48),.7)
 		T.carbon(self,area,.985 if host.deep_ink else .945)
-		T.text(self,"%d G"%host.s.day.cash,1323,222 if T.large else 291,T.px(26),T.GOLD,208,HORIZONTAL_ALIGNMENT_RIGHT)
+		if Phone.contacts()[digits].stock:
+			T.text(self,T.money(host.s.day.cash),1323,222 if T.large else 291,T.px(22),T.GOLD,208,HORIZONTAL_ALIGNMENT_RIGHT)
 	if not connected:
 		draw_line(Vector2(1074,233),Vector2(1268,233),Color("59362e"),2)
 		draw_line(Vector2(1324,233),Vector2(1519,233),Color("59362e"),2)
@@ -95,7 +97,7 @@ func _build() -> void:
 		phrase.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		if digits=="05":
 			_button("查看船期和托运柜",Rect2(x,460,width,70),"freight",px)
-			if not host.s.market.partners.is_empty():
+			if host.s.market.partner_count(host.s)>0:
 				_button("街坊批购　%d" % host.s.market.partner_count(host.s),Rect2(x,554,width,70),"buyers",px)
 		var y:=383 if T.large else 413
 		var h:=110 if T.large else 74
@@ -103,16 +105,22 @@ func _build() -> void:
 			var offer:=Phone.quote(host.s,digits,kind)
 			var info: Dictionary=host.s.inv.info(kind)
 			var b:=_button("",Rect2(x-5,y,width+10,h),"order"+kind,px)
-			var status: String="付 %d G"%offer.price if offer.reason=="" else offer.reason
-			b.accessibility_name="%s　%d 分　%d G　%s"%[info.name,offer.q,offer.price,status]
+			var status: String="进一件　"+T.money(-offer.price) if offer.reason=="" else offer.reason
+			b.accessibility_name="%s　品质 %d　%s"%[info.name,offer.q,status]
 			b.disabled=offer.reason!=""
-			if b.disabled: b.focus_mode=Control.FOCUS_NONE
-			T.label(self,info.name,Rect2(x,y,width-273,h),px)
-			var detail: String="%d 分"%offer.q
-			if offer.reason!="": detail+="　%d G"%offer.price
-			T.label(self,detail,Rect2(x+width-268,y,268,h*.48),T.px(19),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
-			T.label(self,status,Rect2(x+width-282,y+h*.45,282,h*.55),px,T.GOLD if offer.reason=="" else T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+			if b.disabled:
+				b.focus_mode=Control.FOCUS_NONE
+				b.accessibility_name+="　"+T.money(offer.price)
+				T.label(self,T.money(offer.price),Rect2(x+width-257,y,257,h*.48),T.px(18),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+			b.draw.connect(_product.bind(b,kind))
+			var w:=width-313
+			T.label(self,info.name,Rect2(x+76,y,w,h*.53),px)
+			T.label(self,"品质 %d"%offer.q,Rect2(x+76,y+h*.5,w,h*.48),T.px(17),T.SOFT)
+			T.label(self,status,Rect2(x+width-237,y+h*(.45 if b.disabled else 0.),237,h*(.55 if b.disabled else 1.)),T.px(18),T.SOFT if b.disabled else T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
 			y+=h+4
+
+func _product(b:Button,kind:String) -> void:
+	Icons.draw_item(b,kind,Rect2(17,(b.size.y-54.)*.5,54,54))
 
 func _update() -> void:
 	display.text=line if line!="" else ("接通  "+digits if connected else (digits+"  _" if digits.length()<2 else digits))

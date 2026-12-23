@@ -13,7 +13,7 @@ func check(ok:bool,what:String) -> void:
 func sample(seed_value:int):
 	var s=Session.new()
 	s.start(seed_value)
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.day.day=2
 	s.day.hour=18
 	s.day.shop="closed"

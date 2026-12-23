@@ -15,7 +15,6 @@ func dump()->Dictionary:
 	return {"uid":uid,"heard":heard,"aligned":aligned,"studied":studied,"background":background,"buyer":buyer}
 
 func restore(data:Dictionary,s)->bool:
-	if data.is_empty(): return true
 	if not data.has_all(dump().keys()) or not data.uid is String or not data.buyer is String: return false
 	for key in ["heard","aligned","studied","background"]:
 		if not data[key] is bool: return false

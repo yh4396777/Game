@@ -17,7 +17,7 @@ func make(day:=1):
 	s.day.hour=18
 	s.day.shop="closed"
 	s.day.cash=1350
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	for place in s.harbor.STREET_DOORS: s.harbor.shortcuts[place]=true
 	return s
 
@@ -128,6 +128,9 @@ func tide() -> void:
 
 func coffee() -> void:
 	var s=make(16)
+	# 这笔码头单在开通批量订货后才能接。
+	s.flow.rank=2
+	s.market.flags.shop_rank=s.flow.rank
 	advance(s,16,"subway")
 	s.level=0
 	s.feet=Vector2(760,765)
@@ -135,7 +138,7 @@ func coffee() -> void:
 	s.market.orders.coffee=s.market.offer(s)
 	s.market.flags["signed:coffee"]=true
 	var id:String=s.inv.add("coffee","bag",55,"提前留货")
-	s.inv.items[id].order="coffee"
+	check(s.market.toggle_tag(s,"coffee",id)=="" and s.market.tagged(s.inv.items[id],"coffee"),"coffee contract fixture")
 	s.inv.items[id].marked=true
 	var sell:int=s.records.counter._pay(s,s.inv.items[id])
 	s.records.counter.deal(s,id,sell)
@@ -143,7 +146,7 @@ func coffee() -> void:
 	s=copy(s)
 	var listing=s.records.counter.quotes(s).filter(func(row):return row.id==id)[0]
 	s.records.counter.deal(s,id,listing.amount)
-	check(s.inv.items[id].origin=="提前留货" and not s.inv.items[id].has("order") and not s.inv.items[id].has("marked"),"buyback same serial without stale flags")
+	check(s.inv.items[id].origin=="提前留货" and not s.inv.items[id].has("order") and not s.inv.items[id].has("order_tags") and not s.inv.items[id].has("marked"),"buyback same serial without stale flags")
 	var balance:int=s.day.cash
 	for i in 3:
 		var row=s.records.counter.quotes(s)[0]
@@ -189,7 +192,7 @@ func _screen() -> void:
 	s.day.hour=18
 	s.day.shop="closed"
 	s.day.cash=300
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.market.flags.coffee_sold=true
 	s.harbor.shortcuts.subway=true
 	check(s.enter("subway")=="","enter market")
@@ -205,7 +208,7 @@ func _screen() -> void:
 	for frame in 4: await process_frame
 	for down in [true,false]:
 		var click:=InputEventMouseButton.new()
-		click.position=desk.get_global_transform_with_canvas()*Vector2(350,240)
+		click.position=desk.focus_btn.get_global_rect().get_center()
 		click.global_position=click.position
 		click.button_index=MOUSE_BUTTON_LEFT
 		click.pressed=down

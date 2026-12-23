@@ -1,4 +1,5 @@
 extends Control
+const Relative=preload("res://core/relative_time.gd")
 ## One panel browses the independently packed orders that have arrived.
 ## Inventory ownership changes only at Supply.collect_many.
 const Supply=preload("res://shop/supplies.gd")
@@ -14,6 +15,8 @@ var orders:={}
 var order:=""
 var rows:={}
 var selected:=[]
+var weight:=""
+var overweight:=false
 var cursor:=-1
 var buttons:={}
 var window:=Rect2(826,252,64+Supply.COLUMNS*StockGrid.CELL,165+3*StockGrid.CELL)
@@ -55,7 +58,7 @@ func setup(panel,requested:String) -> void:
 	clip.draw.connect(_grid)
 	add_child(clip)
 	for key in ["back","prev","next","bag","stock"]:
-		var title:String={"back":"×","prev":"上一箱","next":"下一箱","bag":"领取","stock":"补货"}[key]
+		var title:String={"back":"×","prev":"上一箱","next":"下一箱","bag":"放随身包","stock":"放售货柜"}[key]
 		var b:=T.button(self,title,Rect2(0,0,130,52),_press.bind(key),key=="bag",T.px(20))
 		b.set_meta("intent","back" if key=="back" else "delivery_"+key)
 		b.accessibility_name="关闭" if key=="back" else title
@@ -139,6 +142,20 @@ func _update() -> void:
 	buttons.stock.visible=_can_stock()
 	buttons.bag.set_meta("intent","receive/"+token)
 	buttons.stock.set_meta("intent","receive_stock/"+token)
+	if ids:
+		var item:Dictionary=rows[ids.front()]
+		var subject:String=Supply.title(s,item.kind) if ids.size()==1 else "%d 件"%ids.size()
+		var grams:=0
+		for uid in ids: grams+=s.inv.grams_of(rows[uid])
+		var excess:int=s.inv.weight()+grams-s.inv.limit()
+		overweight=excess>0
+		weight="超重 "+Text.weight(excess) if overweight else Text.weight(grams)
+		buttons.bag.accessibility_description=weight
+		buttons.stock.accessibility_description=weight
+		buttons.bag.accessibility_name=subject+"放随身包"
+		buttons.stock.accessibility_name=subject+"放售货柜"
+		var bin:=Supply.stock_bin(s,item.kind,item.q,Grid.orientation(item)) if ids.size()==1 and buttons.stock.visible else ""
+		buttons.stock.tooltip_text="放到"+s.inv.bin_name(bin) if bin!="" else ""
 	buttons.prev.visible=orders.size()>1
 	buttons.next.visible=orders.size()>1
 	_redraw()
@@ -165,6 +182,7 @@ func collect(g,token:String,restock:bool) -> void:
 		g.toast("箱内物品已变化。")
 		return
 	var report:Dictionary
+	var first_arrival:bool=s.flow.supply_serial==s.flow.deliveries.size()
 	if not restock and drag=="box" and ids==[carry] and bag_grid.has_point(point):
 		var error:=Supply.collect(s,carry,false,_bag_cell(),rotation_id)
 		report={"moved":int(error==""),"remaining":int(error!=""),"reason":error}
@@ -175,6 +193,8 @@ func collect(g,token:String,restock:bool) -> void:
 		var reason:String=report.reason
 		if report.moved: reason="已放入 %d 件，剩余 %d 件。"%[report.moved,report.remaining]+reason
 		g.toast(reason)
+	elif report.moved and first_arrival and (restock or not bag_visible):
+		g.toast("已放入售货柜。" if restock else "已装进随身包。")
 	if report.moved:
 		s.changed()
 		g._sync()
@@ -447,11 +467,24 @@ func _draw() -> void:
 	draw_string(T.display(),window.position+Vector2(28,39+T.px(23)*.36),"配送箱",0,145,T.px(23),T.PAPER)
 	if orders.size()>1:
 		T.text(self,"%d/%d"%[orders.keys().find(order)+1,orders.size()],window.end.x-293,window.position.y+49,T.px(18),T.SOFT,85,HORIZONTAL_ALIGNMENT_CENTER)
-	if not rows: T.text(self,"暂无到货",clip.position.x,clip.position.y+50,T.px(20),T.SOFT)
+	if not rows:
+		var note:="暂无到货"
+		if s.flow.deliveries:
+			var arrival:int=s.flow.deliveries[0].eta
+			for row in s.flow.deliveries: arrival=mini(arrival,row.eta)
+			if arrival>s.day.day: note="下一箱预计%s到。"%Relative.when(arrival,s.day.day)
+		T.text(self,note,clip.position.x,clip.position.y+50,T.px(20),T.SOFT)
 	var ids:=_ids()
 	if ids:
-		var text:String=s.inv.info(rows[ids.front()].kind).name if ids.size()==1 else "已选 %d 件"%ids.size()
-		T.text(self,text,window.position.x+30,window.end.y-35,T.px(19),T.PAPER,window.size.x-360)
+		var item:Dictionary=rows[ids.front()]
+		var label:String=Supply.title(s,item.kind) if ids.size()==1 else "已选 %d 件"%ids.size()
+		var risk:=ids.any(func(uid):return Goods.factor(rows[uid])<=0)
+		if risk: label+=" · 已变质" if ids.size()==1 else " · 含变质"
+		var width:=window.size.x-(360 if buttons.stock.visible else 205)
+		var px:=T.px(19)
+		while px>16 and T.FONT.get_string_size(label,0,-1,px).x>width: px-=1
+		T.text(self,label,window.position.x+30,window.end.y-48,px,T.RUST if risk else T.PAPER,width)
+		T.text(self,weight,window.position.x+30,window.end.y-20,T.px(16),T.RUST if overweight else T.SOFT,width)
 
 func _grid() -> void:
 	if not rows: return
@@ -496,25 +529,25 @@ func _overlay() -> void:
 		for n in int(menu.size.y/52):
 			var rect:=Rect2(menu.position+Vector2(0,52*n),Vector2(menu.size.x,52))
 			if rect.has_point(point): overlay.draw_rect(rect,Color(T.MINT,.15))
-			T.text(overlay,"领取" if n==0 else "一键补货",rect.position.x+16,rect.position.y+35,T.px(19))
+			T.text(overlay,buttons.bag.text if n==0 else buttons.stock.text,rect.position.x+16,rect.position.y+35,T.px(19))
 		return
 	if not rows.has(hover) or elapsed<.15 or drag!="": return
 	var item:Dictionary=rows[hover]
-	var info:Dictionary=s.inv.info(item.kind)
-	var lines:=PackedStringArray([info.name," · ".join(info.tags),Text.weight(s.inv.grams_of(item))])
+	var lines:=PackedStringArray([Supply.title(s,item.kind)])
+	if _ids()!=[hover]: lines.append(Text.weight(s.inv.grams_of(item)))
 	if item.has("age"): lines.append(Goods.freshness(item))
-	if item.get("liquid","")!="": lines.append("%d / %d mL"%[item.ml,item.capacity])
+	if item.get("liquid","")!="" and item.ml!=item.capacity: lines.append("%d / %d mL"%[item.ml,item.capacity])
 	if item.get("liquid","")=="water": lines.append(Goods.proof(item))
 	else: lines.append("品质 %d"%item.q)
 	var price:int=s.inv.acquired_price(item)
-	if price>=0: lines.append("购入价 %d G"%price)
+	if price>=0: lines.append("购入 "+T.money(price))
 	var stride:=T.px(18)+9
-	var dims:=Vector2(440,stride*(lines.size()+3)+40)
+	var dims:=Vector2(318,stride*lines.size()+34)
 	var pos:=point+Vector2(22,20)
 	if window.position.x>=dims.x+60: pos=Vector2(window.position.x-dims.x-16,point.y-28)
 	elif window.end.x+dims.x+60<=1600: pos=Vector2(window.end.x+16,point.y-28)
 	elif pos.x+dims.x>1580: pos.x=point.x-dims.x-22
 	pos=pos.clamp(Vector2(20,22),Vector2(1580,878)-dims)
 	T.carbon(overlay,Rect2(pos,dims),1.)
-	for i in lines.size(): T.text(overlay,lines[i],pos.x+20,pos.y+35+i*stride,T.px(18),T.PAPER,400)
-	overlay.draw_multiline_string(T.FONT,pos+Vector2(20,35+lines.size()*stride),Text.detail(info,item),0,400,T.px(17),3,T.SOFT)
+	for i in lines.size():
+		T.text(overlay,lines[i],pos.x+20,pos.y+stride+8+i*stride,T.px(18),T.PAPER if i==0 else T.SOFT,dims.x-40)

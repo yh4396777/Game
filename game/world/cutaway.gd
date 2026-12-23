@@ -83,6 +83,7 @@ static func _near(c:Node2D,m,p:Vector2,w:float,part:int,hanging:=false)->void:
 static func foreground(c:Node2D,m)->void:
 	if not m.follow or m.lens.in_room or m.stage.scale.x<1.2: return
 	if m.street.visible or m.pier.visible:
+		if m.street.visible and m.s.harbor.roaming: return
 		for x in [278.,940.,1440.]:
 			_near(c,m,Vector2(x,627),101.,1)
 		return

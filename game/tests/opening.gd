@@ -58,14 +58,21 @@ func approach(id:String,by_mouse:=false) -> bool:
 	if by_mouse:
 		var at:Vector2=w.pin(id)
 		expect(w.at_pointer(at)==id,"命中 "+id)
+		var guided:bool=game.s.flow.guiding(game.s) and id==preload("res://world/threshold.gd").guide(game.s)
 		tap(w.stage.to_global(at))
-		expect(not game.panel.visible and w.goal=="","outside sales area requires E")
-		input(KEY_E)
+		if not guided:
+			expect(not game.panel.visible and w.goal=="","outside sales area requires E")
+			input(KEY_E)
 	else: input(KEY_E)
 	for i in 200:
 		game.step(1./60.)
 		if w.goal=="": break
 	return true
+
+func _has_help(word:String)->bool:
+	for child in game.panel.card.get_children():
+		if (child is Label or child is Button) and word in child.text: return true
+	return false
 
 func _flow() -> void:
 	rendered=DisplayServer.get_name()!="headless"
@@ -99,10 +106,29 @@ func _flow() -> void:
 	expect(not game.opening.visible and s.flow.stage=="intro" and s.level==2 and game.beam.visible,"first playable shot")
 	expect(s.wearing_glasses() and s.day.cash==0 and s.trade.total==0 and s.inv.owned().is_empty(),"no legacy stock or customers")
 	await shot("03-dawn")
-	expect(game.world.nearby()=="closet_home","home cabinet in reach")
-	input(KEY_E)
-	expect(game.panel.page=="pack" and game.panel.arg=="kitchen" and s.flow.flags.has("cabinet"),"inspect the old cabinet")
-	await shot("04-cabinet")
+	walk(0,125)
+	input(KEY_F1)
+	expect(game.panel.page=="help" and not _has_help("手机") and not _has_help("背包") and not _has_help("夜探"),"开场操作页只教眼下能用的按键")
+	input(KEY_ESCAPE)
+	approach("bedside",true)
+	walk(0,95)
+	expect(s.flow.flags.has("mobile") and not s.flow.pocket("bag"),"phone first")
+	input(KEY_F1)
+	expect(_has_help("手机") and not _has_help("背包") and not _has_help("日志"),"拿到手机只增加手机键")
+	input(KEY_F1)
+	await shot("04-phone")
+	tap(game.hud.get_node("mobile").get_global_rect().get_center())
+	expect(game.panel.page=="mobile","phone clicked")
+	await process_frame
+	tap(game.panel._choices.front().get_global_rect().get_center())
+	expect(s.flow.flags.has("read_tip"),"message before bag")
+	input(KEY_ESCAPE)
+	input(KEY_ESCAPE)
+	approach("closet_home",true)
+	walk(0,105)
+	expect(s.flow.flags.has("bag"),"bag from cupboard")
+	input(KEY_F1)
+	expect(_has_help("背包") and not _has_help("夜探"),"背上旧包才有背包操作页")
 	input(KEY_ESCAPE)
 	input(KEY_TAB)
 	expect(game.panel.page=="pack" and game.panel.arg=="bag" and s.inv.limit()==25000,"equipment and real beginner bag")
@@ -174,9 +200,10 @@ func _flow() -> void:
 	input(KEY_SPACE)
 	game.step(.4)
 	expect(game.s.flow.stage=="intro" and not game.panel.visible and game.s.level==2 and not game.s.away(),"space cannot skip mandatory events")
-	approach("closet_home",true)
-	expect(game.panel.page=="pack" and game.s.flow.flags.has("cabinet"),"E at cabinet")
-	input(KEY_ESCAPE)
+	walk(0,100)
+	approach("bedside")
+	walk(0,90)
+	expect(not game.panel.visible and game.s.flow.flags.has("mobile") and not game.s.flow.flags.has("bag"),"E at bedside")
 	game.show_title()
 	expect(not game._title_slots,"no manual restore entry")
 	var resume=preload("res://core/session.gd").new()

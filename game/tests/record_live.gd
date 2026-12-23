@@ -56,7 +56,7 @@ func _test() -> void:
 	var s=g.s
 	s.day.hour=18
 	s.day.shop="closed"
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.harbor.shortcuts.ferry=true
 	_check(s.enter("ferry")=="","enter ferry")
 	# The arrival window starts once the curtain has cleared.

@@ -2,84 +2,66 @@ extends RefCounted
 ## A remembered visit is written on departure. Preparing tomorrow's queue,
 ## reopening a panel and replaying a line never count as meeting a person.
 
+const Cast = preload("res://core/cast.gd")
 const CONTACTS := {
-	"coffee":["咖啡取货人","coffee","交班前煮上了。整栋楼都是咖啡味。","上次早班只喝了开水。今天我自己来挑。","烘焙咖啡还有吗？"],
+	"coffee":["早班领班","coffee","交班前煮上了。整栋楼都是咖啡味。","上次早班只喝了开水。今天我自己来挑。","烘焙咖啡还有吗？"],
 	"repair":["港口维修工","gloves","旧吊车又转起来了。试车的时候，半条街都在看。","零件没凑齐，那台吊车还在等。","干活的手套有吗？"],
 	"clinic":["旧城区诊所","sealed_container","消毒间能用了。门口那条长凳终于空出来了。","那批东西没齐，消毒间还在借隔壁的。","这次只找密封容器。"],
 	"lab":["企业实验室","water","上批水复测过了。报告上盖了章。","上次没拿到水，实验只能往后排。","有证明的极纯水，今天有吗？"]
 }
-const REGULARS := {
-	"john":["老雷，给我看看%s。","%s还有吗？烟盒里只剩张旧船票了。","上回那包东西，我没舍得给人分。","昨儿老伙计来串门，开口就问起你。"],
-	"bar":["今晚要换菜单。我想看看%s。","吧台刚腾了块地方，能放点%s。","那天你给的货，打烊前就用完了。","码头那桌人又把凳子搬到门口吹风去了。"],
-	"office":["采购单上写的%s，成色得有八十分。","%s有吗？八十分起，我得拿回去验。","上回那批过了验收。总算有人肯签字了。","这次连外包装都要拍照存底。"],
-	"broker":["%s还有吗？我转手也得挣点。","我找%s。你到底卖不卖？","上回那笔，过桥就有人接手了。","我收旧货。货船一走，买卖也跟着走。"],
-	"engineer":["老雷，帮我找找%s。","修旧机器，还差点%s。","上回的东西用上了。现在能听清报时了。","我把那台老机器搬到了窗边，天线就用晾衣绳。"],
-	"collector":["有%s吗？我带了只空匣子来。","这趟我只看%s。","那件已经摆进橱柜了。来人都要问它的来历。","我给每件旧货都留个空签，等知道来历再写。"]
-}
 const ACCESSORIES:=["dock_badge","memory_ring","old_lcd","company_pin","pocket_radio"]
-# Each discovery is made in conversation. Taking the trinket off afterwards
-# never removes the entry. John's answer needs the bartender's earlier lead.
-const OBJECT_TALKS:={
-	"dock_badge":["porter","认得这块工牌？","这铃铛是夜班的记号。有阵子码头没电，白班退下来，照着工牌上的铃铛给我们让道。","夜班的工牌","那枚小铃铛，原来是给夜班的人认路用的。"],
-	"old_lcd":["collector","一星期怎么少一天？","旧港排班，干五天休一天。腕表只给你算班次。礼拜天？厂里可不认。","六格腕表","少的那一天不在表上。那会儿旧港按六天排一轮班。"],
-	"pocket_radio":["engineer","这档还能收到什么？","嘘。听见了吗？「旧城围墙外通道开放。」拆迁队拿旧频段喊话，整点播一次。","整点的广播","工程师把指针往左拨了点。拆迁队在旧电台的频段上报路况，旧城墙外可以走了。"],
-	"company_pin":["office","认得这枚别针？","抱歉，刚才没认出来。我们这批别针都交上去了。您那儿也要收回去吗？","收回的别针","企业职员一见别针就改了称呼。他说他们那一批已经收走了。"],
-	"memory_ring":["bar","小铜勺是你们的？","开张那天，老约翰拿打弯的勺子做了一对戒指。我那枚还挂在酒柜上。这枚你得问他。","酒吧的铜勺","一对戒指，一枚在酒柜上。老约翰知道另一枚是给谁的。"],
-	"ring_answer":["john","认得这枚戒指吗？","哈哈，给我自己打的。那时候合伙开酒馆，买不起招牌。我俩伸出手，客人就知道哪儿有酒。","两位合伙人","另一枚是老约翰给自己打的。那会儿他俩抬抬手，就算挂上了招牌。"]
+
+const JOB_QUESTIONS := {
+	"夜班照明":"多大的屋？", "雨夜送信":"拿什么裹信？", "客房热水":"要保温多久？",
+	"补旅行袋":"针线也要吗？", "开炉备料":"想往面里加点什么？", "港务台广播":"平常听哪个台？",
+	"客房通风":"怕吵？", "带兜雨衣":"还挑做工？", "旧绣样":"要整幅花样？"
 }
 
-static func accessory(g:Dictionary,s,clues:Dictionary) -> void:
-	if g.story or g.seller or g.has("purpose") or g.has("pickup") or g.has("street_pick") or g.has("bench_return") or g.has("concert") or g.get("topic","")!="": return
-	for key in OBJECT_TALKS:
-		var row:Array=OBJECT_TALKS[key]
-		if g.id!=row[0] or clues.has(key): continue
-		if key=="ring_answer" and not clues.has("memory_ring"): return
-		if key=="pocket_radio" and not s.market.flags.get("city_events",{}).has("demolition"): return
-		var kind:String="memory_ring" if key=="ring_answer" else key
-		if not s.inv.equipped.values().any(func(uid):return s.inv.items.get(uid,{}).get("kind")==kind): return
-		if key=="company_pin": g.line="您好，打扰了。"+g.line
-		g.ask_label=row[1]
-		g.more=row[2]
-		g.topic=key
-		return
-
-const LOCAL := {
-	"porter":["换班铃一响，我得带点%s上船。","工棚缺%s。你这儿有吗？","工棚里还在传，上次的货是从你这儿买的。"],
-	"baker":["明早开炉前想把%s备好。","赶在下一炉之前，我得买点%s。","上回带回去的东西，帮我省了一趟脚。"],
-	"clerk":["路过，顺道问问你这儿有%s吗？","送完这条街就回局里。想捎点%s。","上回也从你这儿买，正好赶上最后一班车。"],
-	"tailor":["关了铺子特地跑来看看%s。","隔壁说你这儿能买到%s。","上回的货我带回店里了，徒弟问了好几遍地址。"],
-	"keeper":["楼上新来的住客在找%s。","前台刚来电话，还缺点%s。","上回你卖我的东西，住客说还挺顺手。"]
-}
+static func _exchange(g:Dictionary, words:Array) -> void:
+	g.line=words[0]
+	g.ask_label=words[1]
+	g.more=words[2]
 
 static func prepare(g:Dictionary,old:Dictionary,date:int,news:Dictionary,catalog:Dictionary) -> void:
 	var n:=int(old.get("visits",0))
-	if g.id=="tao":
-		if n==0: return
-		if not g.has("reply"):
-			g.line=["下了班嗓子干。有能喝的水吗？","开工前先灌口水。还是老价钱？","饭我带了，水忘在工棚了。"][n%3]
-		g.more=["饭盒的搭扣又松了。老梁以前一掰就好。","码头的长凳刷了漆，往后一靠，整件衣裳全红了。","停船那几天，我天天听见食堂那口锅响。"][n%3]+"\n明天还开门吧？"
-		return
-	if g.seller or g.story or g.has("purpose") or g.has("bench_return") or g.has("concert"): return
+	if g.seller or g.story or g.has("purpose") or g.has("bench_return") or g.has("concert") or g.has("lead") or g.has("lead_return"): return
 	if g.id=="bar" and g.kind=="wine" and g.min_q==40: return
 	var label:String=catalog[g.kind].name
-	if g.id in REGULARS:
-		var lines:Array=REGULARS[g.id]
-		g.line=lines[n%2]%label
-		if n>0: g.more=lines[2 if old.last=="sold" else 3]
+	var profile := Cast.person(g.id)
+	var speech: Dictionary = profile.get("speech",{})
+	var sold:bool=n>0 and old.get("last")=="sold"
+	if profile.get("type")=="regular":
+		g.line=speech.requests[n%speech.requests.size()]%label
+		g.offer_label=speech.get("offer","我给你找找。")
+		g.ask_label=speech.get("ask","")
+		if n>0:
+			g.more=speech.sold if sold else speech.missed
+			g.ask_label="上回的货怎么样？" if sold else speech.get("missed_ask","")
 		if g.id=="broker" and n%2==1:
-			g.ask_label="你收来干什么？"
-			g.offer_label="卖。算你有眼光。"
+			g.offer_label="卖。先看看你出多少。"
 		return
-	if g.id not in LOCAL: return
+	if profile.get("type")!="buyer" and g.id!="family": return
+	var local:bool=g.get("local_pick",false)
+	g.offer_label=speech.get("offer","我找找，稍等。")
+	if g.get("both",false):
+		_exchange(g,["住客要赶船，能直接吃的和饮用水，两样都要。","不等开饭了？","船要提前走。我给他们打个包，路上也能吃。"])
+		return
+	if g.get("food_or_drink",false):
+		_exchange(g,["来点吃的，喝的也行。我就剩这点钱了。","码头没开饭？","去晚了，锅底都让人刮干净了。我这班还得熬到天亮。"])
+		return
 	if g.kind=="water":
-		if g.get("water_min",60)==60 and news.has("water"):
-			g.line="有干净的水吗？最近管道里流出来的东西都他妈开始冒泡了。"
-			g.more="拧开龙头，全是白沫。街口几栋楼都在排队接水。"
-			g.ask_label="管道怎么了？"
+		var proof:int=g.get("water_min",60)
+		if proof==60 and news.has("water"):
+			_exchange(g,["有干净的水吗？最近管道里流出来的东西都他妈开始冒泡了。","管道怎么了？","拧开龙头，全是白沫。街口几栋楼都在排队接水。"])
 			g.topic="water"
-		return
-	if g.get("both",false) or g.get("food_or_drink",false): return
-	if g.id=="porter" and date>=9 and (news.has("strike") or (not g.get("food",false) and g.kind=="screw")):
+			return
+		if proof<0:
+			_exchange(g,["能匀点水吗？冲工具用，没测过也行。","沾什么了？","一层泥。趁没干，拿水一冲就掉。"])
+			return
+		if proof>60:
+			_exchange(g,["我替人捎点%s，得有检测结果。"%("极纯水" if proof>=90 else "优质水"),"多少才肯收？","单子上写了，水质至少 %d。"%proof])
+			return
+	if not local and g.id=="porter" and g.kind!="water" and date>=9 and (news.has("strike") or (not g.get("food",false) and g.kind=="screw")):
 		g.kind="meal"
 		g.budget=350
 		g.food=true
@@ -94,11 +76,62 @@ static func prepare(g:Dictionary,old:Dictionary,date:int,news:Dictionary,catalog
 			g.more="装卸班正凑在一起谈工钱。有人提议停工，还没定。"
 		else: g.more="下了工还得排队领钱。等轮到我，食堂早关门了。"
 		return
-	if n==0 or g.get("food",false) or g.kind in ["gloves","juice"]: return
-	var lines:Array=LOCAL[g.id]
-	g.line=lines[n%2]%label
-	if g.min_q>1: g.line+="成色至少得有 %d 分。"%g.min_q
-	if old.last=="sold" and not news.has("protest"): g.more=lines[2]
+	if g.get("food",false): return
+	var errand:Array=profile.get("errands",{}).get(g.kind,[])
+	var repeat:bool=old.get("kind")==g.kind
+	if errand and (not (sold or repeat) or n%2==0 or speech.is_empty()):
+		_exchange(g,errand)
+	elif not speech.is_empty():
+		if g.kind=="water": label="能喝的水"
+		g.line=speech.requests[n%speech.requests.size()]%label
+		g.ask_label=speech.get("ask","")
+		g.more=profile.more
+		if sold:
+			g.ask_label="上回买的还合用吗？"
+			g.more=speech.sold
+	if g.kind!="water" and g.min_q>1: g.line+="成色至少得有 %d 分。"%g.min_q
+	if news.has("protest") and g.id in ["porter","baker","keeper"]:
+		g.ask_label="城门口吵什么呢？"
+		g.more="又涨价了。街坊们正堵在旧城门口讨说法呢。"
+
+static func question(g:Dictionary) -> String:
+	if g.get("more","").is_empty(): return ""
+	if g.get("street_pick",false): return "街坊怎么说的？"
+	if g.id.begins_with("coast_"): return "这回还收什么？"
+	if g.has("concert"): return "唱片找着了？" if g.id=="bar" else "哪儿还有那花样？"
+	if g.has("purpose"): return JOB_QUESTIONS.get(g.purpose,"")
+	if g.has("followup"): return "还是照上次下单？"
+	if g.has("ask_label"): return g.ask_label
+	match g.id:
+		"vendor": return "你从哪儿进货？" if g.get("topic")=="number" else ""
+		"unemployed": return "厂里出什么事了？"
+		"steward": return "没检测过的呢？"
+		"dockreturn": return "丫头吃上饭了？"
+		"rain_return": return "上回你说的那口井呢？"
+		"coffee_rush": return "这么急着要？"
+		"bar": return "夜班客多吗？"
+	return ""
+
+static func sale_line(g:Dictionary) -> String:
+	match g.get("id",""):
+		"first": return "有，刚发的夜班钱，%d G。给我来份能直接吃的。"%g.budget
+		"dockworker": return "我只有 %d G，想给丫头买份口粮。"%g.budget
+		"tao": return "给我挑瓶能喝的水，路上带着。"
+	# Earlier lines may be about a worn keepsake or a previous repair.
+	var request:String=g.get("line","")
+	return request.get_slice("\n",request.count("\n"))
+
+static func thanks(g:Dictionary) -> String:
+	var line:=""
+	if g.get("lead_return",false) or g.get("lead",false):
+		line={"cloth":"正好，赶得上把袖子缝回去。","apple":"我闺女惦记这口苹果派好久了。",
+			"screw":"得了，待会儿听我按两声车铃。","gloves":"工头这回扣不着我的钱了。",
+			"raincoat":"还来得及，我这就给客人送去。"
+		}.get(g.kind,"多谢，还惦记着我这件事。")
+	elif g.id=="dockworker": line="谢谢你，老雷。我这就给丫头送去。"
+	elif g.id=="dockreturn": line="我得赶紧回去，牛奶该凉了。"
+	elif g.id=="tao": line="正好够路上喝。谢了，老雷。"
+	return g.name+"　「"+line+"」" if line!="" else ""
 
 static func callback(id:String,row:Dictionary) -> Dictionary:
 	var data:Array=CONTACTS[id]

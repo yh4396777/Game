@@ -1,0 +1,394 @@
+{
+  "places": {
+    "pier": {
+      "name": "候船码头",
+      "district": "旧港口",
+      "time": 480,
+      "risk": "low",
+      "levels": [],
+      "exit": [0, 0],
+      "entry": [655, 1],
+      "door": "候船室",
+      "hint": "临时渡船",
+      "back_x": 574
+    },
+    "street": {
+      "name": "港湾街",
+      "district": "旧城区",
+      "time": 480,
+      "risk": "low",
+      "levels": [],
+      "exit": [245, 1],
+      "entry": [304, 1],
+      "door": "西口",
+      "hint": "沿街步行"
+    },
+    "apartment": {
+      "name": "雨巷公寓",
+      "district": "废弃住宅区",
+      "time": 480,
+      "risk": "low",
+      "levels": [1],
+      "exit": [320, 1],
+      "entry": [388, 1],
+      "door": "1F 临街门",
+      "hint": "1F 冰箱、救济箱　B1 工具箱、水箱",
+      "street_x": 362,
+      "back_x": 1250,
+      "bridge_x": 641,
+      "gate": [362, 1],
+      "gate_name": "西巷"
+    },
+    "ferry": {
+      "name": "轮渡餐厅",
+      "district": "旧港口",
+      "time": 480,
+      "risk": "medium",
+      "levels": [1, 2],
+      "exit": [1216, 1],
+      "entry": [1110, 1],
+      "door": "1F 东侧栈桥",
+      "hint": "B1 冷藏室　1F 配餐台　2F 办公室",
+      "street_x": 780,
+      "back_x": 305,
+      "bridge_x": 416,
+      "gate": [1400, 1],
+      "gate_name": "东堤",
+      "disruption": "strike"
+    },
+    "depot": {
+      "name": "南堤仓库",
+      "district": "旧港口",
+      "time": 480,
+      "risk": "high",
+      "levels": [1, 0, 2],
+      "exit": [298, 0],
+      "entry": [385, 1],
+      "door": "B1 西侧货梯",
+      "hint": "1F 卸货区　B1 封存区　2F 旧磅房",
+      "street_x": 1400,
+      "back_x": 305,
+      "bridge_x": 680,
+      "disruption": "strike"
+    },
+    "factory": {
+      "name": "停产机厂",
+      "district": "工业区",
+      "time": 480,
+      "risk": "medium",
+      "levels": [1, 0],
+      "exit": [1216, 1],
+      "entry": [389, 1],
+      "door": "1F 东门",
+      "hint": "车床料箱　·　拉下料闸取线圈",
+      "street_x": 409,
+      "back_x": 305,
+      "bridge_x": 770,
+      "disruption": "shutdown",
+      "site": {
+        "room": "lathe",
+        "stock": [543, 1],
+        "event": [692, 2, "拉下料闸"],
+        "lamp": "feb076",
+        "action": "produce",
+        "product": "coil",
+        "origin": "机厂余料"
+      }
+    },
+    "office": {
+      "name": "银厦商场",
+      "district": "企业商业区",
+      "time": 480,
+      "risk": "high",
+      "levels": [1, 0, 3],
+      "exit": [301, 0],
+      "entry": [393, 1],
+      "door": "B1 货梯",
+      "hint": "样品柜　·　采购委托",
+      "street_x": 672,
+      "back_x": 305,
+      "bridge_x": 494,
+      "site": {
+        "room": "counterfeit",
+        "stock": [695, 1],
+        "event": [479, 2, "看采购单"],
+        "lamp": "a7dded",
+        "action": "contract",
+        "quote": "「夜班的两个伙计，想喝口热的。」",
+        "contract": {"kind": "flask", "name": "银厦采购", "min_q": 65, "qty": 2, "total": 98}
+      }
+    },
+    "subway": {
+      "name": "废线夜市",
+      "district": "地下黑市",
+      "time": 480,
+      "risk": "high",
+      "levels": [1, 2, 3],
+      "exit": [1220, 1],
+      "entry": [405, 1],
+      "door": "1F 东门",
+      "hint": "寄存柜　·　藏品交易",
+      "street_x": 837,
+      "back_x": 305,
+      "bridge_x": 779,
+      "gate": [486, 1],
+      "gate_name": "管井",
+      "site": {
+        "room": "barter",
+        "stock": [528, 1],
+        "event": [665, 0, "问价"],
+        "lamp": "ef8b7d",
+        "action": "purchase"
+      }
+    },
+    "scrapyard": {
+      "name": "拆机场",
+      "district": "电子垃圾场",
+      "time": 480,
+      "risk": "low",
+      "levels": [1],
+      "exit": [1205, 1],
+      "entry": [390, 1],
+      "door": "1F 东门",
+      "hint": "拆机台　·　拆机壳取干电池",
+      "street_x": 1052,
+      "back_x": 305,
+      "bridge_x": 465,
+      "gate": [1052, 2],
+      "gate_name": "断墙",
+      "disruption": "shutdown",
+      "site": {
+        "room": "circuit",
+        "stock": [684, 1],
+        "event": [466, 0, "拆机壳"],
+        "lamp": "a8d8c0",
+        "action": "produce",
+        "product": "cell",
+        "origin": "废机拆件"
+      }
+    },
+    "fringe": {
+      "name": "北岸中继站",
+      "district": "城市边缘区",
+      "time": 480,
+      "risk": "medium",
+      "levels": [1, 2],
+      "exit": [291, 0],
+      "entry": [413, 1],
+      "door": "B1 通道",
+      "hint": "工具柜　·　断线的呼叫",
+      "street_x": 1260,
+      "back_x": 305,
+      "bridge_x": 775,
+      "site": {
+        "room": "relay",
+        "stock": [508, 1],
+        "event": [699, 3, "接通中继"],
+        "lamp": "9fc5ed",
+        "action": "relay"
+      }
+    },
+    "club": {
+      "name": "云庭会所",
+      "district": "高层生活区",
+      "time": 480,
+      "risk": "high",
+      "levels": [1, 2, 0],
+      "exit": [1216, 1],
+      "entry": [388, 1],
+      "door": "1F 东门",
+      "hint": "酒柜　·　私人藏品委托",
+      "street_x": 1442,
+      "back_x": 305,
+      "bridge_x": 477,
+      "site": {
+        "room": "vault",
+        "stock": [705, 1],
+        "event": [522, 3, "听管家说"],
+        "lamp": "ffd591",
+        "action": "contract",
+        "quote": "「他想带一艘雾港的船回家。」",
+        "contract": {"kind": "glass_ship", "name": "云庭会所", "min_q": 80, "qty": 1, "total": 148}
+      }
+    }
+  },
+  "links": [
+    {"name": "晾衣廊", "a": "apartment", "b": "ferry", "a_gate": [1230, 2], "b_gate": [1220, 2], "latch": "washline"},
+    {"name": "冷库坡道", "a": "ferry", "b": "depot", "a_gate": [310, 0], "b_gate": [1220, 1]},
+    {"name": "封存地道", "a": "depot", "b": "factory", "a_gate": [1220, 0], "b_gate": [309, 2]},
+    {"name": "废轨", "a": "factory", "b": "subway", "a_gate": [1220, 0], "b_gate": [311, 0], "latch": "rail"},
+    {"name": "检修管", "a": "subway", "b": "apartment", "a_gate": [1220, 2], "b_gate": [309, 0], "latch": "pipes"},
+    {"name": "回收车道", "a": "scrapyard", "b": "factory", "a_gate": [308, 2], "b_gate": [309, 0], "latch": "scrap"},
+    {"name": "地铁天桥", "a": "subway", "b": "office", "a_gate": [308, 3], "b_gate": [315, 2]},
+    {"name": "空中连廊", "a": "office", "b": "club", "a_gate": [1220, 2], "b_gate": [313, 3]},
+    {"name": "电缆桥", "a": "depot", "b": "fringe", "a_gate": [1220, 3], "b_gate": [310, 3]},
+    {"name": "中继栈道", "a": "fringe", "b": "club", "a_gate": [1220, 2], "b_gate": [309, 0], "latch": "relay"}
+  ],
+  "bins": {
+    "tools": {
+      "area": "apartment",
+      "parts": ["wire", "wire"],
+      "supply": ["screw", "wood", "metal"],
+      "local": ["screw", "wood", "metal"],
+      "fixed": ["tester_basic", "test_cell"],
+      "chance": ["tester", "wire"]
+    },
+    "fridge": {
+      "area": "apartment",
+      "supply": ["meal", "water"],
+      "local": ["meal", "water"],
+      "fixed": ["bread", "milk", "apple", "soup"]
+    },
+    "tank": {
+      "area": "apartment",
+      "local": ["raw", "water"],
+      "fixed": ["water_small", "water_large"]
+    },
+    "closet": {
+      "area": "apartment",
+      "parts": ["umbrella"],
+      "local": ["cup", "cloth", "umbrella"]
+    },
+    "locker": {
+      "area": "apartment",
+      "local": ["tin", "spring"],
+      "chance": ["tester", "test_cell"]
+    },
+    "relief": {
+      "area": "apartment",
+      "local": ["water", "meal"]
+    },
+    "trunk": {
+      "area": "apartment",
+      "local": ["cloth", "raw", "screw", "grain_seed"]
+    },
+    "shore": {
+      "area": "street",
+      "local": ["water", "wood", "screw", "lens", "wax"]
+    },
+    "cold": {
+      "area": "ferry",
+      "name": "冷藏室",
+      "stock": ["meal", "meal", "water", "water", "grain_seed"],
+      "draws": 4,
+      "weights": {"meal": 5, "water": 3, "grain": 2, "grape_seed": 1},
+      "parts": ["cell"],
+      "supply": ["water", "meal", "grain_seed"],
+      "fixed": ["fish", "meat", "juice"],
+      "chance": ["soup", "juice", "meat"]
+    },
+    "office": {
+      "area": "ferry",
+      "name": "办公室",
+      "stock": ["ledger", "chem"],
+      "draws": 2,
+      "weights": {"cloth": 3, "cup": 4, "chem": 2},
+      "parts": ["clock"],
+      "chance": ["test_cell", "tester", "compass"]
+    },
+    "galley": {
+      "area": "ferry",
+      "name": "配餐台",
+      "stock": ["grain", "leaf_seed", "raw"],
+      "draws": 4,
+      "weights": {"grain": 3, "cup": 3, "raw": 3, "grape_seed": 1},
+      "parts": ["cord"],
+      "supply": ["grain", "raw", "cup"],
+      "fixed": ["bread", "milk"]
+    },
+    "unload": {
+      "area": "depot",
+      "name": "卸货区",
+      "bench": "kit",
+      "stock": ["wood", "wood", "metal", "screw", "screw"],
+      "draws": 4,
+      "weights": {"wood": 4, "metal": 1, "screw": 3, "raw": 3},
+      "parts": ["spring", "tin"],
+      "supply": ["metal", "wood", "screw"],
+      "chance": ["boots", "gloves"]
+    },
+    "sealed": {
+      "area": "depot",
+      "name": "封存区",
+      "stock": ["relic", "chem", "grape_seed"],
+      "draws": 5,
+      "weights": {"relic": 2, "chem": 3, "design": 1, "metal": 2, "water": 4},
+      "supply": ["grain_seed", "leaf_seed", "grape_seed"],
+      "fixed": ["test_cell", "pellet"],
+      "chance": ["tester_pro", "slug_pistol", "design"]
+    },
+    "manifest": {
+      "area": "depot",
+      "name": "旧磅房",
+      "stock": ["cloth", "cup"],
+      "draws": 4,
+      "weights": {"cloth": 3, "cup": 3, "leaf_seed": 2, "grain_seed": 2, "grape_seed": 1},
+      "parts": ["scrap_radio"]
+    },
+    "shipment": {
+      "area": "depot",
+      "local": ["meal", "water", "meal", "water", "meal", "water", "cell", "wax", "cord"]
+    },
+    "lathe": {
+      "area": "factory",
+      "name": "车床料箱",
+      "bench": "desk_fan",
+      "stock": ["metal", "wood", "screw", "spring", "coil"],
+      "draws": 3,
+      "weights": {"wood": 3, "screw": 3, "metal": 2},
+      "supply": ["metal", "screw", "spring"],
+      "fixed": ["pellet", "pellet"],
+      "chance": ["slug_pistol", "coil", "gloves"]
+    },
+    "counterfeit": {
+      "area": "office",
+      "name": "商场样品柜",
+      "stock": ["flask", "cup"],
+      "draws": 1,
+      "weights": {"lamp": 1, "cloth": 2, "chem": 1},
+      "supply": ["cup", "clock", "cloth"],
+      "chance": ["raincoat", "satchel", "flask"]
+    },
+    "barter": {
+      "area": "subway",
+      "name": "旧线寄存柜",
+      "bench": "port_tone",
+      "stock": ["clock", "tin"],
+      "draws": 1,
+      "weights": {"cord": 2, "wax": 1, "scrap_radio": 1},
+      "supply": ["wax", "tin", "cord"],
+      "fixed": ["test_cell"],
+      "chance": ["tester_pro", "slug_pistol"]
+    },
+    "circuit": {
+      "area": "scrapyard",
+      "name": "拆机台",
+      "bench": "turntable",
+      "stock": ["scrap_radio", "wire", "cell", "lens"],
+      "draws": 3,
+      "weights": {"wire": 2, "spring": 2, "tin": 1},
+      "supply": ["wire", "lens", "cell"],
+      "fixed": ["tester", "test_cell"],
+      "chance": ["tester_pro", "test_cell"]
+    },
+    "relay": {
+      "area": "fringe",
+      "name": "中继站工具柜",
+      "stock": ["cord", "screw", "wood", "cell"],
+      "draws": 2,
+      "weights": {"wire": 2, "metal": 2, "wax": 1},
+      "supply": ["wire", "coil", "raw"],
+      "fixed": ["fire_axe"],
+      "chance": ["cap", "flashlight"]
+    },
+    "vault": {
+      "area": "club",
+      "name": "会所酒柜",
+      "bench": "port_box",
+      "stock": ["wine", "cigar", "beef", "cup"],
+      "draws": 1,
+      "weights": {"spirits": 1, "cloth": 2, "glass_ship": 1},
+      "supply": ["wine", "cup", "cloth"]
+    }
+  }
+}

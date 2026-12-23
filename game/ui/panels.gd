@@ -1,4 +1,5 @@
 extends Control
+const Relative=preload("res://core/relative_time.gd")
 ## Each view is a projection of the session. Only the game controller mutates it.
 signal command(id: String)
 signal preview(kind: String)
@@ -89,10 +90,13 @@ func _category(id: String, value: String) -> String:
 func _focus_scope() -> String:
 	# A bill and its list share one wash but have different keyboard positions.
 	if page=="market" and arg.begins_with("freight:"): return "market/waybill"
+	if page=="coast": return page+"/"+arg
 	return _category(page,arg)
 
 func _remember() -> void:
 	var current:=get_viewport().gui_get_focus_owner()
+	# 机身键只管导航，再进应用时仍应选中内容。
+	if current and current.get_meta("handset_key",false): return
 	if current and is_ancestor_of(current) and current.has_meta("intent"):
 		_focus_memory[_focus_scope()]=current.get_meta("intent")
 
@@ -118,7 +122,7 @@ func _present(from: String, origin: Vector2) -> void:
 		area=_slip
 	elif card and page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]:
 		area=card.get_rect()
-	if area.has_area():
+	if area.has_area() and not (card and card.get_meta("own_surface",false)):
 		_wash=InkPage.new()
 		add_child(_wash)
 		move_child(_wash,0)
@@ -166,9 +170,13 @@ func setup(session, audio) -> void:
 		pins.bind(self)
 
 func clear(switching:=false) -> void:
+	if not switching and is_instance_valid(pack): pack.retire_crate()
 	if pins: pins.detach()
 	_motion=null
-	if not switching: set_meta("handset_shown",false)
+	if not switching:
+		set_meta("handset_shown",false)
+		for transient in ["sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin"]:
+			if has_meta(transient): remove_meta(transient)
 	_remember()
 	_release_reading()
 	if is_instance_valid(_outgoing):
@@ -339,8 +347,9 @@ func _area(x: float, y: float, w: float, h: float) -> void:
 
 func _card(title: String, w: int, h: int, with_close := true) -> void:
 	_area(1544-w,450-h*.5,w,h)
-	card.draw.connect(T.rim.bind(card,Rect2(0,0,w,h)))
-	_label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",T.display())
+	# Illustrated ink already supplies the panel. A second metal rim hid the painting.
+	if page in ["bid","reserve","purchase","first_note"]: card.draw.connect(T.folio.bind(card,Rect2(0,0,w,h)))
+	if title!="": _label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",T.display())
 	if with_close:
 		var close:=_btn("×","back",w-90,24,50,false,52,T.px(26))
 		close.accessibility_name="返回"
@@ -412,6 +421,12 @@ func _render(id: String, value: String) -> void:
 	arg = value
 	show()
 	queue_redraw()
+	if id=="barrier":
+		preload("res://ui/gate_detail.gd").open(self,arg)
+		return
+	if id=="street_talk":
+		preload("res://ui/street_talk.gd").render(self,arg)
+		return
 	var d = s.day
 	var inv = s.inv
 	var t = s.trade
@@ -449,6 +464,10 @@ func _render(id: String, value: String) -> void:
 			add_child(surface)
 			surface.setup(self if id=="hands" else s)
 			surface.leave.connect(command.emit.bind("bench_exit"))
+		"field_detail":
+			var detail := preload("res://ui/field_detail.gd").new()
+			add_child(detail)
+			detail.setup(self,value)
 		"pack":
 			pack = preload("res://ui/pack_panel.gd").new()
 			add_child(pack)
@@ -467,7 +486,7 @@ func _render(id: String, value: String) -> void:
 			var w:=624 if large_type else 494
 			var h:=203 if large_type else 172
 			_area(1544-w,840-h,w,h)
-			_label("今日 %d 位"%t.total,32,18,w-64,58,T.px(26)).add_theme_font_override("font",T.story())
+			_label("开门营业",32,18,w-64,58,T.px(26)).add_theme_font_override("font",T.story())
 			T.label(card,"%02d:00 收市"%(d.hour+1),Rect2(170,18,w-202,58),T.px(20),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 			var step:=int((w-193)/3.)
 			_btn("存根","market/counter",13,h-84,step,false,60,T.px(22))
@@ -511,7 +530,7 @@ func _render(id: String, value: String) -> void:
 				_card(deal.name+"的预订",w,556 if large_type else 520,false)
 				_icon(deal.kind,55,139,181)
 				_label("%s × %d"%[inv.info(deal.kind).name,deal.qty],x,104,w-x-40,64,T.px(26))
-				_label("至少 %d 分　　第 %d 日到期"%[deal.min_q,deal.due],x,173,w-x-40,58,px,T.SOFT)
+				_label("至少 %d 分　　%s交货"%[deal.min_q,Relative.when(deal.due,s.day.day)],x,173,w-x-40,58,px,T.SOFT)
 				_label("定金 %d G　 尾款 %d G"%[deal.deposit,deal.total-deal.deposit],x,240,w-x-40,58,T.px(24),T.GOLD)
 				_paragraph(timing,x,316,w-x-44,138,px,T.RUST)
 				_btn("返回","back",36,int(card.size.y)-102,154,false,64,px).grab_focus()
@@ -573,7 +592,10 @@ func _render(id: String, value: String) -> void:
 			var write := id=="slot_write"
 			_choice("写入存档" if write else "读取存档",store.slot_info(int(arg))+"\n"+("替换这个位置的记录？" if write else "将离开当前进度。"),"确认写入" if write else "确认读取",("write/" if write else "load/")+arg)
 		"reset":
-			_choice("新的故事" if arg=="title" else "重新开始","新局会替换当前进度，无法回到本局。","从第一天开始","new")
+			var message:="新局会替换当前进度，无法回到本局。"
+			if store and store.incompatible:
+				message="存档版本不兼容，原文件会另存保留。开始新局后，无法继续之前的进度。"
+			_choice("新的故事" if arg=="title" else "重新开始",message,"从第一天开始","new")
 			_choices.front().grab_focus()
 		"end":
 			var w:=870 if large_type else 740
@@ -582,7 +604,7 @@ func _render(id: String, value: String) -> void:
 			if not result.is_empty():
 				_label("维克·雷恩　死于第 %d 天"%result.day,46,112,w-92,55,T.px(26))
 				_label("、".join(result.causes),46,174,w-92,56,T.px(25),T.RUST)
-				_label("店铺 Lv.%d　　余额 %d G"%[result.rank,result.cash],46,240,w-92,58,T.px(23))
+				_label("%s　　余额 %d G"%[s.trade.LEVELS[result.rank],result.cash],46,240,w-92,58,T.px(23))
 				_label("他曾经以为退休是件很轻松的事。",46,323,w-92,56,T.px(22),T.SOFT)
 			_btn("返回主菜单","title",46,431,258,false,61,T.px(22)).grab_focus()
 			_btn("重新开始","new",w-304,431,258,true,61,T.px(24))
@@ -631,7 +653,7 @@ func _visit() -> void:
 	_origin="dialog"
 	_returning=false
 	_history.clear()
-	_said={"open":"照常开。","night":"今晚得出去一趟。"}.get(guest.get("answer",""),"")
+	_said=TAO_REPLIES.get(guest.get("answer",""),"")
 	_told=""
 
 func _reading_input(ev: InputEvent) -> bool:
@@ -648,7 +670,7 @@ func _reading_input(ev: InputEvent) -> bool:
 # Called before the controller handles even a numeric shortcut. History has
 # no callbacks of its own. The only executable replies are the current ones.
 func conversation_allows(id: String) -> bool:
-	if id=="pause" and (page in ["dialog","more","talk","goods","bid","reserve","purchase","booking"] or (page=="market" and arg=="tao")):
+	if id=="pause" and (page in ["dialog","more","talk","goods","retail","shutter","bid","reserve","purchase","booking"] or (page=="market" and (arg=="tao" or arg.begins_with("pickup:")))):
 		if _flow: _preferred[page]=_flow.focus
 		_paused_view={"page":page,"arg":arg,"direct":direct_sale,"expanded":expanded,"answered":_responses,"row":row_page}
 		return true
@@ -660,33 +682,39 @@ func conversation_allows(id: String) -> bool:
 	if page=="booking" and id=="booking": return true
 	if page in ["bid","reserve"] and id=="goods": return true
 	var op:=id.get_slice("/",0)
-	if op not in ["rain_answer","repeat_line","no_stock","worker_order","keep_accept","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
+	if op=="try_shutter" and page=="mail": return arg=="letter:foley"
+	if op not in ["rain_answer","repeat_line","no_stock","worker_order","keep_accept","try_shutter","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
 		if id=="dialog" and page=="more": _returning=true
 		return true
 	if page not in ["dialog","more","talk"] or not s.trade.serving: return false
 	if s.trade.queue.is_empty() or not is_same(s.trade.queue.front(),_visitor): return false
 	if id=="dismiss": return shortcuts.has(KEY_SPACE)
-	if id=="close_early": return shortcuts.has(KEY_C)
+	if id=="close_early":
+		if not shortcuts.has(KEY_C): return false
+		_origin=page
+		if _flow: _preferred[page]=_flow.focus
+		return true
 	var actions: Array=_active_answers.actions
 	var which:=actions.find(id)
 	# The direct water shortcut can legally fall through to the stock list.
 	if id=="goods" and which==-1: which=actions.find("offer_water")
 	if which<0: return false
 	_preferred[page]=which
-	if id in ["booking","goods","market/tao","offer_water"]: _origin=page
+	if id in ["booking","goods","market/tao","offer_water","collect_order"]: _origin=page
 	if id=="more" and page=="dialog" and _visitor.id=="tao" and _history.is_empty():
 		_history.append({"voice":"guest","body":_visitor.line})
 		var asked: String=_active_answers.lines[which]
-		if asked=="问问盒盖的字。":
+		if s.lid_read() and not s.trade.clues.has("lid"):
 			_history.append({"voice":"thought","body":"靠窗那一份。别让它凉了。"})
 			asked="盒盖上那几个字，是谁写的？"
 		elif asked=="问问近况。": asked="这两天还好吗？"
 		_history.append({"voice":"reply","body":asked})
 	if op=="reply":
-		if page!="talk" or _said!="": return false
+		if (page!="talk" and not (s.flow.modern and page=="more")) or _said!="": return false
 		if s.flow.modern and not s.trade.reply_to_tao(id.get_slice("/",1)): return false
 		_said=_active_answers.lines[which]
-		_returning=true
+		_returning=not s.flow.modern
+		_preferred.dialog=0
 	return true
 
 # Save a place in this visit, never a pending purchase or a callback.
@@ -757,9 +785,9 @@ func return_to_speaker(show_page: Callable) -> bool:
 		"bid":
 			if not direct_sale: return false
 			destination=_origin
-		"goods","booking": destination=_origin
+		"goods","booking","retail","shutter": destination=_origin
 		"market":
-			if arg!="tao": return false
+			if arg!="tao" and not arg.begins_with("pickup:"): return false
 			destination=_origin
 		_: return false
 	_returning=true
@@ -772,8 +800,13 @@ func focus_breakdown() -> void:
 			b.grab_focus()
 			return
 
+const Dialogue=preload("res://shop/visitor_dialogue.gd")
+const TAO_REPLIES:={"open":"开。老时间。","night":"今晚得出去，开门怕是要晚点。"}
+const TAO_ANSWERS:={"open":"好，哪天下工早我就来。先看看今天的水吧。","night":"那我看见窗牌再进来。今天的水我先带上。"}
+const RAIN_ANSWERS:=["井边那个给你望风的。换件雨衣就认不出了？","街边打听个戴墨镜、脾气臭的老板，能有几个？","行，我长话短说。"]
+
 func _water_available() -> bool:
-	if s.flow.modern: return s.inv.owned().any(func(i):return s.inv.sellable(i) and s.inv.proof_floor(i)>=60)
+	if s.flow.modern: return s.inv.owned().any(func(i):return s.inv.liquid(i)=="water" and s.trade.offer_amount(s.inv,i.id)>0)
 	return s.inv.owned().any(func(i): return i.kind=="water" and i.get("order","")=="" and s.trade.held_for(i.id)=="")
 
 func _dialog() -> void:
@@ -788,12 +821,26 @@ func _dialog() -> void:
 	var choices:=_responses_data(g)
 	_active_answers=choices
 	_spoken=preload("res://core/stock_text.gd").source(g.more if page=="more" else g.line)
+	if page=="more" and g.get("keepsake","")=="foley" and s.neighbours.tried(s):
+		_spoken="哐当！就是这声！再添风扇和杯子，凑四种声音，录四秒就好。录音机我借您，录好给您 %d G。缺道具能租，一样 %d G。"%[s.foley.FEE,s.foley.RENT]
+	if page=="more" and g.id=="rain" and s.trade.rain_reply>=0:
+		_spoken=RAIN_ANSWERS[s.trade.rain_reply]+"\n"+_spoken
+	if s.flow.modern and g.id=="tao" and g.has("answer"):
+		_spoken=TAO_ANSWERS[g.answer]
+	elif s.flow.modern and g.id=="tao" and s.market.orders.has("tao") and g.get("heard",false):
+		_spoken="那瓶水就说定了。今天的我也想看看。"
 	if page=="more" and g.id=="tao":
-		# The question belongs to the next turn. Don't require a second reading.
-		_told="星期四是老梁的字。他说回来吃饭的。" if s.lid_read() and (not s.flow.modern or g.get("lid_story",false)) else g.more.get_slice("\n",0)
+		_told="星期四那行是老梁写的。跟我搭班的，靠窗那份饭就是给他留的。" if s.lid_read() and (not s.flow.modern or g.get("lid_story",false)) else g.more.get_slice("\n",0)
 		var past:=_history.duplicate()
 		var current:=_told
-		if _said!="":
+		if s.flow.modern:
+			current=_told+"\n"+_tomorrow()
+			if "market/tao" in choices.actions: current=_told+"\n上次的水挺好。下趟班回来，能再给我留一瓶吗？"
+			if _said!="":
+				past.append({"voice":"guest","body":current})
+				past.append({"voice":"reply","body":_said})
+				current=_spoken
+		elif _said!="":
 			past.append({"voice":"guest","body":_told})
 			past.append({"voice":"guest","body":_tomorrow()})
 			current=_said
@@ -802,10 +849,9 @@ func _dialog() -> void:
 	if not s.flow.modern and page=="more" and not g.has("keepsake") and s.bench.visiting(s):
 		_spoken+="\n我还带了台唱机。"+s.bench.request(s.day.day).terms
 	if not g.get("important",false):
-		# Ordinary visitors retain their existing direct action shortcuts.
-		if not g.has("pickup") and not g.has("bench_return"):
+		if not s.flow.modern and not g.has("pickup") and not g.has("bench_return"):
 			_bind_actions(choices.actions)
-		if not (s.flow.modern and (g.has("pickup") or g.id=="first")): shortcuts[KEY_SPACE]="dismiss"
+		if not (s.flow.modern and (g.has("pickup") or g.has("keepsake") or g.id=="first")): shortcuts[KEY_SPACE]="dismiss"
 	_bind_trade_pack()
 	if restore:
 		_responses_view()
@@ -864,8 +910,7 @@ func _talk() -> void:
 	_visit()
 	_returning=false
 	_area(0,0,1600,900)
-	var g: Dictionary=s.trade.current()
-	var lines:=["照常开。","今晚得出去一趟。"]
+	var lines:=TAO_REPLIES.values() if s.flow.modern else ["照常开。","今晚得出去一趟。"]
 	var actions:=["reply/open","reply/night"]
 	if _tao_order_available():
 		lines.append("替你留一瓶。")
@@ -874,7 +919,58 @@ func _talk() -> void:
 	if _told!="": past.append({"voice":"guest","body":_told})
 	_answers(_tomorrow(),lines,actions,past)
 
+func _tao_responses(g:Dictionary)->Dictionary:
+	if page=="more" and _said=="":
+		if _tao_order_available():
+			return {"lines":["先对对单子，看看哪天能取。","今天的水你先挑。","这回先不订了。"],
+				"actions":["market/tao","goods","dismiss"]}
+		var replies:=TAO_REPLIES.values()
+		var options:=["reply/open","reply/night"]
+		replies.append("回头再聊。")
+		options.append("dismiss")
+		return {"lines":replies,"actions":options}
+	var water:=_water_available()
+	var lines:=["我给你挑瓶水。" if water else "我翻翻柜子。"]
+	var actions:=["offer_water" if water else "goods"]
+	if page=="dialog" and _said=="" and not (s.market.orders.has("tao") and g.get("heard",false)):
+		var ask:String=g.get("ask_label","另一份给谁？" if "两份" in g.line else "码头那边还好吗？")
+		if not _history.is_empty(): ask="刚才说到哪儿了？"
+		elif s.lid_read() and not s.trade.clues.has("lid"): ask="盒盖上那几个字，是谁写的？"
+		lines.append(ask)
+		actions.append("more")
+	lines.append_array(["再说一遍。","回头见，陶叔。"])
+	actions.append_array(["repeat_line","dismiss"])
+	return {"lines":lines,"actions":actions}
+
+func _shop_responses(g:Dictionary)->Dictionary:
+	var lines:=[]
+	var actions:=[]
+	var ask:=Dialogue.question(g)
+	var offer:String=g.get("offer_label","我找找，稍等。")
+	if g.id.begins_with("coast_") or g.get("street_pick",false): offer="看看这批怎么样。"
+	if g.id=="dockreturn": offer="我找个杯子给你瞧瞧。"
+	if g.id=="coffee_rush": offer="先看看咖啡。"
+	var inquire:bool=page=="dialog" and not ask.is_empty()
+	if inquire and g.get("lead",false):
+		lines.append(ask)
+		actions.append("more")
+	if not g.seller or not g.offers.is_empty():
+		lines.append("给我瞧瞧货单。" if g.seller else offer)
+		actions.append("goods")
+	if inquire and not g.get("lead",false):
+		lines.append(ask)
+		actions.append("more")
+	elif not inquire and not g.story and not g.seller and not g.get("lead",false) and not g.get("lead_return",false) and not s.market.offer_booking(s,g).is_empty():
+		lines.append("想订货？先对对单子。")
+		actions.append("booking")
+	lines.append("再说一遍。" if page=="dialog" or g.seller else "再说说要买什么？")
+	actions.append("repeat_line")
+	lines.append("我记下了，有了再聊。" if g.get("lead",false) else "慢走。")
+	actions.append("dismiss")
+	return {"lines":lines,"actions":actions}
+
 func _responses_data(g: Dictionary) -> Dictionary:
+	if s.flow.modern and g.id=="tao": return _tao_responses(g)
 	var lines:=["看看货单。" if g.seller else "看看现货。","问问近况。","今天算了。","慢走。"]
 	var actions:=["goods","more","reject","dismiss"]
 	if g.id=="tao":
@@ -884,10 +980,6 @@ func _responses_data(g: Dictionary) -> Dictionary:
 		else: lines[0]="看看别的。"
 		lines[1]="另一份谁来领？" if "两份" in g.line else "问问近况。"
 		lines[2]="今天不卖了。"
-		if s.flow.modern:
-			lines[2]="再说一遍。"
-			actions[2]="repeat_line"
-			lines[3]="略过顾客。"
 		if page=="more":
 			if _said=="":
 				lines[1]="说说明天的安排。"
@@ -903,25 +995,20 @@ func _responses_data(g: Dictionary) -> Dictionary:
 	elif page=="more":
 		lines[1]="回到买卖。"
 		actions[1]="dialog"
-	if not g.seller and not g.story and not s.market.offer_booking(s,g).is_empty():
+	if not s.flow.modern and not g.seller and not g.story and not s.market.offer_booking(s,g).is_empty():
 		lines[2]="替你订货。"
 		actions[2]="booking"
-	if s.flow.modern and not g.story and not g.seller and not g.has("bench_return") and g.id!="tao":
-		lines=["看看现货。","再说一遍。","问问近况。","略过顾客。"]
-		actions=["goods","repeat_line","more","dismiss"]
-		if not g.get("street_pick",false) and not g.id.begins_with("coast_"):
-			lines[0]=g.get("offer_label",lines[0])
-			lines[2]=g.get("ask_label",lines[2])
-		if page=="more":
-			if not s.market.offer_booking(s,g).is_empty():
-				lines[2]="替你订货。"
-				actions[2]="booking"
-			else:
-				lines.remove_at(2)
-				actions.remove_at(2)
 	if g.has("keepsake"):
-		lines=[g.ask,"先不接。"] if page=="dialog" else ["我接了。","这回先不接。"]
+		lines=[g.ask,"先发到我手机上，打烊再看。"] if page=="dialog" else ["我接了。细节发我手机上。","先发我，想好了再回你。"]
 		actions=["more","dismiss"] if page=="dialog" else ["keep_accept","dismiss"]
+		if page=="more" and g.keepsake=="foley":
+			if s.neighbours.tried(s): lines[0]="你替我修了门。这忙我帮。"
+			else:
+				lines[0]="拉一下卷闸门，听听看。"
+				actions[0]="try_shutter"
+		elif page=="more" and g.keepsake=="parcel": lines[0]="都放这儿吧，我来包。"
+		elif page=="more" and g.keepsake=="vitrine": lines[0]="图留下，我来试摆。"
+		elif page=="more" and g.keepsake=="case": lines[0]="我替你对对账。"
 		if page=="dialog":
 			lines.append("再说一遍。")
 			actions.append("repeat_line")
@@ -929,22 +1016,26 @@ func _responses_data(g: Dictionary) -> Dictionary:
 		lines=["有钱吗？","再说一遍。","今天没货。"]
 		actions=["goods","repeat_line","no_stock"]
 	elif g.id=="dockworker":
-		lines=["听他说下去" if page=="dialog" else "再听一遍","看看你需要什么","略过顾客"]
+		lines=["别急。手里还剩多少？" if page=="dialog" else "再听一遍。","先让丫头吃上饭，我找找。","抱歉，今天帮不上。"]
 		actions=["more","goods","dismiss"]
 		if page=="dialog" and s.flow.modern:
+			if g.get("returning_worker",false): lines[0]="这阵子有活干了？"
 			lines.append("再说一遍。")
 			actions.append("repeat_line")
+		if page=="more" and s.flow.modern:
+			lines=["我找找，先让丫头吃上饭。","再听一遍。","抱歉，今天帮不上。"]
+			actions=["goods","more","dismiss"]
 		var proposal:Dictionary=s.market.worker_offer(s) if page=="more" else {}
 		if proposal:
-			var when:="明天" if proposal.due==s.day.day+1 else "第 %d 天"%proposal.due
-			lines.insert(2,when+"给你留份口粮。")
+			var when:=Relative.when(proposal.due,s.day.day)
+			lines.insert(2,"%s给你留份口粮，%d G。"%[when,proposal.total])
 			actions.insert(2,"worker_order")
 	elif g.id=="rain":
 		if s.trade.rain_reply<0:
 			lines=["再说一遍。"]+s.trade.RAIN_REPLIES
 			actions=["repeat_line","rain_answer/0","rain_answer/1","rain_answer/2"]
 		else:
-			lines=["记下了。"] if page=="more" else ["接着说。"]
+			lines=["黑市是吧？我记住了。"] if page=="more" else ["接着说。"]
 			actions=["conclude"] if page=="more" else ["more"]
 	elif g.has("pickup"):
 		var o: Dictionary=s.market.orders.get(g.pickup,{})
@@ -952,15 +1043,19 @@ func _responses_data(g: Dictionary) -> Dictionary:
 		lines=["交货　收 %d G"%g.budget if ready else "还没备齐。","今晚送到交货箱。"]
 		actions=["collect_order" if ready else "more","dismiss"]
 		if s.flow.modern:
-			lines=["核对这笔订单。"]
+			lines=["稍等，我对一下单子。"]
 			actions=["collect_order"]
 	elif g.get("important",false):
-		lines=["听他说下去。" if page=="dialog" else "记下了。"]
+		lines=["你说，我听着。" if page=="dialog" else "记下了。"]
+		if g.id=="cen": lines[0]="谁改的班次？" if page=="dialog" else g.get("reply_label","好，我去南堤问问。")
+		if g.id=="notice": lines[0]="收什么成色的？" if page=="dialog" else "行，我心里有数了。"
 		actions=["more" if page=="dialog" else "conclude"]
 		if page=="more" and s.trade.closing and s.trade.queue.size()==1: lines[0]="记下了，打烊。"
 	elif g.has("bench_return"):
 		lines=["哪一台？","慢走。"] if page=="dialog" else ["记下了。"]
 		actions=["more","dismiss"] if page=="dialog" else ["dismiss"]
+	elif s.flow.modern:
+		return _shop_responses(g)
 	elif not s.flow.modern and page=="more" and s.bench.visiting(s):
 		lines[2]="收下唱机。工钱 12 G，后天交。"
 		actions[2]="intake"
@@ -973,7 +1068,7 @@ func _responses_view() -> void:
 	if _cursor: _cursor.hide()
 	if _byline: _byline.hide()
 	var last:=_spoken.get_slice("\n",_spoken.count("\n"))
-	if _said!="": last="「"+_said+"」"
+	if _said!="" and not s.flow.modern: last="「"+_said+"」"
 	_answers(last,_active_answers.lines,_active_answers.actions)
 
 func _bind_trade_pack() -> void:
@@ -1031,7 +1126,7 @@ func _reserve_guest() -> void:
 		_choice("已转手","这件已不在店里。","返回","back")
 		return
 	var t=s.trade
-	var names: Dictionary=t.regulars()
+	var names: Dictionary=t.regulars(s.flow.modern)
 	var ids:=names.keys().filter(func(key): return t.can_hold(item,key))
 	var current: String=t.held_for(arg)
 	var w:=872 if large_type else 704
@@ -1161,8 +1256,8 @@ func _plans() -> void:
 		var routes:={"place/decor":"旧物收藏"}
 		if not s.gear.current(s).is_empty(): routes["gear"]="星潮"
 		if s.flow.rank>=2 and s.day.shop!="open": routes["shop/expand"]="建筑扩建"
-		if s.facilities.known: routes["shop/unlocked"]="已解锁蓝图"
-		routes["shop/shop"]="设施商城"
+		if s.facilities.known: routes["shop/unlocked"]="已有图纸"
+		if preload("res://shop/growth.gd").allows(s,"facilities"): routes["shop/shop"]="设施商城"
 		Layout.open(self,"旧物与陈设",566,142+routes.size()*74,626,184+routes.size()*74)
 		var row:=0
 		for cmd in routes:
@@ -1179,7 +1274,7 @@ func _plans() -> void:
 	if arg in Workshop.NAMES: _facility=arg
 	var active:String=_facility
 	var built:bool={"store":s.inv.built,"sign":s.day.sign,"waterworks":s.day.waterworks}[active]
-	var effects:={"store":"12 × 8 格","sign":"次晨曝光 +2","waterworks":"原水 → 饮用水"}
+	var effects:={"store":"12 × 8 格","sign":"明早更招客","waterworks":"原水 → 饮用水"}
 	i=0
 	for id in Workshop.NAMES:
 		var tab:=Layout.button(self,Workshop.NAMES[id],"build/"+id,344+i*232,117,207,false,59,22)

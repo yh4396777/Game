@@ -3,27 +3,10 @@ extends RefCounted
 ## order so generated unique goods cannot reappear after a skipped round.
 const Field=preload("res://raid/field_stock.gd")
 const Goods=preload("res://pack/consumables.gd")
-const FIXED := {
-	"fridge":["bread","milk","apple","soup"],
-	"tools":["tester_basic","test_cell"],
-	"tank":["water_small","water_large"],
-	"cold":["fish","meat","juice"],"galley":["bread","milk"],
-	"circuit":["tester","test_cell"],"lathe":["pellet","pellet"],
-	"sealed":["test_cell","pellet"],"barter":["test_cell"],
-}
-const LOCAL := {
-	"fridge":["meal","water"],"tools":["screw","wood","metal"],
-	"tank":["raw","water"],"closet":["cup","cloth","umbrella"],
-	"locker":["tin","spring"],"trunk":["cloth","raw","screw","grain_seed"],
-	"relief":["water","meal"],"shore":["water","wood","screw","lens","wax"],
-	"shipment":["meal","water","meal","water","meal","water","cell","wax","cord"]
-}
-const CHANCE := {
-	"sealed":["tester_pro","slug_pistol","design"],"circuit":["tester_pro","test_cell"],
-	"lathe":["slug_pistol","coil"],"cold":["soup","juice","meat"],
-	"barter":["tester_pro","slug_pistol"],"locker":["tester","test_cell"],
-	"counterfeit":["raincoat","satchel","flask"],"tools":["tester","wire"],"office":["test_cell","tester"]
-}
+const Night = preload("res://raid/night_catalog.gd")
+static var FIXED: Dictionary = Night.INDEX.fixed
+static var LOCAL: Dictionary = Night.INDEX.local
+static var CHANCE: Dictionary = Night.INDEX.chance
 
 static func put(s,kind:String,room:String,rng:RandomNumberGenerator,source:String) -> String:
 	if s.inv.field.state(kind)!="": return ""
@@ -46,7 +29,7 @@ static func _extra(s,room:String,date:int,rng:RandomNumberGenerator,source:Strin
 
 # Preserve the one free slot left by Harbor._stock for the machine output.
 static func _fits(s,room:String,kind:String) -> bool:
-	if room not in ["lathe","circuit"]: return true
+	if not Night.INDEX.outputs.has(room): return true
 	return s.inv.info(kind).shape.count("1")<s.inv.capacity(room)-s.inv.occupied(room).size()
 
 static func first_visit(s,area:String) -> void:
@@ -102,7 +85,7 @@ static func _generate(s,room:String,date:int) -> void:
 		if key=="water" and events.has("water") and room in ["shipment","fridge"]: continue
 		if room=="shipment" and events.has("strike") and key in ["cell","wax","cord"]: continue
 		put(s,key,room,rng,source)
-	if h.POOLS.get(site,{}).has(room): h._stock(s,room,h.POOLS[site][room],date)
+	if Night.INDEX.bins[room].has("stock"): h._stock(s,room,date)
 	_extra(s,room,date,rng,source)
 	if room=="shipment": h.shipment=date
 	if room=="shore": h.shore_day=date

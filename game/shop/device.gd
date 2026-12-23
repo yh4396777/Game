@@ -18,7 +18,12 @@ static func label(model:String,slot:String) -> String:
 
 static func part(serial:String, model:String, slot:String, variant:String, owner:String, broken:=false) -> Dictionary:
 	return {"id":serial,"serial":serial,"model":model,"slot":slot,"variant":variant,"owner":owner,
-		"broken":broken,"flip":false,"tested":false}
+		"broken":broken,"flip":false,"tested":false,"cost":0}
+
+static func basis(d:Dictionary)->int:
+	var total:=int(d.cost)
+	for p in d.parts.values(): total+=int(p.cost)
+	return total
 
 static func make(item:Dictionary, owner:="", variant:="original") -> Dictionary:
 	var model:String = MODELS[item.kind]
@@ -48,13 +53,13 @@ static func fits(d:Dictionary, p:Dictionary) -> bool:
 
 static func blocked(d:Dictionary, slot:String, putting:=false) -> String:
 	var a:Dictionary=d.parts
-	if slot not in SLOTS[d.model]: return "型号不合"
-	if putting and a.has(slot): return label(d.model,slot)+"已占位"
-	if not putting and not a.has(slot): return "空位"
+	if slot not in SLOTS[d.model]: return "这台机器用不上这一件。"
+	if putting and a.has(slot): return "先取下原来的"+label(d.model,slot)+"。"
+	if not putting and not a.has(slot): return label(d.model,slot)+"已经拆下来了。"
 	match slot:
 		"screw":
-			if putting and not a.has("cover"): return "背盖不在位"
-			if not putting and d.turn<TURNS-0.01: return "螺纹还咬着"
+			if putting and not a.has("cover"): return "先合上背盖，再装螺钉。"
+			if not putting and d.turn<TURNS-0.01: return "螺纹还咬着，再逆时针转一点。"
 		"cover":
 			if a.has("screw"): return "锁紧螺钉挡住了背盖"
 		"blade":
@@ -62,7 +67,7 @@ static func blocked(d:Dictionary, slot:String, putting:=false) -> String:
 		"grill","knob": pass
 		_:
 			if a.has("cover"): return "背盖挡住了接口"
-			if slot=="board" and a.has("plug"): return "插头压着主板"
+			if slot=="board" and a.has("plug"): return "先拔下压着"+label(d.model,slot)+"的插头。"
 	return ""
 
 static func good(d:Dictionary, slot:String) -> bool:
@@ -111,7 +116,7 @@ static func tuned(d:Dictionary) -> bool:
 	return d.model=="radio" and saleable(d) and state(d).runs and absi(int(d.freq)-936)<=3 and d.tests.get("1")=="港务台 · 信号清晰"
 
 static func check_part(d:Dictionary,slot:String) -> String:
-	if not d.parts.has(slot): return "没有接入"
+	if not d.parts.has(slot): return "这里没装零件。"
 	var p:Dictionary=d.parts[slot]
 	p.tested=true
 	var result:String="断续" if p.broken else "平稳"
@@ -121,12 +126,20 @@ static func check_part(d:Dictionary,slot:String) -> String:
 static func saleable(d:Dictionary) -> bool:
 	return closed(d) and d.tray.is_empty()
 
+static func closure_hint(d:Dictionary) -> String:
+	if d.model=="fan" and not good(d,"grill"): return "扇叶还露着，先装好前网罩。"
+	if not good(d,"cover"): return "先合上背盖。"
+	if not good(d,"screw"): return "背盖上还缺一颗锁紧螺钉。"
+	if d.turn>=0.01: return "顺时针拧紧背盖上的螺钉。"
+	return "托盘上还有散件，装回机器或收进零件盒。"
+
 static func actual_kind(d:Dictionary) -> String:
 	if d.model=="radio": return "receiver" if state(d).runs else "scrap_radio"
 	return d.kind
 
 static func valid_part(p:Variant,seen:Dictionary) -> bool:
 	if not p is Dictionary or not p.get("id") is String or p.id.is_empty() or seen.has(p.id): return false
+	if not (p.get("cost") is int or p.get("cost") is float) or not is_finite(p.cost) or p.cost<0 or p.cost>2000000000 or int(p.cost)!=p.cost: return false
 	if not SLOTS.has(p.get("model")) or p.get("slot") not in SLOTS[p.model]: return false
 	if p.get("serial")!=p.id or not p.get("owner") is String: return false
 	for key in ["broken","flip","tested"]:

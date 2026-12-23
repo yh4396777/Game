@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## Read-only rendering of the active offer. Never create a second item or commit from focus.
 const T = preload("res://ui/theme.gd")
 const Reading = preload("res://ui/reading.gd")
@@ -20,6 +21,7 @@ static func render(p) -> void:
 	var price: int=-item.price if buying else s.trade.quote(s.inv,id)
 	var bonus: int=2 if not buying and price>0 and not guest.story and s.industry.on_duty("clerk") and not s.industry.bonus_paid and s.industry._trait("clerk","会招呼") else 0
 	var name: String=s.inv.info(kind).name
+	var water:bool=item.get("liquid","")=="water"
 	var stock: int=s.inv.count_kind(kind)
 	var left := stock+int(buying)
 	var suggested := 0
@@ -58,7 +60,7 @@ static func render(p) -> void:
 		elif kind=="flashlight" and s.torch==id: warnings.append("手电筒会熄灭。")
 		var risks: Array=s.market.risks(s,bundle)
 		for risk in risks:
-			warnings.append("第 %d 日　%s还差 %d 份%s。"%[risk.due,risk.name,risk.after,name])
+			warnings.append("%s给%s的货还差 %d 份%s。"%[Relative.when(risk.due,s.day.day),risk.name,risk.after,name])
 		if tagged and risks.is_empty(): warnings.append("这批货已预订，卖出后要另选交货。")
 		elif protected and confirm and warnings.is_empty():
 			if bundle.any(func(i):return i.loc=="kitchen"):
@@ -97,9 +99,9 @@ static func render(p) -> void:
 	if p.expanded and blocked=="":
 		var rows:=["余额　%d → %d G"%[s.day.cash,s.day.cash+price+bonus],"%s　%d → %d"%[name,stock,left]]
 		if kind in ["water","meal"]: rows.append("储备　%d 晚 → %d 晚"%[before,after])
-		if suggested!=abs(price): rows.append("参考价　%d G"%suggested)
+		if suggested!=abs(price) and (not water or item.get("proof",0)>0): rows.append("参考价　%d G"%suggested)
 		if bonus: rows.append("前台加收　%d G"%bonus)
-		if cost: rows.append("材料成本　%d G"%cost)
+		if cost: rows.append(("材料成本" if item.has("material") else "成本")+"　%d G"%cost)
 		if buying:
 			rows.append(preload("res://ui/item_text.gd").properties(s.inv.info(kind),item))
 		details=_details(rows,w,sub,line,large)
@@ -112,7 +114,8 @@ static func render(p) -> void:
 	p._label(title,0,0,w-300,heading_height,px).add_theme_font_override("font",T.story())
 	if details and not buying and not item.has("device") and not item.has("sewn") and bundle.size()==1:
 		var start:=ceili(T.story().get_string_size(title,0,-1,px).x)+(32 if large else 20)
-		p._label("%d 分"%item.q,start,0,180,heading_height,T.px(20),T.SOFT)
+		var grade:=preload("res://pack/consumables.gd").proof(item) if water else "%d 分"%item.q
+		p._label(grade,start,0,w-start-300,heading_height,T.px(20),T.SOFT)
 	if price!=0: T.label(p.card,value,Rect2(w-300,0,300,heading_height),45 if large else 30,T.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 	var y:=heading_height+6
 	if not warnings.is_empty():
@@ -155,20 +158,19 @@ static func render(p) -> void:
 static func _details(rows: Array, w: int, px: int, line: int, large: bool) -> Control:
 	var body:=Control.new()
 	var width:=w-20
-	var col:=(width-28)>>1
-	var split:=not large
-	for row in rows:
-		if T.FONT.get_string_size(row,0,-1,px).x>col: split=false
 	var step:=line-3 if large else line+4
-	for n in rows.size():
-		var x:=((n%2)*(col+28)) if split else 0
-		var top:=((n>>1) if split else n)*step
-		var row: String=rows[n]
-		if large and row.get_slice_count("　")==2:
-			T.label(body,row.get_slice("　",0),Rect2(0,top,col,step),px,T.SOFT)
-			T.label(body,row.get_slice("　",1),Rect2(col,top,w-col-16,step),px,T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
+	var y:=0
+	for row:String in rows:
+		if row.get_slice_count("　")==2 and T.FONT.get_string_size(row,0,-1,px).x<=width:
+			var key:=row.get_slice("　",0)
+			var value:=row.get_slice("　",1)
+			var label_width:=ceili(T.FONT.get_string_size(key,0,-1,px).x)+8
+			T.label(body,key,Rect2(0,y,label_width,step),px,T.SOFT)
+			T.label(body,value,Rect2(label_width,y,width-label_width,step),px,T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
+			y+=step
 		else:
-			T.label(body,row,Rect2(x,top,col if split else width,step),px,T.SOFT)
-	var y:=step*(((rows.size()+1)>>1) if split else rows.size())
+			for part in Reading.rows(row,width,px,T.FONT):
+				T.label(body,part,Rect2(0,y,width,step),px,T.SOFT)
+				y+=step
 	body.custom_minimum_size=Vector2(width,y)
 	return body

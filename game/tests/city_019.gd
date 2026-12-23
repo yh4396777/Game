@@ -21,7 +21,7 @@ func make(area:="",date:=2):
 	s.day.hour=18
 	s.day.cash=5000
 	s.day.shop="closed"
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	for site in s.harbor.STREET_DOORS: s.harbor.shortcuts[site]=true
 	if area!="": check(s.enter(area)=="","enter "+area)
 	return s
@@ -178,10 +178,9 @@ func rare_supply() -> void:
 	var snapshot:Dictionary=old.dump()
 	snapshot.flow.design="design-v0.18.0"
 	snapshot.inventory.erase("field")
-	var adopted=Session.new()
-	check(adopted.restore(snapshot) and adopted.inv.field.cycles.get("tools",{}).get("due")==5,"old stash starts on migration day")
-	next(adopted,5)
-	check(not adopted.inv.items.has(stashed),"old stash cleared on same schedule")
+	check(not Session.new().restore(snapshot),"不从旧版库存推算暂存周期")
+	snapshot.flow.design=old.flow.VERSION
+	check(not Session.new().restore(snapshot),"没有实物登记的存档不能续玩")
 
 func market() -> void:
 	var s=make("subway")
@@ -302,7 +301,7 @@ func doors() -> void:
 	s.day.day=3
 	s.day.hour=18
 	s.day.shop="closed"
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	var h=s.harbor
 	check(h.path_to(s,"street","factory")==["street","ferry","depot","factory"],"cold-store route to factory")
 	check(h.path_to(s,"street","club").is_empty() and h.path_to(s,"street","fringe").is_empty(),"no locked destinations")
@@ -329,7 +328,7 @@ func doors() -> void:
 	await _shot("route")
 	_key(g,KEY_E)
 	check(h.marked=="factory" and not g.panel.visible and s.records.trip==trip,"mark route in place")
-	check(g.world.guide()=="via_ferry" and g.world._next_exit=="via_ferry","first local instruction")
+	check(g.world.guide()=="via_ferry" and g.world._focus_id=="" and not g.world._focus_rect.has_area(),"map selection gives no in-world prompts")
 	var from:Vector2=s.feet
 	check(h.cross(s,"via_ferry")=="" and s.feet==from and not h.unlatched.has("washline"),"must approach latch")
 	g.world.quiet=true
@@ -407,7 +406,7 @@ func live() -> void:
 	s.day.hour=18
 	s.day.shop="closed"
 	s.day.cash=5000
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.harbor.shortcuts.subway=true
 	s.feet=Vector2(305,615)
 	s.level=1

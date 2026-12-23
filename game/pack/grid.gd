@@ -51,14 +51,14 @@ static func check(
 	size: Vector2i, taken: Dictionary, offsets: Array[Vector2i], anchor: Vector2i
 ) -> String:
 	if offsets.is_empty():
-		return "物品形状无效"
+		return "看不清这件东西的轮廓，先留在原处。"
 	var area := Rect2i(Vector2i.ZERO, size)
 	for offset in offsets:
 		if not area.has_point(anchor + offset):
-			return "超出边界，请向内移动或旋转"
+			return "边上露出来了，往里挪或转个方向。"
 	for offset in offsets:
 		if taken.has(anchor + offset):
-			return "格子已占用，请换个位置"
+			return "这格已经放了东西，换个位置吧。"
 	return ""
 
 

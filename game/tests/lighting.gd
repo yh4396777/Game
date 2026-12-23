@@ -22,6 +22,7 @@ func frame(file: String) -> void:
 	else: print("FRAME ",file)
 
 func shoot() -> void:
+	if OS.has_environment("FOG_LIGHT_SHOTS"): directory=OS.get_environment("FOG_LIGHT_SHOTS")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
 	game = Main.new()
 	game.sandbox = true

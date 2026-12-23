@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## One read-only stock check. Shipments never increase the on-hand fill.
 const L=preload("res://ui/ledger.gd")
 const T=preload("res://ui/theme.gd")
@@ -16,8 +17,10 @@ static func render(p,page:int,show_ready:bool)->void:
 	var shown:=full if show_ready else short
 	var quota:=5
 	var pitch:=117 if p.large_type else 101
-	var visible:=mini(quota,shown.size())
-	var foot:=121+maxi(2,visible)*pitch
+	var count:=ceili(shown.size()/float(quota))
+	page=clampi(page,0,maxi(0,count-1))
+	var visible:=mini(quota,shown.size()-page*quota)
+	var foot:=121+maxi(1,visible)*pitch
 	L.open(p,"" if split else ("已备齐" if show_ready else "待补货"),980,foot+103,1284,foot+103)
 	if split:
 		for n in 2:
@@ -26,12 +29,10 @@ static func render(p,page:int,show_ready:bool)->void:
 			L.mark(tab,n==int(show_ready))
 			if n==int(show_ready): tab.add_theme_font_override("font",T.story())
 	p._line(94)
-	var count:=ceili(shown.size()/float(quota))
-	page=clampi(page,0,maxi(0,count-1))
 	p.set_meta("stock_return","gaps:%d:%d"%[page,int(show_ready)] if page or (show_ready and split) else "gaps")
 	if not shown:
-		L.label(p,"暂无备货目标",49,155,643,67,23,T.SOFT)
-	for i in mini(visible,shown.size()-page*quota):
+		L.label(p,"还没有要备的货。",49,127,643,67,23,T.SOFT)
+	for i in visible:
 		var row:Dictionary=shown[page*quota+i]
 		var middle:=108+pitch*i+(pitch>>1)
 		var side:=87 if p.large_type else 73
@@ -45,8 +46,9 @@ static func render(p,page:int,show_ready:bool)->void:
 		var meter:=Node2D.new()
 		p.card.add_child(meter)
 		meter.position=Vector2(L.col(p,427),y)
-		meter.draw.connect(_draw_meter.bind(meter,L.col(p,201),row.usable,row.target))
-		L.right(p,"%d / %d"%[row.usable,row.target],638,y-27,133,54,20,T.SOFT)
+		var width:=360 if show_ready else 201
+		meter.draw.connect(_draw_meter.bind(meter,L.col(p,width),row.usable,row.target))
+		L.right(p,"%d / %d"%[row.usable,row.target],437+width,y-27,133,54,20,T.SOFT)
 		var status:="已齐"
 		if row.uncovered:
 			status="缺 %d"%row.uncovered
@@ -54,7 +56,6 @@ static func render(p,page:int,show_ready:bool)->void:
 		elif pending:
 			status="待领取" if row.arrivals.keys().max()<=p.s.day.day else "待入库"
 			L.right(p,status,778,middle-34,152,68,23,T.GOLD)
-		else: L.right(p,"✓",825,middle-29,103,58,26,T.MINT)
 		if details!="": L.label(p,details,425,middle+3,382,46,17,T.SOFT)
 		item.accessibility_name="%s，最低品质 %d，可用 %d，目标 %d，%s。%s"%[name,row.q,row.usable,row.target,status,details]
 	p._line(foot)
@@ -65,7 +66,7 @@ static func render(p,page:int,show_ready:bool)->void:
 static func arrivals(schedule:Dictionary,today:int)->String:
 	if schedule.is_empty(): return ""
 	var date:int=schedule.keys().min()
-	var text:="待领 %d 件"%schedule[date] if date<=today else "第 %d 日到 %d 件"%[date,schedule[date]]
+	var text:="待领 %d 件"%schedule[date] if date<=today else "预计%s到 %d 件"%[Relative.when(date,today),schedule[date]]
 	var later:=0
 	for day in schedule:
 		if day>date: later+=int(schedule[day])

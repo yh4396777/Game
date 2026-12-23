@@ -1,0 +1,4 @@
+interface:
+  display_name: "背包与撤离结算"
+  short_description: "联查物品占格、叠放、局内归属、撤离损益和回店库存，找出复制和丢失风险"
+  default_prompt: "用 $pack-extraction 审查一次背包取舍和撤离入库，用边界用例验证物品归属和取消结果。"

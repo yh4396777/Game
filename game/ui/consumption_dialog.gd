@@ -4,7 +4,7 @@ extends Control
 signal finished(error:String, note:String, changed:bool)
 const T = preload("res://ui/theme.gd")
 const C = preload("res://pack/consumables.gd")
-const TITLES := {"eat":"食用","drink":"饮用","measure":"指定饮用量","pour":"倒入","test":"检测水质","cell":"更换电池"}
+const TITLES := {"eat":"食用","drink":"饮用","measure":"喝多少？","pour":"倒入","test":"检测水质","cell":"更换电池"}
 var _s
 var _access:Callable
 var _op:String
@@ -30,31 +30,37 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	theme=T.controls()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_STOP
-	# Short actions have no quantity controls. Bring the question and actions
-	# together while preserving a full line for the risk and another for results.
+	# 物名与余量同一行。只有要手选的量或工具才占据中段。
 	var inset:=85 if action in ["eat","drink"] else (46 if action in ["test","cell"] else 0)
-	_sheet=Rect2(382,130+inset,836,614-2*inset)
-	var title:String=TITLES[action]
-	var warning:=C.warning(item) if action in ["drink","measure"] else ""
-	var detail:String=session.inv.info(item.kind).name
-	if item.has("ml"): detail+="　%d / %d mL"%[item.ml,item.capacity]
+	_sheet=Rect2(382,198+inset,836,510-2*inset)
+	var title:String=session.inv.info(item.kind).name
+	var detail:=""
+	if item.has("ml"):
+		detail="%d mL"%item.ml if item.ml==item.capacity else "%d / %d mL"%[item.ml,item.capacity]
 	if item.get("liquid","")=="water": detail+="　"+C.proof(item)
-	if action=="cell": detail+="　剩余 %d 格电量"%item.get("battery",{}).get("charge",0)
-	T.label(self,title,Rect2(428,172+inset,744,52),T.px(28),T.FOCUS)
-	T.label(self,detail,Rect2(428,235+inset,744,46),T.px(21))
-	_preview=T.label(self,"",Rect2(428,488-inset,744,50),T.px(20))
-	_risk=T.label(self,warning,Rect2(428,550-inset,744,48),T.px(19),T.RUST)
-	_ok=T.button(self,"还是喝" if warning!="" else ("确认饮用" if action=="measure" else "确认"+title),Rect2(890,630-inset,282,70),_commit,true,T.px(23))
-	_cancel=T.button(self,"算了" if warning!="" else "取消",Rect2(428,630-inset,158,70),cancel)
+	if action=="cell": detail="余电 %d 格"%item.battery.charge if item.has("battery") else "未装电池"
+	if action=="eat": detail=C.freshness(item)
+	var warning:=C.warning(item) if action in ["drink","measure"] else ""
+	var measure_width:=T.FONT.get_string_size(detail,0,-1,T.px(19)).x
+	var w:=666.-measure_width
+	var px:=preload("res://ui/item_text.gd").title_size(title,T.FONT,T.px(26),w)
+	var item_title:=T.label(self,title,Rect2(500,224+inset,w,56),px)
+	item_title.add_theme_font_override("font",T.face(title,w,px))
+	if detail!="": T.label(self,detail,Rect2(1172-measure_width,224+inset,measure_width,56),T.px(19),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+	_preview=T.label(self,"",Rect2(428,463-inset,744,50),T.px(20))
+	_risk=T.label(self,warning,Rect2(428,519-inset,744,48),T.px(19),T.RUST)
+	var verb:String={"measure":"喝下","drink":"喝到解渴","pour":"倒入","eat":"吃掉","cell":"装入电池","test":"检测水质"}[action]
+	_ok=T.button(self,"还是喝" if warning!="" else verb,Rect2(890,601-inset,282,70),_commit,warning=="",T.px(23))
+	_cancel=T.button(self,"算了" if warning!="" else "取消",Rect2(428,601-inset,158,70),cancel)
 	if action=="test":
-		_change=T.button(self,"更换电池",Rect2(621,630-inset,242,70),_switch.bind("cell"),false,T.px(21))
-		_drink=T.button(self,"返回饮用",Rect2(890,630-inset,282,70),_switch.bind("drink"),false,T.px(21))
+		_change=T.button(self,"更换电池",Rect2(621,601-inset,242,70),_switch.bind("cell"),false,T.px(21))
+		_drink=T.button(self,"返回饮用",Rect2(890,601-inset,282,70),_switch.bind("drink"),false,T.px(21))
 		_change.hide()
 		_drink.hide()
 	if action in ["pour","test","cell"]:
 		_choice=OptionButton.new()
 		add_child(_choice)
-		_choice.position=Vector2(428,303+inset)
+		_choice.position=Vector2(428,298+inset)
 		_choice.size=Vector2(744,60)
 		_choice.add_theme_font_size_override("font_size",T.px(19))
 		_choice.add_theme_stylebox_override("normal",T.box(Color(T.PAPER,.055),T.RULE,1))
@@ -71,7 +77,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 					if other.get("battery",{}).get("charge",0)>0 and (preferred<0 or other.id==session.inv.held):
 						preferred=_targets.size()
 				"cell":
-					if other.kind!="test_cell": continue
+					if other.kind!="test_cell" or other.charge<=0: continue
 					line+="　剩余 %d 格"%other.charge
 					if other.charge>0 and preferred<0: preferred=_targets.size()
 				"pour":
@@ -91,7 +97,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	if action in ["measure","pour"]:
 		_qty=SpinBox.new()
 		add_child(_qty)
-		_qty.position=Vector2(944,392)
+		_qty.position=Vector2(944,379)
 		_qty.size=Vector2(228,64)
 		_qty.min_value=1
 		_qty.max_value=item.ml
@@ -99,7 +105,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 		_qty.suffix="mL"
 		_slider=HSlider.new()
 		add_child(_slider)
-		_slider.position=Vector2(428,395)
+		_slider.position=Vector2(428,382)
 		_slider.size=Vector2(480,54)
 		_qty.share(_slider)
 		_qty.value_changed.connect(_amount)
@@ -108,38 +114,48 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 			if action=="pour": break
 			var button:=T.button(self,"全部" if step<0 else "%d mL"%step,Rect2(428+n*186,304,168,58),_set_amount.bind(step),false,T.px(20))
 			button.disabled=step>item.ml
-			button.add_theme_stylebox_override("normal",T.box(Color(T.PAPER,.055),T.RULE,1))
+
 		_amount(_qty.value)
 	if _choice: _choose(_choice.selected)
-	elif action=="eat": _preview.text="吃完这一份，留下空罐头盒。" if item.kind=="beef" else "吃完这一份？"
+	elif action=="eat": _preview.text="吃完留下空罐头盒。" if item.kind=="beef" else "吃掉一份"
 	elif action=="drink": _preview.text="喝到解渴或瓶里见底。"
+	if not _risk.text and action in ["eat","drink","measure","pour"]:
+		var kept:=preload("res://ui/item_text.gd").order_notes(session,item)
+		if kept: _risk.text="这份留给了客人，用了可能得另备一份。"
+		elif item.get("personal",false): _risk.text="这是自留的。"
+	_risk.visible=_risk.text!=""
+	if not _risk.visible: _preview.position.y=_sheet.end.y-229
+	_ok.accessibility_description=_preview.text+"　"+_risk.text
 	if _choice and _choice.visible and not _choice.disabled: _choice.grab_focus()
-	elif _ok.disabled or warning!="": _cancel.grab_focus()
+	elif _ok.disabled or _risk.visible: _cancel.grab_focus()
 	else: _ok.grab_focus()
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color(T.DEEP,.72))
 	T.carbon(self,_sheet,1.)
-	T.rim(self,_sheet)
-	for y in [_sheet.position.y+98,_sheet.end.y-131]:
-		draw_line(Vector2(428,y),Vector2(1172,y),T.RULE)
+	preload("res://ui/icons.gd").draw_item(self,_sample.kind,Rect2(424,_sheet.position.y+22,62,62))
+	var y:=_sheet.end.y-122
+	draw_line(Vector2(428,y),Vector2(1172,y),T.RULE)
 
 func _set_amount(amount:int) -> void:
 	_qty.value=amount if amount>0 else _qty.max_value
 
 func _amount(value:float) -> void:
 	if _op=="measure":
-		_preview.text="饮用 %d mL　瓶中将剩 %d mL"%[value,_sample.ml-value]
+		_preview.text="喝完还剩 %d mL"%(_sample.ml-value)
 	elif _choice.selected>=0 and _choice.selected<_targets.size() and not _ok.disabled:
 		var b:Dictionary=_targets[_choice.selected]
-		_preview.text="倒入后　原瓶 %d mL　目标瓶 %d mL"%[_sample.ml-value,b.ml+value]
+		_preview.text="倒完　原瓶 %d mL　另一瓶 %d mL"%[_sample.ml-value,b.ml+value]
+	_ok.accessibility_description=_preview.text+"　"+_risk.text
 
 func _choose(index:int) -> void:
 	_risk.text=""
+	_risk.show()
+	_preview.position.y=_sheet.end.y-245
 	if _targets.is_empty():
 		_ok.disabled=true
 		_choice.disabled=true
-		_preview.text={"test":"请先把检测器放进背包或打开的自有容器。","cell":"没有可用的检测电池。","pour":"请先准备另一只容器。"}[_op]
+		_preview.text={"test":"把检测器装进包，或打开存放它的柜子。","cell":"得找一块有电的检测电池。","pour":"再找一只瓶子来接。"}[_op]
 		return
 	var b:Dictionary=_targets[index]
 	_ok.disabled=false
@@ -148,26 +164,30 @@ func _choose(index:int) -> void:
 		var cost:=int(_sample.proof<level)
 		var remaining:int=b.get("battery",{}).get("charge",0)
 		_preview.text="%s　耗电 %d 格　检测后剩 %d 格"%[C.PRECISION[level],cost,remaining-cost] if remaining>=cost else "%s　耗电 %d 格"%[C.PRECISION[level],cost]
-		_ok.text="查看结果" if cost==0 else "确认检测"
+		_ok.text="查看结果" if cost==0 else "检测水质"
 		_ok.visible=remaining>=cost
 		_drink.visible=cost>remaining
 		_change.visible=cost>remaining and _s.inv.items.values().any(func(i):return i.kind=="test_cell" and i.charge>0 and _access.call(i))
 		if cost>remaining:
 			_ok.disabled=true
-			_risk.text="需要 1 格电量，当前没有可用电量。"
+			_risk.text="电池没电了。" if b.has("battery") else "还没装电池。"
 	elif _op=="cell":
-		_preview.text="旧电池将放回新电池腾出的空位。" if _sample.has("battery") else "将这块电池装入检测器。"
+		_preview.text="旧电池会放进刚腾出的格子。" if _sample.has("battery") else "装好后电量 %d 格"%b.charge
 	else:
 		var error:=C.pour_error(_s.inv,_sample,b)
 		_ok.disabled=error!=""
 		_slider.editable=error==""
 		_qty.editable=error==""
 		_preview.text=error
-		if error!="": return
+		if error!="":
+			_ok.accessibility_description=error
+			return
 		_qty.max_value=mini(_sample.ml,b.capacity-b.ml)
 		_qty.value=_qty.max_value
 		_amount(_qty.value)
-		if b.ml>0 and b.liquid=="water": _risk.text="混合会改变水质，原检测结果将失效。"
+		if b.ml>0 and b.liquid=="water": _risk.text="两瓶混在一起，水质就得重测。"
+	_risk.visible=_risk.text!=""
+	_ok.accessibility_description=_preview.text+"　"+_risk.text
 
 # A flat instrument does not prevent drinking. The fallback opens a new
 # confirmation with the original snapshot, never committing either action.
@@ -177,7 +197,7 @@ func _switch(action:String) -> void:
 	if action=="drink" and _s.body.water>=_s.body.WATER: action="measure"
 	if not _access.call(item) or _s.inv.items.get(item.id,{})!=item:
 		_done=true
-		finished.emit("物品已变动，请重新选择。","",false)
+		finished.emit("手里的东西换过了，再挑一次。","",false)
 		return
 	for child in get_children():
 		remove_child(child)
@@ -199,7 +219,7 @@ func _commit() -> void:
 	var inv=_s.inv
 	var target:Dictionary=_targets[_choice.selected] if _choice else {}
 	if not _access.call(_sample) or (not target.is_empty() and not _access.call(target)):
-		finished.emit("已离开可操作范围。","",false)
+		finished.emit("够不着了，先把东西拿到手边。","",false)
 		return
 	var reason:=""
 	var note:=""
@@ -229,5 +249,5 @@ func _commit() -> void:
 				changed=_sample.proof!=inv.items[_sample.id].proof
 		"cell":
 			reason=C.replace_cell(inv,_sample,target)
-			note="已装好电池，剩余 %d 格。"%target.charge
+			note="电池装好了，还剩 %d 格电。"%target.charge
 	finished.emit(reason,note,changed and reason=="")

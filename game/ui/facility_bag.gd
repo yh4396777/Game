@@ -23,20 +23,27 @@ func setup(p,need:Dictionary,selected:Array,page:int,recipe:="") -> void:
 	for i in mini(6,all.size()-page*6):
 		var item:Dictionary=all[page*6+i]
 		var y:=92+i*72
-		var caption:String=p.s.inv.info(item.kind).name
+		var caption:String="分装水" if item.get("refilled",false) and item.get("liquid")=="water" else Facilities.Catalog.material_name(p.s.inv,item.kind)
 		var blocked:="" if Facilities.Fluid.accepts(line,item) else Facilities.material_error(item)
 		if blocked!="":
 			restriction=blocked
 			caption+=" · 不适用"
 		elif item.get("order","")!="" or item.get("order_tags",[]): caption+=" · 订单"
+		elif Facilities.reserved(p.s,item): caption+=" · 预留"
 		elif item.get("personal",false): caption+=" · 自留"
 		elif item.get("marked",false): caption+=" · 标记"
-		if selected.has(item.id): caption="✓ "+caption
-		var b:Button=p._btn(caption,"facility/slot:"+item.id,0,0,304,selected.has(item.id),60,T.px(19))
+		var chosen:=selected.has(item.id)
+		if chosen: caption="✓ "+caption
+		var px:=Text.title_size(caption,T.FONT,T.px(19),278)
+		var b:Button=p._btn(caption,"facility/slot:"+item.id,0,0,304,chosen,60,px)
 		b.reparent(self,false)
 		b.position=Vector2(25,y)
 		var origin:=Text.source(item.origin)
-		b.tooltip_text=origin
+		var info:="%d mL"%item.ml if item.get("liquid")=="water" else "品质 %d"%item.q
+		var notes:=Text.order_notes(p.s,item)
+		if origin!="": notes.append(origin)
+		b.tooltip_text="\n".join(notes)
+		b.accessibility_description="　".join([info,blocked]+notes)
 		if item.get("liquid")=="water" and selected.has(item.id) and Facilities.Fluid.accepts(line,item):
 			var field:=SpinBox.new()
 			field.min_value=1
@@ -44,13 +51,13 @@ func setup(p,need:Dictionary,selected:Array,page:int,recipe:="") -> void:
 			field.value=p.get_meta("water_dose",{}).get(item.id,item.ml)
 			field.step=1
 			field.suffix="mL"
+			field.accessibility_name=caption+"用量"
 			field.position=Vector2(336,y+4)
 			field.size=Vector2(143,52)
 			field.tooltip_text="调整本瓶用量，按回车确认"
 			field.value_changed.connect(func(value): p.command.emit("facility/dose:%s:%d"%[item.id,int(value)]))
 			add_child(field)
 		else:
-			var info:="%d mL"%item.ml if item.get("liquid")=="water" else "品质 %d"%item.q
 			T.label(self,info,Rect2(328,y,134,60),T.px(18),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 		if blocked!="":
 			b.disabled=not selected.has(item.id)

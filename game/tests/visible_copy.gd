@@ -2,16 +2,26 @@ extends RefCounted
 ## Check text presented by the actual visible tree. Intent, save data and
 ## signal arguments legitimately contain IDs and must never be sanitized.
 static var pattern:RegEx
+# 只查可读内容，保留手册、实体测试笔和设置菜单里的正常用语。
+const INTERNAL:=[
+	"按事件推进","重算曝光","供今晚结算","订单行已变更","当前不能操作",
+	"物品状态已变化","已离开可操作范围","此项不可用","未知工序","未知配方",
+	"仅供测试","调试模式","回归用例","测试流程","占位文案","TODO","FIXME"
+]
 
 static func leak(root:Node)->String:
 	if not pattern:
-		pattern=RegEx.create_from_string(r"(?<![A-Za-z0-9_])(?:[PR]\d{5,}(?:-[A-Z]{2})?|unit_\d+)(?![A-Za-z0-9_])")
+		# 保留今天、历史凭据、港口号码和频率，拦截内部编号以及混进玩家操作的绝对排期。
+		pattern=RegEx.create_from_string(r"(?<![A-Za-z0-9_])(?:[PR]\d{5,}(?:-[A-Z]{2})?|unit_\d+)(?![A-Za-z0-9_])|第\s*\d+\s*[日天]\s*(?:到|达|交件|交货|取货|送达|完工|可领|接单|开放|起停运)")
 	if root is CanvasItem and not root.is_visible_in_tree(): return ""
 	if root is Control:
 		var parts:=[root.tooltip_text,root.accessibility_name,root.accessibility_description]
 		if root is Label or root is Button or root is RichTextLabel: parts.append(root.text)
 		for text in parts:
-			if not text.is_empty() and pattern.search(text): return str(root.name)+" • "+text
+			if text.is_empty(): continue
+			if pattern.search(text): return str(root.name)+" • "+text
+			for phrase in INTERNAL:
+				if phrase in text: return str(root.name)+" • "+text
 	for child in root.get_children():
 		var found:=leak(child)
 		if found!="": return found

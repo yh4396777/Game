@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## 旧港纪念匣。变化都在同一物件上预览，确认时重新检查库存。
 const T = preload("res://ui/theme.gd")
 const Gear = preload("res://raid/gear.gd")
@@ -63,10 +64,10 @@ static func render(p) -> void:
 	p._label("占 %d 格    包内余 %d 格" % [cells,plan.free],split,196+5*step,w-split-44,56,px,T.PAPER)
 	if s.market.orders.has(Gear.OFFER):
 		var due: int=s.market.orders[Gear.OFFER].due
-		p._label("第 %d 日交件" % due,61,h-130,410,52,px,T.SOFT)
+		p._label("%s交件"%Relative.when(due,s.day.day),61,h-130,410,52,px,T.SOFT)
 		if not plan.trade: p._label("藏家只收旧港纪念",split,h-211,435,50,px,T.RUST)
 	elif not s.market.flags.has(Gear.OFFER) and choice=="legacy":
-		p._label("第 %d 日交件" % (s.day.day+2),75,h-170,396,50,px,T.SOFT)
+		p._label("接下后 2 天内交件",75,h-170,396,50,px,T.SOFT)
 		p._btn("接收藏委托　%d G" % Gear.REWARD,"gear_commit/order",44,h-108,344,false,64,px)
 	if plan.error!="":
 		p._label(plan.error,split,h-109,w-split-44,65,px,T.SOFT if current==choice else T.RUST)

@@ -16,7 +16,7 @@ static func _effect(p,key: String,available: bool) -> bool:
 	var y:=280
 	for i in range(maxi(rank,0),mini(rank+2,3)):
 		var caption:String=Skills.RANKS[i]
-		if i>rank and i>0: caption+="　%d 点"%Skills.THRESHOLDS[i]
+		if i>rank and i>0: caption+="　还差 %d 点"%(Skills.THRESHOLDS[i]-a.progress[key])
 		var benefit:="%d 秒"%outcomes[i] if key=="pick" else str(outcomes[i])
 		L.label(p,caption,342,y,236,60,20,T.SOFT)
 		L.label(p,benefit,604,y,407,60,24,T.PAPER if i==maxi(rank,0) else T.SOFT)
@@ -35,7 +35,7 @@ static func _effect(p,key: String,available: bool) -> bool:
 		L.label(p,"%s  %s" % [p.s.inv.info(material).name,qty],385+col*234,436,177,49,20,T.RUST if missing else T.PAPER)
 		col+=1
 	if not plan.error.is_empty() or not available: return false
-	var hint := "%d 分" % plan.quality
+	var hint := "预计 %d 分" % plan.quality
 	if plan.cost: hint+="    材料 %d G" % plan.cost
 	if key=="warm": hint = "室温   %d → %d°C" % [p.s.day.temperature,p.s.day.temperature+2]
 	L.label(p,hint,337,549,394,52,22,T.PAPER)
@@ -56,8 +56,6 @@ static func render(p) -> void:
 		L.mark(L.button(p,Skills.NAMES[id],"skills/"+id,45,112+n*74,190),key==id,true)
 		n+=1
 	var rank: int = a.rank(key)
-	if rank>=0:
-		L.right(p,"%d / 5 点"%a.progress[key],708,28,258,50,20,T.SOFT)
 	var available: bool = d.hour < 18 and d.shop!="open" and not p.s.away()
 	var can_make:=_effect(p,key,available)
 	var y := int(p.card.size.y)-93

@@ -316,12 +316,12 @@ func _equipment() -> bool:
 	_key(KEY_ENTER)
 	_check(s.day.hour==8 and sites.site(s,"waterworks")=="pier" and w.places.yard[0]==1343
 		and not w.places.has("waterworks"),"relocation updates use point without billing twice")
+	var placed:Dictionary=s.installs.duplicate(true)
 	var old: Dictionary = s.dump()
 	old.world.erase("installs")
-	_check(s.restore(old) and sites.site(s,"waterworks")=="pier" and sites.facing(s,"waterworks")==1,
-		"earlier saves use original locations")
+	_check(not s.restore(old) and s.installs==placed,"reject missing placements without moving equipment")
 	s.day.shop="open"
-	_check(sites.apply(s,"waterworks","middle",1)!="" and s.installs.is_empty(),"no moving machinery mid-service")
+	_check(sites.apply(s,"waterworks","middle",1)!="" and s.installs==placed,"no moving machinery mid-service")
 	return true
 
 
@@ -346,9 +346,14 @@ func _last_water() -> bool:
 	_check("卖掉这瓶，今晚就没水喝了。" in lines and game.panel._choices.front().has_focus(), "last usable water, safe focus")
 	game.command("breakdown")
 	lines.clear()
+	var receipt_rows:={}
 	for label in game.panel.find_children("*", "Label", true, false):
-		lines.append(label.text.replace(" ", "").replace("　",""))
-	_check("瓶装水1→0" in lines and "余额60→68G" in lines, "actual water and balance change without asserting untested quality")
+		var text:String=label.text.replace(" ", "").replace("　","")
+		lines.append(text)
+		var row:=[label.get_parent(),label.position.y]
+		receipt_rows[row]=receipt_rows.get(row,"")+text
+	_check("瓶装水1→0" in receipt_rows.values() and "余额60→68G" in receipt_rows.values(), "actual water and balance change")
+	_check("未检测" in lines and not lines.any(func(t):return t.ends_with("分") or t.begins_with("参考价")), "no quality or estimated value for untested water")
 	game.command("breakdown")
 	_check(not game.panel.expanded and s.inv.count_kind("water")==1, "review is read only")
 	_key(KEY_ESCAPE)

@@ -3,6 +3,7 @@ extends SceneTree
 const Keeper=preload("res://world/keeper_3d.gd")
 const Guests=preload("res://world/guest_tailor.gd")
 const Garments=preload("res://world/garment_layers.gd")
+const Gear=preload("res://world/opening_gear.gd")
 const Cast=preload("res://world/cast_faces.gd")
 var bad:=0
 
@@ -13,6 +14,73 @@ func check(ok:bool,id:String) -> void:
 
 func _initialize() -> void:
 	_run.call_deferred()
+
+# Close-up leather is unique to the keeper. The wardrobe still has the
+# original NPC budget. Inspect actual indexed surfaces after packing.
+func _inspect(piece:MeshInstance3D)->void:
+	var data:Array=piece.mesh.surface_get_arrays(0)
+	var vertices:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+	var normals:PackedVector3Array=data[Mesh.ARRAY_NORMAL]
+	var uv:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+	var masks:PackedVector2Array=data[Mesh.ARRAY_TEX_UV2]
+	var colors:PackedColorArray=data[Mesh.ARRAY_COLOR]
+	var indices:PackedInt32Array=data[Mesh.ARRAY_INDEX]
+	var id:=String(piece.name)
+	var count:=vertices.size()
+	var triangle_limit:=9500 if id=="CarryLoop" else 18000
+	check(indices.size()%3==0 and indices.size()<=3*triangle_limit,id+" close-up triangle budget")
+	for channel in [normals,uv,masks,colors]:
+		if channel.size()!=count:
+			check(false,id+" incomplete export")
+			return
+	var cap:=0.
+	var stitches:=0
+	var left:=0
+	var right:=0
+	var raised:=0
+	for i in count:
+		check(vertices[i].is_finite() and normals[i].is_normalized() and uv[i].is_finite()
+			and masks[i].is_finite() and colors[i].a==0.,id+" vertex attributes")
+		var tag:=roundi(masks[i].x)
+		if tag==3: stitches+=1
+		if tag==5:
+			if vertices[i].z<0: left+=1
+			else: right+=1
+		if tag==1 and vertices[i].y>136. and vertices[i].x>0.: raised+=1
+	for i in range(0,indices.size(),3):
+		var a:=indices[i]
+		var b:=indices[i+1]
+		var c:=indices[i+2]
+		var ab:=vertices[b]-vertices[a]
+		var ac:=vertices[c]-vertices[a]
+		var face:=ab.cross(ac)
+		if face.length_squared()<.000001 or face.dot(normals[a]+normals[b]+normals[c])>=0.:
+			check(false,id+" collapsed or inverted triangle "+str(i/3))
+			break
+		if masks[a].x==5.:
+			cap=maxf(cap,maxf(ab.length(),ac.length()))
+	check(stitches>100 and left>100 and right>100,id+" stitches and two-sided snaps")
+	check(cap>0. and cap<(2.3 if id=="CarryLoop" else 1.5),id+" rounded snap edge")
+	if id=="Layers": check(raised>30,id+" collar rises behind the neck")
+	print(id," vertices ",count,", triangles ",indices.size()/3,", thread vertices ",stitches)
+
+func _harness(actor:Node3D)->void:
+	var pack:=Gear.pack(actor,true)
+	actor.spine.add_child(pack)
+	pack.position=Gear.BACK
+	var straps:MeshInstance3D=pack.get_node("Straps")
+	_inspect(straps)
+	_inspect(pack.get_node("CarryLoop"))
+	var shelf:=Gear.pack(actor,false)
+	check(shelf.get_node("CarryLoop").mesh==pack.get_node("CarryLoop").mesh and not shelf.has_node("Straps"),
+		"same carry handle for the handoff, no worn straps on shelf")
+	shelf.free()
+	for swing:float in [-.0473,.0473]:
+		pack.rotation.z=swing
+		var local:=pack.transform*straps.transform
+		check(local.basis.is_equal_approx(Basis.IDENTITY) and local.origin.is_equal_approx(Gear.BACK),
+			"straps stay on shoulders during pack sway")
+	pack.free()
 
 func _run() -> void:
 	var actor=Keeper.new()
@@ -28,7 +96,10 @@ func _run() -> void:
 		check(bounds.has_volume() and bounds.end.y>112. and bounds.end.y<145.,id+" collar")
 		var data:Array=layer.mesh.surface_get_arrays(0)
 		var indices:PackedInt32Array=data[Mesh.ARRAY_INDEX]
-		check(indices.size()>0 and indices.size()<=2200,id+" budget")
+		if id=="vic":
+			_inspect(layer)
+			_harness(actor)
+		else: check(indices.size()>0 and indices.size()<=2200,id+" budget")
 		for vertex:Vector3 in data[Mesh.ARRAY_VERTEX]:
 			check(vertex.is_finite(),id+" vertex")
 		for normal:Vector3 in data[Mesh.ARRAY_NORMAL]:

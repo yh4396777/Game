@@ -179,9 +179,10 @@ func _grid():
 
 func _trip(sell:bool,certified:bool) -> void:
 	_walk("door","night")
-	_press("depart/walk_apartment")
+	_press("depart/trail")
 	if not s.away(): return
-	_walk("to_apartment")
+	_walk("trail_laundry")
+	_walk("path_site")
 	spare=_bottle("fridge",3 if certified else 0,1000 if sell else 200)
 	_walk("fridge","pack")
 	if not g.panel.pack: return
@@ -190,6 +191,7 @@ func _trip(sell:bool,certified:bool) -> void:
 	_menu(spare,"move")
 	_key(KEY_ESCAPE)
 	_walk("to_street")
+	_walk("trail_shop")
 	_walk("exit")
 	check(not s.away() and s.inv.items[spare].loc=="bag" and s.flow.can_leave(s)!="","brought sample home, no second trip")
 	if not certified and not sell:

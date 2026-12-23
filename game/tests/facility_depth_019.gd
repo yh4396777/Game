@@ -3,6 +3,7 @@ extends "res://tests/facilities_ui.gd"
 const Stock=preload("res://shop/supplies.gd")
 const Session=preload("res://core/session.gd")
 const Fluid=preload("res://shop/facility_fluid.gd")
+const Guide=preload("res://shop/facility_guidance.gd")
 
 func run() -> void:
 	g=Main.new()
@@ -10,7 +11,8 @@ func run() -> void:
 	root.add_child(g)
 	g.set_process(false)
 	g.panel.quiet_motion=true
-	for scenario in [_shop,_space,_fluid,_rain,_fixed,_display,_leave,_benches,_cold,_samples,_other_sources,_bed,_uses]:
+	for scenario in [_shop,_space,_fluid,_rain,_fixed,_display,_leave,_benches,_cold,_samples,_other_sources,_bed,_uses,_sourcing,_energy,_produce,_water_path,
+			_batch_cost,_tray_risk,_fast_water,_site_preview,_process_chain]:
 		_reset()
 		check(await scenario.call()==true,"scenario did not finish")
 	g.queue_free()
@@ -47,6 +49,9 @@ func _picture(label:String) -> void:
 	await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(OS.get_environment("APPDATA")+"/"+label+".png")==OK,"picture "+label)
 
+func _shows(phrase:String) -> bool:
+	return g.panel.card.find_children("*","Label",true,false).any(func(node):return phrase in node.text)
+
 func _shop() -> bool:
 	var s=g.s
 	var f=s.facilities
@@ -76,9 +81,19 @@ func _shop() -> bool:
 	hit("facility/go:furniture")
 	await _picture("products")
 	hit("facility/product:cabinet")
+	check(_shows("预计明天送到"),"付款前显示相对送货日")
+	await _picture("cabinet-delivery")
+	var balance:int=s.day.cash
+	s.day.cash=0
+	g.show_page("facilities","product:cabinet")
+	check(_shows("还差") and g.panel._choices.any(func(b):return b.get_meta("intent","")=="facility/order:cabinet:0" and b.disabled),"shortfall blocks payment with freight included")
+	s.day.cash=balance
+	g.show_page("facilities","product:cabinet")
 	hit("facility/order:cabinet:0")
 	check(f.units.has("unit_1") and f.known.is_empty(),"order finished cabinet without blueprint")
 	check(f.place(s,"unit_1",[],720,1,1,false)!="","cannot place in transit")
+	g.show_page("facilities","pending")
+	check(_shows("预计明天送到"),"在途页也从今天算")
 	var cash:int=s.day.cash
 	check(f.order_product(s,"cabinet",0)!="" and s.day.cash==cash,"stale order cannot pay")
 	s.day.day+=1
@@ -139,6 +154,8 @@ func _fluid() -> bool:
 	b.ml=500
 	var before:Dictionary=s.inv.dump()
 	var doses:={ids[0]:100,ids[1]:400}
+	for n in ids.size(): s.inv.items[ids[n]].cost=[7,5,5,7,12][n]
+	before=s.inv.dump()
 	check(f.start(s,"unit_1","distill",ids.slice(0,4),doses)!="" and s.inv.dump()==before,"not enough empty vessels")
 	s.inv.held=ids[0]
 	g.show_page("facilities","use:unit_1")
@@ -150,11 +167,13 @@ func _fluid() -> bool:
 	hit("facility/commit:unit_1")
 	check(s.inv.items[ids[0]].ml==100 and s.inv.items[ids[1]].ml==100 and s.inv.held==ids[0],"partial source and hand preserved")
 	check(f.units.unit_1.batch.vessels==[ids[4],ids[2]],"explicit empty and exhausted source used once")
+	check(f.units.unit_1.batch.basis==31 and a.cost==4 and b.cost==1,"partial costs and remaining bottle costs total 36")
 	s.day.day+=1
 	f.next_day(s,"晴天")
 	var copy=_read()
 	check(copy.facilities.claim(copy,"unit_1")=="" and copy.inv.count_kind("distilled")==2,"one batch")
 	check(copy.inv.items[ids[2]].proof==0 and copy.inv.items[ids[4]].kind=="distilled","output invalidates old proof")
+	check(copy.inv.items[ids[2]].cost+copy.inv.items[ids[4]].cost==31,"water cost survives save and bottle reuse")
 	check(f.claim(s,"unit_1")=="","collect before cooking")
 	var stove:=_build_at("stove",1212)
 	_at(1218)
@@ -166,6 +185,13 @@ func _fluid() -> bool:
 	hit("facility/slot:"+meat.front())
 	hit("facility/commit:"+stove)
 	check(s.inv.held=="" and not s.inv.items.has(ids[4]) and s.inv.items.has(ids[2]),"one bottle used exactly once")
+	_at(1164)
+	var mix:=supply({"raw":2,"energy":1,"empty_bottle":1})
+	for n in mix.size(): s.inv.items[mix[n]].cost=[11,13,3,5][n]
+	check(Fluid.Goods.pour(s.inv,s.inv.items[mix[0]],s.inv.items[mix[3]],500)=="","manually rebottle before processing")
+	check(f.start(s,"unit_1","distill",mix.slice(1))=="","start from a paid refill")
+	check(f.units.unit_1.batch.basis==32 and not s.inv.items[mix[0]].has("cost"),"paid refill, empty vessel and energy count once")
+	check(_read().facilities.units.unit_1.batch.basis==32,"refill basis survives reload")
 	return true
 
 func _rain() -> bool:
@@ -363,6 +389,305 @@ func _other_sources() -> bool:
 		hit("facility/redeem:"+key)
 		check(f.known.has(key) and f.redeem(s,key)!="" and s.day.cash==money,"source unlock once "+key)
 	check(s.inv.items.has(report) and _read().facilities.known.has_all(["test_station","packer"]),"original stays in bag")
+	return true
+
+func _sourcing() -> bool:
+	var s=g.s
+	g.panel.set_meta("cart",[])
+	s.flow.rank=1
+	check(Guide.source(s,{"metal":2},[]).is_empty(),"no supplier at rank one")
+	s.flow.rank=7
+	var id:=_build_at("distiller",1164)
+	var inventory_item:String=s.inv.add("raw","shelf",50,"备货")
+	check(inventory_item!="","raw water on display")
+	_at(1164)
+	g.show_page("facilities","use:"+id)
+	hit("facility/fill:"+id+":distill")
+	hit("facility/next")
+	check(g.world.goal=="shelf" and s.inv.items[inventory_item].loc=="shelf","go to shelf before buying anything")
+	g.world.goal=""
+	g.world.destination=-1
+	s.inv.remove(inventory_item)
+	var ids:=supply({"raw":1})
+	_at(1164)
+	g.show_page("facilities","use:"+id)
+	hit("facility/fill:"+id+":distill")
+	hit("facility/slot:"+ids[0])
+	var choice:String=g.panel.arg
+	await _picture("equipment-missing")
+	hit("facility/next")
+	var cart:Array=g.panel.get_meta("cart",[])
+	check(g.panel.page=="cart" and cart.count("raw")==1 and cart.count("energy")==1,"minimal order after partial selection")
+	key(KEY_ESCAPE)
+	check(g.panel.arg==choice and g.panel.arg.contains(ids[0]),"back from cart keeps selection")
+	hit("facility/next")
+	var cash:int=s.day.cash
+	var total:=Stock.cost(cart)+Stock.FREIGHT
+	hit("checkout/"+str(s.flow.supply_serial))
+	check(s.day.cash==cash-total and not g.panel.has_meta("facility_cart_back"),"existing checkout charges once and clears return target")
+	if s.flow.deliveries.is_empty(): return false
+	var next:=Guide.source(s,{"raw":1,"energy":1},[])
+	check(next.get("label","").contains("在途") and not next.has("cart"),"paid shipment covers this recipe")
+	s.day.day=s.flow.deliveries[0].eta
+	g._sync(true)
+	g.show_page("facilities",choice)
+	hit("facility/next")
+	check(g.world.goal=="delivery","arrived shipment points to the first-floor delivery box")
+	return true
+
+func _energy() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var station:=_build_at("test_station",1164)
+	var power:=_build_at("power",1187)
+	var ids:=supply({"cell":2,"energy":1})
+	var water:=supply({"water":1})
+	s.inv.items[ids[0]].marked=true
+	s.inv.items[ids[2]].marked=true
+	s.power.energy=0
+	_at(1187)
+	g.show_page("facilities","use:"+power)
+	hit("facility/fill:"+power+":power")
+	hit("facility/select:"+power)
+	check(g.panel.arg.contains(ids[1]) and not g.panel.arg.contains(ids[0]) and not f.units[power].batch,"safe selection with no auto-commit")
+	hit("facility/commit:"+power)
+	check(s.inv.items.has(ids[0]) and not s.inv.items.has(ids[1]),"reserved cell left alone")
+	s.day.day+=1
+	f.next_day(s,"晴天")
+	_at(1187)
+	g.show_page("facilities","owned")
+	var pickup:int=g.panel._choices.find_custom(func(b):return b.get_meta("intent","")=="facility/locate:"+power)
+	var idle:int=g.panel._choices.find_custom(func(b):return b.get_meta("intent","")=="facility/locate:"+station)
+	check(pickup>=0 and pickup<idle,"completed trays first")
+	g.show_page("facilities","use:"+power)
+	hit("facility/claim:"+power)
+	await _picture("energy-coupon")
+	check(s.power.energy==0 and s.inv.count_kind("energy")==2,"energy voucher not automatically spent")
+	_at(1164)
+	g.show_page("facilities","use:"+station)
+	hit("facility/samples:"+station)
+	check(g.panel._choices.all(func(b):return b.get_meta("intent","")!="facility/verify:"+station),"no payment before a bottle is chosen")
+	hit("facility/sample:"+station+":"+water[0])
+	await _picture("energy-deficit")
+	hit("facility/charge:"+station)
+	check(s.power.energy==5 and s.inv.items.has(ids[2]) and s.inv.count_kind("energy")==1,"only unmarked energy charged")
+	check(g.panel.get_meta("test_selection",{}).has(water[0]),"still inspecting selected bottle")
+	hit("facility/verify:"+station)
+	check(s.power.energy==4 and s.inv.items[water[0]].proof==3,"test consumes exactly one point")
+	return true
+
+func _produce() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var id:=_build_at("stove",1164)
+	var stock:=supply({"grain":2})
+	_at(1164)
+	g.show_page("facilities","use:"+id)
+	hit("facility/fill:"+id+":bread")
+	key(KEY_ENTER)
+	check(g.panel.arg.contains(stock[1]),"keyboard preselects a complete batch")
+	key(KEY_ESCAPE)
+	check(not f.units[id].batch and s.inv.items.has(stock[1]),"cancel leaves selected ingredients in bag")
+	hit("facility/fill:"+id+":bread")
+	hit("facility/select:"+id)
+	hit("facility/commit:"+id)
+	s.day.day+=1
+	f.next_day(s,"晴天")
+	g.show_page("facilities","use:"+id)
+	hit("facility/claim:"+id)
+	await _picture("sell-bread")
+	hit("facility/next")
+	check(g.world.goal=="shelf" and s.inv.list_at("bag").filter(func(i):return i.kind=="bread" and s.inv.sellable(i)).size()==2,"direct sale or optional display after pickup")
+	return true
+
+func _water_path() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var rain:=_build_at("rain",1164)
+	var filter:=_build_at("strain",855)
+	_at(1164)
+	s.day.day+=1
+	f.next_day(s,"雨天")
+	g.show_page("facilities","use:"+rain)
+	hit("facility/claim:"+rain)
+	hit("facility/next")
+	check(g.world.goal==filter,"rain leads to installed filter")
+	_at(855)
+	g.show_page("facilities","use:"+filter)
+	hit("facility/fill:"+filter+":strain")
+	hit("facility/select:"+filter)
+	hit("facility/commit:"+filter)
+	s.day.day+=1
+	f.next_day(s,"晴天")
+	g.show_page("facilities","use:"+filter)
+	hit("facility/claim:"+filter)
+	await _picture("water-raw")
+	hit("facility/next")
+	check(g.panel.arg=="plan:distiller" and s.inv.count_kind("raw")==2,"filter leads to treatment, without automatic blueprint purchase")
+	return true
+
+func _batch_cost() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var id:=_build_at("packer",1164)
+	var ids:=supply(C.LINES.pack[0])
+	for uid in ids: s.inv.items[uid].cost=Stock.STOCK[s.inv.items[uid].kind]
+	_at(1164)
+	g.show_page("facilities","use:"+id)
+	hit("facility/fill:"+id+":pack")
+	hit("facility/select:"+id)
+	await _picture("packing-cost")
+	hit("facility/commit:"+id)
+	var tray:Dictionary=f.tray(s,id)
+	check(tray.basis==43 and tray.out.paste==4 and tray.life==15,"one 43 G batch of four sealed servings")
+	var incomplete:Dictionary=f.dump()
+	incomplete.units[id].batch.erase("basis")
+	check(not f.restore(incomplete) and f.tray(s,id)==tray,"reject a missing cost basis without changing the completed batch")
+	for field in ["fixed_levels","shelf_labels","tracked"]:
+		incomplete=f.dump()
+		incomplete.erase(field)
+		check(not f.restore(incomplete) and f.tray(s,id)==tray,"reject missing facility state "+field)
+	for bad in [-1,0.5,3000000000,"1",true]:
+		var broken:Dictionary=f.dump()
+		broken.units[id].batch.basis=bad
+		check(not f.restore(broken) and f.tray(s,id)==tray,"reject invalid batch basis atomically")
+	var reload=_read()
+	check(reload.facilities.tray(reload,id)==tray,"cost and ready food survive save")
+	hit("facility/claim:"+id)
+	var costs:=[]
+	for item in s.inv.list_at("bag"):
+		if item.kind=="paste":
+			costs.append(item.cost)
+			check(s.inv.purchase_price(item.id)==-1,"material basis is not an acquisition quote")
+			s.inv.remove(item.id)
+	costs.sort()
+	check(costs==[10,11,11,11],"rounding remainder assigned once")
+	var other:=_build_at("reclaim",1187)
+	_at(1187)
+	var part:String=supply({"scrap_radio":1})[0]
+	s.inv.items[part].cost=1
+	check(f.start(s,other,"radio",[part])=="","one input for mixed products")
+	s.day.day+=1
+	f.next_day(s,"晴天")
+	check(f.claim(s,other)=="","mixed tray can be collected")
+	var split:=[]
+	for item in s.inv.list_at("bag"):
+		if item.kind in ["wire","coil"]: split.append(item.cost)
+	split.sort()
+	check(split==[0,1],"zero shares are preserved across different outputs")
+	return true
+
+func _tray_risk() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var id:=_build_at("stove",1164)
+	var cold:=_build_at("chiller",855)
+	s.power.energy=1
+	_at(1164)
+	check(f.start(s,id,"soup",supply(C.LINES.soup[0]))=="","cook perishable tray")
+	for n in 2:
+		s.day.day+=1
+		f.next_day(s,"晴天")
+	check(f.tonight(s).get("expiring")==1 and f.tray(s,id).life==1,"warn about the last night")
+	g.show_page("facilities","use:"+id)
+	await _picture("soup-expiring")
+	var copy=_read()
+	check(copy.facilities.claim(copy,id)=="" and copy.inv.list_at("bag").all(func(i):return i.kind!="soup" or i.age==840),"preview agrees with actual freshness at release")
+	check(Guide.after_claim(copy,"soup",true).get("target")==cold,"prioritize a powered cold cabinet for vulnerable food")
+	copy.power.energy=0
+	check(Guide.after_claim(copy,"soup",true).get("target")!=cold,"do not recommend an unpowered cabinet")
+	check(s.inv.room_for("meal",cold).contains("二级") and s.inv.room_for("grain_seed",cold).contains("三级") and s.inv.room_for("metal",cold).contains("普通储物柜"),"cold cabinet gives a destination specific to the object")
+	s.day.day+=1
+	f.next_day(s,"晴天")
+	check(f.tray(s,id).spoiled and f.tonight(s).get("spoiled")==1 and not f.forecast(s,id),"expired tray does not count as incoming")
+	check(Guide.source(s,{"soup":1},[]).get("target","")!=id,"do not send players to spoiled food")
+	g.show_page("facilities","use:"+id)
+	await _picture("soup-spoiled")
+	hit("facility/discard:"+id)
+	key(KEY_ESCAPE)
+	check(g.panel.arg=="use:"+id and f.units[id].batch,"cancel leaves tray alone")
+	hit("facility/discard:"+id)
+	hit("facility/empty:"+id+":"+str(int(f.units[id].batch.finished)))
+	check(not f.units[id].batch and s.inv.count_kind("soup")==0,"confirmed discard frees the tray without a bag slot")
+	return true
+
+func _fast_water() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var id:=_build_at("distiller",1164)
+	_at(1164)
+	for tier in [1,2]: check(f.upgrade(s,id,supply(C.upgrade_cost("distiller",tier)))=="","tank upgrade")
+	var input:=supply(C.recipe("distill",3).need)
+	s.power.energy=1
+	check(f.start(s,id,"distill",input)=="" and f.boost(s,id)!="" and s.power.energy==1 and f.units[id].batch.left==1,"insufficient energy leaves batch running")
+	s.power.energy=3
+	g.show_page("facilities","use:"+id)
+	await _picture("distiller-boost")
+	hit("facility/boost:"+id)
+	check(f.tray(s,id).out.distilled==4 and s.power.energy==1 and f.boost(s,id)!="","boost spends two points once")
+	var copy=_read()
+	check(copy.facilities.claim(copy,id)=="" and copy.inv.count_kind("distilled")==4,"accelerated batch survives reload")
+	for item in copy.inv.list_at("bag"):
+		if item.kind=="distilled": check(item.proof==0 and item.id in input and item.cost==0,"original bottles, no free proof, zero basis")
+	return true
+
+func _site_preview() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var id:=_build_at("purifier",1155)
+	_at(1167)
+	check(f.upgrade(s,id,supply(C.upgrade_cost("purifier",1)))=="","tier two fits")
+	g.show_page("facilities","manage:"+id)
+	hit("facility/fill:"+id+":upgrade")
+	check(g.panel._choices.any(func(b):return b.get_meta("intent","")=="facility/place:"+id),"discover space conflict before shopping")
+	await _picture("upgrade-site")
+	hit("facility/place:"+id)
+	var at:Vector2i=g.layout.sites[g.layout.current]
+	check(g.layout.visible and f.blocked(s,at.x,at.y,1,id,3)=="","preview fits the next upgrade")
+	key(KEY_ESCAPE)
+	check(f.units[id].x==1155 and g.panel.arg=="fill:"+id+":upgrade","return to upgrade without moving")
+	for large in [false,true]:
+		g.panel.large_type=large
+		g.show_page("facilities","quote:yard")
+		await _picture("yard-"+str(large))
+		key(KEY_ESCAPE)
+		check(not f.expansions.has("yard"),"inspect yard terms without buying")
+	g.panel.large_type=false
+	return true
+
+func _process_chain() -> bool:
+	var s=g.s
+	var f=s.facilities
+	var grow:=_build_at("grow",1164)
+	var stove:=_build_at("stove",855)
+	_at(1164)
+	var input:=supply(C.LINES.grain[0])
+	for uid in input: s.inv.items[uid].cost=Stock.STOCK[s.inv.items[uid].kind]
+	check(f.start(s,grow,"grain",input)=="","sow grain")
+	g.show_page("facilities","use:"+grow)
+	check(_shows("预计 3 天后完成") and not _shows("日照后品质") and not _shows("品质 "), "播种后只显示工期，不报收成分数")
+	await _picture("grain-time")
+	for n in 3:
+		s.day.day+=1
+		f.next_day(s,"晴天")
+		if n==1:
+			g.show_page("facilities","use:"+grow)
+			check(_shows("预计明天完成"),"剩余完工时间随日历变化")
+	g.show_page("facilities","use:"+grow)
+	hit("facility/claim:"+grow)
+	await _picture("grain-route")
+	hit("facility/next")
+	check(g.world.goal==stove,"grain leads to an idle stove with a complete recipe")
+	_at(855)
+	var grain:Array=f.available(s,{"grain":2})
+	check(f.start(s,stove,"bread",grain)=="","use two shares in a second recipe")
+	s.day.day+=1
+	f.next_day(s,"晴天")
+	check(f.claim(s,stove)=="","collect processed bread")
+	var total:=0
+	for item in s.inv.list_at("bag"):
+		if item.kind in ["bread","grain"]: total+=int(item.cost)
+	check(total==Stock.STOCK.grain_seed+Stock.STOCK.water,"no cost created or lost after two stages")
 	return true
 
 func _bed() -> bool:

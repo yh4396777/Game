@@ -63,7 +63,8 @@ func deliver(s) -> String:
 	if cost: s.day.post(-cost,"租借","拟音道具")
 	master=draft.duplicate(true)
 	delivered=s.day.day
-	s.day.record("小满抱走了《末班船》。她说过几天带去食堂，给父亲听。")
+	s.day.record("小满抱走了《末班船》。"+s.neighbours.family_news(s))
+	s.day.record("小满看我能拿旧物录出船声，捎来旧货行的名片。银桥戏院有台旧唱机要出手。")
 	return ""
 
 func play(parent:Node) -> Node:
@@ -87,7 +88,6 @@ static func _number(value:Variant,top:int) -> bool:
 	return (value is int or value is float) and value>=0 and value<=top and value==int(value)
 
 func restore(data:Dictionary) -> bool:
-	if data.is_empty(): return true
 	if not data.get("accepted") is bool or not data.get("archive_click") is bool: return false
 	if not _number(data.get("delivered"),2147483647) or (data.delivered>0 and not data.accepted): return false
 	if not data.get("layout") is Array or data.layout.size()!=START.size(): return false

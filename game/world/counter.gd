@@ -14,6 +14,7 @@ const MID := Vector2(800,450)
 signal rolling
 var _shutter:Sprite3D
 var _lift:=-1.
+var _trial_time:=0.
 var _rolling:=false
 const SHUTTER:=Rect2(236,535,94,178)
 var _glazing: Sprite3D
@@ -734,6 +735,9 @@ func _enter(code: String) -> void:
 func shutter_down()->bool:
 	return not visible or (_lift==0. and not visitor.visible and openness<=.01 and (not plate_mesh.visible or (plate_state!=2 and _turn_plate<=.001)))
 
+func test_shutter() -> void:
+	_trial_time=.85
+
 func _roll(delta:float) -> void:
 	# Start closing only after both heels and the swinging glass door have cleared.
 	var opened:bool=not _s.flow.modern or _s.day.shop=="open" or _person!="" or openness>.01
@@ -744,9 +748,13 @@ func _roll(delta:float) -> void:
 		rolling.emit()
 	_rolling=_lift!=target_lift
 	_lift=move_toward(_lift,target_lift,delta*1.72)
-	_shutter.visible=_lift<1.
+	var shown:=_lift
+	if _trial_time>0.:
+		_trial_time=maxf(0.,_trial_time-delta)
+		if not T.reduced: shown+=(-.32 if opened else .32)*sin(PI*_trial_time/.85)
+	_shutter.visible=shown<1.
 	if _shutter.visible:
-		var fraction:=1.-smoothstep(0.,1.,_lift)
+		var fraction:=1.-smoothstep(0.,1.,shown)
 		var h:=SHUTTER.size.y*fraction
 		_shutter.region_rect=Rect2(SHUTTER.position.x,SHUTTER.end.y-h,SHUTTER.size.x,h)
 		_shutter.position=_point(456,252+180.5*fraction,15.)

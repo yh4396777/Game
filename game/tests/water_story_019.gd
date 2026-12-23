@@ -225,7 +225,8 @@ func _accessories() -> void:
 		state.feet=Vector2(624,615)
 		game._sync(true)
 		var trade=state.trade
-		var npc:String=Dialogue.OBJECT_TALKS[kind][0]
+		var talk:Dictionary=preload("res://story/chronicle.gd").by_id(kind).talk
+		var npc:String=talk.speaker
 		var rng:=RandomNumberGenerator.new()
 		var guest:Dictionary=trade._ordinary(trade._guests().buyers[0],rng,8,false) if npc=="porter" else trade._regular(npc,rng,false)
 		trade.memories.vendor={"date":7,"visits":n+floori(n/2.),"last":"skipped"}
@@ -244,7 +245,7 @@ func _accessories() -> void:
 		trade.dismiss(state.day)
 		trade.start_service()
 		game.show_page("dialog")
-		check(trade.current().get("topic","")==kind and game.panel._active_answers.lines.has(Dialogue.OBJECT_TALKS[kind][1]),"worn conversation "+kind)
+		check(trade.current().get("topic","")==kind and game.panel._active_answers.lines.has(talk.ask),"worn conversation "+kind)
 		check(not trade.clues.has(kind),"ask before journal")
 		game.show_page("more")
 		check(trade.clues.has(kind),"heard "+kind)
@@ -314,7 +315,7 @@ func _station() -> void:
 	check(game.panel.get_meta("test_selection").keys()==ids.slice(1,3),"drag to add exactly two bottles")
 	check(game.panel.find_children("*","Label",true,false).any(func(l):return "检测后剩 0 点" in l.text),"preview energy remaining")
 	_station_drag(game,2,4)
-	check(game.panel.get_meta("test_selection").size()==3 and "不重复计费" in game.notice.text,"overlapping flags do not double charge")
+	check(game.panel.get_meta("test_selection").keys()==ids.slice(1,4) and state.power.energy==2 and "不重复计费" not in game.notice.text,"overlapping flags do not double charge")
 	check(game.panel.find_children("*","Label",true,false).any(func(l):return "还差 1 点" in l.text),"show missing energy")
 	game.command("facility/sample_page:unit_1")
 	check(game.panel.get_meta("test_selection").size()==3,"T46 prior evidence takes no slot")

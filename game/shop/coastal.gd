@@ -1,18 +1,23 @@
 extends RefCounted
 ## 归航簿。选择时只记货号，签单后按每站封存的货品、潮序和介绍信结算。
 const Device=preload("res://shop/device.gd")
+const Advice=preload("res://shop/transfer_advice.gd")
 const PORTS:={
 	"L":{"name":"白塔礁","buyer":"守灯人阿源","needs":["lamp","lantern","bulb","receiver","cell","compass"],
-		"return":"electronic","note":"最早复明的是塔脚的小窗。阿源拿你送去的灯照着海图，画出了第二条水道。"},
+		"return":"electronic","note":"塔脚的小窗亮起来了。守灯人阿源在回单背面画了张海图，标出两条进港的水道。"},
 	"R":{"name":"苇湾","buyer":"邮船长秋婶","needs":["grain","wine","beer","medicine","raincoat","satchel","travel_set"],
 		"return":"grape_seed","note":"邮船捎回一个新邮戳。秋婶说，上回有信到湾里，还是八年前。"},
 	"T":{"name":"潮声剧场","buyer":"巡演领班孟叔","needs":["chime","sailboat","glass_ship","musicbox","craft","custom","watch","desk_fan"],
-		"return":"design","note":"银幕前空着两把椅子。孟叔说，给你和小满的。下趟船，记得上岸。"}}
+		"return":"design","note":"回单里夹了张电影票。孟叔在背面写了一行字，「靠过道那把椅子，给你留着。」"}}
 const TIDES:=["LRT","RTL","TLR","LTR","TRL","RLT"]
 const FARE:=15
+const CRAFT_PAY:=280
+const FOLLOW_PAY:=80
+const SEAL_PAY:=350
 const STANDARD:=60
 const ENDINGS:={"mail":"邮路","fair":"巡展"}
-const SPECIAL:={"L":"试过港务台的收音机","R":"品质 ≥75 的雨衣","T":"试过高档的静音台扇"}
+const SPECIAL:={"L":"收音机能清楚收到港务台","R":"品质 75 以上的雨衣","T":"开到高档也安静的台扇"}
+const SAMPLES:={"L":"receiver","R":"raincoat","T":"desk_fan"}
 const KITS:={"L":"kit","R":"umbrella","T":"cloth"}
 var seals:Dictionary={}
 var stamps:Dictionary={}
@@ -66,18 +71,18 @@ static func referral(s,k:String)->String:
 
 func next_goal(s)->String:
 	match s.flow.rank:
-		0,1,2: return "升到 Lv.3，重开沿海货运。"
-		3: return "单港试航。Lv.4 可连跑两港。"
-		4: return "连跑两港。Lv.5 解锁驻店买手。"
-		5: return "每次返航引来买手。Lv.6 开三港联运。"
-		6: return "三港联运。Lv.7 可争取六面航旗。"
-	if pennants.is_empty(): return "按潮序跑完三港，每件品质 ≥60，赢首旗。"
+		0,1,2: return "扩成社区杂货铺，船行才收整批货。"
+		3: return "这趟只靠一港。"
+		4: return "一趟最多靠两港。"
+		5: return "一趟最多靠两港。返航后有买手上门。"
+		6: return "一趟能把三港都跑完。"
+	if pennants.is_empty(): return "顺着潮水跑完三港，每件品质都到 60，就能拿首旗。"
 	if mode=="": return "决定老船今后载什么。"
 	if pennants.size()<6: return "按不同潮序集齐六旗，修复船模。"
 	return "六面航旗齐了。"
 
 func unlocked(s)->bool:
-	return s.flow.modern and s.flow.stage=="trading" and not s.trade.queue.any(func(g):return g.id=="first")
+	return s.flow.modern and s.flow.stage=="trading" and preload("res://shop/growth.gd").allows(s,"coast") and not s.trade.queue.any(func(g):return g.id=="first")
 
 func available(s)->bool:
 	return unlocked(s) and not s.away() and s.day.shop!="open" and s.flow.report.is_empty() and s.day.pressure<5
@@ -116,14 +121,30 @@ static func signature(k:String,item:Dictionary)->bool:
 	return item.kind=="desk_fan" and Device.state(device).quiet and device.tests.has("1")
 
 func leg(s,k:String,item:Dictionary,index:int,delay:=0)->Dictionary:
-	return {"port":k,"uid":item.id,"kind":item.kind,"q":item.q,"source":referral(s,k),
+	var row:={"port":k,"uid":item.id,"kind":item.kind,"q":item.q,"source":referral(s,k),
 		"special":signature(k,item),"urgent":item.kind==preferred(s,k,s.day.day),"current":tide(s,s.day.day+delay)[index]==k}
+	# 样品按首件给试制费，后续台扇得能给整排座位送风。运单封存本次实际报价。
+	if k=="T" and seals.has(k) and row.special:
+		row.special=Device.state(item.device).swing
+	row.craft=(FOLLOW_PAY if seals.has(k) else CRAFT_PAY) if row.special else 0
+	var warning:=Advice.warning(s,item)
+	if warning!="": row.warning=warning
+	if item.has("cost"):
+		row.cost=int(item.cost)
+		row.purchased=s.inv.acquired_price(item)>=0
+	return row
 
 static func price(s,row:Dictionary,rank:int)->int:
 	var base:int=s.inv.info(row.kind).price
 	# 接驳费按店级给付，紧俏货、街坊介绍与顺潮各自兑现，普通廉价货仍然能开航。
 	var premium:=100+int(row.urgent)*50+int(row.current)*30+int(row.source!="")*25
-	return int(row.special)*280+(rank-2)*23+roundi((base*(1.+float(row.q)/65.0)+row.q*.45)*premium/100.)
+	return int(row.craft)+(rank-2)*23+roundi((base*(1.+float(row.q)/65.0)+row.q*.45)*premium/100.)
+
+static func referral_pay(s,row:Dictionary,rank:int)->int:
+	if row.source=="": return 0
+	var plain:=row.duplicate()
+	plain.source=""
+	return price(s,row,rank)-price(s,plain,rank)
 
 static func route(rows:Array)->String:
 	var code:=""
@@ -138,14 +159,27 @@ func bonus(rows:Array,rank:int)->int:
 	if qualify(rows,rank): amount+=360 if route(rows) in pennants else 1200
 	if mode=="mail" and rows.size()>=2: amount+=180
 	if mode=="fair" and rows.all(func(r):return r.q>=80): amount+=rows.size()*135
-	if seals.size()==3 and rows.any(func(r):return r.special): amount+=350
+	if seals.size()==3 and rows.any(func(r):return r.special): amount+=SEAL_PAY
 	if pennants.size()==6 and rows.size()==3: amount+=260
 	return amount
 
 func net(s,rows:Array,rank:int)->int:
 	var total:=bonus(rows,rank)-FARE*rows.size()
-	for row in rows: total+=price(s,row,rank)
+	for row in rows:
+		if row.has("received"): total+=int(row.received)
+		elif row.has("signed"): total+=int(row.signed)
+		else: total+=price(s,row,rank)
 	return total
+
+## 运费在启航时扣。未记录进价的货物不参与整单利润估算。
+static func costs(rows:Array)->Dictionary:
+	var amount:=0
+	var bought:=true
+	for row in rows:
+		if not row.has("cost"): return {}
+		amount+=int(row.cost)
+		if not row.get("purchased",false): bought=false
+	return {"cost":amount,"purchased":bought}
 
 func quote(s,draft:Array,delay:=0)->Array:
 	var rows:=[]
@@ -157,13 +191,34 @@ func quote(s,draft:Array,delay:=0)->Array:
 		rows.append(leg(s,slot.port,unit,rows.size(),delay))
 	return rows
 
+## 重新比对签字前看见的货物。只卸下变动的那一件，其余按新的停靠次序计价。
+func review(s,draft:Array,shown:Array,delay:int)->Dictionary:
+	var keep:=[]
+	var missing:=PackedStringArray()
+	var first:=""
+	for slot in draft:
+		var key:String=slot.port
+		var item:Dictionary=s.inv.items.get(slot.uid,{})
+		var index:int=shown.find_custom(func(r):return r.uid==slot.uid and r.port==key)
+		var prior:Dictionary=shown[index] if index>=0 else {}
+		if permitted(s,item,key) and keep.size()<capacity(s.flow.rank) and not keep.any(func(r):return r.port==key):
+			if not prior or leg(s,key,item,index,delay)==prior:
+				keep.append(slot)
+				continue
+		if first=="": first=key
+		var kind:String=prior.get("kind",item.get("kind",""))
+		missing.append(PORTS[key].name+("的"+s.inv.info(kind).name if kind!="" else "的货"))
+	return {"draft":keep,"first":first,"goods":"、".join(missing)}
+
 func sail(s,draft:Array,expected:Array,date:int,delay:=0)->String:
 	if pennants and mode=="": return "先为老船定下船籍。"
 	if not available(s) or date!=s.day.day or not voyage.is_empty() or not receipt.is_empty() or last_day>=date: return "这一趟已经封舱。"
 	var rows:=quote(s,draft,delay)
-	if rows.is_empty() or rows!=expected: return "店货或报价已变，请重新配货。"
-	if not s.day.post(-FARE*rows.size(),"货款","沿海接驳"): return "运费不足。"
+	if rows.is_empty() or rows!=expected: return "船单和货没对上。这趟还没发船，先核对装货单。"
+	if not s.day.post(-FARE*rows.size(),"货款","沿海接驳运费"): return "钱不够付运费。"
 	for row in rows:
+		row.erase("warning")
+		row.signed=price(s,row,s.flow.rank)
 		var item:Dictionary=s.inv.items[row.uid]
 		if item.has("device"):
 			item.device.holder=PORTS[row.port].buyer
@@ -173,12 +228,12 @@ func sail(s,draft:Array,expected:Array,date:int,delay:=0)->String:
 	s.changed()
 	last_day=date
 	voyage={"day":date,"rank":s.flow.rank,"rows":rows,"paid":0,"delay":delay,"fast":s.facilities.expansions.has("yard")}
-	s.day.record("出航 · "+label(route(rows))+"，货款按靠港日到账。")
+	s.day.record("装了 %d 件货出航，签收后结款。"%rows.size())
 	return ""
 
 func collect(s,key:String,serial:int,kit:=false)->String:
 	if not available(s) or serial!=trips or receipt.is_empty() or key not in receipt.route: return "已领过这批回程货。"
-	if kit and not seals.has(key): return "先交付该港的工艺样品。"
+	if kit and not seals.has(key): return "这港还没收过样品，先送一件过去。"
 	var kind:String=KITS[key] if kit else PORTS[key]["return"]
 	var uid:=""
 	for bin in ["bag","shelf","store","kitchen"]:
@@ -190,10 +245,30 @@ func collect(s,key:String,serial:int,kit:=false)->String:
 	s.changed()
 	return ""
 
+static func knows_xiaoman(s)->bool:
+	return s.trade.clues.has("met:foley") or s.foley.delivered>0 or s.market.flags.get("sent",false) or s.market.flags.get("reunion",false) or s.records.flags.has("rack")
+
+static func liang_back(s)->bool:
+	return s.market.flags.get("reunion",false) or s.neighbours.father_day>0
+
+func letter(s)->String:
+	if receipt.won and pennants.size()==1:
+		if s.foley.delivered>0: return "小满把《末班船》放了一遍。录音停了，船声还在。她推开窗，桅杆上多了面新旗。"
+		if knows_xiaoman(s): return "小满从食堂跑到栈桥上，指着船头。「快看！他们把咱们店名绣在旗上了。」"
+		return "船头多了一面旗，边角绣着小店的名字。三家收货人都在旗背签了名，墨还没干。"
+	if receipt.won and pennants.size()==6:
+		if liang_back(s): return "最后一面旗也挂上了。老梁把船模放在柜台，说从今天起，每一条路上都有人记得你的店。"
+		return "船模上最后一根空桅也挂上了旗。把六张航图叠在一起，条条水道都通向这家店。"
+	if receipt.route[-1]=="T" and knows_xiaoman(s):
+		return "银幕前空着两把椅子。孟叔说，给你和小满的。下趟船，记得上岸。"
+	if stamps.get(receipt.route[-1],0)>1:
+		return {"L":"守灯人把收货的时辰都记在海图上。他说，照着这串记号，就知道该在什么时候给你留灯。","R":"秋婶又捎来一叠信。往常等船的只有邮差，这回堤上还站着好几个来接信的孩子。","T":"回单背面印着下场戏的开场时间。孟叔把散场那一栏划了，改成了回港的船期。"}[receipt.route[-1]]
+	return PORTS[receipt.route[-1]].note
+
 func charter(s,choice:String)->String:
 	if not available(s) or choice not in ENDINGS or pennants.is_empty() or mode!="" or not voyage.is_empty(): return "船籍已定。"
 	mode=choice
-	s.day.record("小满替船刷上了新名字。往后走"+ENDINGS[choice]+"。")
+	s.day.record(("小满替船刷上了新名字。" if knows_xiaoman(s) else "我把新名字刷在船头。")+"往后走"+ENDINGS[choice]+"。")
 	return ""
 
 static func eta(v:Dictionary,i:int)->int:
@@ -206,10 +281,10 @@ func morning(s)->void:
 		while v.paid<rows.size() and eta(v,v.paid)<=s.day.day:
 			var station:Dictionary=rows[v.paid]
 			var k:String=station.port
-			var amount:=price(s,station,v.rank)
-			s.day.post(amount,"尾款",PORTS[k].name,station.kind,1)
+			if not s.day.post(station.signed,"尾款",PORTS[k].name,station.kind,1): return
+			station.received=s.day.receipts.back().amount
 			stamps[k]=int(stamps.get(k,0))+1
-			s.day.record(PORTS[k].name+"已签收。")
+			s.day.record(PORTS[k].name+"已签收，货款 %d G 到账。"%station.received)
 			v.paid+=1
 		if v.paid==rows.size():
 			var code:=route(rows)
@@ -226,8 +301,13 @@ func morning(s)->void:
 			earned+=value
 			best=maxi(best,value)
 			receipt={"route":code,"value":value,"won":won}
+			var marks:=""
+			for row in rows:
+				if row.special and seals[row.port]==s.day.day: marks+=row.port
+			if marks!="": receipt.marks=marks
+			receipt.merge(costs(rows))
 			if v.rank>=5: buyer_due=code[-1]
-			s.day.record("第 %d 航返港，手机上可领取回程货。"%trips)
+			s.day.record("第 %d 航返港，扣运费后收 %d G。手机上可领一份回程货。"%[trips,value])
 			voyage={}
 	if buyer_due!="": _invite(s)
 
@@ -236,16 +316,17 @@ func _invite(s)->void:
 	for guest in s.trade.queue:
 		if guest.get("priority",6)!=6 or guest.seller or guest.story or guest.has("purpose") or guest.has("concert") or guest.get("street_pick",false) or not guest.has("rate"): continue
 		var dest:Dictionary=PORTS[buyer_due]
-		for flag in ["food","food_or_drink","both","water_min"]: guest.erase(flag)
-		guest.id="coast_"+buyer_due
-		guest.name=dest.buyer
-		guest.kind=preferred(s,buyer_due,s.day.day)
-		guest.min_q=1
-		guest.budget=900+100*pennants.size()
-		guest.rate=210+10*pennants.size()
-		guest.priority=5
-		guest.line="船带到了。再给我挑些%s，留给下一班。"%s.inv.info(guest.kind).name
-		guest.more="你那趟跑得漂亮。今天收"+dest.name+"用得上的货，我带足了钱。"
+		if guest.has("topic") or guest.has("followup") or guest.has("intro_job") or guest.has("keepsake") or guest.has("bench_return") or guest.get("lead",false) or guest.get("lead_return",false) or guest.id in s.trade._holds.values(): continue
+		var kind:=preferred(s,buyer_due,s.day.day)
+		var more:=PackedStringArray()
+		for other in dest.needs:
+			if other!=kind: more.append(s.inv.info(other).name)
+		var intro:String={"L":"我在白塔礁守灯，值夜得多备一手。","R":"苇湾的邮船要走好几天，船上缺不得东西。","T":"我们在潮声剧场巡演，道具又该换了。"}[buyer_due]
+		var line:String=intro+"上趟的货收到了。你这儿还有%s吗？"%s.inv.info(kind).name
+		guest.clear()
+		guest.merge({"id":"coast_"+buyer_due,"name":dest.buyer,"kind":kind,"min_q":1,"budget":900+100*pennants.size(),
+			"rate":210+10*pennants.size(),"priority":5,"story":false,"seller":false,"offers":[],
+			"line":line,"more":"、".join(more)+"也用得上。挑一样，我捎回去。"})
 		buyer_due=""
 		break
 
@@ -253,7 +334,6 @@ static func whole(v:Variant,low:int,high:int)->bool:
 	return (v is float or v is int) and v==int(v) and v>=low and v<=high
 
 func restore(data:Dictionary,s)->bool:
-	if data.is_empty(): return true
 	if not data.has_all(dump().keys()) or not data.stamps is Dictionary or not data.pennants is Array: return false
 	if not data.receipt is Dictionary or not data.voyage is Dictionary: return false
 	if not data.mode is String or (data.mode!="" and data.mode not in ENDINGS): return false
@@ -278,12 +358,19 @@ func restore(data:Dictionary,s)->bool:
 	if bill:
 		if not bill.get("route") is String or not whole(bill.get("value"),1,best) or not bill.get("won") is bool: return false
 		if bill.route.is_empty() or bill.route.length()>3 or (bill.won and bill.route not in pennants): return false
+		if not bill.get("marks","") is String or bill.get("marks","").length()>3: return false
+		for k in bill.get("marks",""):
+			if k not in bill.route or not seals.has(k) or bill.marks.count(k)!=1: return false
 		var used:={}
 		for k in bill.route:
 			if k not in stamps or k in used: return false
 			used[k]=true
 		receipt=bill.duplicate()
 		receipt.value=int(bill.value)
+		if bill.has("cost")!=bill.has("purchased"): return false
+		if bill.has("cost"):
+			if not whole(bill.cost,0,6000000000) or not bill.get("purchased") is bool: return false
+			receipt.cost=int(bill.cost)
 	var v:Dictionary=data.voyage
 	if v.is_empty(): return true
 	if bill or not whole(v.get("day"),1,s.day.day) or v.day!=last_day or not whole(v.get("rank"),3,s.flow.rank): return false
@@ -296,8 +383,15 @@ func restore(data:Dictionary,s)->bool:
 	for row in v.rows:
 		if not row is Dictionary or not row.get("port") is String or row.port not in PORTS or row.port in used_ports: return false
 		if row.get("kind") not in PORTS[row.port].needs or not whole(row.get("q"),1,100): return false
+		if row.has("cost")!=row.has("purchased"): return false
+		if row.has("cost") and (not whole(row.cost,0,2000000000) or not row.get("purchased") is bool): return false
+		if not whole(row.get("signed"),1,1000000): return false
+		if row.has("received")!=(seen.size()<v.paid): return false
+		if row.has("received") and (not whole(row.received,1,1000000) or row.received!=row.signed): return false
 		if not row.get("uid") is String or not s.inv.issued(row.uid) or s.inv.items.has(row.uid) or row.uid in seen: return false
 		if not row.get("source") is String or row.source.length()>18 or not row.get("urgent") is bool or not row.get("special") is bool or not row.get("current") is bool: return false
+		if not whole(row.get("craft"),0,CRAFT_PAY) or row.craft!=((FOLLOW_PAY if seals.has(row.port) else CRAFT_PAY) if row.special else 0): return false
+		if row.signed!=price(s,row,int(v.rank)): return false
 		if row.current!=(tide(s,last_day+int(v.delay))[seen.size()]==row.port) or row.urgent!=(preferred(s,row.port,last_day)==row.kind): return false
 		used_ports[row.port]=true
 		seen[row.uid]=true
@@ -306,5 +400,11 @@ func restore(data:Dictionary,s)->bool:
 	voyage.rank=int(v.rank)
 	voyage.delay=int(v.delay)
 	voyage.paid=int(v.paid)
-	for row in voyage.rows: row.q=int(row.q)
+	for i in voyage.rows.size():
+		var row:Dictionary=voyage.rows[i]
+		row.q=int(row.q)
+		row.craft=int(row.craft)
+		if row.has("cost"): row.cost=int(row.cost)
+		row.signed=int(row.signed)
+		if i<voyage.paid: row.received=int(row.received)
 	return true

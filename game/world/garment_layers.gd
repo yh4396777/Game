@@ -51,10 +51,13 @@ static func fit(m,id:String,shape:Array=[]) -> void:
 		var thick:float=0. if shape.is_empty() else shape[0]
 		var stretch:float=0. if shape.is_empty() else m.finish.get_shader_parameter("pattern").w
 		var ease:=thick*.5+stretch*33.
-		_collar(st,style,paint,cut[2],ease)
-		if style in ["leather","coat","suit","high"]:
-			_lapels(st,style,paint,ease,cut[2],cut[3]=="stud")
-		_closure(st,cut[3],cut[4],ease)
+		if id=="vic":
+			preload("res://world/keeper_collar.gd").cut(st,paint)
+		else:
+			_collar(st,style,paint,cut[2],ease)
+			if style in ["leather","coat","suit","high"]:
+				_lapels(st,style,paint,ease,cut[2],cut[3]=="stud")
+			_closure(st,cut[3],cut[4],ease)
 		st.index()
 		garments[id]=st.commit()
 	piece.mesh=garments[id]

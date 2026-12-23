@@ -47,12 +47,15 @@ static func _part(s,kind:String) -> String:
 
 static func _stock_hint(s,route:Dictionary) -> String:
 	var name:String=s.inv.info(route.part).name
-	if not s.carried(route.part).is_empty(): return "背包里的%s已留用。"%name
+	var reserved:bool=not s.carried(route.part).is_empty()
 	var box:="cold" if route.part=="cell" else "lathe"
 	for loc in [box,"ground_"+box]:
 		for item in s.inv.list_at(loc):
-			if item.kind==route.part: return "%s · 备用%s"%[s.harbor.ROOMS[box],name]
-	return "缺少%s ×1"%name
+			if item.kind==route.part:
+				var where:String=s.harbor.ROOMS[box]+("旁" if loc!=box else "里")
+				return where+"有备用"+name+"。"
+	if reserved: return "包里的%s有标记，得另找一件。"%name
+	return route.name+"还缺"+name+"。"
 
 static func places(s) -> Dictionary:
 	var points:={}

@@ -18,6 +18,7 @@ static func _lens(a:float,side:float,radius:float) -> Vector3:
 static func _glasses(m) -> void:
 	var piece:=MeshInstance3D.new()
 	piece.name="Glasses"
+	piece.position.x=-2.55
 	m.head.add_child(piece)
 	piece.material_override=m.complexion
 	if eyewear:
@@ -27,14 +28,14 @@ static func _glasses(m) -> void:
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rim:=Color(.14,.10,.058,0.)
 	for side in [-1.,1.]:
-		for i in 24:
-			var a:=TAU*i/24.
-			var b:=TAU*(i+1)/24.
+		for i in 72:
+			var a:=TAU*i/72.
+			var b:=TAU*(i+1)/72.
 			var p:=_lens(a,side,1.)
 			var q:=_lens(b,side,1.)
 			var r:=_lens(a,side,1.115)
 			var s:=_lens(b,side,1.115)
-			mesh.set_color(Color(.72,.77,.82,.0))
+			mesh.set_color(Color(.31,.27,.24,.0))
 			for v:Vector3 in [_lens(0.,side,0.),p,q]:
 				mesh.set_uv(Vector2(.236+(absf(v.z)-13.)*.0023,.355-(v.y-35.)*.0048))
 				mesh.set_normal(Vector3(-1.,(v.y-35.)*.045,v.z*.027).normalized())

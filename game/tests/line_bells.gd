@@ -114,7 +114,7 @@ func start() -> void:
 	s.day.day=2
 	s.day.cash=100
 	s.market.day_start=100
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.trade.generate(s.day,s.draw_seed,s.market.flags,{})
 	s.trade.teach()
 	var lines=s.harbor.lines
@@ -185,7 +185,7 @@ func start() -> void:
 	w.quiet=false
 	w.facing=-1
 	key(KEY_E)
-	check(lines.lowered.is_empty() and "反" in g.notice.text,"wrong direction")
+	check(lines.lowered.is_empty() and not g.notice.visible,"wrong direction sounds without a text instruction")
 	await shot("miss")
 	walk(2,1)
 	walk(18)
@@ -219,7 +219,7 @@ func start() -> void:
 	snap.harbor.erase("lines")
 	snap.flow.design="design-v0.16.0"
 	var old=Session.new()
-	check(old.restore(snap) and old.harbor.lines.bells.is_empty() and old.dump().flow.design=="design-v0.19.0","legacy save")
+	check(not old.restore(snap),"不迁移旧版吊篮记录")
 	snap.flow.design="future"
 	check(not Session.new().restore(snap),"unknown version")
 	var bad:Dictionary=branch.dump()
@@ -298,12 +298,13 @@ func start() -> void:
 	check(back.run.tick(481.,back.feet.x,1,false)=="" and back.run.health==3,"no passive drain")
 	g.hud.refresh(false)
 	g.hud._process(481.)
-	check(g.hud._hint_left==0,"no persistent status")
-	back.run.health=2
+	check(not g.notice.visible,"no persistent status")
+	back.run.grace=0.
+	back.run._bump({"floor":back.level})
 	g.hud.refresh(false)
-	check("擦伤" in g.hud._hint,"wound only")
+	check(back.run.health==2 and back.run.last_hit and not g.notice.visible,"wound changes health without a message")
 	g.hud._process(3.)
-	check(g.hud._hint_left==0,"wound fades")
+	check(not g.notice.visible,"no delayed wound text")
 	g.queue_free()
 	await create_timer(.26).timeout
 	print("Line bells ",checks," checks, ",errors," failures")

@@ -11,7 +11,7 @@ func _initialize() -> void:
 	if DirAccess.make_dir_absolute("user://"+folder)!=OK:
 		quit(1)
 		return
-	for test in [_roundtrip,_manual,_recovery,_upgrade,_generation,_repair,_interrupted]:
+	for test in [_roundtrip,_manual,_recovery,_reject_versions,_current_format,_repair,_interrupted]:
 		if test.call()!=true: _check(false,"test did not finish")
 	var dir := DirAccess.open("user://"+folder)
 	for file in dir.get_files(): dir.remove(file)
@@ -88,30 +88,43 @@ func _recovery() -> bool:
 	_check(store.load_latest().is_empty() and store.warning!="" and not store.save(game.dump()),"both damaged")
 	return true
 
-func _upgrade() -> bool:
-	var store := Store.new(folder+"/old")
-	var game := Session.new()
-	game.start(2)
-	var old := game.dump()
-	for key in ["market","industry","harbor","skills"]: old.erase(key)
-	for key in ["exposure","outside","scarce"]: old.day.erase(key)
-	for key in ["scarce","paid","received"]: old.trade.erase(key)
-	for guest in old.trade.queue:
-		guest.erase("qty")
-		guest.erase("min_q")
-	for key in ["exit_level","exit_x","patrols","cleared"]: old.run.erase(key)
-	var data := JSON.stringify({"state":old,"sequence":1,"schema":1})
-	var path := store.prefix+"1.json"
-	var raw := JSON.stringify({"payload":data,"digest":data.sha256_text()})
-	_raw(path,raw)
-	var a := store.load_latest()
-	_check(not a.is_empty() and store.load_latest()==a and FileAccess.get_file_as_string(path)==raw,"v1 on copy")
-	_check(game.restore(a) and game.day.cash==60 and game.inv.count_kind("water")==2,"no duplicated stock")
-	_check(store.save(game.dump()) and store.save(game.dump()),"write v2")
-	_check(FileAccess.get_file_as_string(path+".v1")==raw,"v1 preserved")
-	data = JSON.stringify({"state":old,"sequence":4,"schema":999})
-	_raw(store.prefix+"0.json",JSON.stringify({"payload":data,"digest":data.sha256_text()}))
-	_check(store.load_latest().day.cash==60 and not store.save(game.dump()),"future format protected")
+func _encoded(data: Dictionary) -> String:
+	var payload:=JSON.stringify(data,"",true,true)
+	return JSON.stringify({"payload":payload,"digest":payload.sha256_text()})
+
+func _reject_versions() -> bool:
+	var game:=Session.new()
+	game.new_game(2)
+	var store:=Store.new(folder+"/foreign")
+	var path:=store.prefix+"1.json"
+	_check(store.save(game.dump()),"current format")
+	var original:Dictionary=JSON.parse_string(JSON.parse_string(FileAccess.get_file_as_string(path)).payload)
+	var variants:=[{"schema":1},{"schema":2},{"schema":999},{"content":4,"rules":1},{"content":5,"rules":2},
+		{"content":6,"rules":2},{"content":7,"rules":3},{"schema":3},{"content":8},{"rules":4},{"design":"0.19.0"},
+		{"schema":5},{"content":10},{"rules":6},{"design":"0.20.0"},
+		{"schema":6},{"content":11},{"rules":7},{"design":"0.21.0"},
+		{"rules":Store.RULES+1},{"content":Store.CONTENT+1},{"design":"0.18.0"}]
+	for field in Store.FORMAT:
+		variants.append({field:null})
+	for patch in variants:
+		var data:=original.duplicate(true)
+		for field in patch:
+			if patch[field]==null: data.erase(field)
+			else: data[field]=patch[field]
+		var raw:=_encoded(data)
+		_raw(path,raw)
+		_check(store.load_latest().is_empty() and store.incompatible and store.auto_blocked(),"reject "+str(patch))
+		_check(not store.save(game.dump()) and FileAccess.get_file_as_string(path)==raw,"leave foreign file untouched")
+		_raw(store._manual_path(1),raw)
+		_check(store.manual_load(1).is_empty() and store.slot_info(1)==Store.WRONG_VERSION and not store.manual_save(1,game.dump()),"manual version gate")
+	var bytes:=FileAccess.get_file_as_string(path)
+	_check(not store.recover(game.run_id) and FileAccess.get_file_as_string(path)==bytes,"no implicit replacement")
+	_check(store.recover("",true) and store.save(game.dump()),"explicit restart")
+	var kept:=false
+	for name in DirAccess.open("user://"+folder).get_files():
+		if name.begins_with("foreign1.json.incompatible-"):
+			kept=FileAccess.get_file_as_string("user://"+folder+"/"+name)==bytes
+	_check(kept,"restart preserves incompatible bytes")
 	return true
 
 func _repair()->bool:
@@ -168,45 +181,33 @@ func _interrupted() -> bool:
 	_check(store.save(game.dump()) and store.sequence==2 and store.warning.is_empty(),"retry")
 	return true
 
-# The 0.4 queue must survive exactly as drawn, even when new content is active.
-func _generation() -> bool:
-	var store:=Store.new(folder+"/generation")
+func _current_format() -> bool:
 	var s:=Session.new()
-	s.start(2)
-	s.trade.open(s.day)
-	var old:=s.dump()
-	old.world.seed=str(old.world.seed)
-	for field in ["level","served","total","arrived","greeted","closing","cen_seen","worker_met","worker_due","reopening_end","holds"]:
-		old.trade.erase(field)
-	for g in old.trade.queue: g.erase("priority")
-	var payload:=JSON.stringify({"state":old,"sequence":1,"schema":2,"rules":1,"content":4,"branch":"legacy","identity":"old"})
-	var path:=store.prefix+"1.json"
-	var envelope:=JSON.stringify({"payload":payload,"digest":payload.sha256_text()})
-	_raw(path,envelope)
-	var copy:=store.load_latest()
-	_check(not copy.is_empty() and s.restore(copy),"content 4 migration")
-	_check(s.trade.queue.size()==old.trade.queue.size() and s.trade.current().id==old.trade.queue[0].id,"legacy visit order")
-	_check(store.save(s.dump()) and FileAccess.get_file_as_string(path)==envelope,"previous slot retained")
-	_check(store.load_latest().trade.has("holds"),"upgraded content is readable")
-	var prev:=Store.new(folder+"/pre_workshop")
-	var state:=s.dump()
-	state.erase("bench")
-	state.erase("stitch")
-	state.world.seed=str(state.world.seed)
-	payload=JSON.stringify({"state":state,"sequence":1,"schema":2,"rules":2,"content":5,"branch":"shop","identity":"five"})
-	_raw(prev.prefix+"1.json",JSON.stringify({"payload":payload,"digest":payload.sha256_text()}))
-	var next:=Session.new()
-	_check(next.restore(prev.load_latest()) and next.bench.rack.is_empty() and next.trade.current().id==s.trade.current().id,"content 5 before workbench")
-	var six:=Store.new(folder+"/six")
-	state=s.dump()
-	for section in ["flow","facilities","records"]: state.erase(section)
-	state.world.seed=str(state.world.seed)
-	payload=JSON.stringify({"state":state,"sequence":1,"schema":2,"rules":2,"content":6,"branch":"shop","identity":"six"})
-	_raw(six.prefix+"1.json",JSON.stringify({"payload":payload,"digest":payload.sha256_text()}))
-	var adopted:=Session.new()
-	_check(adopted.restore(six.load_latest()),"read content 6")
-	adopted.flow.adopt(adopted)
-	_check(adopted.flow.floor_open(adopted,3) and adopted.inv.limit()==s.inv.limit() and adopted.inv.items.size()==s.inv.items.size() and adopted.trade.current().id==s.trade.current().id,"legacy capacity, assets and visitors")
-	_check(six.save(adopted.dump()) and not six.load_latest().is_empty(),"adopted save loads")
-	_check(prev.save(next.dump()) and prev._read(prev.prefix+"0.json").get("content")==Store.CONTENT,"new device data protected by content version")
+	s.new_game(9)
+	var store:=Store.new(folder+"/generation")
+	var snap:=s.dump()
+	_check(store.save(snap),"write current opening")
+	var original:Dictionary=store.load_latest()
+	for field in ["flow","body","market","industry","inventory","skills","facilities","power","run_id","records","coast","bench","stitch","neighbours"]:
+		var bad:=original.duplicate(true)
+		bad.erase(field)
+		_check(not Session.new().restore(bad) and not store.save(bad) and store.sequence==1,"missing "+field)
+	for design in ["design-v0.16.0","design-v0.17.0","design-v0.18.0","design-v0.19.0","design-v0.20.0","design-v0.21.0","future"]:
+		var bad:=original.duplicate(true)
+		bad.flow.design=design
+		_check(not Session.new().restore(bad) and not store.save(bad),"reject "+design)
+	var marked:=original.duplicate(true)
+	marked.flow.legacy=true
+	_check(not Session.new().restore(marked) and not store.save(marked),"no migrated progression flags")
+	var closed:=original.duplicate(true)
+	closed.world.note=true
+	closed.market.flags.erase("lid")
+	_check(not Session.new().restore(closed) and not store.save(closed),"picking up a tin never implies reading its lid")
+	_check(store.load_latest()==original and s.restore(original),"still resumable")
+	var before:=FileAccess.get_file_as_string(store.prefix+"1.json")
+	var end:=store.prefix+".ending.pending"
+	var record:={"run_id":s.run_id,"sequence":2,"day":1,"cash":0,"rank":0,"causes":["测试"]}
+	_raw(end,JSON.stringify(record))
+	_check(store.load_latest().is_empty() and store.incompatible and store.terminal.is_empty(),"incompatible ending blocks rollback")
+	_check(not store.save(snap) and FileAccess.get_file_as_string(store.prefix+"1.json")==before,"no change to living file")
 	return true

@@ -40,11 +40,11 @@ static func box(id: String, x: int, level: int) -> Rect2:
 	return Rect2(x-item[2]*0.5,top,item[2],item[3])
 
 static func fit(s, id: String, x: int, level: int) -> String:
-	if not ITEMS.has(id) or level<0 or level>3: return "没有这个位置"
+	if not ITEMS.has(id) or level<0 or level>3: return "这里摆不了。"
 	var rect := box(id,x,level)
-	if s.flow.modern and not s.flow.legacy:
+	if s.flow.modern:
 		if level==2 and x<346: return "请给卧铺留出空间"
-		if (level==0 and not s.facilities.expansions.has("base")) or (level==3 and not s.facilities.expansions.has("third")): return "请先扩建该楼层"
+		if (level==0 and not s.facilities.expansions.has("base")) or (level==3 and not s.facilities.expansions.has("third")): return "先扩建这一层。"
 	var conflict:String=s.facilities.overlap(rect)
 	if conflict!="": return conflict
 	var clear := false
@@ -82,7 +82,7 @@ static func available(s) -> String:
 static func place(s,id: String,x: int,level: int,dir: int) -> String:
 	var err := available(s)
 	if err!="": return err
-	if abs(dir)!=1: return "转向无效"
+	if abs(dir)!=1: return "换个朝向试试。"
 	err=fit(s,id,x,level)
 	if err!="": return err
 	var owned: Dictionary = s.installs.get("decor",{})

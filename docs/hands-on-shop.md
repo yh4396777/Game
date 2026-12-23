@@ -1,6 +1,6 @@
 # 雾港杂货铺 · 手作台
 
-用 Godot 4.8 stable 打开 `game/project.godot`，或在仓库根目录运行 `python tools/play.py desktop`。新开一局或从旧档继续均可。新版沿用原有存档位置。需要回旧版游玩时，先另存一份旧档。内容版本 6 可读版本 4 和 5 的进度，旧版程序无法读取新版工位。
+用 Godot 4.8 stable 打开 `game/project.godot`，或在仓库根目录运行 `python tools/play.py desktop`。新开一局或继续本版存档。版本不符时保留原文件，不能沿用之前的工位或库存。
 
 ## 第一笔工钱
 

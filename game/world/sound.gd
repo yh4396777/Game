@@ -6,7 +6,7 @@ extends Node
 const BUSES := [&"HarborAmbience", &"HarborEvents", &"HarborUI", &"HarborMusic", &"HarborMotion", &"HarborDialogue"]
 const LABELS := ["环境","关键事件","界面","音乐","动作","对白"]
 const ROUTE := {"rub":2,"fold":2,"tick":2,"clip":2,"hawser":2,"ceramic":2,"tray":2,"leaf":2,"air":0,"rain":0,"click":2,"sole":4,"insert":4,"paper":4,"tune":4,
-	"impact":4,"echo_hit":4,"puff":4,"skid":4,"glass":4,"well":4,
+	"impact":4,"muffled":4,"echo_hit":4,"puff":4,"skid":4,"glass":4,"well":4,
 	"latch":4,"dial":4,"static":4,"beacon":5,"pipe":0,"plate":0,"rope":0,"wire":0,
 	"drip":0,"ratchet":0,"bottle":4,"coin":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
 const RATE := 12000
@@ -29,6 +29,7 @@ const NOTES := {
 # 触碰时刻、共振频率、振幅、衰减秒数、摩擦力度。纸张的几次脆响没有金属泛音。
 const CONTACTS := {
 	"impact":[[0,121,.13,.042,.19],[.013,73,.11,.096,.13],[.087,231,.025,.046,.055]],
+	"muffled":[[0,94,.059,.031,.038],[.045,0,0.,.077,.039]],
 	"echo_hit":[[0,183,.085,.067,.072],[.044,232,.053,.133,.054],[.146,351,.042,.093,.03]],
 	"puff":[[0,630,.036,.014,.12],[.011,172,.075,.029,.27],[.035,105,.043,.054,.075]],
 	"skid":[[0,74,.058,.073,.075],[.022,0,0.,.064,.119],[.093,93,.037,.047,.062]],
@@ -312,7 +313,8 @@ func _modern(s,baseline:bool) -> void:
 		if shooting and not _shooting: cue("puff")
 		if slipping and not _slipping: cue("skid")
 		if landed and not _landed and e.label!="没接上":
-			if e.cycle in ["hit","shot"]: cue("impact")
+			if e.cycle=="chop" and e.ambush_room!="": cue("muffled")
+			elif e.cycle in ["hit","shot","chop"]: cue("impact")
 			elif e.cycle in ["echo","reply"]: cue("echo_hit")
 	_shooting=shooting
 	_slipping=slipping

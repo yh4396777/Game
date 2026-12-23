@@ -1,0 +1,23 @@
+{
+  "characters": [
+    {"id": "{{id}}", "type": "voice", "name": "值班员{{n}}"}
+  ],
+  "strings": {
+    "{{id}}.note": "磅房的窗没关。夜班簿下面，压着一张没签字的交班单。",
+    "{{id}}.witness": "我把单子留在窗边。等那辆车回来，还有一栏要填。"
+  },
+  "stories": [
+    {
+      "id": "{{id}}_shift",
+      "title": "交班单·{{n}}",
+      "group": "支线",
+      "place": "depot",
+      "art": "ledger",
+      "when": {"visited": "depot"},
+      "views": [
+        {"pov": "vic", "text": "@{{id}}.note"},
+        {"pov": "{{id}}", "text": "@{{id}}.witness", "when": {"fact": "ledger_read"}}
+      ]
+    }
+  ]
+}

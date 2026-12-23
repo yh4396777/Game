@@ -2,6 +2,10 @@ extends Control
 const T=preload("res://ui/theme.gd")
 const Stock=preload("res://core/stock_text.gd")
 const Beat=preload("res://raid/record_beats.gd")
+const Journal=preload("res://story/journal.gd")
+const MarketRows=preload("res://ui/market_rows.gd")
+const Icons=preload("res://ui/icons.gd")
+const ItemView=preload("res://ui/item_view.gd")
 const VIEW:=Rect2(38,126,986,576)
 var host
 var s
@@ -31,6 +35,10 @@ var hidden_overlays:=[]
 var first_row:=0
 var selected:={}
 var _shown_record:={}
+var _bar_trade:=""
+var _food_quote:={}
+var _quotes:=[]
+const PAGE_SIZE:=5
 
 func setup(main) -> void:
 	host=main
@@ -51,6 +59,9 @@ func setup(main) -> void:
 func open() -> void:
 	if visible: return
 	_shown_record={}
+	_food_quote={}
+	_bar_trade=""
+	selected={}
 	s=host.s
 	r=s.records
 	original_focus=get_viewport().gui_get_focus_owner()
@@ -78,7 +89,7 @@ func open() -> void:
 	if r.counter.near(s):
 		page="broker"
 		first_row=0
-		selected={}
+		r.counter.visited=true
 	show()
 	move_to_front()
 	_refresh()
@@ -86,6 +97,12 @@ func open() -> void:
 func close() -> void:
 	if not visible: return
 	sound.stop()
+	allowed.clear()
+	selected={}
+	_bar_trade=""
+	_shown_record={}
+	_food_quote={}
+	_quotes.clear()
 	hide()
 	_dispose()
 	for element in hidden_overlays:
@@ -150,8 +167,13 @@ func _input(ev:InputEvent) -> void:
 	if not visible: return
 	if ev is InputEventKey and ev.pressed:
 		if ev.keycode==KEY_ESCAPE:
-			if _shown_record: _act("keep_record")
+			if ev.echo: return
+			if _food_quote: _act("keep_meals")
+			elif _shown_record: _act("keep_record")
+			elif _bar_trade!="": _act("cancel_bar")
 			else: close()
+		elif page=="broker" and ev.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
+			_act("previous" if ev.keycode==KEY_PAGEUP else "more")
 		elif model and ev.keycode in [KEY_Q,KEY_E,KEY_W,KEY_S]:
 			model.angle({KEY_Q:-.12,KEY_E:.12}.get(ev.keycode,0.),{KEY_W:.085,KEY_S:-.085}.get(ev.keycode,0.))
 		else: return
@@ -166,6 +188,15 @@ func _input(ev:InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _draw() -> void:
+	if page=="broker":
+		# 让出左侧的摊灯和旧货商。报价留在右侧，实物在灯上方。
+		draw_rect(Rect2(0,0,1600,900),Color("090c122e"))
+		T.shade(self,Rect2(518,-175,1460,1280),Vector2(.55,.48),.98)
+		T.shade(self,Rect2(-230,-160,1290,591),Vector2(.51,.48),.82)
+		T.shade(self,Rect2(-166,481,1167,540),Vector2(.47,.55),.98)
+		if T.deep: T.carbon(self,Rect2(810,45,740,810),.94)
+		draw_line(Vector2(863,163),Vector2(1514,163),T.RULE)
+		return
 	draw_rect(Rect2(0,0,1600,900),Color("080c125e"))
 	T.shade(self,Rect2(0,0,1600,900),Vector2(.77,.5),.86)
 	T.carbon(self,Rect2(30,28,1540,842),.72 if page!="port" else .23)
@@ -185,12 +216,17 @@ func _draw() -> void:
 		draw_circle(sheet.get_center(),12,Color("4a4236"))
 
 func _label(value:String,x:float,y:float,w:=456.,h:=45.,sz:=22,tint:=T.PAPER) -> void:
-	var l:=T.label(controls,value,Rect2(x,y,w,h),sz,tint)
+	var px:=T.px(mini(sz,22)) if T.large and page in ["broker","shop","port"] else sz
+	var l:=T.label(controls,"",Rect2(x,y,w,h),px,tint)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	l.text=value
 
 func _btn(value:String,action:String,x:float,y:float,w:=420.,main:=false) -> void:
-	var b:=T.button(controls,value,Rect2(x,y,w,46),_act.bind(action),main,22 if main else 20)
-	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	var px:=22 if main else 20
+	if T.large and page in ["broker","shop","port"]: px=T.px(20 if main else 18)
+	var b:=T.button(controls,value,Rect2(x,y,w,46),_act.bind(action),main,px)
+	b.set_meta("intent",action)
+	if not main: b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	allowed.append(action)
 	if not focus_btn or main: focus_btn=b
 
@@ -204,81 +240,161 @@ func _refresh() -> void:
 		if view:
 			sound.stop()
 			_dispose()
-	_label({"port":"第七个座位","broker":"旧货商  /  %d G"%s.day.cash}.get(page,"海燕   /   双轨唱片机"),76,47,420,46,29,T.GOLD)
-	if page not in ["port","broker"]:
-		for i in 3:
-			_btn(["唱机","旧物与来信","试演"][i],["deck","shop","trial"][i],655+i*194,49,175)
-	_btn("返回   Esc" if T.hints else "返回","keep_record" if _shown_record else "close",1364,49,160)
-	match page:
-		"broker": _broker()
-		"port": _port()
-		"shop": _shop()
-		"deck": _deck()
-		"trial": _trial()
+	if page=="broker":
+		_broker()
+		_btn("返回   Esc" if T.hints else "返回","close",1364,88,160)
+		if focus_btn: focus_btn.grab_focus()
+		queue_redraw()
+		return
+	_label(("唱片匣" if r.serial=="" else "第七个座位") if page=="port" else "海燕   /   双轨唱片机",76,47,535,46,29,T.GOLD)
+	if page!="port" and _bar_trade=="" and not _food_quote:
+		if r.machine(s) and _has_disc(): _btn("唱机","deck",655,49,175)
+		_btn("旧物与来信","shop",849,49,175)
+		if _can_pair(): _btn("试演","trial",1043,49,175)
+	var back:="keep_record" if _shown_record else ("cancel_bar" if _bar_trade!="" else "close")
+	if _food_quote: back="keep_meals"
+	_btn("返回   Esc" if T.hints else "返回",back,1364,49,160)
+	if _food_quote:
+		_label("轮渡食堂来取餐",115,199,980,69,28,T.GOLD)
+		_label("要交的两份餐食里有留过记号的。\n"+_food_quote.warning,115,282,1085,174,23,T.RUST)
+		_btn("先留着","keep_meals",115,515,329,true)
+		_btn("交两份餐食"+("" if _food_quote.rack else "   +110 G"),"deliver_meals",516,515,540)
+	else:
+		match page:
+			"port": _port()
+			"shop": _shop()
+			"deck": _deck()
+			"trial": _trial()
 	_label(Stock.source(notes),82,774,1436,78,22,T.GOLD)
 	if focus_btn: focus_btn.grab_focus()
 	queue_redraw()
 
+func _has_disc() -> bool:
+	return Beat.TITLE.keys().any(func(track):return r.owns(s,track))
+
+func _can_pair() -> bool:
+	return r.machine(s) and Beat.TITLE.keys().filter(func(track):return r.owns(s,track)).size()>=2
+
 func _broker() -> void:
 	var counter=r.counter
-	var rows:Array=counter.quotes(s)
-	if first_row>=rows.size(): first_row=0
-	_label("现货与回条",85,143,540,51,25,T.GOLD)
-	for i in range(first_row,mini(first_row+7,rows.size())):
-		var row:Dictionary=rows[i]
-		var title:String="卖出" if row.amount>0 else ("回购" if counter.lots.has(row.id) else "买入")
-		if row.id.begins_with("coffee-"): title="补货  ·  余 %d 袋"%counter.coffee_left(s)
-		if row.get("order","")!="": title+="  ·  订单"
-		var description:String
-		if row.has("plan"): description=row.name+"  ·  永久"
-		elif row.get("liquid","")=="water": description="水  %d mL  %s"%[row.ml,counter.Goods.proof(row)]
-		else: description="%s   品质 %d"%[s.inv.info(row.kind).name,row.q]
-		_btn("%s   %s    %+d G"%[title,description,row.amount],"quote:"+str(i),85,219+(i-first_row)*62,690)
-	if rows.size()>7: _btn("下一页","more",85,684,273)
+	_quotes=counter.quotes(s)
+	var counts:=MarketRows.group(s,_quotes)
+	var rows:=counts.keys()
+	var pages:=maxi(1,ceili(float(rows.size())/PAGE_SIZE))
+	first_row=clampi(first_row,0,(pages-1)*PAGE_SIZE)
+	T.label(controls,"夜市旧货商",Rect2(865,77,280,65),T.px(29),T.GOLD).add_theme_font_override("font",T.display())
+	T.label(controls,T.money(s.day.cash),Rect2(1126,83,187,53),T.px(21),T.PAPER,2)
+	var quantity:=1
+	for n in range(first_row,mini(first_row+PAGE_SIZE,rows.size())):
+		var i:int=rows[n]
+		var row:Dictionary=_quotes[i]
+		var chosen:bool=selected.get("id","")==row.id
+		if chosen: quantity=counts[i]
+		var action:="quote:"+str(i)
+		var button:=T.button(controls,"",Rect2(846,182+(n-first_row)*105,689,96),_act.bind(action))
+		button.set_meta("intent",action)
+		allowed.append(action)
+		if n==first_row: focus_btn=button
+		button.set_meta("custom_focus",true)
+		button.draw.connect(_stock_icon.bind(button,row.kind,chosen))
+		var description:String=counter.description(s,row)
+		var count:int=counter.coffee_left(s) if row.id.begins_with("coffee-") else counts[i]
+		if count>1: description+="  ×%d"%count
+		var verb:="卖出" if row.amount>0 else ("回购" if counter.lots.has(row.id) else "买入")
+		var tag:String=counter.Advice.tag(s,row) if row.get("warning","")!="" else ""
+		if tag!="": description+="  · "+tag
+		var price:=T.money(row.amount,true)
+		button.accessibility_name=verb+"，"+description+"，单价 "+price
+		var info:=Stock.source(row.origin)
+		if not row.has("plan"): info+="　品质 %d"%row.q
+		button.tooltip_text=info
+		button.accessibility_description=info
+		var sz:=T.px(22)
+		var w:=445 if chosen else 357
+		while sz>20 and T.FONT.get_string_size(description,0,-1,sz).x>w: sz-=1
+		var nameplate:=T.label(button,description,Rect2(111,0,w,96),sz,T.RUST if tag else (T.FOCUS if chosen else T.PAPER))
+		nameplate.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		if not chosen: T.label(button,price,Rect2(471,0,128,96),T.px(19),T.GOLD if row.amount>0 else T.PAPER,2)
+		T.label(button,verb,Rect2(603,0,72,96),T.px(16),T.SOFT,2)
+	if pages>1:
+		if first_row>0: _btn("上一页","previous",873,743,164)
+		if first_row+PAGE_SIZE<rows.size(): _btn("下一页","more",1373,743,157)
+		T.label(controls,"%d / %d"%[first_row/PAGE_SIZE+1,pages],Rect2(1100,743,175,46),T.px(18),T.SOFT,1)
 	if selected.is_empty():
-		_label("「"+counter.hint(s)+"」",800,220,620,86,26)
+		var line:String=Stock.source(notes) if notes else "「"+counter.hint(s)+"」"
+		_label(line,131,103,604,211,22,T.GOLD if notes else T.PAPER)
 		if s.flow.flags.has("glasses_lost") and not s.market.flags.get("glasses_witness",false):
-			_btn("请拾得人作证","testify",810,440,540,true)
+			_btn("请拾得人作证","testify",191,701,440,true)
 		return
-	if selected.has("plan"):
-		_label(selected.name,810,180,530,55,28,T.GOLD)
-		_label("永久解锁",810,265,612,100,23)
-		_btn("确认买入    %+d G"%selected.amount,"deal",810,622,540,true)
-		return
-	var item:Dictionary=s.inv.info(selected.kind)
-	if selected.get("liquid","")=="water":
-		_label("水",810,180,530,55,28,T.GOLD)
-		_label("%d 克    %d mL"%[s.inv.grams_of(selected),selected.ml],810,246,597,61,22)
-		_label(counter.Goods.proof(selected),810,335,612,142,21,T.SOFT)
+	_offer(counter,quantity)
+
+func _stock_icon(button:Button,kind:String,chosen:bool) -> void:
+	var hot:=button.has_focus() or button.is_hovered()
+	if chosen or hot:
+		T.carbon(button,Rect2(0,0,689,96),.79 if chosen else .51)
+		if hot: T.pointer(button,Vector2(11,48),T.FOCUS,5)
+		if chosen: button.draw_line(Vector2(25,16),Vector2(25,80),T.GOLD,3.)
+	Icons.draw_item(button,kind,Rect2(36,19,59,58))
+
+func _offer(counter,quantity:int) -> void:
+	var selling:bool=selected.amount>0
+	var buying_back:bool=counter.lots.has(selected.id)
+	var verb:="卖出" if selling else ("回购" if buying_back else "买入")
+	if quantity>1 or selected.id.begins_with("coffee-"): verb+="一件"
+	if not selected.has("plan") and ItemView.supports(selected):
+		var preview:=ItemView.new()
+		controls.add_child(preview)
+		preview.setup(selected,Rect2(184,4,468,322),s.tuning)
 	else:
-		_label(item.name,810,180,530,55,28,T.GOLD)
-		_label("%d 克     品质 %d"%[item.grams,selected.q],810,246,597,61,22)
-		_label(Stock.source(selected.origin),810,335,612,142,21,T.SOFT)
-	var terms:="三日内可回购。" if selected.amount>0 else "装入背包，撤回保留。"
-	if selected.get("order","")!="": terms+="解除标记，订单仍须交货。"
-	if counter.lots.has(selected.id): terms+="回购截止第 %d 日。"%(counter.lots[selected.id].day+counter.SPAN)
-	_label(terms,810,488,599,96,21)
-	_btn("%s    %+d G"%["确认卖出" if selected.amount>0 else ("确认回购" if counter.lots.has(selected.id) else "确认买入"),selected.amount],"deal",810,622,540,true)
+		var picture:=Control.new()
+		picture.mouse_filter=MOUSE_FILTER_IGNORE
+		controls.add_child(picture)
+		picture.draw.connect(Icons.draw_item.bind(picture,selected.kind,Rect2(304,55,228,216)))
+	if not selected.has("plan"):
+		var quality:String=counter.Goods.proof(selected) if selected.get("liquid","")=="water" else "品质 %d"%selected.q
+		T.label(controls,"%s　·　%d 克"%[quality,s.inv.grams_of(selected)],Rect2(73,295,690,53),T.px(19),T.PAPER,1)
+	var terms:="把图纸带回工坊。" if selected.has("plan") else "装进背包，撤回时也能带走。"
+	if selling:
+		terms="%d 天内可用 %d G 买回，过期转卖。"%[counter.SPAN,counter.buyback(s,selected)]
+	elif buying_back:
+		terms="回条%s，取回后结清。"%counter.expiry(int(counter.lots[selected.id].day),s.day.day)
+	var warning:String=selected.get("warning","")
+	var balance:int=s.day.cash+selected.amount
+	if balance<0: warning="还差 "+T.money(-balance)
+	var y:=570 if warning else 640
+	T.label(controls,terms,Rect2(51,y,734,54),T.px(20),T.PAPER,1)
+	if warning:
+		var risk:=T.label(controls,"",Rect2(63,626,710,117),T.px(18),T.RUST,1)
+		risk.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		risk.text=warning
+	_btn("先留着" if selling else "算了","unselect",171,755,182,warning!="")
+	_btn(verb+"    "+T.money(selected.amount,true),"deal",387,755,331,warning=="")
+	var confirm:Button=controls.get_child(-1)
+	confirm.disabled=balance<0
+	confirm.accessibility_description=counter.description(s,selected)+"。"+terms+warning
 
 func _port() -> void:
 	if _shown_record:
 		_label("报幕人把纸套翻过来。「这儿有我的笔迹。原件留给我，我就把那天的事写下来。」",103,492,737,145,29)
-		_label("交出后，《空座》原件由报幕人保管。",984,240,494,74,21,T.SOFT)
 		_btn("先收回唱片","keep_record",984,338,460,true)
-		_btn("确认交出原件，换取证词","claim:gift",984,408,460)
+		_btn("交出《空座》原件，换证词","claim:gift",984,408,460)
 		return
 	var line:=Stock.source(r.intro(s))
-	if r.can_claim(s) and r.flags.has("hearing"): line="报幕人翻过唱片。「这声音是我的。原件由你保管。往后谁能放它？」"
+	if r.can_claim(s) and r.flags.has("hearing"): line="报幕人摊开餐票。「这声音是我的。往后谁能放这段录音？」"
 	_label(line,103,492,737,129,29)
 	if r.near(s,"ferry"):
-		_btn("把值班簿翻到背面","wipe",1030,490,420,true)
+		_btn("再看一眼签名" if r.flags.has("date") else "把值班簿翻到背面","wipe",1030,490,420,true)
 		return
 	if not r.near(s,"depot"):
 		notes="在旧磅房餐桌或轮渡值班簿前查看。"
 		return
 	if not r.flags.has("heard"):
-		if r.serial=="": _btn("掀开空餐票，擦去盐灰","wipe",984,260,460,true)
+		if r.serial=="":
+			_btn("掀开空餐票，擦去盐灰","wipe",984,260,460,true)
+			if not r.flags.has("seal"): return
 		elif r.custody=="lost": _btn("核对留下的七张票","wipe",984,260,460,true)
+		elif r.custody=="desk" and s.inv.items.get(r.serial,{}).get("loc")=="manifest":
+			_label("带回店后可以试听。撤回会退还原处。",984,178,498,132,21,T.SOFT)
 		var y:=328
 		var kinds:={}
 		for it in s.inv.list_at("manifest"):
@@ -291,50 +407,83 @@ func _port() -> void:
 		if r.flags.has("hearing"):
 			_btn("签名，授权公开重播","claim:contest",984,307,495,true)
 			_btn("封存录音，不公开","claim:seal",984,369)
-			_btn("约当事人来店里听完","claim:invite",984,431)
+			if r.heard.has("seatB"): _btn("约一场不公开的试听","claim:invite",984,431)
 			return
-		_btn("拿出旧回条","claim:receipt",984,212)
-		_btn("请小满来作证","claim:witness",984,273)
+		if r.flags.has("date") or s.harbor.manifest_read or s.harbor.ledger_read:
+			_btn("拿出旧回条","claim:receipt",984,212,420,true)
+		else: _label("可以去鱼行后街，翻翻轮渡二楼的值班簿。",984,166,495,105,21,T.SOFT)
+		if s.market.flags.get("sent",false): _btn("请小满来作证","claim:witness",984,273)
 		if r.custody=="shop" and r.owns(s,"seat"):
 			if s.inv.items[r.serial].loc=="bag": _btn("给他看《空座》原件","show_record",984,334)
 			else: _label("这趟没带《空座》原件。",984,334,460,46,20,T.SOFT)
-		if r.flags.has("lost"): _btn("核对老梁的口供","claim:voices",984,394)
-		_btn("约当事人来店里听完","claim:invite",984,469)
+		if r.flags.has("lost") and s.harbor.driver_found: _btn("核对老梁的口供","claim:voices",984,394)
+		if r.heard.has("seatB"): _btn("约一场不公开的试听","claim:invite",984,469)
 		_btn("到楼道和报幕人对证","announce",984,537)
 	elif r.route!="" and r.trip>r.settled_on:
+		var rack:bool=s.market.flags.get("canteen",false)
+		var bar:bool=r.flags.has("license")
 		if r.booked==r.trip:
-			_btn("下次约酒吧重播","reserve:bar",993,420)
-			_btn("下次约食堂取餐","reserve:rack",993,482)
+			if bar: _btn("下次约酒吧重播","reserve:bar",993,420)
+			if rack: _btn("下次约食堂取餐","reserve:rack",993,482)
 		else:
-			_btn("食堂取餐   ·   交两份品质 ≥ 60 的餐食","venue:rack",993,420,515)
-			_btn("酒吧档期   ·   重播旧节目","venue:bar",993,482)
-			if r.booked_for!="": _btn("改期，另约档期","reserve:",993,544)
+			if r.booked_for!="bar":
+				if not rack: _label(Journal.CANTEEN,984,338,508,116,21,T.SOFT)
+				elif r._meals(s,true).size()<2: _label("食堂想来取餐。下次带两份品质至少 60 的餐食，装进背包。",984,338,508,116,21,T.SOFT)
+				else: _btn("食堂取餐   ·   交两份品质 ≥ 60 的餐食","venue:rack",993,420,515,true)
+			if bar and r.booked_for!="rack": _btn("酒吧档期   ·   重播旧节目","venue:bar",993,482,455,true)
+			if r.booked_for!="": _btn("取消这次约定","reserve:",993,544)
 
 func _shop() -> void:
+	if _bar_trade!="":
+		var sell:=_bar_trade=="sell"
+		_label("酒吧老板   /   《空座》首版",115,199,980,69,28,T.GOLD)
+		var terms:="卖出后原件归酒吧。以后可以借听，也可以花 260 G 买回。" if sell else "赎回《空座》原版。"
+		if sell and "seat" in old: terms+="\n唱片离架后会恢复基础拍点。"
+		_label(terms,115,282,1054,151,24)
+		_btn("算了","cancel_bar",115,515,329)
+		_btn("卖给酒吧   +240 G" if sell else "买回原版   −260 G","bar_commit",595,515,555,true)
+		return
 	_label("港口旧货商　　　　%d G"%s.day.cash,91,151,520,53,26,T.GOLD)
 	var y:=252
 	for kind in r.PRICE:
 		_btn("买下%s　　 %d G"%[s.inv.info(kind).name,r.PRICE[kind]],"buy:"+kind,91,y,550)
 		y+=65
-	_label("公寓衣柜和轮渡办公室里也有人落下了旧唱片。",91,521,540,100,21,T.SOFT)
-	_label("《空座》　　"+{"desk":"尚未带回","shop":"自留","loan":"借听","bar":"酒吧收藏","announcer":"交给报幕人"}[r.custody],804,151,655,53,26,T.GOLD)
+	_label("晾衣巷的公寓衣柜、鱼行后街的轮渡办公室，都有人落下过旧唱片。",91,517,604,154,21,T.SOFT)
+	if r.serial=="":
+		_label("试听唱片",804,151,655,53,26,T.GOLD)
+		var start:="有了海燕和一张唱片就能试听。听听哪面顺耳，再挑一张搭着放。"
+		if _has_disc() and r.machine(s): start="唱片和海燕都齐了。打开唱机，掀盖试一面。"
+		elif _has_disc(): start="带回来的唱片可以放在海燕上试听。左边的旧货商有机器卖。"
+		elif r.machine(s): start="海燕已经有了。挑张唱片，或者在夜里找找旧藏。"
+		if r.flags.has("date"): start+="\n\n轮渡值班簿上盖着旧磅房的章。去粮仓外沿的南堤仓库二楼看看。"
+		_label(start,804,246,620,325,22)
+		return
+	_label("《空座》　　"+{"desk":"尚未带回","shop":"自留","loan":"借听","bar":"酒吧收藏","announcer":"交给报幕人","lost":"原件遗失"}[r.custody],804,151,655,53,26,T.GOLD)
 	y=238
 	if r.custody in ["loan","shop"]:
-		_btn("请退休工程师代听   ·   今日一次","engineer",804,y,550)
+		if int(r.used.get("engineer",-1))!=s.day.day:
+			var person:="请退休工程师听背面" if s.trade.memories.has("engineer") else "托旧货商找工程师听背面"
+			_btn(person+"   ·   每日一次","engineer",804,y,612,not r.flags.has("heard"))
+		else: _label("工程师今天已经听过了。",804,y,602,49,20,T.SOFT)
 		y+=61
 		if r.custody=="loan": _btn("归还原件","trade:return",804,y)
 		else: _btn("把首版卖给酒吧   +240 G","trade:sell",804,y)
 		y+=61
-		if r.route!="" and r.custody=="shop":
+		if r.route!="" and r.custody=="shop" and r.machine(s):
 			_btn("在店里放给熟客听","private",804,y)
 			y+=61
 	elif r.custody=="bar":
 		for row in [["约一次试听","appointment"],["借回店里","trade:borrow"],["回购原件   −260 G","trade:redeem"]]:
 			_btn(row[0],row[1],804,y)
 			y+=61
-	else: _label("轮渡值班簿上的日期被人改过。去南堤旧磅房看看。",804,224,590,104,22,T.SOFT)
+	else:
+		var clue:String={"lost":"旧磅房里还留着餐票，去核对背面的笔迹。","desk":"还没带回唱片。去粮仓外沿，进南堤仓库二楼的旧磅房。","announcer":"报幕人留下了原件，手写的证词归我。"}[r.custody]
+		_label(clue,804,y,635,116,22,T.SOFT)
+		y+=126
 	if r.flags.has("request") and not r.flags.has("filled"):
-		_btn("签船日团购单   ·   两份餐食" if r.contract<0 else "交两份品质 ≥ 60 的餐食   +110 G","contract",804,y,557)
+		if r.contract<0: _btn("下个船日   ·   订两份餐食 ≥ 60   共 110 G","contract",804,y,630)
+		elif s.day.day<r.contract: _label("两份餐食品质至少 60，%s起交货。"%r.Relative.when(r.contract,s.day.day),804,y,657,87,19,T.SOFT)
+		else: _btn("交两份品质 ≥ 60 的餐食   +110 G","contract",804,y,557)
 		y+=61
 	if r.flags.has("invited") and not r.flags.has("joined"):
 		_btn("留三把椅子，一起听完","invite",804,y,550)
@@ -351,7 +500,9 @@ func _deck() -> void:
 		var track:String=Beat.TITLE.keys()[i]
 		if r.owns(s,track): _btn("《"+Beat.TITLE[track]+"》","track:"+track,75+i*191,697,182)
 	if T.hints: _label("右键环绕   ·   Q E W S",711,697,303,46,18,T.SOFT)
-	_btn("随身物   ·   "+s.inv.info(s.inv.items.get(gear,{}).get("kind","")).get("name","未选择"),"gear",1058,136,388)
+	var pairing:=_can_pair()
+	if pairing and gear!="":
+		_btn("随身物   ·   "+s.inv.info(s.inv.items[gear].kind).name,"gear",1058,136,342)
 	if r.flags.has("trim"): _btn("换饰面","trim",1410,136,119)
 	_label("《%s》   %s 面"%[Beat.TITLE[key],"B" if model.flipped else "A"],1052,201,465,46,27,T.GOLD)
 	_label(Beat.B[key] if model.flipped else Beat.A[key],1068,247,456,71,21,T.SOFT)
@@ -369,13 +520,17 @@ func _deck() -> void:
 	else:
 		_btn("试听","play",1062,338,164,true)
 		_btn("取下压片和透明片","weight",1238,338,283)
-		_btn("装入副位" if model.flipped else "装入主位","assign",1062,398,300)
+		if pairing: _btn("装入副位" if model.flipped else "装入主位","assign",1062,398,300)
+	if not pairing:
+		_label("再找到一张不同的唱片，就能搭配主副位。",1062,494,456,108,21,T.SOFT)
+		return
 	_label(_names(draft),1062,495,462,61,22,T.GOLD)
 	_btn("交换主副位","reverse",1062,565,204)
-	_btn("上次的排列","recall",1288,565,224)
-	_btn("确认装配","accept",1062,637,199)
-	_btn("撤销草案","cancel",1288,637,215)
-	_btn("恢复基础拍点","basic",1062,692,460)
+	if r.presets: _btn("上次的排列","recall",1288,565,224)
+	if gear=="": _label("装配还得带支手电或星辰饰物。",1062,637,457,47,19,T.SOFT)
+	elif Beat.valid(draft) and draft!=old: _btn("确认装配","accept",1062,637,199)
+	if draft!=old: _btn("撤销草案","cancel",1288,692,215)
+	if old: _btn("恢复基础拍点","basic",1062,692,209)
 
 func _names(pair:Array) -> String:
 	if pair.is_empty(): return "基础拍点"
@@ -390,7 +545,7 @@ func _restart() -> void:
 func _trial() -> void:
 	_btn("普通交锋","trial:0",87,147,186)
 	_btn("搬运交接","trial:1",295,147,190)
-	_btn("亲自操作" if not free_play else "重播录像","manual",519,147,204)
+	_btn("自己试一遍" if not free_play else "重放一遍","manual",519,147,204)
 	_btn("从头开始","restart",759,147,186)
 	for i in 2:
 		var x:=91+502*i
@@ -420,6 +575,15 @@ func _process(dt:float) -> void:
 		step+=1
 		_refresh()
 
+func _meal_terms(rack:bool)->Dictionary:
+	var ids:Array=r._meals(s,rack)
+	if ids.size()!=2: return {}
+	var risks:=PackedStringArray()
+	for id in ids:
+		var text:=preload("res://shop/transfer_advice.gd").warning(s,s.inv.items[id])
+		if text!="" and text not in risks: risks.append(text)
+	return {} if risks.is_empty() else {"rack":rack,"ids":ids,"warning":"".join(risks)}
+
 func _act(cmd:String) -> void:
 	if cmd not in allowed: return
 	var action:=cmd.get_slice(":",0)
@@ -428,13 +592,13 @@ func _act(cmd:String) -> void:
 	match action:
 		"testify": notes=r.counter.testify(s)
 		"quote":
-			var rows:Array=r.counter.quotes(s)
-			if int(arg)<rows.size(): selected=rows[int(arg)].duplicate()
-		"more":
+			if int(arg)<_quotes.size(): selected=_quotes[int(arg)].duplicate(true)
+		"more","previous":
 			selected={}
-			first_row+=7
+			first_row+=PAGE_SIZE if action=="more" else -PAGE_SIZE
+		"unselect": selected={}
 		"deal":
-			if not selected.is_empty(): notes=r.counter.deal(s,selected.id,int(selected.amount),int(selected.get("revision",0)))
+			if not selected.is_empty(): notes=r.counter.deal(s,selected.id,int(selected.amount),int(selected.get("revision",0)),selected)
 			selected={}
 		"invite": notes=r.invite(s)
 		"announce":
@@ -469,23 +633,45 @@ func _act(cmd:String) -> void:
 		"keep_record": _shown_record={}
 		"claim":
 			if arg=="gift" and (not _shown_record or _shown_record!=s.inv.items.get(r.serial,{})):
-				notes="原件已经移走，请重新确认。"
+				notes="原件不在这儿了，先找回来。"
 			else: notes=r.claim(s,arg)
 			_shown_record={}
-		"venue": notes=r.service(s,arg)
+		"venue":
+			if arg=="rack": _food_quote=_meal_terms(true)
+			if not _food_quote: notes=r.service(s,arg)
+		"keep_meals": _food_quote={}
+		"deliver_meals":
+			if not _food_quote or _food_quote!=_meal_terms(_food_quote.rack):
+				notes="这两份餐食换过了，重新看看。"
+			else: notes=r.service(s,"rack") if _food_quote.rack else r.contract_step(s)
+			_food_quote={}
 		"reserve":
 			r.booked_for=arg
 			notes="原来的约定已改期。" if arg=="" else "约好下一趟由"+("酒吧" if arg=="bar" else "食堂")+"先来。"
 		"buy":
 			notes=r.buy(s,arg)
 			if gear=="": _cycle()
-			if arg.begins_with("disc_") and r.owns(s,arg.substr(5)): key=arg.substr(5)
-		"contract": notes=r.contract_step(s)
-		"trade":
-			notes=r.transfer(s,arg)
-			old=r.pair(s)
-			draft=old.duplicate()
-			if r.owns(s,"seat"): key="seat"
+			if arg.begins_with("disc_") and r.owns(s,arg.substr(5)):
+				key=arg.substr(5)
+				if key not in draft and draft.size()<2: draft.append(key)
+		"contract":
+			if r.contract>=0 and s.day.day>=r.contract: _food_quote=_meal_terms(false)
+			if not _food_quote: notes=r.contract_step(s)
+		"cancel_bar": _bar_trade=""
+		"trade","bar_commit":
+			if action=="trade" and arg in ["sell","redeem"]:
+				_bar_trade=arg
+			else:
+				notes=r.transfer(s,_bar_trade if action=="bar_commit" else arg)
+				_bar_trade=""
+				old=r.pair(s)
+				draft=old.duplicate()
+				if r.owns(s,"seat"): key="seat"
+				elif not r.owns(s,key):
+					for track in Beat.TITLE:
+						if r.owns(s,track):
+							key=track
+							break
 		"appointment","engineer":
 			notes=r.listen(s,"seat","B","bar" if action=="appointment" else "engineer")
 			if r.flags.has("heard"): _audio("seat",true)
@@ -536,7 +722,7 @@ func _act(cmd:String) -> void:
 				var candidate:Array=r.presets[(r.presets.find(draft)+1)%r.presets.size()]
 				if r.owns(s,candidate[0]) and r.owns(s,candidate[1]): draft=candidate.duplicate()
 				else: notes="这套排列缺唱片，草案保留。"
-			else: notes="尚未保存过排列。"
+			else: notes="还没记下过曲序。"
 		"cancel": draft=old.duplicate()
 		"basic":
 			r.current.clear()

@@ -1,35 +1,10 @@
 extends RefCounted
+const Relative = preload("res://core/relative_time.gd")
 ## 每张图和每一班船各自留底。房间里的东西由库存系统持有，绝不另存一份副本。
 
-const ROUTES := {
-	"pier":{"name":"候船码头", "time":480, "risk":"低危", "levels":[], "exit":[0,0],
-		"entry":[655,1], "door":"候船室", "hint":"临时渡船"},
-	"street":{"name":"港湾街", "time":480, "risk":"低危", "levels":[], "exit":[245,1],
-		"entry":[304,1], "door":"西口", "hint":"沿街步行"},
-	"apartment":{"name":"雨巷公寓", "time":480, "risk":"低危", "levels":[1], "exit":[320,1],
-		"entry":[388,1], "door":"1F 临街门", "hint":"1F 冰箱、救济箱　B1 工具箱、水箱"},
-	"ferry":{"name":"轮渡餐厅", "time":480, "risk":"中危", "levels":[1,2], "exit":[1216,1],
-		"entry":[1110,1], "door":"1F 东侧栈桥", "hint":"B1 冷藏室　1F 配餐台　2F 办公室"},
-	"depot":{"name":"南堤仓库", "time":480, "risk":"高危", "levels":[1,0,2], "exit":[298,0],
-		"entry":[385,1], "door":"B1 西侧货梯", "hint":"1F 卸货区　B1 封存区　2F 旧磅房"},
-	"factory":{"name":"停产机厂","time":480,"risk":"中危","levels":[1,0],"exit":[1216,1],
-		"entry":[389,1],"door":"1F 东门","hint":"车床料箱　·　拉下料闸取线圈"},
-	"office":{"name":"银厦商场","time":480,"risk":"高危","levels":[1,0,3],"exit":[301,0],
-		"entry":[393,1],"door":"B1 货梯","hint":"样品柜　·　采购委托"},
-	"subway":{"name":"废线夜市","time":480,"risk":"高危","levels":[1,2,3],"exit":[1220,1],
-		"entry":[405,1],"door":"1F 东门","hint":"寄存柜　·　藏品交易"},
-	"scrapyard":{"name":"拆机场","time":480,"risk":"低危","levels":[1],"exit":[1205,1],
-		"entry":[390,1],"door":"1F 东门","hint":"拆机台　·　拆机壳取干电池"},
-	"fringe":{"name":"北岸中继站","time":480,"risk":"中危","levels":[1,2],"exit":[291,0],
-		"entry":[413,1],"door":"B1 通道","hint":"工具柜　·　断线的呼叫"},
-	"club":{"name":"云庭会所","time":480,"risk":"高危","levels":[1,2,0],"exit":[1216,1],
-		"entry":[388,1],"door":"1F 东门","hint":"酒柜　·　私人藏品委托"}
-}
-const DISTRICTS := {
-	"street":"旧城区","apartment":"废弃住宅区","ferry":"旧港口","depot":"旧港口",
-	"pier":"旧港口","factory":"工业区","office":"企业商业区","subway":"地下黑市",
-	"scrapyard":"电子垃圾场","fringe":"城市边缘区","club":"高层生活区"
-}
+const Night = preload("res://raid/night_catalog.gd")
+static var ROUTES: Dictionary = Night.INDEX.routes
+static var DISTRICTS: Dictionary = Night.INDEX.districts
 const City = preload("res://raid/districts.gd")
 const Vertical=preload("res://raid/vertical.gd")
 const Passages = preload("res://raid/passages.gd")
@@ -39,55 +14,21 @@ var storm_day := -1
 var city := City.new()
 var lines := preload("res://raid/line_bells.gd").new()
 # 由两侧的门共同定义连接，保持鼠标命中、键盘距离和存档落脚点一致。
-const STREET_DOORS := {"apartment":362,"ferry":780,"depot":1400,
-	"factory":409,"office":672,"subway":837,"scrapyard":1052,"fringe":1260,"club":1442}
-const BACK_DOORS := {"apartment":1250,"ferry":305,"depot":305,"pier":574,
-	"factory":305,"office":305,"subway":305,"scrapyard":305,"fringe":305,"club":305}
-const BRIDGES := {"apartment":641,"ferry":416,"depot":680,
-	"factory":770,"office":494,"subway":779,"scrapyard":465,"fringe":775,"club":477}
+static var STREET_DOORS: Dictionary = Night.INDEX.street
+static var BACK_DOORS: Dictionary = Night.INDEX.back
+static var BRIDGES: Dictionary = Night.INDEX.bridges
 const LANDING := 285
 const FORESHORE := 585
 const BOW := 1246
 # [必有货品，额外抽取次数，货品相对权重]。剧情独件和工程教学物资不进入随机池。
-const POOLS := {
-	"ferry":{
-		"cold":[["meal","meal","water","water","grain_seed"],4,{"meal":5,"water":3,"grain":2,"grape_seed":1}],
-		"office":[["ledger","chem"],2,{"cloth":3,"cup":4,"chem":2}],
-		"galley":[["grain","leaf_seed","raw"],4,{"grain":3,"cup":3,"raw":3,"grape_seed":1}]
-	},
-	"depot":{
-		"unload":[["wood","wood","metal","screw","screw"],4,{"wood":4,"metal":1,"screw":3,"raw":3}],
-		"sealed":[["relic","chem","grape_seed"],5,{"relic":2,"chem":3,"design":1,"metal":2,"water":4}],
-		"manifest":[["cloth","cup"],4,{"cloth":3,"cup":3,"leaf_seed":2,"grain_seed":2,"grape_seed":1}]
-	},
-	"factory":{"lathe":[["metal","wood","screw","spring","coil"],3,{"wood":3,"screw":3,"metal":2}]},
-	"office":{"counterfeit":[["flask","cup"],1,{"lamp":1,"cloth":2,"chem":1}]},
-	"subway":{"barter":[["clock","tin"],1,{"cord":2,"wax":1,"scrap_radio":1}]},
-	"scrapyard":{"circuit":[["scrap_radio","wire","cell","lens"],3,{"wire":2,"spring":2,"tin":1}]},
-	"fringe":{"relay":[["cord","screw","wood","cell"],2,{"wire":2,"metal":2,"wax":1}]},
-	"club":{"vault":[["wine","cigar","beef","cup"],1,{"spirits":1,"cloth":2,"glass_ship":1}]}
-}
-const ROOMS := {"cold":"冷藏室","office":"办公室","galley":"配餐台","unload":"卸货区","sealed":"封存区","manifest":"旧磅房",
-	"lathe":"车床料箱","counterfeit":"商场样品柜","barter":"旧线寄存柜","circuit":"拆机台","relay":"中继站工具柜","vault":"会所酒柜"}
-# 按地点登记，开过的旧档也能发现此前没有投放的旧物。
-const PARTS := {
-	"apartment":{"tools":["wire","wire"],"closet":["umbrella"]},
-	"depot":{"unload":["spring","tin"],"manifest":["scrap_radio"]},
-	"ferry":{"cold":["cell"],"office":["clock"],"galley":["cord"]}
-}
-# 只补普通耗材。磅房、值班簿、藏品、机修台的产出和剧情寄存件各有自己的领取记录。
-const SUPPLIES := {
-	"apartment":[["fridge","meal","water"],["tools","screw","wood","metal"]],
-	"ferry":[["cold","water","meal","grain_seed"],["galley","grain","raw","cup"]],
-	"depot":[["unload","metal","wood","screw"],["sealed","grain_seed","leaf_seed","grape_seed"]],
-	"factory":[["lathe","metal","screw","spring"]],
-	"office":[["counterfeit","cup","clock","cloth"]],
-	"subway":[["barter","wax","tin","cord"]],
-	"scrapyard":[["circuit","wire","lens","cell"]],
-	"fringe":[["relay","wire","coil","raw"]],
-	"club":[["vault","wine","cup","cloth"]]
-}
+static var POOLS: Dictionary = Night.INDEX.pools
+static var ROOMS: Dictionary = Night.INDEX.rooms
+static var PARTS: Dictionary = Night.INDEX.parts
+static var SUPPLIES: Dictionary = Night.INDEX.supplies
 const SUPPLY_DAYS := 3
+const TrailRun = preload("res://raid/trail_run.gd")
+var trail = preload("res://raid/trail.gd").new()
+var roaming := false
 var area := "apartment"
 var marked := ""
 var visited := {}
@@ -107,7 +48,6 @@ var rewards := []
 var _last_draw := 0
 var shortcuts := {}
 var unlatched := {}
-var _routes_valid:=true
 var boat_day := 0
 var shore_day := 0
 var _repair := ""
@@ -115,17 +55,29 @@ var _repair_stock:={}
 var _confirm_until := 0.0
 
 func title() -> String:
+	if roaming and not trail.road.is_empty(): return trail.Roads.name_of(trail.road)
+	if roaming and area=="street": return trail.current().name
 	return ROUTES[area].name
 
 static func street_level(id: String) -> int:
 	return 2 if City.SITES.has(id) else 1
 
-func shipping_text(day: int) -> String:
-	if day<3: return "第 3 日首船到南堤，3 餐 3 水"
-	var arrival := day-day%3
-	return "南堤第 %d 日到港，3 餐 3 水。\n下一班船第 %d 日到。" % [arrival,arrival+3]
+func shipping_text(day: int,s=null) -> String:
+	var today:int=s.day.day if s!=null else day
+	if s!=null and s.flow.modern:
+		var due:int=s.inv.field.cycles.get("shipment",{}).get("due",0)
+		if due>0:
+			var eta:=Relative.when(due,today)
+			if s.market.events(today).get("water",{}).get("end",0)>=due:
+				return "南堤%s补口粮，这趟没水。"%eta
+			return "南堤补给船预计%s靠岸。"%eta
+		if shipment>0 or today>=3: return "南堤的补给船已经靠岸。"
+	if today<3: return "南堤首班补给船预计%s靠岸。"%Relative.when(3,today)
+	var arrival:=today-today%3
+	return "南堤%s到港，3 份口粮、3 瓶水。\n下一班船预计%s到。"%[Relative.when(arrival,today),Relative.when(arrival+3,today)]
 
 func can_start(target: String) -> bool:
+	if target=="trail": return true
 	if target.begins_with("walk_"): return target=="walk_pier" or STREET_DOORS.has(target.trim_prefix("walk_"))
 	return target in ["","street"] or (STREET_DOORS.has(target) and shortcuts.get(target,false))
 
@@ -148,6 +100,7 @@ func path_to(s,from_id:String,to_id:String) -> Array[String]:
 	return Passages.path_to(s,from_id,to_id)
 
 func next_gate(s) -> String:
+	if roaming: return ""
 	return Passages.next_gate(s)
 
 func tide(day: int) -> String:
@@ -165,6 +118,8 @@ func flood(day: int) -> Vector2:
 	return Vector2.ZERO
 
 func is_crossing(id: String) -> bool:
+	if roaming and (id in ["road_board","road_east","road_west","road_stop"] or id in TrailRun.Roads.SPURS): return true
+	if roaming: return id in ["path_site","to_street","sail","bypass_pipe","bypass_drain"] or (id.begins_with("trail_") and trail.gates().has(id))
 	if id in ["boat","sail","to_street","shortcut_home"]: return true
 	if id.begins_with("via_"): return STREET_DOORS.has(id.trim_prefix("via_"))
 	if id.begins_with("to_"): return STREET_DOORS.has(id.trim_prefix("to_"))
@@ -199,6 +154,7 @@ func _mend(s) -> String:
 func cross(s, id: String) -> String:
 	if not s.run.active(s) or s.run.carrying(): return ""
 	if s.flow.modern and s.flow.stage!="trading": return ""
+	if roaming: return TrailRun.cross(s,id)
 	var target := id.trim_prefix("to_")
 	var landing:=[]
 	if area=="street":
@@ -255,19 +211,32 @@ func cross(s, id: String) -> String:
 		s.feet=Vector2(BACK_DOORS[target],615)
 	if s.run.untimed: s.run.land(s)
 	elif s.run.nearby(s.feet.x,s.level): s.run.grace=maxf(s.run.grace,1.75)
-	if id=="sail":
-		var rng := _rng(s,"渡船-%d" % boat_day)
-		var unloaded:=[]
-		for kind in ["meal","water"]:
-			if s.inv.add(kind,"shipment",quality(rng),"临时渡船 · 第 %d 日" % boat_day)!="":
-				unloaded.append(s.inv.info(kind).name)
-		if unloaded.is_empty(): return "南堤到站。甲板已满，本次没有卸下新货。"
-		searched.erase("shipment")
-		return "南堤到站　·　补给船留下"+"、".join(unloaded)
-	return ""
+	return unload_boat(s) if id=="sail" else ""
+
+func unload_boat(s) -> String:
+	var rng := _rng(s,"渡船-%d" % boat_day)
+	var unloaded:=[]
+	for kind in ["meal","water"]:
+		if s.inv.add(kind,"shipment",quality(rng),"临时渡船 · 第 %d 日" % boat_day)!="":
+			unloaded.append(s.inv.info(kind).name)
+	if unloaded.is_empty(): return "南堤到站。甲板已满，本次没有卸下新货。"
+	searched.erase("shipment")
+	return "南堤到站　·　补给船留下"+"、".join(unloaded)
 
 func enter(s, target: String) -> String:
-	if not open_site(s,target): return "通道尚未开放。"
+	roaming = target=="trail" and s.flow.modern and s.flow.stage=="trading"
+	if roaming:
+		trail.begin()
+		for key in patrols.keys():
+			if key.begins_with("trail:") or key.begins_with("way:"): patrols.erase(key)
+		target="street"
+	if not open_site(s,target):
+		match target.trim_prefix("walk_"):
+			"pier": return "暴雨停航，改走栈桥。" if s.weather_name()=="暴雨" else "渡船不在，改走栈桥。"
+			"scrapyard": return "拆机场外的围墙还没拆。"
+			"fringe": return "先去南堤安置点核对名单。"
+			"club": return "银厦商场和北岸中继站都能打听到会所的路。"
+		return "这条路走不通。"
 	if not can_start(target): return "要先沿街走到那里，修通近路"
 	if s.flow.modern and s.flow.stage=="trading":
 		s.inv.field.begin(s.inv,s.day.day)
@@ -278,6 +247,9 @@ func enter(s, target: String) -> String:
 	marked = target.trim_prefix("walk_") if target.begins_with("walk_") else ""
 	if marked!="": target = "street"
 	_arrive(s,"street" if target.is_empty() else target)
+	if roaming:
+		s.feet=Vector2(trail.HOME_X,615)
+		s.level=1
 	s.run.forewarn = s.gear.in_bag(s)
 	return ""
 
@@ -297,16 +269,15 @@ func _arrive(s, target: String, crossing:=false) -> void:
 			var turn := floori((shore_day-31)/3.0)%3
 			cargo.append_array(["raw",["grain_seed","leaf_seed","grape_seed"][turn],["chem","relic","design"][turn]])
 		_top_up(s,"shore",cargo,rng,"潮滩货箱 · 第 %d 日" % shore_day)
-	# Separate stamps from the older parts pass, including already explored saves.
-	var finds := {"factory":["lathe","desk_fan"],"scrapyard":["circuit","turntable"],
-		"club":["vault","port_box"],"subway":["barter","port_tone"],"depot":["unload","kit"]}
+	# 寄存旧件成功放入箱子后才记号，装满时下次再试。
+	var finds: Dictionary = Night.INDEX.bench
 	if finds.has(area) and not searched.has("bench:"+area):
 		var find: Array = finds[area]
 		if s.inv.add(find[1],find[0],quality(_rng(s,"bench")),title()+" · 寄存旧件")!="":
 			searched["bench:"+area] = true
 	if not visited.has(area) and POOLS.has(area):
 		for room: String in POOLS[area]:
-			_stock(s,room,POOLS[area][room])
+			_stock(s,room)
 	if area=="ferry": _document(s,"old_map","galley")
 	if area=="depot":
 		_document(s,"lab_record","manifest")
@@ -395,34 +366,34 @@ func buy_back(s) -> String:
 
 func reconcile(s) -> bool:
 	if not s.flow.modern: return true
-	if s.run.lethal or not _routes_valid: return false
+	if s.run.lethal: return false
+	if not trail.road.is_empty() and (not roaming or area!="street"): return false
+	if roaming:
+		if not s.away() or s.flow.stage!="trading" or trail.current().is_empty(): return false
+		if area!="street" and trail.current().site!=area: return false
+		for actor in s.run.patrols:
+			if actor.get("peaceful")!=trail.People.peaceful(s,actor.floor): return false
+		if area=="street":
+			var profile:Dictionary=TrailRun.Layout.sections[trail.at]
+			if s.feet.x<trail.LEFT or s.feet.x>trail.RIGHT: return false
+			if not trail.road.is_empty():
+				if not TrailRun.Decks.valid(s): return false
+				if s.feet.x<trail.Roads.BASE or s.feet.x>trail.Roads.BASE+trail.Roads.WIDTH: return false
+			elif s.level<profile.base or s.level>profile.top: return false
+			elif s.feet.x<trail.current().left or s.feet.x>trail.current().right: return false
+	for date in trail.stamps.values():
+		if date>s.day.day: return false
 	var field=s.inv.field
 	storm_day=s.day.day if s.weather_name()=="暴雨" else -1
-	field.adopt_stashes(s)
-	if field.departed!=0 and (not s.away() or field.departed!=s.day.day): return false
-	if s.away() and s.flow.stage=="trading": field.begin(s.inv,s.day.day)
-	# 旧档用事件标志记录了已离手的原件。补登记编号，不重置拾取条件。
-	if field.state("shades")=="":
-		if s.flow.flags.has("bought_glasses"):
-			field.mark("shades",s.inv.issue(),"lost")
-			s.flow.flags.glasses_lost=true
-		elif s.flow.flags.has("lost"):
-			field.mark("shades",s.inv.issue(),"market" if visited.has("subway") else "finder")
-		elif s.flow.stage in ["intro","walk"]: issue_shades(s)
-	if s.records.serial!="" and field.state("disc_seat")=="":
-		field.mark("disc_seat",s.records.serial,"released")
-	if s.flow.flags.has("sign"):
-		var plate:String=field.originals.get("open_plate",{}).get("id","")
-		if plate=="": plate=s.inv.issue()
-		if s.inv.items.has(plate): return false
-		field.mark("open_plate",plate,"installed")
+	var traveling:bool=s.away() and s.flow.stage=="trading"
+	if field.departed!=(s.day.day if traveling else 0): return false
+	# 原件编号只在实际领取时生成，读档不发放物品或变更归属。
+	if field.state("shades")=="" and (s.flow.stage in ["intro","walk"] or s.flow.flags.has("lost") or s.flow.flags.has("bought_glasses")): return false
+	if s.flow.flags.has("sign") and field.state("open_plate")!="installed": return false
+	if s.records.serial!="" and field.originals.get("disc_seat",{}).get("id")!=s.records.serial: return false
+	if s.gear.serial!="" and field.originals.get("star_tide",{}).get("id")!=s.gear.serial: return false
 	for kind in ["clue","ledger","brass","old_map","lab_record","star_tide"]:
-		if field.state(kind)!="": continue
-		if kind=="star_tide" and s.gear.serial!="":
-			if not s.inv.issued(s.gear.serial) or s.inv.items.has(s.gear.serial): return false
-			field.mark(kind,s.gear.serial,"released")
-		elif searched.has("placed:"+kind) or s.market.holders.has(kind):
-			field.mark(kind,s.inv.issue(),"released")
+		if field.state(kind)=="" and (searched.has("placed:"+kind) or s.market.holders.has(kind)): return false
 	return true
 
 
@@ -446,34 +417,35 @@ func _rng(s, source: String) -> RandomNumberGenerator:
 	return result
 
 func quality(rng: RandomNumberGenerator, region:="") -> int:
-	match region if region!="" else area:
-		"ferry","factory","fringe": return rng.randi_range(45,74) if rng.randf()<0.70 else rng.randi_range(75,89)
-		"depot","office","subway","club": return rng.randi_range(65,84) if rng.randf()<0.60 else rng.randi_range(85,100)
+	match ROUTES.get(region if region!="" else area,{}).get("risk_id","low"):
+		"medium": return rng.randi_range(45,74) if rng.randf()<0.70 else rng.randi_range(75,89)
+		"high": return rng.randi_range(65,84) if rng.randf()<0.60 else rng.randi_range(85,100)
 	return rng.randi_range(20,49) if rng.randf()<0.80 else rng.randi_range(50,69)
 
-func _stock(s, room: String, plan: Array, date:=0) -> void:
-	var region:String=Field.ROOMS[room]
+func _stock(s, room: String, date:=0) -> void:
+	var plan: Dictionary = Night.INDEX.bins[room]
+	var region:String=plan.area
 	var rng := RandomNumberGenerator.new()
 	rng.seed=hash("夜探/%s/%s/%s/%s" % [s.draw_seed,region,room,date])
 	if date==0: date=s.day.day
 	var source := str(ROUTES[region].name)+" · "+str(ROOMS[room])
 	var events:Dictionary=s.market.events(date)
-	var reduced:bool=s.flow.modern and ((events.has("shutdown") and region in ["factory","scrapyard"]) or (events.has("strike") and region in ["depot","ferry"]))
-	for kind: String in plan[0]:
+	var reduced:bool=s.flow.modern and events.has(ROUTES[region].get("disruption",""))
+	for kind: String in plan.stock:
 		if reduced and kind in ["coil","metal","wire","grain_seed"]: continue
 		BINS.put(s,kind,room,rng,source)
-	for draw in (1 if reduced else int(plan[1])):
+	for draw in (1 if reduced else int(plan.draws)):
 		var choices := []
 		var total := 0
 		# The local machine feeds a real single-cell part back into its bin.
 		var free:int=s.inv.capacity(room)-s.inv.occupied(room).size()
-		for kind: String in plan[2]:
+		for kind: String in plan.weights:
 			var template: Dictionary = s.inv.info(kind)
 			if template.is_empty() or int(template.get("earliest",1))>date: continue
-			if room in ["lathe","circuit"] and template.shape.count("1")>=free: continue
+			if Night.INDEX.outputs.has(room) and template.shape.count("1")>=free: continue
 			if kind=="design" and date<8: continue
 			if "无" in template.get("sources",[]) or s.inv.room_for(kind,room)!="": continue
-			total += int(plan[2][kind])
+			total += int(plan.weights[kind])
 			choices.append([kind,total])
 		if total<=0: break
 		var roll := rng.randi_range(1,total)
@@ -523,13 +495,13 @@ func inspect(s, id: String) -> String:
 			if boarded: return "诊所换了出诊时间，林岚在门口留下了新地址。"
 			if referral: return "林岚　「赶紧去一楼栈桥。二楼还有部电话。」"
 			referral = true
-			return _record(s,"转诊簿上夹着家属电话。去 2F 通知家属，或直接去 1F 栈桥。")
+			return _record(s,"转诊簿里夹着家属的号码。电话在二楼，转诊船停在一楼栈桥。")
 		"phone":
 			if not referral: return "话筒下压了半张纸，上面写着「转诊簿在楼上」。"
 			if boarded: return "听筒里只有回声。"
 			if informed: return "家属已经在路上。"
 			informed = true
-			return _record(s,"「我这就来。请告诉他，行李先别搬。」　去 1F 栈桥送行。")
+			return _record(s,"「我这就去一楼栈桥。请告诉他，行李先别搬。」")
 		"boarding":
 			if boarded: return "船尾灯已经看不清了。"
 			if not referral: return "末班船还有空位。三楼候船廊有人在等转诊。"
@@ -548,15 +520,16 @@ func inspect(s, id: String) -> String:
 				if events.has("strike") and not searched.has(stamp):
 					searched[stamp]=true
 					if events.has("water"): return _record(s,"码头工人　「停工了，货得晚到。管道也断了，饮用水省着点。」")
-					return _record(s,"码头工人　「停工了，港口的货得等到第 %d 天。」"%(events.strike.end+1))
+					return _record(s,"码头工人　「停工了，港口的货得等到%s。」"%Relative.when(events.strike.end+1,s.day.day))
 				if events.has("water") and not searched.has(stamp):
 					searched[stamp]=true
 					return _record(s,"码头工人　「供水管又坏了。餐厅冷藏室或许还存着水。」")
 			if registered: return "七个名字，一个不少。"
 			if not driver_found:
 				driver_found = true
-				return _record(s,"老梁　「车上六个。算上我，七个。」　再按 E 帮忙登记。")
+				return _record(s,"老梁　「车上六个。算上我，七个。你帮我把名字也添上吧。」")
 			registered = true
+			s.run.reassess(s)
 			s.market.legend["陈渡"] = true
 			return _record(s,"陈渡念了两遍。七人到齐，名单已登记。")
 	return ""
@@ -580,15 +553,15 @@ func changed(s) -> void:
 
 func finish(s, success: bool) -> void:
 	lines.finish(s,success)
+	if s.flow.modern and s.flow.stage=="trading": s.flow.counter_book.landed(s,success)
 	if s.run.untimed: s.run.encounter.cancel()
-	patrols[area] = s.run.patrols.duplicate(true)
+	patrols[trail.Roads.key(trail) if roaming and area=="street" else area] = s.run.patrols.duplicate(true)
 	if success: s.gear.remember(s)
 	var haul := 0
 	var select := 0
 	var goods := {}
 	if success:
-		for item in s.inv.list_at("bag"):
-			if item.home=="": continue
+		for item in s.inv.pending_loot():
 			haul += 1
 			if item.get("liquid","")!="water" and item.q>=80: select += 1
 			goods[item.kind] = int(goods.get(item.kind,0))+1
@@ -622,7 +595,7 @@ func claim(s) -> String:
 	return result
 
 func dump() -> Dictionary:
-	return {"lines":lines.dump(),"area":area,"visited":visited.duplicate(true),"searched":searched.duplicate(true),
+	return {"trail":trail.dump(),"roaming":roaming,"lines":lines.dump(),"area":area,"visited":visited.duplicate(true),"searched":searched.duplicate(true),
 		"marked":marked,
 		"shortcuts":shortcuts.duplicate(),"unlatched":unlatched.duplicate(),"boat_day":boat_day,"shore_day":shore_day,
 		"patrols":patrols.duplicate(true),"shipment":shipment,"ledger_read":ledger_read,
@@ -631,40 +604,46 @@ func dump() -> Dictionary:
 		"rewards":rewards.duplicate(true),"last_draw":_last_draw,
 		"last":last_return.duplicate(true),"new_clue":_new_clue}
 
-func restore(data: Dictionary) -> void:
-	lines.restore(data.get("lines",{}),self)
+func restore(data: Dictionary) -> bool:
+	for key in ["visited","searched","shortcuts","unlatched","patrols","last","lines","trail"]:
+		if not data.get(key) is Dictionary: return false
+	for key in ["roaming","ledger_read","driver_found","registered","manifest_read","referral","informed","boarded","new_clue"]:
+		if not data.get(key) is bool: return false
+	for key in ["boat_day","shore_day","shipment","last_draw"]:
+		if typeof(data.get(key)) not in [TYPE_INT,TYPE_FLOAT] or int(data[key])!=data[key]: return false
+	if not ROUTES.has(data.get("area")) or not data.get("marked") is String or not data.get("rewards") is Array: return false
+	if not Passages.restore(data.unlatched) or not Vertical.valid(data.searched): return false
+	if not trail.restore(data.trail) or not lines.restore(data.lines,self): return false
 	_repair = ""
 	city.cancel()
 	shortcuts.clear()
-	_routes_valid=Passages.restore(data.get("unlatched",{})) and Vertical.valid(data.get("searched",{}))
-	unlatched=data.get("unlatched",{}).duplicate() if _routes_valid else {}
-	var saved = data.get("shortcuts",{})
-	if saved is Dictionary:
-		for key in STREET_DOORS:
-			if saved.get(key) is bool and saved[key]: shortcuts[key] = true
-	boat_day = int(data.get("boat_day",0))
-	shore_day = int(data.get("shore_day",0))
-	area = data.get("area","apartment")
-	marked = data.marked if data.get("marked") in STREET_DOORS or data.get("marked") in ["street","exit","pier"] else ""
-	if not ROUTES.has(area): area = "apartment"
-	visited = data.get("visited",{}).duplicate(true)
-	searched = data.get("searched",{}).duplicate(true)
-	patrols = data.get("patrols",{}).duplicate(true)
-	shipment = int(data.get("shipment",0))
-	ledger_read = data.get("ledger_read",false)
-	driver_found = data.get("driver_found",false)
-	registered = data.get("registered",false)
-	manifest_read = data.get("manifest_read",false)
-	referral = data.get("referral",false)
-	informed = data.get("informed",false)
-	boarded = data.get("boarded",false)
-	_last_draw = int(data.get("last_draw",0))
+	unlatched=data.unlatched.duplicate()
+	roaming=data.roaming
+	for key in STREET_DOORS:
+		if data.shortcuts.get(key)==true: shortcuts[key]=true
+	boat_day = int(data.boat_day)
+	shore_day = int(data.shore_day)
+	area = data.area
+	marked = data.marked if data.marked in STREET_DOORS or data.marked in ["street","exit","pier"] else ""
+	visited = data.visited.duplicate(true)
+	searched = data.searched.duplicate(true)
+	patrols = data.patrols.duplicate(true)
+	shipment = int(data.shipment)
+	ledger_read = data.ledger_read
+	driver_found = data.driver_found
+	registered = data.registered
+	manifest_read = data.manifest_read
+	referral = data.referral
+	informed = data.informed
+	boarded = data.boarded
+	_last_draw = int(data.last_draw)
 	rewards.clear()
-	for ticket in data.get("rewards",[]):
+	for ticket in data.rewards:
 		if not ticket is Dictionary or ticket.get("kind") not in ["screw","relic","design","custom"]: continue
 		if not (ticket.get("q") is float or ticket.get("q") is int): continue
 		if not (ticket.get("day") is float or ticket.get("day") is int): continue
 		if ticket.day<1 or ticket.q<1 or ticket.q>100: continue
 		rewards.append(ticket.duplicate(true))
-	last_return = data.get("last",{}).duplicate(true)
-	_new_clue = data.get("new_clue",false)
+	last_return = data.last.duplicate(true)
+	_new_clue = data.new_clue
+	return true

@@ -240,6 +240,13 @@ func _night_batch() -> void:
 	_key(KEY_ENTER)
 	_check(s.stitch.orders.size()==2 and s.industry.busy(s,"customs")!="" and s.inv.count_kind("oilskin")==0,"staff lock table")
 	if not _resume(): return
+	_key(KEY_N)
+	await _shot("collection-pending")
+	_key(KEY_ENTER)
+	_click(Ui.TOOL.get_center())
+	_click(Ui.TOOL.get_center(),false)
+	_check(s.stitch.orders.size()==2 and s.inv.count_kind("raincoat")==1,"衣服没做好，鼠标键盘都不能提前取")
+	_key(KEY_N)
 	s.day.wait_until(22)
 	_check(s.close_day()=="" and s.stitch.orders.is_empty() and s.inv.count_kind("raincoat")==3,"next day staff delivery")
 	s.stitch.dawn(s)

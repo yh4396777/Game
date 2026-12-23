@@ -1,9 +1,12 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 const L=preload("res://ui/ledger.gd")
 const T=preload("res://ui/theme.gd")
 const D=preload("res://shop/device.gd")
 const Stock=preload("res://core/stock_text.gd")
 const B=preload("res://shop/bench.gd")
+const Craft=preload("res://shop/handcraft.gd")
+const SmallGoods=preload("res://ui/handcraft.gd")
 const Tabs={"rack":"工位","mail":"寄修","stock":"旧货行","parts":"零件盒","claims":"往来"}
 
 static func _tag(b,d:Dictionary)->String:
@@ -59,6 +62,7 @@ static func render(p) -> void:
 	if s.flow.modern:
 		tabs.erase("mail")
 		tabs.erase("claims")
+		if Craft.known(s): tabs.make="小件"
 	if not tabs.has(tab): tab="rack"
 	var rows:=_rows(s,tab)
 	var page:=clampi(int(p.arg.get_slice(":",1)),0,maxi(0,(rows.size()-1)/6)) if ":" in p.arg else 0
@@ -68,9 +72,11 @@ static func render(p) -> void:
 		if rows[i][0]==id: page=i/6
 	L.open(p,"手作台" if s.flow.modern or s.level==2 else "寄修簿",1110,746)
 	if tab in ["stock","parts"]: L.right(p,"%d G"%s.day.cash,714,27,281,52,24,T.GOLD)
-	elif s.flow.modern: L.right(p,"第 %d 日"%s.day.day,616,30,379,51,20,T.SOFT)
-	elif tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
+	elif not s.flow.modern and tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
 	L.tabs(p,tabs,tab,"desk/")
+	if tab=="make":
+		SmallGoods.render(p)
+		return
 	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
 	if rows.size()>6:
@@ -99,43 +105,67 @@ static func render(p) -> void:
 		p.paint(6,Rect2(24,335,391,283))
 		L.label(p,{"rack":"没有待检的旧物","mail":"今天没有新寄件","stock":"这批货已售完","parts":"盒里还没有零件","claims":"尚无往来"}[tab],56,264,400,70,25,T.SOFT)
 		if not s.flow.modern and tab=="rack" and b.pending(s): L.button(p,"查看来件","desk/mail",772,645,262,true)
+		elif s.flow.modern:
+			if tab=="rack" and tabs.has("make"):
+				SmallGoods.invite(p)
+			elif tab!="rack" and _rows(s,"rack"):
+				L.button(p,"回工位","desk/rack",796,651,244,true)
+			elif tab!="stock":
+				for row in _rows(s,"stock"):
+					if row[3] not in D.MODELS: continue
+					L.icon(p,row[3],524,266,161)
+					L.label(p,row[1],706,286,354,61,25)
+					L.label(p,row[2],706,355,354,53,23,T.GOLD)
+					L.button(p,"去旧货行","desk/stock:0:"+row[0],796,651,244,true)
+					break
 		return
 	if tab=="claims": return
 	if tab=="rack" and s.inv.items.has(id):
 		var item:Dictionary=s.inv.items[id]
-		_header(p,s.inv.info(item.kind).name,"品质 %d　%s"%[item.q,Stock.source(item.origin)])
-		L.paragraph(p,s.inv.info(item.kind).description,493,313,568,286)
+		_header(p,s.inv.info(item.kind).name,"品质 %d　%s"%[item.q,Stock.source(item.origin)],item.kind)
+		var note:String=s.inv.info(item.kind).description
+		if item.kind=="scrap_radio": note="试音时听听有没有两声响。"
+		L.paragraph(p,note,493,313,568,286)
 		L.button(p,"放进零件盒" if item.kind=="port_tone" else "放上工位","desk_do/receive:"+id,808,651,240,true)
 	elif tab=="rack":
 		_machine(p,b.rack[id],p.arg.get_slice(":",3))
 	elif tab=="stock":
 		var row:Array=B.OFFERS[id]
-		_header(p,b.offer_name(s,id),"今日限 1 件")
+		var target:="放上工位" if row[0] in D.MODELS else ("放入零件盒" if row[0] in D.SLOTS else "带回店里")
+		_header(p,b.offer_name(s,id),"仅此一件　·　"+target,"port_tone" if row[0] in D.SLOTS else row[0])
 		L.paragraph(p,row[3],493,313,566,275,22)
-		if row[1]>s.day.cash: L.right(p,"差 %d G"%(row[1]-s.day.cash),735,648,324,56,22,T.RUST)
+		if row[0] in D.MODELS and b.rack.size()>=B.RACK:
+			L.button(p,"工位满了，去收一台","desk/rack",692,648,359,true)
+		elif row[0] in D.SLOTS and b.box.size()>=B.BOX:
+			L.button(p,"零件盒满了，去腾位置","desk/parts",692,648,359,true)
+		elif row[1]>s.day.cash: L.right(p,"差 %d G"%(row[1]-s.day.cash),735,648,324,56,22,T.RUST)
 		else: L.button(p,"买入　%d G"%row[1],"desk_do/buy:"+id,789,648,262,true)
 	elif tab=="parts":
 		var here:bool=b.box.has(id)
 		var part:Dictionary=b.box[id] if here else b.sold[id].part
 		var offer:int=b.bid(part)
-		var type:String={"fan":"台扇","radio":"收音机","record":"唱机","box":"琴匣"}[part.model]
+		var type:String="海燕唱片机、旧港八音盒通用" if part.slot=="tone" else {"fan":"南风台扇","radio":"手摇收音机","record":"海燕唱片机","box":"旧港八音盒"}[part.model]
 		var state:="未检测" if not part.tested else ("断续" if part.broken else "平稳")
 		_header(p,_part_name(part),type+"　·　"+state+("" if here else "　·　"+b.sold[id].buyer))
 		L.label(p,"原属　"+B.CLIENTS.get(part.owner,"本店"),505,360,500,60)
 		if here and offer>0:
-			L.label(p,"旧港乐队" if part.slot=="tone" else "城南回收行",505,431,500,60,24,T.SOFT)
+			var buyer:="旧港乐队" if part.slot=="tone" else "城南回收行"
+			L.label(p,"%s收。买回来得付 %d G。"%[buyer,offer+7],505,431,535,60,22,T.SOFT)
 			L.button(p,"卖出　%d G"%offer,"desk_do/part:"+id,753,651,305,true)
 		elif not here:
 			L.button(p,"购回　%d G"%(offer+7),"desk_do/rebuy:"+id,753,651,305,true)
 		elif part.owner=="":
 			if p.arg.get_slice(":",3)=="release":
-				L.label(p,"交给回收行后无法取回",505,455,525,63,23,T.RUST)
+				L.label(p,"这件换不到钱，交给回收行就拿不回来了。",505,455,525,63,23,T.RUST)
 				L.button(p,"留着","desk/parts:%d:%s"%[page,id],455,651,192).grab_focus()
 				L.button(p,"确认回收","desk_do/recycle:"+id,753,651,305)
 			else: L.button(p,"废件回收…","desk/parts:%d:%s:release"%[page,id],753,651,305)
 	elif tab=="mail":
 		var j:Dictionary=b.request(s.day.day) if id=="new" else b.jobs[id]
-		_header(p,B.CLIENTS[j.client],s.inv.info("turntable" if j.type=="clean" else "desk_fan").name+"　·　第 %d 日约定"%j.due)
+		var due:=Relative.when(j.due,s.day.day)
+		var date_text:="想在 %s取件"%due if id=="new" else "约好 %s交还"%due
+		if j.get("status","") in ["claim","rework"]: date_text="客人送回返修" if j.status=="rework" else "客人留了话"
+		_header(p,B.CLIENTS[j.client],s.inv.info("turntable" if j.type=="clean" else "desk_fan").name+"　·　"+date_text)
 		L.paragraph(p,"「"+Stock.source(j.reason if j.get("status")=="claim" else j.terms)+"」",493,313,566,213,22)
 		if j.get("status")=="claim":
 			if j.type!="sample" or j.seen.id==id: L.button(p,"接回返修","desk_do/rework:"+id,478,651,234)
@@ -146,9 +176,38 @@ static func render(p) -> void:
 			if id=="new": L.button(p,"收件","desk_do/accept",826,651,212,true)
 			else: L.button(p,"核对实物","desk/rack:0:"+id,826,651,212,true)
 
-static func _header(p,title:String,sub:String) -> void:
-	L.label(p,title,493,180,569,57,26).add_theme_font_override("font",T.story())
-	L.label(p,sub,493,243,574,48,20,T.SOFT)
+static func _header(p,title:String,sub:String,kind:="") -> void:
+	var x:=493 if kind.is_empty() else 622
+	if not kind.is_empty(): L.icon(p,kind,493,180,112)
+	L.label(p,title,x,180,1062-x,57,26).add_theme_font_override("font",T.story())
+	L.label(p,sub,x,243,1067-x,48,20,T.SOFT)
+
+static func _strip_note(s,d:Dictionary) -> String:
+	var usable:Array=s.bench.salvage_list(d)
+	if usable.is_empty(): return "拆完就装不回去了。这台连一件能用的散料都没有。"
+	var parts:=PackedStringArray()
+	for k in usable: parts.append(s.inv.info(k).name)
+	var use:=""
+	if "wire" in usable and "coil" in usable: use="铜线和线圈能在电子装配台做成电子零件。"
+	elif "coil" in usable: use="线圈能用来装冷藏柜。"
+	elif "wire" in usable: use="铜线能用来装供能机。"
+	elif "screw" in usable: use="螺丝能用来装储物柜。"
+	return "整机连同里面的零件一起拆，拆完就装不回去了。\n能收回　"+"、".join(parts)+"\n"+use
+
+static func _machine_note(d:Dictionary) -> String:
+	if d.model=="radio":
+		if not d.tests: return "试音时听听有没有两声响。"
+		if D.tuned(d): return "调到港务台了。留在柜台播，或收起来卖给客人。"
+		if not D.state(d).runs: return "用测试笔查接收板、插头和扬声器。读数断续的那件，拆下来焊或换掉。"
+		return "转动旋钮，调到港务台就能在柜台播放。"
+	if d.model=="fan":
+		if not d.tests.has("1"): return "试试高档，听轴承声，看风向。"
+		return "高档试过了。"+str(d.tests["1"])+"。"
+	if d.model in ["record","box"]:
+		if not d.tests.has("1"): return "换上《旧港纪念》，听听弦音之后还有什么。" if d.model=="record" else "把开关拨到全曲，听听后半段。"
+		if D.state(d).voice: return "弦音之后响起了合唱，整首都能放完。"
+		if D.state(d).runs: return "弦音之后一片空白。想听到合唱，得找块原版音色板。"
+	return "机器没动静，开盖查查接线。"
 
 static func _machine(p,d:Dictionary,confirm:String) -> void:
 	var s=p.s
@@ -157,37 +216,45 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 	var tag:String=Stock.source(d.origin) if d.owner=="" else B.CLIENTS[d.owner]+" 寄存"
 	var product:String=s.inv.info(D.actual_kind(d)).name
 	var theatre:bool=id==s.neighbours.theatre.uid
-	_header(p,product,"品质 %d　%s"%[d.q,tag])
+	_header(p,product,"品质 %d　%s"%[d.q,tag],D.actual_kind(d))
 	if confirm=="strip" and d.owner=="" and not theatre:
-		var parts:=PackedStringArray()
-		for k in b.salvage_list(d): parts.append(s.inv.info(k).name)
-		L.paragraph(p,"将永久拆解"+product+"和机内全部部件。\n回收　"+("无" if parts.is_empty() else "、".join(parts))+"\n"+work_time(s,d),493,315,573,265,22,T.RUST)
+		var blocked:String=b.strip_block(s,id)
+		var terms:=blocked if blocked!="" else _strip_note(s,d)
+		if blocked=="" and work_time(s,d)!="": terms+="\n"+work_time(s,d)
+		L.paragraph(p,terms,493,315,573,265,22,T.RUST)
 		L.button(p,"返回","desk/rack:0:"+id,495,649,179).grab_focus()
-		L.button(p,"确认拆料","desk_do/strip:"+id,791,649,244)
+		if blocked=="": L.button(p,"确认拆料","desk_do/strip:"+id,791,649,244)
+		elif d.tray and s.level==2: L.button(p,"整理托盘","hands/"+id,791,649,244,true)
 		return
 	var note:=""
 	if d.owner!="":
 		var job:Dictionary=b.jobs[id]
-		note=Stock.source(job.terms)+"\n"+("返工免收工钱" if job.status=="rework" else "第 %d 日到期　工钱 %d G"%[job.due,int(job.fee) if s.day.day<=job.due else int(job.fee)/2])
+		note=Stock.source(job.terms)+"\n"+("返工免收工钱" if job.status=="rework" else "%s到期　工钱 %d G"%[Relative.when(job.due,s.day.day),int(job.fee) if s.day.day<=job.due else int(job.fee)/2])
 	else:
-		if d.model=="fan":
+		if theatre: note="银桥戏院只留下这一台，能拆修，不能拆料。\n直接卖掉，「第四圈」的约定就到此为止了。"
+		elif s.flow.modern:
+			note=_machine_note(d) if D.saleable(d) else D.closure_hint(d)
+		elif d.model=="fan":
 			var j:Dictionary=b.fan_order(s.day.day)
 			note=B.CLIENTS[j.client]+"　「"+str(j.terms)+"」"
 			if j.type=="sample":
 				if b.sample.is_empty(): note+="\n尚未试机"
 				elif b.sample.id==id: note+="\n掌柜试过这台。"
 				else: note+="\n掌柜试过的是另一台。"
-		elif theatre: note="银桥戏院只留下这一台，能拆修，不能拆料。\n直接卖出后，街坊委托「第四圈」将结束。"
 		elif d.model=="box": note="旧港乐队要一只弹得完整的琴匣。"
 		else: note=s.inv.info(d.kind).description
-	if d.tray.size(): note+="\n托盘还有 %d 件"%d.tray.size()
+	if d.tray.size() and "托盘" not in note: note+="\n托盘还有 %d 件"%d.tray.size()
 	L.paragraph(p,note,493,301,572,208,20)
 	if d.owner!="":
 		L.button(p,"交还","desk_do/deliver:"+id,514,516,193)
 	else:
-		L.button(p,"收回库存","desk_do/pack:"+id,480,504,184)
-		if not theatre: L.button(p,"拆料…","desk/rack:0:"+id+":strip",669,504,155)
-		if d.model in ["fan","radio"]:
+		var ready:bool=D.saleable(d) and D.state(d).runs
+		if not s.flow.modern or ready or d.model=="radio" and D.saleable(d):
+			L.button(p,"收起整机","desk_do/pack:"+id,480,504,184)
+		if not theatre and (not s.flow.modern or b.strip_block(s,id)==""):
+			L.button(p,"拆料…","desk/rack:0:"+id+":strip",669,504,155)
+		var show_display:bool=D.tuned(d) or d.model=="fan" and ready and d.tests.has("1")
+		if d.model in ["fan","radio"] and (not s.flow.modern or show_display):
 			L.button(p,"陈列试机" if d.model=="fan" else ("停播" if b.playing==id else "柜台播放"),"desk_do/display:"+id,841,504,183)
 		var price:int=b.quote(s,d)
 		if not s.flow.modern and price>0:
@@ -202,11 +269,22 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 static func work_time(s,d:Dictionary)->String:
 	if s.flow.modern: return ""
 	if not s.bench.available(s): return "只能检视"
-	if d.work: return "已计工时"
+	if d.work: return "接着做不另花时间"
 	if not s.flow.modern and s.day.hour>=18: return "明早可开工"
 	if s.day.misses_opening(): return "开工将错过营业"
 	if s.day.hour_after_work()==s.day.hour: return preload("res://ui/bench.gd").work_time(s.day)
 	return "动工至 %02d:00"%s.day.hour_after_work()
+
+static func _receipt(s,received:Array) -> String:
+	var groups:={}
+	for uid in received:
+		var item:Dictionary=s.inv.items[uid]
+		var place:String=s.inv.bin_name(item.loc) if s.inv.is_bin(item.loc) else {"shelf":"主陈列柜" if s.flow.modern else "货架","store":"仓库","bag":"背包"}[item.loc]
+		if not groups.has(place): groups[place]=[]
+		groups[place].append(s.inv.info(item.kind).name)
+	var lines:=PackedStringArray()
+	for place in groups: lines.append("、".join(groups[place])+"放进了"+place)
+	return "，".join(lines)+"。"
 
 static func commit(game,param:String) -> void:
 	var s=game.s
@@ -215,16 +293,22 @@ static func commit(game,param:String) -> void:
 	var id:=param.get_slice(":",1)
 	var err:=""
 	var page:="rack"
+	var received:=[]
 	if s.flow.modern and op in ["accept","rework","sell"]: return
 	match op:
 		"accept": err=b.accept(s)
-		"buy": err=b.buy(s,id)
+		"make":
+			if not SmallGoods.offered(game.panel,param): return
+			var fine:=param.get_slice(":",2)=="fine"
+			err=Craft.make(s,id,fine,param.get_slice(":",3),received)
+			page=SmallGoods.view(id,fine)
+		"buy": err=b.buy(s,id,received)
 		"receive": err=b.receive(s,id)
 		"sell": err=b.sell(s,id)
 		"pack": err=b.pack(s,id)
 		"strip":
 			if game.panel.arg!="rack:0:"+id+":strip": return
-			err=b.strip(s,id)
+			err=b.strip(s,id,received)
 		"display":
 			err=b.display(s,id)
 			page="rack:0:"+id
@@ -239,12 +323,17 @@ static func commit(game,param:String) -> void:
 			page="parts"
 		_: return
 	if err!="":
+		if op=="make": game.show_page("desk",page)
 		game.toast(Stock.source(err))
 		return
 	if op in ["accept","receive","buy"] and not b.rack.is_empty(): page="rack:0:"+str(b.rack.keys().back())
 	if op=="buy" and B.OFFERS[id][0] not in D.MODELS:
 		page="stock"
-		game.toast(b.offer_name(s,id)+("已放入零件盒" if B.OFFERS[id][0] in D.SLOTS else "已入库"))
+		if B.OFFERS[id][0] in D.SLOTS: game.toast(b.offer_name(s,id)+"放进了零件盒。")
+	if op=="receive" and b.box.has(id): page="parts:0:"+id
+	if op=="pack": received.append(id)
+	if received: game.toast(_receipt(s,received))
+	elif op=="strip": game.toast("机器拆完了，没留下能用的散料。")
 	s.changed()
 	game._sync()
 	game.audio.cue("coin" if op in ["buy","part","sell","deliver","rebuy","pay"] else "insert")

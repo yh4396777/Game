@@ -37,25 +37,25 @@ static func approach(name: String, dir: int) -> int:
 static func blocked(s, kind: String, name: String, dir: int) -> String:
 	if not CHOICES.has(kind) or name not in CHOICES[kind] or abs(dir)!=1: return "无法放在这里"
 	if s.away() or s.day.shop=="open" or s.day.hour>=18 or s.day.hour<7 or s.day.pressure>=5:
-		return "请在白天、营业以外调整"
+		return "白天歇业时再挪。"
 	if kind=="sign": return ""
 	var x := approach(name,dir)
 	var level: int = SITES[name][1]
-	if level==0 and s.flow.modern and not s.flow.legacy and not s.facilities.expansions.has("base"): return "请先扩建地下室"
+	if level==0 and s.flow.modern and not s.facilities.expansions.has("base"): return "请先扩建地下室"
 	var half:=70 if kind=="store" else 54
 	var p:=point(name)
 	var conflict:String=s.facilities.overlap(Rect2(p.x-half,p.y-117,2*half,117))
 	if conflict!="": return conflict
 	for unit in s.facilities.units.values():
-		if unit.level==level and absi(s.facilities.approach(unit)-x)<44: return "操作位置重叠，请转向"
-	if level==0 and Decor.machine_overlap(s,name,kind): return "请先移开这里的装饰"
-	if level==0 and (x<245 or x>=933): return "操作面挡住楼梯，请转向"
+		if unit.level==level and absi(s.facilities.approach(unit)-x)<44: return "两边挤得站不下，转个方向。"
+	if level==0 and Decor.machine_overlap(s,name,kind): return "先挪开这里的装饰。"
+	if level==0 and (x<245 or x>=933): return "挡住楼梯了，转个方向。"
 	for other: String in ["waterworks","store"]:
 		if other==kind or not built(s,other): continue
 		var other_site := site(s,other)
 		if other_site==name: return "这里已有"+Workshop.NAMES[other]
 		if SITES[other_site][1]!=level: continue
-		if absi(x-approach(other_site,facing(s,other)))<=94: return "操作位置重叠，请转向"
+		if absi(x-approach(other_site,facing(s,other)))<=94: return "两边挤得站不下，转个方向。"
 	return ""
 
 static func apply(s, kind: String, name: String, dir: int) -> String:

@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative = preload("res://core/relative_time.gd")
 const T = preload("res://ui/theme.gd")
 const L = preload("res://ui/ledger.gd")
 const Board=preload("res://ui/order_board.gd")
@@ -54,7 +55,7 @@ static func _counter(p,key:String) -> void:
 		L.right(p,bill_text,76,95,201,44,20,T.SOFT)
 		L.button(p,"补缴 %d G"%mini(d.cash,due) if d.cash else "无余款","deal/pay",82,141,207).disabled=d.cash==0
 	else:
-		L.right(p,"第 %d 日"% (ceili(d.day/5.0)*5),108,98,166,44,20,T.SOFT)
+		L.right(p,Relative.when(ceili(d.day/5.0)*5,d.day),108,98,166,44,20,T.SOFT)
 		L.right(p,"付租 50 G",105,141,169,48,22)
 	var freight: String="托运已到港" if not s.inv.list_at("freight").is_empty() else ("托运在途" if not m.inbound.is_empty() else "托运订货")
 	var links:={"offer":"码头委托","freight":freight,"stock":"后厨留用","canteen":"食堂来信","forecast":"港区告示","books":"经营明细"}
@@ -89,10 +90,10 @@ static func _counter(p,key:String) -> void:
 			var row:=L.button(p,"","market/counter:"+o.id,309,y,625,false,pitch-3)
 			L.mark(row,key==o.id,true)
 			var kind:String=s.inv.info(o.kind).name+_grade(o.min_q)
-			var when:="已备 %d / %d    第 %d 日交"%[stock,o.qty,o.due]
+			var when:="已备 %d / %d　%s交"%[stock,o.qty,Relative.when(o.due,d.day)]
 			if s.flow.modern:
 				stock=int(o.qty)-int(shortages[o.kind].get(o.id,0))
-				when="可配 %d/%d    第 %d 日交"%[stock,o.qty,o.due]
+				when="可配 %d/%d　%s交"%[stock,o.qty,Relative.when(o.due,d.day)]
 			row.accessibility_name="%s  %s  %s  尾款 %d G"%[o.name,kind,when,o.total-o.deposit]
 			var h:=pitch>>1
 			L.icon(p,o.kind,328,y+h-25,50)
@@ -147,15 +148,16 @@ static func _buyers(p) -> void:
 	var s=p.s
 	var m=s.market
 	L.open(p,"街坊批购")
-	L.right(p,"在手订单 %d 笔"%m.orders.size(),540,27,432,52,22,T.SOFT)
+	if m.orders: L.right(p,"在手订单 %d 笔"%m.orders.size(),540,27,432,52,22,T.SOFT)
 	var y:=100
 	for key in m.partners:
 		var buyer:Dictionary=m.partners[key]
 		var o:Dictionary=m.partner_offer(s,key)
 		var name:String=m.PARTNERS[key].name
 		if o.is_empty():
+			if s.flow.modern: continue
 			L.label(p,name,56,y,299,70,22,T.SOFT)
-			var note:="第 %d 日再联系"%buyer.next if buyer.next>s.day.day else "已接单"
+			var note:=Relative.when(buyer.next,s.day.day)+"再联系" if buyer.next>s.day.day else "已接单"
 			if s.bench.trust.get(key,0)<0: note="上次的返件还没谈妥"
 			L.label(p,note,381,y+9,589,54,22,T.SOFT)
 		else:
@@ -176,60 +178,64 @@ static func _buyers(p) -> void:
 
 static func contract(p,o:Dictionary,booking:=false) -> void:
 	var s=p.s
-	var m=s.market
 	if o.is_empty():
 		L.open(p,"委托",704,342,920,390)
 		L.label(p,"这份委托已处理。",44,123,601,59)
 		L.button(p,"返回","back",44,246,174)
 		return
-	var late:String=Board.risk(s,o) if s.flow.modern else m.arrival_warning(s,o)
-	var buyer:bool=o.has("buyer") or o.has("request")
-	var large:bool=p.large_type
-	var h:=520+int(s.flow.modern)*57+int(buyer)*83+int(late!="")*62+57*(Lines.rows(o).size()-1)
+	var m=s.market
 	var modern:bool=s.flow.modern
-	var on_delivery:bool=modern and o.deposit==0
-	if on_delivery: h=maxi(470,h-170)
-	var x:=228 if modern else 278
-	var w:=960 if modern else 792
-	var edge:=w-44
-	L.open(p,o.name+("的预订" if booking or o.id=="tao" else "的委托"),w,h,1368 if modern else 1188,maxi(507 if on_delivery else 742,h+27))
-	p.paint(3,Rect2(0,99,268 if large else 212,319))
-	L.icon(p,o.kind,68 if modern else 120,222,117 if large else 93)
-	var y:=106
-	if buyer:
-		var request:String=o.request if o.has("request") else m.PARTNERS[o.buyer].line
-		L.paragraph(p,request,x,y,edge-x,97,22,T.SOFT)
-		y+=110 if large else 83
+	var plan:Dictionary=Board.Plan.estimate(s,o,p.get_meta("cart",[])) if modern else {"notes":[],"risk":true}
 	if modern:
-		Board.requirements(p,o,x,y,edge)
-		y+=57*Lines.rows(o).size()
+		var shared:=Board.shared_shortage(s,o)
+		if shared:
+			plan.notes.push_front(shared)
+			plan.risk=true
+	if not modern:
+		var warning:String=m.arrival_warning(s,o)
+		if warning!="": plan.notes.append(warning)
+	var buyer:bool=o.has("buyer") or o.has("request")
+	var request:String=o.get("request","")
+	if request=="" and o.has("buyer"): request=m.PARTNERS[o.buyer].line
+	var lines:=Lines.rows(o)
+	var body_h:=90 if buyer else 0
+	var hints:=mini(4,plan.notes.size())
+	var on_delivery:bool=modern and o.deposit==0
+	var h:=302+body_h+57*lines.size()+45*hints+(0 if on_delivery else 104)
+	var x:=52 if modern else 224
+	var edge:=1020
+	L.open(p,o.name+("的预订" if booking or o.id=="tao" else "的委托"),1064,h,1392,h+10)
+	if not modern:
+		p.paint(3,Rect2(0,99,238,316))
+		L.icon(p,o.kind,57,113+body_h,117 if p.large_type else 98)
+	var y:=99
+	if buyer:
+		L.paragraph(p,request,x,y,edge-x,body_h,21,T.SOFT)
+		y+=body_h
+	if modern: Board.requirements(p,o,x,y,edge)
 	else:
-		for line in Lines.rows(o):
-			L.label(p,"%s　%d%s"%[Lines.description(s.inv,line),Lines.target(line),Lines.unit(line)],x,y,edge-x,54,22)
-			y+=57
-	L.label(p,"第 %d 日到店取货"%o.due,x,y,edge-x,52,22,T.SOFT)
+		for i in lines.size():
+			var line:Dictionary=lines[i]
+			L.label(p,"%s　%d%s"%[Lines.description(s.inv,line),Lines.target(line),Lines.unit(line)],x,y+57*i,edge-x,54,22)
+	y+=57*lines.size()
+	L.label(p,Relative.when(o.due,s.day.day)+"到店取货",x,y,404,54,22,T.SOFT)
+	var amount:="交货收款" if on_delivery else "订单总价"
+	L.right(p,"%s　%d G"%[amount,o.total],edge-390,y,390,54,24,T.GOLD)
 	y+=62
-	if on_delivery:
-		L.label(p,"交货收款",x,y,164,50,22)
-		L.right(p,"%d G"%o.total,edge-265,y,265,50,24)
-	else:
-		if s.flow.modern:
-			L.label(p,"订单总价",x,y,164,50,22)
-			L.right(p,"%d G"%o.total,edge-265,y,265,50,24)
-			y+=57
-		L.label(p,"现收定金",x,y,164,50,22)
-		L.right(p,"%d G"%o.deposit,edge-265,y,265,50,24,T.PAPER if s.flow.modern else T.GOLD)
-		L.label(p,"交货尾款",x,y+57,164,50,22)
-		L.right(p,"%d G"%(o.total-o.deposit),edge-265,y+57,265,50,24)
-		y+=128
-		L.label(p,"失约退还定金。" if o.deposit else "本单无需定金。",x,y,edge-x,50,22,T.RUST)
-	if late!="": L.label(p,late,x if modern else 45,y+53,edge-x if modern else 705,52,22,T.RUST)
+	if not on_delivery:
+		L.right(p,"现收定金 %d G　交货尾款 %d G"%[o.deposit,o.total-o.deposit],x,y,edge-x,52,21)
+		y+=58
+	if hints:
+		p._line(y+6)
+		Board.guidance(p,plan,52,y+24,968,hints)
 	var foot:=int(p.card.size.y)-94
+	if o.deposit:
+		L.right(p,"失约退还定金 %d G"%o.deposit,edge-672,foot-61,672,53,20,T.RUST)
 	var safe:=L.button(p,"再想想","back",44,foot,171)
 	safe.grab_focus()
-	if not s.flow.modern and m.orders.size()>=3: L.right(p,"三笔委托已满",425,foot,318,56,22,T.RUST)
-	elif not s.flow.modern and s.day.pressure>=4: L.right(p,"压力过高，暂缓接单",401,foot,342,56,22,T.RUST)
-	else: L.button(p,"收下预订" if booking or o.id=="tao" else "接下委托","booking" if booking else "deal/accept:"+o.id,edge-249,foot,249,true)
+	if not modern and m.orders.size()>=3: L.right(p,"三笔委托已满",425,foot,318,56,22,T.RUST)
+	elif not modern and s.day.pressure>=4: L.right(p,"压力过高，暂缓接单",401,foot,342,56,22,T.RUST)
+	else: L.button(p,"收下预订" if booking else "接下委托","booking" if booking else "deal/accept:"+o.id,edge-249,foot,249,true)
 
 static func _stock(p) -> void:
 	var m=p.s.market
@@ -258,11 +264,11 @@ static func _expand(p) -> void:
 	var m=p.s.market
 	L.open(p,"临街门面",822,520,1192,590)
 	p.paint(6,Rect2(0,95,254,330))
-	L.label(p,"%d G　曝光 %d，明晨 %d"%[d.cash,d.exposure,m.exposure(p.s)],278,103,498,50)
+	L.label(p,T.money(d.cash),278,103,498,50)
 	var late:bool=d.hour==11 and d.shop=="fresh"
 	var blocked:bool=d.hour>=18 or d.shop=="open"
-	L.button(p,"添一架　40 G　·　6 格　曝光 +1" if p.s.inv.shelves<6 else "已备齐六架","deal/shelf",258,190,520).disabled=p.s.inv.shelves>=6 or blocked or d.cash<40
-	L.button(p,"修缮门面　60 G　·　曝光 +2" if not m.facade else "门面已修好","deal/front",258,266,520).disabled=m.facade or blocked or d.cash<60
+	L.button(p,"添一架　多 6 格　−40 G" if p.s.inv.shelves<6 else "已备齐六架","deal/shelf",258,190,520).disabled=p.s.inv.shelves>=6 or blocked or d.cash<40
+	L.button(p,"修缮门面招徕客人　−60 G" if not m.facade else "门面已修好","deal/front",258,266,520).disabled=m.facade or blocked or d.cash<60
 	L.label(p,"白天歇业时可施工" if blocked else "耗时 1 小时"+("   将错过营业" if late else ""),278,337,498,53,22,T.RUST if late else T.SOFT)
 	L.button(p,"返回","back",44,418,166)
 
@@ -272,15 +278,15 @@ static func _canteen(p) -> void:
 	var m=s.market
 	var water:int=s.inv.count_kind("water")
 	var line := "小满正擦着那把没收好的伞。"
-	if d.day==15: line="桥断了。明后天，食堂还差两瓶水。"
-	elif d.day in [16,17]: line="食堂收到 %d / 2 瓶水。%s" % [m.given,"明早开两口锅。" if m.given==2 else "船要到第十八天才进港。"]
+	if d.day==15: line="港口说要停运，食堂想多备两瓶水。"
+	elif d.day in [16,17]: line="食堂收到 %d / 2 瓶水。%s" % [m.given,"够开两口锅了。" if m.given==2 else "还差 %d 瓶。"%(2-m.given)]
 	elif d.day>=18: line=["补给船来了。小满把剩下的干粮裹好。","那瓶水够一锅。今天又能两锅一起开了。","两口锅都冒着汽。小满指了指你送来的空瓶。"][m.given]
 	L.open(p,"轮渡食堂",836,687,1270,760)
 	p.paint(8,Rect2(0,104,260,340))
 	L.paragraph(p,line,278,104,518,102,24)
 	var y:=221
 	if d.day in [16,17] and m.given<2 and water>0:
-		L.button(p,"给食堂一瓶水　%d → %d%s"%[water,water-1,"　今晚缺水" if water==1 else ""],"deal/donate",268,y,528,water>1)
+		L.button(p,"给食堂一瓶水　%d → %d%s"%[water,water-1,"　最后一瓶" if water==1 else ""],"deal/donate",268,y,528,water>1)
 		y+=65
 	for kind in ["clue","ledger"]:
 		if not m.options(s,kind).is_empty():
@@ -290,7 +296,7 @@ static func _canteen(p) -> void:
 		L.button(p,"告诉食堂，老梁还平安","deal/message",268,y,528)
 	elif s.harbor.registered and m.flags.get("sent",false) and not m.flags.get("reunion",false):
 		if d.hour>=18: L.button(p,"留下来，陪他们吃晚饭","deal/supper",268,y,528)
-		else: L.label(p,"傍晚，老梁会来吃饭。",278,y,518)
+		else: L.label(p,"小满给老梁留了晚饭。",278,y,518)
 	elif m.flags.get("reunion",false):
 		L.label(p,"窗边搁着第三双筷子。",278,y,518)
 	if m.flags.get("confirmed",false):
@@ -315,23 +321,18 @@ static func _forecast(p) -> void:
 	var m=s.market
 	var day:int=s.day.day
 	var event:Dictionary=m.campaign(day)
-	var when:=day
-	while event.is_empty() and when<day+21:
-		when+=1
-		event=m.campaign(when)
 	L.open(p,"港区告示")
 	_ship(p)
 	if not event.is_empty():
 		L.icon(p,event.kind,376,137,80)
 		L.label(p,event.name,479,130,546,53,26)
-		L.label(p,"第 %d–%d 天     %s    +25%%"%[event.start,event.start+1,s.inv.info(event.kind).name],479,194,550,51,22)
-		if when==day:
-			var avail:int=s.inv.count_kind(event.kind)
-			var text:="%s  %d / 2"%[event.deliver,event.filled]
-			var action:String="market/canteen" if event.kind=="water" else "deal/relieve:"+event.kind
-			L.button(p,text,action,682,269,350,true).disabled=avail==0
-			L.label(p,"现货 %d"%avail,377,271,274,47,21,T.SOFT)
-	L.paragraph(p,s.harbor.shipping_text(day),376,368,660,136,22)
+		L.label(p,"%s结束　%s　+25%%"%[Relative.when(event.start+1,day),s.inv.info(event.kind).name],479,194,550,51,22)
+		var avail:int=s.inv.count_kind(event.kind)
+		var text:="%s  %d / 2"%[event.deliver,event.filled]
+		var action:String="market/canteen" if event.kind=="water" else "deal/relieve:"+event.kind
+		L.button(p,text,action,682,269,350,true).disabled=avail==0
+		L.label(p,"现货 %d"%avail,377,271,274,47,21,T.SOFT)
+	L.paragraph(p,s.harbor.shipping_text(day,s),376,368,660,136,22)
 	L.label(p,"室外 %d°C     店内 %d°C     保温 +%d°C"%[s.day.outside,s.day.temperature,s.skills.insulation()],376,548,660,49,22,T.RUST if s.day.temperature<10 else T.SOFT)
 	L.button(p,"柜台","market/counter",44,654,162)
 	L.button(p,"随船订货","market/freight",388,654,216)
@@ -371,10 +372,10 @@ static func _freight(p,id:String) -> void:
 			y+=62
 		return
 	if d.day<3:
-		L.label(p,"第 3 日首船抵港后开放订货",376,113,660,56)
+		L.label(p,"首船%s抵港，之后可订货"%Relative.when(3,d.day),376,113,660,56)
 		return
 	if listing:
-		L.label(p,"第 %d 日到港    ·    每船一批"%next,376,113,660,53)
+		L.label(p,"预计%s到港　·　每船一批"%Relative.when(next,d.day),376,113,660,53)
 		if m.flags.get("landed",false):
 			L.button(p,"返航拼舱","market/freight:charter",788,654,248)
 		var y:=180
@@ -393,7 +394,7 @@ static func _freight(p,id:String) -> void:
 			L.right(p,"%d G"%offer.total,912,y,121,69,24)
 			y+=73
 		return
-	L.label(p,"第 %d 日到港   ·   %d 分"%[bill.arrival,bill.q],376,113,434,53)
+	L.label(p,"预计%s到港　·　%d 分"%[Relative.when(bill.arrival,d.day),bill.q],376,113,434,53)
 	var cargo:Dictionary=m.FREIGHT.get(bill.id,bill.get("cargo",{}))
 	if bill.id=="charter": L.right(p,"运费 %d G"%m.Charter.FEE,821,114,211,53,20,T.SOFT)
 	var y:=173
@@ -484,7 +485,7 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 			L.right(p,col[1],col[0],174,187,52,20,T.SOFT)
 	if heading!="": L.label(p,heading,48,175,716 if section=="totals" else 985,52,21)
 	if rows.is_empty():
-		L.label(p,"暂无记录",52,289,860,57,22,T.SOFT)
+		L.label(p,"还没记过账",52,289,860,57,22,T.SOFT)
 		return
 	var quota:=6 if section in BOOKS else 7
 	if section=="archive": quota=3 if p.large_type else 4
@@ -498,7 +499,7 @@ static func _detail(p,section:String,page:int,offset:int) -> void:
 				L.icon(p,row,55,y+2,54)
 				L.label(p,s.inv.info(row).name,142,y,378,56)
 				var known:bool=m._observed(s).any(func(b): return b.has(row+":1"))
-				if known: L.right(p,"按实际需求",735,y,234,56,20,T.SOFT)
+				if known: L.right(p,"照客人要的备货",735,y,234,56,20,T.SOFT)
 				else:
 					var value:int=m.targets.get(row,0)
 					var down:=L.button(p,"−","deal/target:"+row+":-1",714,y,68)

@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_freshness()
 	_drinks()
 	_pouring()
+	_pour_cost()
 	_proof()
 	_stacks()
 	print("物品、食物、饮品和水质：%d / %d"%[total-failed,total])
@@ -107,6 +108,29 @@ func _drinks() -> void:
 		var mass:int=inv.grams_of(glass)
 		_check(C.drink(inv,body,glass,volume)=="" and glass.kind=="bottle" and inv.grams_of(glass)==mass-volume,"饮品原瓶回收 "+kind)
 	_round_trip()
+
+func _pour_cost() -> void:
+	inv=Inv.new()
+	var paid:=_unit("raw")
+	var glass:=_unit("empty_bottle")
+	var bottle:=_unit("empty_bottle")
+	paid.cost=11
+	glass.cost=3
+	bottle.cost=5
+	_check(C.pour(inv,paid,glass,250)=="" and paid.cost==6 and glass.cost==8,"先分一半，余款留原瓶")
+	_check(C.pour(inv,glass,bottle,250)=="" and glass.cost==3 and bottle.cost==10,"倒空后收回原瓶，瓶价不随水走")
+	_check(C.pour(inv,paid,bottle,250)=="" and not paid.has("cost") and bottle.cost==16,"混入剩余水，三瓶合计仍为 19 G")
+	_check(inv.purchase_price(bottle.id)==-1 and inv.purchase_price(glass.id)==3,"只显示未分装过的购入价")
+	_round_trip()
+	var zero:=_unit("raw")
+	zero.cost=0
+	_check(C.pour(inv,zero,glass,500)=="" and glass.cost==3 and C.portion(glass,500)==0,"零成本的水不分摊瓶价")
+	var large:=_unit("raw")
+	large.cost=2147483647
+	var spare:=_unit("empty_bottle")
+	spare.cost=1
+	var before:=inv.dump()
+	_check(C.pour(inv,large,spare,500)!="" and inv.dump()==before,"极端进价不得损坏原瓶或空瓶")
 
 func _pouring() -> void:
 	inv=Inv.new()
@@ -189,6 +213,12 @@ func _proof() -> void:
 	var invalid:=inv.dump()
 	invalid.items[water.id].ml=1501
 	_check(not inv.restore(invalid),"T59 不接收损坏容量")
+	var current:=inv.dump()
+	for id in [water.id,low.id,first.id]:
+		invalid=current.duplicate(true)
+		for key in ["revision","ml","capacity","liquid","quality","proof","battery","charge","vessel","tare"]:
+			invalid.items[id].erase(key)
+		_check(not inv.restore(invalid) and inv.dump()==current,"T59 读档不补写耗材 "+id)
 
 func _stacks() -> void:
 	inv=Inv.new()

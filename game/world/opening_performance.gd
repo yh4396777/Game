@@ -8,6 +8,7 @@ var _cigar:Node3D
 var _glasses:MeshInstance3D
 var _start:=Transform3D.IDENTITY
 var _fallen:=false
+var gear=preload("res://world/opening_gear.gd").new()
 
 func begin(id:String)->void:
 	stop()
@@ -23,6 +24,9 @@ func stop()->void:
 func tick(m,delta:float)->void:
 	if scene=="": return
 	seconds+=delta
+	if scene in gear.SPAN and (m.s.flow.stage!="intro" or m.goal!="" or seconds>=gear.SPAN[scene]):
+		stop()
+		return
 	if m.T.reduced or (scene=="intro" and (m.s.flow.stage!="intro" or m.goal!="" or seconds>2.75)) or (scene=="well" and (m.s.flow.stage!="walk" or m.goal!="" or seconds>2.12)):
 		stop()
 
@@ -43,6 +47,7 @@ func _stick(parent:Node,length:float,radius:float,hue:Color)->MeshInstance3D:
 
 func prepare(b)->void:
 	var k=b.keeper
+	gear.restore(k)
 	k.seated=1.-smoothstep(1.92,2.72,seconds) if scene=="intro" else 0.
 	k.vault=sin(PI*clampf((seconds-.26)/.74,0.,1.)) if scene=="well" else 0.
 	if scene=="well":
@@ -51,7 +56,8 @@ func prepare(b)->void:
 		b.player_body.position.x+=b.UNIT*lerpf(-17.,15.,smoothstep(.24,1.07,seconds))*(1.-smoothstep(1.85,2.12,seconds))
 	if k.seated>0.: b.player_body.position.x-=b.UNIT*12.*k.seated
 
-func pose(b)->void:
+func pose(b,m)->void:
+	gear.apply(b,m,scene,seconds)
 	if scene=="": return
 	var k=b.keeper
 	var t:=seconds

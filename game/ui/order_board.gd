@@ -1,9 +1,11 @@
 extends RefCounted
+const Relative = preload("res://core/relative_time.gd")
 const L=preload("res://ui/ledger.gd")
 const T=preload("res://ui/theme.gd")
 const Lines=preload("res://shop/order_lines.gd")
 const Food=preload("res://pack/consumables.gd")
 const Stock=preload("res://shop/supplies.gd")
+const Plan=preload("res://shop/order_planning.gd")
 
 # 与交货核验共用库存口径，排除在途订单和证据不符合要求的水。
 static func requirements(p,order:Dictionary,x:int,y:int,right:int) -> void:
@@ -13,102 +15,140 @@ static func requirements(p,order:Dictionary,x:int,y:int,right:int) -> void:
 		var needed:=Lines.target(line)
 		var unit:=Lines.unit(line)
 		var name:="%s　%d%s"%[Lines.description(s.inv,line),needed,unit]
-		var count:="%s %d%s"%["已证合格" if line.has("ml") or line.kind=="distilled" else "合格",have,unit]
-		if have<needed: count+="　还差 %d%s"%[needed-have,unit]
-		L.label(p,name,x,y,331,54,22)
-		L.right(p,count,x+335,y,right-x-335,54,20,T.SOFT)
+		var count:="%s %d%s"%["验质合格" if line.has("ml") or line.kind=="distilled" else "合格",have,unit]
+		if not have: count="还差 %d%s"%[needed,unit]
+		elif have<needed: count+="　还差 %d%s"%[needed-have,unit]
+		else: count="已备齐"
+		L.icon(p,line.kind,x,y+2,50)
+		L.label(p,name,x+68,y,395,54,22)
+		L.right(p,count,x+465,y,right-x-465,54,20,T.PAPER if have<needed else T.MINT)
 		y+=57
 
-static func risk(s,order:Dictionary) -> String:
-	var fresh:=false
-	var slots:int=Stock.LIMIT-s.flow.deliveries.size()
-	var caution:=""
-	for line in Lines.rows(order):
-		if line.get("fresh",false) and Food.NIGHTS.has(line.kind) and Food.NIGHTS[line.kind][0]<=4: fresh=true
-		var missing:=Lines.target(line)-Lines.stock(s.inv,line)
-		if missing<=0 or not Stock.STOCK.has(line.kind): continue
-		if line.kind in Stock.PORT:
-			var eta:=Stock.arrival(s,[line.kind])
-			if eta>order.due: return "港口新单第 %d 日到，赶不上取货。"%eta
-		if s.flow.rank<2 or line.has("ml") or not Stock.allowed(s,line.kind): continue
-		var quota:=Stock.remaining(s,line.kind)
-		if quota==0: caution="%s今日订购限额已用完。"%s.inv.info(line.kind).name
-		elif quota<missing: caution="%s今天还能订 %d 件。"%[s.inv.info(line.kind).name,quota]
-		slots-=missing
-	if fresh: return "常温过夜就不算新鲜，尽量在第 %d 日到货。"%order.due
-	if slots<0: return "配送箱余位不足，补订前先腾出 %d 个位置。"%(-slots)
-	return caution
+static func source(p,order:Dictionary,alternative:=false) -> Dictionary:
+	if not Stock.local_open(p.s): return {}
+	var plan:=Plan.estimate(p.s,order,p.get_meta("cart",[]))
+	var index:=int(alternative)
+	return plan.links[index] if plan.links.size()>index else {}
 
-static func _preview(p,offer:Dictionary,first:bool) -> void:
+static func guidance(p,plan:Dictionary,x:int,y:int,width:int,count:int) -> void:
+	for i in mini(plan.notes.size(),count):
+		var body:String=plan.notes[i]
+		var tone:=T.RUST if i==0 and plan.risk else (T.PAPER if i==0 else T.SOFT)
+		var size:=20
+		while size>16 and T.FONT.get_string_size(body,0,-1,T.px(size)).x>L.col(p,width): size-=1
+		L.label(p,body,x,y+i*45,width,45,size,tone)
+
+# 两张订单都能挑同一件实物，计数保持可交数量，另提示同时交付时的缺口。
+static func shared_shortage(s,order:Dictionary) -> String:
+	for line in Lines.rows(order):
+		var target:=Lines.target(line)
+		var stock:=Lines.stock(s.inv,line)
+		if stock<target: continue
+		for other in s.market.orders.values():
+			if other.id==order.id: continue
+			for row in Lines.rows(other):
+				if row.kind!=line.kind or row.has("ml")!=line.has("ml") or row.min_q!=line.min_q: continue
+				if row.get("original","")!=line.get("original","") or row.get("fresh",false)!=line.get("fresh",false): continue
+				if Lines.stock(s.inv,row)==stock: target+=Lines.target(row)
+		if target>stock: return "%s共用库存　各单合计还缺 %d%s"%[s.inv.info(line.kind).name,target-stock,Lines.unit(line)]
+	return ""
+
+static func _preview(p,offer:Dictionary) -> void:
 	var s=p.s
-	if offer.is_empty() and not first:
-		for partner in s.market.partners:
-			offer=s.market.partner_offer(s,partner)
-			if offer: break
 	if offer.is_empty():
-		L.label(p,"目前没有进行中的订单。",64,278,860,55,23,T.SOFT)
+		L.label(p,"还没人来订货",51,121,860,55,23,T.SOFT)
 		return
 	var partner:bool=offer.has("buyer")
 	var action:String="market/partner:"+offer.buyer if partner else "market/offer"
-	L.icon(p,offer.kind,72,235,124 if p.large_type else 107)
-	L.label(p,offer.name+("的批购单" if partner else "的委托"),226,154,479,63,27)
-	L.right(p,"第 %d 日到店取货"%offer.due,719,154,311,63,22,T.SOFT)
-	requirements(p,offer,226,247,1030)
-	L.label(p,risk(s,offer),226,374,804,53,20,T.RUST)
-	L.label(p,"订单总价　%d G"%offer.total,226,466,446,62,23)
-	L.button(p,"查看委托",action,802,466,228,true,62).set_meta("entry",true)
+	L.label(p,offer.name+("的批购单" if partner else "的委托"),51,98,595,63,26)
+	L.right(p,Relative.when(offer.due,s.day.day)+"到店取货",660,98,380,63,22,T.SOFT)
+	requirements(p,offer,51,178,1040)
+	var plan:=Plan.estimate(s,offer,p.get_meta("cart",[]))
+	var y:=190+Lines.rows(offer).size()*57
+	if plan.notes: guidance(p,plan,51,y,985,2)
+	var foot:=int(p.card.size.y)-95-(79 if p.s.market.debt else 0)
+	L.right(p,"总价　%d G"%offer.total,401,foot,350,60,24,T.GOLD)
+	L.button(p,"查看委托",action,799,foot,242,true,60).set_meta("entry",true)
 
 static func board(p,key:String) -> void:
 	var s=p.s
 	var m=s.market
 	var orders:Array=m.orders.values()
 	orders.sort_custom(func(a,b):return a.due<b.due if a.due!=b.due else a.id<b.id)
-	L.open(p,"顾客订单",1096,756)
 	var first:bool=s.trade.queue.any(func(g):return g.id=="first")
 	var offer:Dictionary={} if first else m.offer(s)
+	if not orders and not first and not offer:
+		for partner in m.partners:
+			offer=m.partner_offer(s,partner)
+			if offer: break
+	var height:=756
+	if not orders:
+		height=322 if not offer else 415+Lines.rows(offer).size()*57
+	elif orders.size()==1:
+		height=575
+	if m.debt and height<700: height+=79
+	L.open(p,"顾客订单",1096,height,1312,height)
+	var foot:=height-95
 	if offer and orders: L.button(p,offer.name+"委托","market/offer",342,26,239,false,52,19).set_meta("entry",true)
-	if m.partners: L.button(p,"街坊批购","market/buyers",603,26,181,false,52,19)
-	L.right(p,"%d G"%s.day.cash,801,27,198,50,22)
+	if m.partner_count(s)>int(not orders and offer.has("buyer")): L.button(p,"街坊批购","market/buyers",603,26,181,false,52,19)
+	if offer or m.debt or orders: L.right(p,T.money(s.day.cash),801,27,198,50,22,T.SOFT)
 	if orders.is_empty():
-		_preview(p,offer,first)
+		_preview(p,offer)
 	else:
 		if key=="": key=p.get_meta("order_row","")
 		if not m.orders.has(key): key=orders.front().id
 		p.set_meta("order_row",key)
-		var page:=floori(orders.find(m.orders[key])/3.)
-		for i in mini(3,orders.size()-page*3):
-			var o:Dictionary=orders[i+page*3]
-			var row:=L.button(p,"","market/counter:"+o.id,35,104+i*111,1023,false,105)
+		var page:=floori(orders.find(m.orders[key])/2.)
+		for i in mini(2,orders.size()-page*2):
+			var o:Dictionary=orders[i+page*2]
+			var row:=L.button(p,"","market/counter:"+o.id,35,99+i*102,1023,false,100)
 			L.mark(row,key==o.id,true)
 			if key==o.id: row.set_meta("entry",true)
-			var y:=103+i*111
-			var status:="今日取货" if s.day.day==o.due else "进行中"
+			var y:=98+i*102
+			var status:=Relative.when(o.due,s.day.day)+"取货"
 			var summary:=PackedStringArray()
 			for line in Lines.rows(o):
 				summary.append("%s  %d / %d%s"%[Lines.description(s.inv,line),Lines.stock(s.inv,line),Lines.target(line),Lines.unit(line)])
-			row.accessibility_name=o.name+"　"+status+"　"+"　".join(summary)
-			L.label(p,"%s　 第 %d 日　 %s"%[o.name,o.due,status],61,y,591,52,22)
 			var cash:="尾款 %d G"%(o.total-o.deposit) if o.deposit else "交货收款 %d G"%o.total
 			var held:int=m.locked(s,o).size()
-			L.right(p,("标记 %d 件　"%held if held else "")+cash,629,y,396,52,20,T.SOFT)
-			L.label(p,"　　".join(summary),61,y+49,970,50,20,T.SOFT)
-		if page>0: L.button(p,"上一页","market/counter:"+orders[(page-1)*3].id,46,452,139)
-		if orders.size()>3: L.label(p,"%d / %d"%[page+1,ceili(orders.size()/3.)],207,455,125)
-		if (page+1)*3<orders.size(): L.button(p,"下一页","market/counter:"+orders[(page+1)*3].id,339,452,139)
+			if held: cash="标记 %d 件　"%held+cash
+			row.accessibility_name=o.name+"　"+status+"　"+"　".join(summary)+"　"+cash
+			L.icon(p,o.kind,57,y+15,70)
+			L.label(p,"%s　 %s"%[o.name,status],151,y,487,52,22,T.PAPER if key==o.id else T.SOFT)
+			L.right(p,cash,643,y,393,52,20,T.GOLD if key==o.id else T.SOFT)
+			L.label(p,"　　".join(summary),151,y+49,891,50,20,T.SOFT)
 		var selected:Dictionary=m.orders[key]
+		var plan:=Plan.estimate(s,selected,p.get_meta("cart",[]))
+		var shared:=shared_shortage(s,selected)
+		if shared:
+			plan.notes.push_front(shared)
+			plan.risk=true
+		var y:=314 if orders.size()>1 else 209
+		if orders.size()>2:
+			if page>0: L.button(p,"上一页","market/counter:"+orders[(page-1)*2].id,46,y,129,false,50,19)
+			L.label(p,"%d / %d"%[page+1,ceili(orders.size()/2.)],186,y,94,50,19,T.SOFT)
+			if (page+1)*2<orders.size(): L.button(p,"下一页","market/counter:"+orders[(page+1)*2].id,276,y,129,false,50,19)
 		if selected.deposit:
-			L.label(p,"%s　 总价 %d G　 已收定金 %d G"%[selected.name,selected.total,selected.deposit],46,540,682,55,21)
-		elif key=="clinic":
-			L.label(p,"蒸馏水须整瓶并验质，密封容器须空置。",46,540,751,55,21,T.SOFT)
-		if s.inv.owned().any(func(item):return Lines.tag_matches(s.inv,selected,item) or Lines.has_tag(item,key)):
-			L.button(p,"标记实物","market/tags:"+key,822,538,225,true)
-	p._line(627)
-	L.button(p,"返回","back",46,655,146).set_meta("entry",true)
+			var terms:="总价 %d G　已收定金 %d G　失约全退"%[selected.total,selected.deposit]
+			if orders.size()>2: L.right(p,terms,420,y,605,50,18,T.SOFT)
+			else: L.label(p,terms,61,y,963,50,20,T.SOFT)
+		if selected.deposit or orders.size()>2: y+=50
+		var action_y:=foot-79 if m.debt else foot
+		guidance(p,plan,61,y,974,mini(4,floori((action_y-y-8)/45.)))
+		var links:int=mini(2,plan.links.size()) if Stock.local_open(s) else 0
+		var tagging:bool=s.inv.owned().any(func(item):return Lines.tag_matches(s.inv,selected,item) or Lines.has_tag(item,key))
+		if tagging:
+			L.button(p,"标记实物","market/tags:"+key,813-links*309,action_y,227,links==0,60,20)
+		for n in links:
+			var link:Dictionary=plan.links[n]
+			L.button(p,link.label,"order_source/"+key+(":alt" if n else ""),750-309*n,action_y,290,n==0,60,20)
+	p._line(foot-17)
+	L.button(p,"返回","back",46,foot,146).set_meta("entry",true)
 	if m.debt>0:
-		L.button(p,"退款 %d G"%mini(s.day.cash,int(m.debt)),"deal/pay",412,655,218).disabled=s.day.cash<=0
-		L.right(p,"待退定金 %d G"%m.debt,659,656,378,54,19,T.SOFT)
+		L.button(p,"退款 %d G"%mini(s.day.cash,int(m.debt)),"deal/pay",412,foot,218).disabled=s.day.cash<=0
+		L.right(p,"待退定金 %d G"%m.debt,659,foot,378,54,19,T.SOFT)
 
-static func _item_row(p,item:Dictionary,index:int,picked:bool,enabled:bool) -> void:
+static func _item_row(p,item:Dictionary,index:int,picked:bool,enabled:bool) -> Button:
 	var s=p.s
 	var y:=245+index*67
 	var label:String=s.inv.info(item.kind).name
@@ -123,10 +163,12 @@ static func _item_row(p,item:Dictionary,index:int,picked:bool,enabled:bool) -> v
 	row.disabled=not enabled and not picked
 	var loc:="%s　%d 行 %d 列"%[where,item.y+1,item.x+1]
 	row.accessibility_name="%s　%s　%s　%s"%[label,loc,detail,action]
-	L.label(p,label,59,y+6,201,50,19)
-	L.label(p,loc,265,y+6,311,50,16 if where.length()>5 else 18,T.SOFT)
-	L.label(p,detail,583,y+6,302,50,19)
-	L.right(p,action,886,y+6,145,50,19,T.PAPER if picked else T.SOFT)
+	L.icon(p,item.kind,60,y+8,47)
+	L.label(p,label,119,y+6,199,50,18)
+	L.label(p,loc,323,y+6,279,50,16 if where.length()>5 else 18,T.SOFT)
+	L.label(p,detail,609,y+6,322,50,19)
+	L.right(p,"✓" if picked else ("" if enabled else action),932,y+6,99,50,20,T.MINT if picked else T.SOFT)
+	return row
 
 static func items(p,id:String,pickup:bool) -> void:
 	var s=p.s
@@ -150,28 +192,36 @@ static func items(p,id:String,pickup:bool) -> void:
 	if pickup: p._bind_trade_pack()
 	var prefix:="market/"+("pickup:" if pickup else "tags:")+id+":"
 	L.open(p,("交货　" if pickup else "标记　")+order.name,1096,756)
-	L.right(p,"定金 %d G　尾款 %d G"%[order.deposit,order.total-order.deposit],526,29,472,47,21)
+	var payment:="已收定金 %d G　尾款 %d G"%[order.deposit,order.total-order.deposit] if order.deposit else "交货收款 %d G"%order.total
+	L.right(p,payment,526,29,472,47,21)
 	for n in rows.size():
 		var count:int=result.counts[n] if pickup else Lines.stock(s.inv,rows[n])
 		var label:="%s　%d / %d%s"%[Lines.description(s.inv,rows[n]),count,Lines.target(rows[n]),Lines.unit(rows[n])]
-		L.mark(L.button(p,label,prefix+str(n)+":0",42+n*513,102,502,false,62,20),index==n).set_meta("entry",index==n)
+		if rows.size()==1:
+			L.label(p,label,51,102,780,62,23)
+		else:
+			L.mark(L.button(p,label,prefix+str(n)+":0",42+n*513,102,502,false,62,20),index==n).set_meta("entry",index==n)
 	var notice:String=""
 	if pickup: notice=result.error
-	if changed: notice="已撤下发生变化的货物。"+notice
+	if changed: notice="刚才挑的货有变动，得再挑一次。　"+notice
 	if pickup and p.show_keys and not changed: notice+="　"+preload("res://ui/keymap.gd").hint(KEY_TAB,"背包",true)
-	L.label(p,notice,51,177,994,55,21,T.SOFT)
-	if candidates.is_empty(): L.label(p,"店内和背包里都没有这类货。",50,335,805,54,21)
+	if notice!="": L.label(p,notice,51,177,994,55,21,T.SOFT)
+	if candidates.is_empty(): L.label(p,"手上没有合适的"+s.inv.info(line.kind).name,50,335,805,54,21)
+	var needs_entry:=rows.size()==1
 	for n in mini(5,candidates.size()-page*5):
 		var item:Dictionary=candidates[page*5+n]
 		var picked:bool=draft.has(item.id) if pickup else Lines.has_tag(item,id)
 		var eligible:=not pickup or Lines.amount(s.inv,line,item)>0
-		_item_row(p,item,n,picked,eligible)
+		var row:=_item_row(p,item,n,picked,eligible)
+		if needs_entry and not row.disabled:
+			row.set_meta("entry",true)
+			needs_entry=false
 	L.pager(p,prefix+str(index)+":",page,pages,"",370,586)
-	L.button(p,"返回","back",41,663,139)
+	L.button(p,"返回","back",41,663,139).set_meta("entry",needs_entry)
 	if pickup:
 		var debt:=maxi(0,order.deposit-s.day.cash)
-		var decline:="失约，退 %d G"%order.deposit if order.deposit else "确认失约"
-		if debt: decline+="　欠退 %d G"%debt
+		var decline:="失约，退 %d G"%order.deposit if order.deposit else "这单交不了"
+		if debt: decline="失约　现退 %d G　欠退 %d G"%[order.deposit-debt,debt]
 		L.button(p,decline,"order_decline/"+id,249,663,431,false,56,19)
 		L.button(p,"确认交货","order_submit/"+id,811,663,240,true).disabled=result.error!=""
 
@@ -179,15 +229,15 @@ static func act(g,op:String,id:String) -> String:
 	var p=g.panel
 	var s=g.s
 	var mode:String=p.arg.get_slice(":",0)
-	if p.page!="market" or mode not in ["pickup","tags"]: return "订单页面已关闭。"
+	if p.page!="market" or mode not in ["pickup","tags"]: return "这单对不上了，回订单簿再看看。"
 	var key:String=p.arg.get_slice(":",1)
 	var o:Dictionary=s.market.orders.get(key,{})
-	if o.is_empty(): return "订单已处理。"
+	if o.is_empty(): return "这单对不上了，回订单簿再看看。"
 	var draft:Dictionary=p.get_meta("order_items",{})
 	if op=="order_item":
 		if mode=="tags": return s.market.toggle_tag(s,key,id)
 		return Lines.choose(s.inv,o,draft,int(p.arg.get_slice(":",2)),id)
-	if key!=id or mode!="pickup": return "请重新选择订单。"
+	if key!=id or mode!="pickup": return "这单对不上了，回订单簿再看看。"
 	var error:String=s.market.submit(s,key,draft,op=="order_decline")
 	if error!="":
 		for uid in Lines.check(s.inv,o,draft).stale: draft.erase(uid)

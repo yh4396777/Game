@@ -25,7 +25,7 @@ const SUNDRIES:={
 	"raincoat":Rect2(36,0,239,314),"lamp":Rect2(336,18,272,291),
 	"scrap_radio":Rect2(633,0,302,310),"chime":Rect2(1020,0,152,317),
 	"slug_pistol":Rect2(10,357,305,259),"pellet":Rect2(347,367,244,219),
-	"cell":Rect2(629,333,299,273),"custom":Rect2(964,318,266,314),
+	"custom":Rect2(964,318,266,314),
 	"electronic":Rect2(2,648,301,264),"chem":Rect2(356,637,222,298),
 	"tester":Rect2(678,621,212,315),"grain_seed":Rect2(970,636,254,292),
 	"seal":Rect2(10,958,294,287),"tin":Rect2(318,993,306,210),
@@ -387,6 +387,61 @@ static func _disk(c: CanvasItem,p: Vector2,r: float,face: Color,rim: Color) -> v
 	c.draw_arc(p,r-3,3.6,5.65,20,rim.lightened(0.38),2,true)
 	c.draw_arc(p,r-6,0.2,2.2,20,rim.darkened(0.35),2,true)
 
+## 木柄沿木板纹理取样，刃口和漆面共用货架金属板的锈蚀细节。
+static func _fire_axe(c:CanvasItem,t:Color) -> void:
+	var pose:=Transform2D(.41,Vector2(2,1))
+	var atlas:=ATLAS.get_size()
+	var grip:=PackedVector2Array([Vector2(-6,-34),Vector2(6,-34),Vector2(4,27),Vector2(6,42),
+		Vector2(4,46),Vector2(-5,46),Vector2(-7,43),Vector2(-5,29)])
+	var uv:=PackedVector2Array()
+	var colors:=PackedColorArray()
+	for p in grip:
+		var along:=(p.y+34.)*3.5
+		uv.append(Vector2(37+along,548-along*.089+p.x*2.)/atlas)
+		colors.append((Color(1.46,1.19,.94) if p.x<0 else Color(.62,.43,.32))*t)
+	c.draw_polygon(pose*grip,colors,uv,ATLAS)
+	c.draw_polyline(pose*grip,Color("281d16")*t,1.1,true)
+	c.draw_line(pose*Vector2(-4,-19),pose*Vector2(-3.2,22),Color("e9ac7990")*t,1.1,true)
+	for i in 8:
+		var y:=17.+i*2.9
+		var span:=5.2+maxf(0.,y-29.)*.12
+		var a:=pose*Vector2(-span,y)
+		var b:=pose*Vector2(span,y+1.6)
+		c.draw_line(a,b,Color("261b14")*t,3.,true)
+		c.draw_line(a,b,Color("795237")*t,1.45,true)
+		c.draw_line(a,a.lerp(b,.34),Color("c99f6c")*t,.66,true)
+	for y in [-17.,-14.,-11.,39.]:
+		c.draw_line(pose*Vector2(-5.6,y),pose*Vector2(5.6,y),Color("291b13")*t,3.,true)
+		c.draw_line(pose*Vector2(-5.4,y),pose*Vector2(4.,y),Color("ac6636")*t,1.65,true)
+		c.draw_line(pose*Vector2(-4.,y-.3),pose*Vector2(-1.,y-.3),Color("e9c797")*t,.86,true)
+	var head:=PackedVector2Array([Vector2(-34,-36),Vector2(-15,-34),Vector2(-8,-35),Vector2(7,-35),
+		Vector2(18,-32),Vector2(30,-25),Vector2(34,-20),Vector2(18,-23),Vector2(7,-21),
+		Vector2(-8,-21),Vector2(-17,-19),Vector2(-29,-8),Vector2(-35,-3),Vector2(-37,-18)])
+	uv.clear()
+	colors.clear()
+	for p in head:
+		uv.append(Vector2(534+p.x*2.2,584+p.y*3.)/atlas)
+		colors.append(Color(1.8,.63,.41).darkened(clampf((p.y+36.)*.024,0.,.55))*t)
+	c.draw_polygon(pose*head,colors,uv,ATLAS)
+	c.draw_polyline(pose*head,Color("291c15")*t,1.35,true)
+	c.draw_polyline(pose*head.slice(0,6),Color("eead759a")*t,1.15,true)
+	var edge:=PackedVector2Array([Vector2(-34,-36),Vector2(-29,-35),Vector2(-31,-19),
+		Vector2(-29,-8),Vector2(-35,-3),Vector2(-37,-18)])
+	uv.clear()
+	for p in edge: uv.append(Vector2(575+p.x*2.,584+p.y*3.)/atlas)
+	c.draw_colored_polygon(pose*edge,Color(1.92,2.06,2.15)*t,uv,ATLAS)
+	c.draw_polyline(pose*PackedVector2Array([edge[4],edge[5],edge[0]]),Color("f9e9d0")*t,1.05,true)
+	c.draw_line(pose*Vector2(19,-31),pose*Vector2(34,-20),Color("d4bab1")*t,1.2,true)
+	for x in [-8.,7.]:
+		c.draw_line(pose*Vector2(x,-34),pose*Vector2(x,-21),Color("43271e")*t,1.25,true)
+		c.draw_line(pose*Vector2(x+.9,-34),pose*Vector2(x+.9,-21),Color("c5906499")*t,.75,true)
+	for y in [-28.,43.]:
+		var hub:=pose*Vector2(0,y)
+		var radius:=3. if y<0 else 1.6
+		c.draw_circle(hub,radius,Color("201919")*t,true,-1,true)
+		c.draw_circle(hub-Vector2(.6,.5),radius*.61,Color("af987a")*t,true,-1,true)
+		c.draw_circle(hub-Vector2(.9,1.),radius*.28,Color("f2e1b9")*t,true,-1,true)
+
 static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 	var tin := Color("899290")*t
 	var red := Color("bb5240")*t
@@ -414,6 +469,7 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			_surface(c,Rect2(-w,-31,w*2,65),tin)
 			_surface(c,Rect2(-w+2,-30,w*2-4,9),dark)
 			_surface(c,Rect2(-w,-14,w*2,36),tin.darkened(.27))
+		"fire_axe": _fire_axe(c,t)
 		"slug_pistol":
 			_surface(c,Rect2(-43,-22,87,20),tin)
 			_poly(c,[-36,-2,-12,-2,-21,32,-44,32],brass)

@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## One bounded contact sheet per unresolved case. No framebuffer or player data.
 var plate:Dictionary={}
 var sale:Dictionary={}
@@ -15,7 +16,6 @@ func dump()->Dictionary:
 		"evidence":evidence,"solved_day":solved_day,"past":past.duplicate()}
 
 func restore(data:Dictionary,s)->bool:
-	if data.is_empty(): return true
 	if not data.has_all(dump().keys()): return false
 	if not data.plate is Dictionary or not data.sale is Dictionary or not data.past is Array: return false
 	if not data.active is bool or not data.finished is bool or data.active and data.finished: return false
@@ -89,11 +89,13 @@ func sold(s,item:Dictionary,buyer:String)->void:
 func ready(s)->bool:
 	return not plate.is_empty() and not active and not finished and s.day.day>=int(plate.date)+15
 
+func witness_description()->String:
+	if plate.bird: return "我记得特别清楚，表面映着一只倒过来的红鸟。"
+	return "它旁边那道光，是从%s打过来的。"%("左边" if plate.light<45 else ("右边" if plate.light>55 else "正上方"))
+
 func dialogue(s)->Array:
-	var line:="第 %d 天，你橱窗里有一件%s。还在吗？"%[int(plate.date),s.inv.info(plate.kind).name]
-	var hint:="它旁边那道光，是从%s打过来的。"%("左边" if plate.light<45 else ("右边" if plate.light>55 else "正上方"))
-	if plate.bird: hint="我记得特别清楚，表面映着一只倒过来的红鸟。"
-	return [0,"broker","陌生顾客",line,hint,"还记得什么？"]
+	var line:="%s我路过这儿，橱窗里那件%s，跟母亲年轻时用的一模一样。您还留着那天的照片吗？"%[Relative.when(plate.date,s.day.day),s.inv.info(plate.kind).name]
+	return [0,"broker","橱窗前的客人",line,witness_description()+"想拍给她看。找到原件付您 %d G，只查到去向也给 35 G。"%REWARD,"还真留了张。你记得什么细节？"]
 
 # The same wear is recognisable on the print and the stock, even after a sale.
 static func mark(uid:String)->String:
@@ -106,13 +108,13 @@ func clues(s)->Array:
 	var item:Dictionary=s.inv.items.get(plate.uid,{})
 	var trail:="库存里没找到，查查旧记录。"
 	if s.inv.is_owned_location(item.get("loc")):
-		trail="在%s中。"%{"shelf":"薄柜","bag":"背包","kitchen":"副柜","store":"仓库"}[item.loc]
+		trail="在%s中。"%{"shelf":"薄柜","bag":"背包","kitchen":"副柜","store":"仓库"}.get(item.loc,"店内货柜")
 	elif not sale.is_empty(): trail="第 %d 日，%s买走了原件。"%[int(sale.date),sale.buyer]
 	elif s.bench.rack.has(plate.uid): trail="原件还在二楼手作台。"
 	elif s.bench.outside.has(plate.uid): trail="经手作台交给了"+s.bench.outside[plate.uid].get("holder","原主")+"。"
 	for bell in s.harbor.lines.bells.values():
 		if bell.serial==plate.uid: trail+=" 在%s的吊绳上。"%s.harbor.lines.SITES[bell.site].name
-	return [dialogue(s)[4]+" 当时"+plate.witness+"刚进店。", "背面的铅笔字　%s\n成色 %d，%s。"%[preload("res://core/stock_text.gd").source(plate.origin),int(plate.q),mark(plate.uid)],trail]
+	return [witness_description()+" 当时"+plate.witness+"刚进店。", "背面的铅笔字　%s\n成色 %d，%s。"%[preload("res://core/stock_text.gd").source(plate.origin),int(plate.q),mark(plate.uid)],trail]
 
 func resolve(s,uid:String)->String:
 	if not active or finished or evidence!=7: return "先核实照片、来源和证词。"

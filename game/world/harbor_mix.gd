@@ -8,7 +8,7 @@ const SOURCES := {
 	"rain":&"HarborRain","drip":&"HarborPlant","ratchet":&"HarborPlant",
 	"shutter":&"HarborDoor","bell":&"HarborDoor","knock":&"HarborDoor",
 	"wire":&"HarborFar","rope":&"HarborFar","pipe":&"HarborFar","plate":&"HarborFar",
-	"warn":&"HarborThreat","impact":&"HarborStrike","echo_hit":&"HarborStrike"
+	"warn":&"HarborThreat","impact":&"HarborStrike","muffled":&"HarborStrike","echo_hit":&"HarborStrike"
 }
 var _filters := {}
 var _position := {}

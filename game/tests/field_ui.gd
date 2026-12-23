@@ -82,6 +82,12 @@ func review() -> void:
 	await frame("inspect")
 	key(KEY_ESCAPE)
 	check(p.page=="pack" and p.pack._selected==food,"restore selected item")
+	await process_frame
+	p.pack._position_inspect(food)
+	click(p.pack._inspect.get_center())
+	check(p.page=="inspect","pointer inspects selected item")
+	key(KEY_ESCAPE)
+	check(p.page=="pack" and p.pack._selected==food,"restore after pointer inspection")
 	inv.built=true
 	inv.store_pages=2
 	var bottle:String=inv.add("water","store",80,"补给船")
@@ -107,6 +113,10 @@ func review() -> void:
 	pack._pointer=pack._grids.bag.area.position+Vector2(.5,.5)*pack.CELL
 	pack.queue_redraw()
 	await frame("exchange")
+	# Water takes one cell. Leave room for the vertical torch, then block
+	# the horizontal can's second cell to make the next swap impossible.
+	check(inv.add("screw","store",35,"码头")!="","occupy adjacent return cell")
+	check(inv.swap(bottle,food,pack._rot,false)!="","second item cannot fit at the original anchor")
 	pack._pointer=pack._grids.bag.area.position+Vector2(1.5,.5)*pack.CELL
 	pack.queue_redraw()
 	await frame("conflict")

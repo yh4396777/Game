@@ -12,9 +12,9 @@ static func _check_time(d) -> String:
 	if d.pressure >= 5:
 		return "店主已经撤离。"
 	if d.shop == "open" or d.raid == "away":
-		return "营业或外出期间不能施工或开工。"
+		return "在店里歇业时才能开工。"
 	if d.hour < 7 or d.hour >= 18:
-		return "需要在 18:00 前完工，请明早再来。"
+		return "得在 18:00 前完工，明早再来吧。"
 	return ""
 
 
@@ -23,7 +23,7 @@ static func build(d, inv, kind: String) -> String:
 	if not error.is_empty():
 		return error
 	if not COSTS.has(kind):
-		return "没有这种施工项目。"
+		return "这项工程暂时做不了。"
 	if (kind == "store" and inv.built) or (kind == "sign" and d.sign) or (
 		kind == "waterworks" and d.waterworks
 	):
@@ -63,12 +63,12 @@ static func produce(d, inv, id: String) -> String:
 	if not error.is_empty():
 		return error
 	if not d.waterworks:
-		return "请先搭建供水台。"
+		return "先搭好供水台。"
 	if d.made:
 		return "供水台今天已经开过工了。"
 	var raw: Dictionary = inv.items.get(id, {})
 	if raw.get("kind") != "raw" or not inv.owned().has(raw):
-		return "请选择一份自己的原水。"
+		return "挑一份自己的原水。"
 	if raw.get("order", "") != "":
 		return "这份原水已为订单预留。"
 	# Reuse the input's footprint even when every container is full.

@@ -58,14 +58,15 @@ static func button(p,title:String,action:String,x:int,y:int,w:int,main:=false,h:
 	return b
 
 static func mark(b:Button,selected:bool,row:=false) -> Button:
-	b.add_theme_color_override("font_color",T.PAPER if selected else T.SOFT)
+	b.set_meta("selected",selected)
+	b.add_theme_color_override("font_color",T.FOCUS if selected else T.SOFT)
 	if selected:
 		b.draw.connect(func():
 			if row:
 				b.draw_line(Vector2(3,10),Vector2(3,b.size.y-10),T.PAPER,3.)
 			else:
 				var x:=b.size.x*.5
-				b.draw_line(Vector2(x-20,b.size.y-2),Vector2(x+20,b.size.y-2),T.PAPER,2.))
+				b.draw_line(Vector2(x-20,b.size.y-2),Vector2(x+20,b.size.y-2),T.GOLD,2.))
 	return b
 
 static func tabs(p,entries:Dictionary,current:String,prefix:String) -> void:

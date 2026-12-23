@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## One session's workshop. Plans reference real items but never lock or spend
 ## them. Submitted batches contain their own final grades, costs and dates.
 const Workshop = preload("res://shop/workshop.gd")
@@ -93,37 +94,28 @@ static func _valid_water(entry: Variant, issued: Dictionary) -> bool:
 	return true
 
 func restore(data: Dictionary) -> bool:
-	if data.is_empty(): return true
 	var issued := {}
 	var defaults := dump()
 	for key in defaults:
-		if not data.has(key): continue
+		if not data.has(key): return false
 		if defaults[key] is int:
 			if not _number(data[key],-1): return false
 		elif typeof(data[key])!=typeof(defaults[key]): return false
-	for key in ["accounts","bookings","receipts"]:
-		if data.has(key) and not data[key] is Dictionary: return false
-	if data.has("accounts"):
-		if not _number(data.accounts.get("checked"),0,7) or not _number(data.accounts.get("due")): return false
-		if data.accounts.get("resolution") not in ["","meeting","copies"]: return false
-	for key in data.get("bookings",{}):
+	if not _number(data.accounts.get("checked"),0,7) or not _number(data.accounts.get("due")): return false
+	if data.accounts.get("resolution") not in ["","meeting","copies"]: return false
+	for key in data.bookings:
 		var pending = data.bookings[key]
 		if not pending is Dictionary or not pending.get("name") is String or not pending.get("kind") is String: return false
 		if not _number(pending.get("qty"),1,3) or not _number(pending.get("min_q"),1,100) or not _number(pending.get("budget")): return false
-	if not data.get("receipts",{}).is_empty():
+	if not data.receipts.is_empty():
 		if not _number(data.receipts.get("day"),1) or not _number(data.receipts.get("hour"),7,18) or not data.receipts.get("rows") is Array: return false
 		for row in data.receipts.rows:
 			if not row is Dictionary or row.get("kind") not in RECIPES or not _number(row.get("qty"),1,4): return false
-	if data.has("loan"):
-		if not data.loan is Dictionary: return false
-		if not data.loan.is_empty() and (data.loan.get("donor") not in STATIONS or data.loan.get("target") not in STATIONS or not data.loan.get("used") is bool): return false
-	if data.has("garden"):
-		if not _valid_water(data.garden.get("water"),issued): return false
-		if not data.garden.get("found") is bool or not _number(data.garden.get("rounds"),0,2): return false
-	for key in ["levels","plans","jobs","used","crew","duty"]:
-		if not data.get(key) is Dictionary: return false
-	if not data.get("fields") is Array or data.fields.size() < 2 or data.fields.size() > 7: return false
-	if data.get("extra_plot",-1)>=data.fields.size(): return false
+	if not data.loan.is_empty() and (data.loan.get("donor") not in STATIONS or data.loan.get("target") not in STATIONS or not data.loan.get("used") is bool): return false
+	if not _valid_water(data.garden.get("water"),issued): return false
+	if not data.garden.get("found") is bool or not _number(data.garden.get("rounds"),0,2): return false
+	if data.fields.size() < 2 or data.fields.size() > 7: return false
+	if data.extra_plot>=data.fields.size(): return false
 	for field in data.fields:
 		if not field is Dictionary: return false
 		if field.is_empty(): continue
@@ -159,22 +151,21 @@ func restore(data: Dictionary) -> bool:
 			if perk not in ["节俭","细心",ROLES[worker.role][2]]: return false
 	for role in data.duty:
 		if data.crew.get(data.duty[role],{}).get("role") != role: return false
-	for role in data.get("shifts",{}):
+	for role in data.shifts:
 		if data.crew.get(data.shifts[role],{}).get("role")!=role: return false
-	for bench in data.get("automation",{}):
+	for bench in data.automation:
 		var rule = data.automation[bench]
 		if not rule is Dictionary or rule.get("kind") not in RECIPES or RECIPES[rule.kind].bench!=bench: return false
 		if rule.get("mode") not in ["need","all"] or not _number(rule.get("min_q"),1,100): return false
-	for key in data.get("stopped",{}):
+	for key in data.stopped:
 		if not data.stopped[key] is String: return false
-	if data.has("repair"):
-		if not data.repair.get("note") is String or not data.repair.get("enabled") is bool: return false
-		for field in REPAIR_LIMITS:
-			if not _number(data.repair.get(field)) or int(data.repair[field]) not in REPAIR_LIMITS[field]: return false
-			data.repair[field]=int(data.repair[field])
+	if not data.repair.get("note") is String or not data.repair.get("enabled") is bool: return false
+	for field in REPAIR_LIMITS:
+		if not _number(data.repair.get(field)) or int(data.repair[field]) not in REPAIR_LIMITS[field]: return false
+		data.repair[field]=int(data.repair[field])
 	var state := data.duplicate(true)
 	for key in defaults:
-		if state.has(key): set(key, int(state[key]) if get(key) is int else state[key])
+		set(key, int(state[key]) if get(key) is int else state[key])
 	return true
 
 static func grade(scores: Array) -> int:
@@ -192,10 +183,10 @@ func busy(s, bench: String) -> String:
 	if level(s, bench) == 0: return "待建"
 	if jobs.has(bench):
 		var due := int(jobs[bench][0].due)
-		return "待领 %d 件" % jobs[bench].size() if due <= s.day.day else "第 %d 天完工" % due
+		return "待领 %d 件" % jobs[bench].size() if due <= s.day.day else Relative.when(due,s.day.day)+"完工"
 	if used.get(bench,0) == s.day.day or (bench == "waterworks" and s.day.made):
 		return "今日已开工"
-	if bench == "customs" and s.day.day < 8: return "第 8 天接单"
+	if bench == "customs" and s.day.day < 8: return Relative.when(8,s.day.day)+"接单"
 	return ""
 
 func running(s,bench: String) -> bool:
@@ -204,17 +195,17 @@ func running(s,bench: String) -> bool:
 func _build(s, key: String) -> String:
 	var err := Workshop._check_time(s.day)
 	if err != "": return err
-	if not COSTS.has(key): return "没有这个项目"
+	if not COSTS.has(key): return "这项工程暂时做不了。"
 	var label: String
 	if key == "field":
 		if fields.size() - int(extra_plot >= 0) >= 6: return "已有六块地"
 		label = "后院添一块地"
 	elif key == "store":
-		if not s.inv.built: return "请先在地下室建仓"
+		if not s.inv.built: return "先在地下室建好仓库。"
 		label = "仓库增一页 · 96 格"
 	else:
 		if level(s,key) >= 2: return "已升至二级"
-		if level(s,key) > 0 and (jobs.has(key) or plans.has(key)): return "请先结清这一台的批次"
+		if level(s,key) > 0 and (jobs.has(key) or plans.has(key)): return "这台还有活，先收走成品或撤下开工单。"
 		if key == "waterworks" and not s.day.waterworks: return Workshop.build(s.day,s.inv,key)
 		label = "%s · %d 级" % [STATIONS[key],level(s,key)+1]
 	err = Workshop.consume_parts(s.inv,COSTS[key])
@@ -253,12 +244,12 @@ func _loan(s,target: String) -> String:
 		if loan.used: return "今天已经调配过一次"
 		loan = {}
 		return ""
-	if busy(s,target)!="": return "请选择空闲工位"
+	if busy(s,target)!="": return "挑个空着的工位。"
 	for donor in STATIONS:
 		if donor!=target and not plans.has(donor) and busy(s,donor)=="":
 			loan = {"donor":donor,"target":target,"used":false}
 			return ""
-	return "没有可借的空闲批位"
+	return "别的工位也排满了。"
 
 func _base(s,bench: String) -> int:
 	return level(s,bench)+int(loan.get("target")==bench)-int(loan.get("donor")==bench)
@@ -299,7 +290,7 @@ func _auto_plan(s, product: String, mode: String) -> String:
 	if err != "": return err
 	if capacity(s,recipe.bench)==0: return "批位已借出"
 	var candidates := stock(s.inv,[recipe.source],mode=="best",int(mode))
-	if candidates.is_empty(): return "没有达标的自由原料，已保留原计划"
+	if candidates.is_empty(): return "找不到合适的余料，仍按原计划做。"
 	var ids := []
 	for item in candidates.slice(0,capacity(s,recipe.bench)): ids.append(item.id)
 	plans[recipe.bench] = {"kind":product,"ids":ids}
@@ -351,7 +342,7 @@ func _submit(s) -> String:
 		receipts.rows.append({"kind":plan.kind,"qty":batch.size(),"due":due})
 		used[bench] = s.day.day
 		if bench == "waterworks": s.day.made = true
-		s.day.record("开工 · %s × %d · 第 %d 天交货" % [s.inv.info(plan.kind).name,batch.size(),due])
+		s.day.record("开工 · %s × %d · %s完工" % [s.inv.info(plan.kind).name,batch.size(),Relative.when(due,s.day.day)])
 	plans.clear()
 	s.day.advance_hour()
 	_collect(s)
@@ -388,11 +379,11 @@ func _collect(s) -> int:
 	return total
 
 func _plant(s, index: int, id: String) -> String:
-	if index < 0 or index >= fields.size() or not fields[index].is_empty(): return "请选择一块空地"
+	if index < 0 or index >= fields.size() or not fields[index].is_empty(): return "挑一块空地。"
 	if not _free(s.inv,id): return "这份种源已移走或已预留"
 	var item: Dictionary = s.inv.items[id]
 	var kind: String = item.kind.trim_suffix("_seed")
-	if kind not in GROWTH or item.kind == kind: return "请选择种源"
+	if kind not in GROWTH or item.kind == kind: return "先选要种的种子。"
 	fields[index] = {"kind":kind,"scores":[item.q],"cost":item.get("cost",0),"seed":id,"source":item.origin,"ready":[],"water":{}}
 	s.inv.remove(id)
 	s.day.record("%d 号地 · 播下%s" % [index+1,s.inv.info(item.kind).name])
@@ -410,13 +401,13 @@ func _irrigate(s, index: int, id: String, override: bool) -> String:
 func _allocate(s, field: Dictionary, id: String, override: bool) -> String:
 	if not field.water.is_empty():
 		if id != "return": return "这块地已有水"
-		if not s.inv.reclaim(field.water): return "缺少空格，水仍在地块"
+		if not s.inv.reclaim(field.water): return "腾出空位再取，水还在地里。"
 		field.water = {}
 		return ""
 	if not _free(s.inv,id) or s.inv.items[id].kind not in ["water","raw"]: return "水已移走或已预留"
 	var water: Dictionary = s.inv.items[id]
 	if water.kind == "water" and not override and s.inv.count_kind("water") <= s.market.reserve.water:
-		return "这瓶水属于生活预留，请确认后再分"
+		return "这是留着喝的水，还要分出去吗？"
 	field.water = water.duplicate(true)
 	s.inv.remove(id)
 	return ""
@@ -439,7 +430,7 @@ func _grow(s) -> void:
 		garden.water = {}
 		if garden.rounds == 2:
 			s.market.legend["周禾"] = true
-			s.day.record("周禾把第一根木签放到了柜台。可以在招聘栏邀请她了。")
+			s.day.record("周禾把第一根木签放到了柜台。店里这几盆苗，倒能请她来照看。")
 		else:
 			s.day.record("周禾 · 这盆醒了。旁边的再等一晚。")
 	var bonus := _trait("farmer","精耕")
@@ -480,7 +471,7 @@ func _story(s,key: String) -> String:
 	lab = "许澄与值班员" if key=="records" else "许澄与见证人"
 	s.market.legend["许澄"] = true
 	s.skills.practice("assembly")
-	s.day.record("远处亮起一扇窗。复电单上签着%s的名字。可以邀请许澄了。" % lab)
+	s.day.record("远处亮起一扇窗。复电单上签着%s的名字。店里要添人手，倒可以问问许澄。" % lab)
 	s.day.advance_hour()
 	return ""
 
@@ -556,11 +547,11 @@ func forecast(s) -> String:
 	if source!="":
 		for guest in s.trade.queue:
 			if not guest.seller and not guest.story:
-				return "%s · %s 想买%s" % [source,guest.name,s.inv.info(guest.kind).name]
+				return "%s · 不妨备些%s" % [source,s.inv.info(guest.kind).name]
 	return ""
 
 func _resolve(s,route: String) -> String:
-	if s.day.day<5: return "第 5 天再来翻这本旧账"
+	if s.day.day<5: return Relative.when(5,s.day.day)+"再来翻这本旧账。"
 	if accounts.resolution!="": return "这三笔已经核对过了"
 	if int(accounts.checked)!=7: return "还没看完三笔记录"
 	if route=="meeting":
@@ -573,7 +564,7 @@ func _resolve(s,route: String) -> String:
 	elif route=="copies":
 		accounts.due = s.day.day+1
 		s.day.record("沈棠 · 两人分头找回执，约好明早来。")
-	else: return "请选择核对方式"
+	else: return "请两位当面说清，还是等他们去找回执？"
 	accounts.resolution = route
 	return ""
 
@@ -654,7 +645,7 @@ func repair_plan(s) -> Dictionary:
 			kits.erase(kit)
 			break
 		if result.rows.size()==slots: break
-	if result.rows.is_empty(): result.reason="没有符合条件的旧机和修理包"
+	if result.rows.is_empty(): result.reason="没凑齐合适的旧机和修理包。"
 	return result
 
 func _repair(s) -> void:
@@ -681,7 +672,7 @@ func _repair(s) -> void:
 		if not s.inv.reclaim({"id":row.id,"kind":d.kind,"loc":"shelf","rot":0,"cost":row.cost,
 			"q":row.q,"origin":d.origin,"home":"","material":row.kit,"device":d}):
 			s.inv.restore(previous)
-			plan.reason="成品没有空位，原件已留存"
+			plan.reason="成品放不下，原件没动。"
 			break
 		done+=1
 	if done: used.crafts=s.day.day
@@ -701,7 +692,7 @@ func after_night(s) -> void:
 	if last_night <= 0 or s.day.day != last_night + 1: return
 	if accounts.resolution=="copies" and accounts.due==s.day.day:
 		s.market.legend["沈棠"] = true
-		s.day.record("两张回执上的编号一样。沈棠在封口写下「代领」，可以邀请她了。")
+		s.day.record("两张回执是同一个号。沈棠在封口写下「代领」。店里的账，也许可以请她来管。")
 	for key in bookings.keys():
 		if int(key)<s.day.day: bookings.erase(key)
 	_grow(s)
@@ -720,9 +711,11 @@ func after_night(s) -> void:
 	last_night = 0
 
 func execute(s, action: String) -> String:
-	if s.away() or s.day.pressure >= 5 or s.day.shop == "open": return "营业或外出期间无法安排"
+	if s.away(): return "回店再看工单。"
+	if s.day.pressure >= 5: return "今天先歇歇吧。"
+	if s.day.shop == "open": return "打烊后再来工坊。"
 	var op := action.get_slice(":",0)
-	if s.flow.modern and op in ["shift","hire","repeat","dismiss","delegate","loan"]: return "当前无法安排"
+	if s.flow.modern and op in ["shift","hire","repeat","dismiss","delegate","loan"]: return "这张旧排班表已经不用了。"
 	var key := action.get_slice(":",1)
 	var arg := action.get_slice(":",2)
 	match op:
@@ -733,7 +726,7 @@ func execute(s, action: String) -> String:
 			elif key in REPAIR_LIMITS:
 				var vals: Array=REPAIR_LIMITS[key]
 				repair[key]=vals[(vals.find(repair[key])+1)%vals.size()]
-			else: return "未知的夜班条件"
+			else: return "夜班的用料得重新挑一遍。"
 		"schedule": return _schedule(s,key,int(arg),action.get_slice(":",3))
 		"stop":
 			automation.erase(key)
@@ -757,12 +750,12 @@ func execute(s, action: String) -> String:
 		"clear": plans.erase(key)
 		"submit": return _submit(s)
 		"collect":
-			if _collect(s) == 0: return "暂无到期成品，或货架、仓库和后厨都放不下"
+			if _collect(s) == 0: return "没领到成品。看看哪台做好了，货架上还放不放得下。"
 		"plant": return _plant(s,int(key),arg)
 		"water","give": return _irrigate(s,int(key),arg,op == "give")
 		"care":
 			if key == "cancel": medicine = ""
-			elif not _free(s.inv,key) or s.inv.items[key].kind != "medicine": return "请先备一份可用的医疗包"
+			elif not _free(s.inv,key) or s.inv.items[key].kind != "medicine": return "先备好一份医疗包。"
 			else: medicine = key
 		"hire": return _hire(s,key)
 		"shift": return _shift(s,key)
@@ -772,15 +765,15 @@ func execute(s, action: String) -> String:
 			s.day.record("离职 · " + crew[key].name)
 			if shifts.get(crew[key].role)==key: shifts.erase(crew[key].role)
 			crew.erase(key)
-		_: return "操作已过期"
+		_: return "这张工单改过了，重新看一眼吧。"
 	return ""
 
 
 func _schedule(s,kind: String,q: int,mode: String) -> String:
-	if mode not in ["need","all"] or kind not in RECIPES or q not in [1,40,80]: return "无效配给"
-	if s.day.day<8: return "第 8 天开放流水线"
+	if mode not in ["need","all"] or kind not in RECIPES or q not in [1,40,80]: return "再挑一次要做的货和用料品级。"
+	if s.day.day<8: return Relative.when(8,s.day.day)+"才能排流水线。"
 	var bench: String = RECIPES[kind].bench
-	if level(s,bench)<1: return "尚未建造"
+	if level(s,bench)<1: return "还没建"+STATIONS[bench]+"。"
 	automation[bench]={"kind":kind,"min_q":q,"mode":mode}
 	stopped.erase(bench)
 	return ""
@@ -822,8 +815,8 @@ func _targets(s,bench: String,rule: Dictionary,retail: Array) -> Array:
 func run_lines(s) -> String:
 	var err := Workshop._check_time(s.day)
 	if err!="": return err
-	if not plans.is_empty(): return "有待确认的手动批次"
-	if automation.is_empty(): return "请先安排产线"
+	if not plans.is_empty(): return "手里的开工单还没定，先开工或撤单。"
+	if automation.is_empty(): return "先挑台机器，排好每天要做的货。"
 	var retail: Array = s.market.gap(s)
 	var taken := {}
 	for bench in STATIONS:
@@ -836,7 +829,7 @@ func run_lines(s) -> String:
 			continue
 		var gates := _targets(s,bench,rule,retail)
 		if gates.is_empty():
-			stopped[bench]="暂无缺口"
+			stopped[bench]="货还够，不用补"
 			continue
 		var material: String = RECIPES[rule.kind].source
 		var stockpile: Array = stock(s.inv,[material])
@@ -853,7 +846,7 @@ func run_lines(s) -> String:
 			stopped[bench]="缺%s ≥ %d 分" % [s.inv.info(material).name,int(gates[0])]
 		else:
 			plans[bench]={"kind":rule.kind,"ids":ids}
-	if plans.is_empty(): return "无可开工批次"
+	if plans.is_empty(): return "今天没开新工。各台的情况记在流水线上了。"
 	err=_submit(s)
 	if err!="": plans.clear()
 	return err

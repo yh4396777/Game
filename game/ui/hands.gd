@@ -38,6 +38,7 @@ var running:=false
 var help:=false
 var wipe_point:=0
 var seam:=0
+var compatible:=0
 var effect:=0.
 var grip:=Vector3.ZERO
 var prev_angle:=0.
@@ -71,6 +72,9 @@ func setup(panel) -> void:
 
 func refresh() -> void:
 	stage.anchors.clear()
+	compatible=0
+	for part in b.box.values():
+		if D.fits(d,part): compatible+=1
 	slots.clear()
 	var group:Dictionary=b.box if box else d.tray
 	var n:=0
@@ -122,8 +126,8 @@ func _paint() -> void:
 		_button(FLIP,"转面  F")
 	_button(EXIT,"收工  Esc")
 	if not disc_out and not stage.exploded:
-		_button(TRAY,"托盘  "+str(d.tray.size()),not box)
-		_button(BOX,"零件盒  "+str(b.box.size()),box)
+		_button(TRAY,"托盘  %d"%d.tray.size() if d.tray else "托盘",not box)
+		_button(BOX,"适配件  %d"%compatible if compatible else "零件盒",box)
 	for pid in slots:
 		var r:Rect2=slots[pid]
 		var p:Dictionary=b.locate(d,pid)
@@ -187,14 +191,17 @@ func _paint() -> void:
 	if tool==3 and chosen!="" and d.tray.has(chosen):
 		_text("沿触点向右焊接　→",Vector2(1115,702),22,T.GOLD)
 		for n in 5:
-			ink.draw_circle(Vector2(1140+82*n,746),12,T.MINT if n<seam else Color("b07653"))
+			var point:=Vector2(1140+82*n,746)
+			if n>0: ink.draw_line(point-Vector2(82,0),point,T.MINT if n<seam else T.RULE,4,true)
+			ink.draw_circle(point,12,T.MINT if n<seam else Color("b07653"))
+			if n==seam: ink.draw_arc(point,21,0,TAU,36,T.FOCUS,3,true)
 	var line:=status if status!="" else reading
 	if status=="" and not running:
 		if stage.exploded: line=""
 		elif stage.held!="": line=("B  放入托盘" if box else "B  放入零件盒") if T.hints else ""
 		elif disc_out: line=""
 		elif drag=="disc": line="向右移出盘片"
-		elif tool==3 and chosen=="": line="修理包 × 1"
+		elif tool==3: line="每件耗用一个修理包" if chosen!="" else "托盘里选坏件　·　每件耗用一个修理包"
 		elif tool==0 and d.model=="record" and _over_disc(pointer) and T.hints: line="M  换片"
 	if line!="":
 		T.carbon(ink,Rect2(47,682,973,75),.91)
@@ -204,15 +211,19 @@ func _paint() -> void:
 			var amp:=1. if not stage.lit or player.stream==null or not player.playing else 3.+12.*absf(sin(i*1.78+now*7.)*cos(i*.2-now))
 			ink.draw_line(Vector2(801+i*5,720-amp),Vector2(801+i*5,720+amp),T.MINT,2.5,true)
 	if help:
-		T.carbon(ink,Rect2(72,116,982,530),.99)
-		var lines:=["灯下操作","空处拖转　·　滚轮缩放　·　右键平移　·　双击聚焦",
-			"方向键转动　·　F 转面　·　Home 复位　·　X 看分解图",
-			"Tab 选可见部件，回车提起。螺钉沿圆周拖，Q 松 / E 紧。",
-			"托盘取件后拖到接合处，R 翻面。键盘用回车对位压入。",
-			"V 选散件，回车拿起，B 放到另一盒。空手按 B 切换。",
-			"2 软刷，方向键移刷，空格落刷。3 测试笔，回车测量。",
-			"4 选取待修件，沿触点拖动或按 → 走线，耗一个修理包。",
-			"1 空手　·　M 换档　·　空格试机　·　转旋钮或 [ ] 调频"]
+		var lines:=[TOOLS[tool],"空处拖转　·　滚轮缩放　·　右键平移　·　双击聚焦",
+			"F 转面　·　Home 复位　·　X 看分解图　·　1 至 4 换工具"]
+		match tool:
+			0:
+				lines.append("方向键转动　·　Tab 选部件　·　回车提起　·　Q 松 / E 紧螺钉")
+				lines.append("V 选散件　·　回车拿取或压入　·　R 翻面　·　B 换盒")
+				lines.append("M 换档　·　空格试机"+("　·　旋钮或 [ ] 调频" if d.model=="radio" else ""))
+			1: lines.append("方向键移刷　·　空格落刷")
+			2: lines.append("Tab 选部件　·　回车测量")
+			3:
+				lines.append("V 选坏件　·　回车拿起　·　沿触点拖动或按 → 走线")
+				lines.append("每件耗用一个修理包")
+		T.carbon(ink,Rect2(72,116,982,53*lines.size()+46),.99)
 		for i in lines.size(): _text(lines[i],Vector2(108,176+53*i),28 if i==0 else 20,T.GOLD if i==0 else T.PAPER)
 
 func _tool_rect(i:int) -> Rect2:
@@ -245,7 +256,7 @@ func _play() -> void:
 		_rest()
 		return
 	if not D.closed(d):
-		status="合上外壳，拧紧螺钉再试机"
+		status=D.closure_hint(d)
 		return
 	var result:=D.listen(d,stage.mode)
 	stage.playing=result.active
@@ -291,6 +302,7 @@ func _select(t:int) -> void:
 	if t==3 and box:
 		box=false
 		refresh()
+	if t==3 and b.repair_kit(s)=="": status=b.missing_kit(s)
 
 func _cancel() -> void:
 	if disc_out or drag=="disc":
@@ -349,8 +361,12 @@ func _grasp(pid:String) -> void:
 		chosen=pid
 		seam=0
 		if not d.tray[pid].broken:
-			status="接触正常"
+			status="这件没坏，省下修理包吧。"
 			chosen=""
+		elif b.repair_kit(s)=="":
+			status=b.missing_kit(s)
+			chosen=""
+		else: status="焊好"+D.label(d.model,d.tray[pid].slot)+"要用一个修理包。"
 		return
 	tool=0
 	focus=""
@@ -363,7 +379,7 @@ func _fit() -> void:
 	var p:Dictionary=b.locate(d,pid)
 	if p.is_empty(): return
 	if not stage.face(p.slot):
-		status="接口在另一面"
+		status="接口在另一面，先把机器转过来。"
 		return
 	status=b.install(s,d.id,pid,p.slot)
 	if status!="": return
@@ -406,12 +422,14 @@ func _wipe(from:Vector2,to:Vector2) -> void:
 
 func _solder() -> void:
 	if not d.tray.has(chosen) or not d.tray[chosen].broken: return
+	var kit:String=b.repair_kit(s)
+	if kit=="":
+		status=b.missing_kit(s)
+		_cancel()
+		return
 	seam+=1
 	audio.cue("tune")
 	if seam<5: return
-	var kit:=""
-	for item in s.skills.available(s,["kit"]):
-		if s.trade.held_for(item.id)=="": kit=item.id; break
 	status=b.mend(s,d.id,chosen,kit)
 	if status=="":
 		status="焊点接通　·　用掉一个修理包"

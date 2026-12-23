@@ -1,0 +1,28 @@
+{
+  "characters": [
+    {
+      "id": "{{id}}",
+      "type": "buyer",
+      "name": "修伞匠{{n}}",
+      "more": "柜台旁边借我搁一下伞，伞尖朝下。",
+      "interests": ["日用品"],
+      "speech": {
+        "requests": ["店里有%s吗？", "我来买点%s。"],
+        "sold": "上次买的那件，用到今天。"
+      }
+    }
+  ],
+  "strings": {"{{id}}.answer": "那把黑伞没人来取。我拿它去挡码头的雨，伞骨里掉出一张船票。"},
+  "stories": [
+    {
+      "id": "{{id}}_ticket",
+      "title": "伞骨里的票·{{n}}",
+      "group": "人物",
+      "talk": {"speaker": "{{id}}", "ask": "你还去码头修伞吗？", "reply": "@{{id}}.answer"},
+      "views": [
+        {"pov": "vic", "text": "修伞匠在码头拾到一张票。"},
+        {"pov": "{{id}}", "text": "@{{id}}.answer"}
+      ]
+    }
+  ]
+}

@@ -210,10 +210,12 @@ func _production() -> bool:
 	_check(a.execute(s,"submit")!="" and s.inv.items.has(raw) and s.inv.items.has(first) and s.day.hour==7,"reject entire stale plan")
 	s.inv.items[second].erase("order")
 	_check(a.execute(s,"submit")=="" and s.day.hour==8 and s.inv.count_kind("water")==1,"one batch hour")
+	_check(a.busy(s,"brewery")=="2 天后完工","刚开工按剩余天数显示")
 	_check(a.execute(s,"submit")!="" and s.inv.count_kind("grain")==0 and s.inv.count_kind("spirits")==0,"debited once")
 	_check(a.restore(_copy(a.dump())),"active job reload")
 	s.night()
 	_check(s.inv.count_kind("spirits")==0 and a.busy(s,"brewery")!="","not early")
+	_check(a.busy(s,"brewery")=="明天完工","跨天按当天重算")
 	_check(a.restore(_copy(a.dump())),"reload second night")
 	s.night()
 	var batch: Array = a.stock(s.inv,["spirits"],true)
@@ -425,6 +427,11 @@ func _panels() -> bool:
 	for arg in pages:
 		p.view("industry",arg)
 		_check(p.card != null and p.card.get_child_count()>8 and p.card.get_rect().end.y < 900,"render "+arg)
+	s.day.day=4
+	p.view("industry","accounts")
+	_check(p.card.find_children("*","Label",true,false).any(func(n):return "明天" in n.text),"封皮取件条提示明天")
+	_check(p.card.find_children("*","Label",true,false).all(func(n):return "沈棠" not in n.text and "代领" not in n.text),"没有认领前不先读到答案")
+	s.day.day=8
 	for key in Skills.NAMES:
 		for mode in 2:
 			if mode==1: s.skills.execute(s,"learn:"+key)
@@ -526,6 +533,7 @@ func _fit() -> bool:
 	_check(copy.skills.execute(copy,"train:assembly")=="" and copy.skills.progress.assembly==2,"lit desk")
 	copy.trade.queue = [{"story":false,"seller":false,"kind":"meal","name":"秦姐"}]
 	_check("口粮" in copy.industry.forecast(copy),"door chime")
+	_check("秦姐" not in copy.industry.forecast(copy),"没进店前只给备货线索")
 	var p = Panels.new()
 	root.add_child(p)
 	p.setup(s,null)
@@ -585,8 +593,27 @@ func _bag_layout() -> bool:
 	_check(b._grids.bag.area==area and b._grids.kitchen.area.end.x<area.position.x,"container does not displace bag")
 	_check(b._dark and b._large,"pack respects reading options")
 	b._position_inspect("")
-	_check(b._use.position.x==b._inspect.position.x and b._close.position.x==b._inspect.position.x and b._use.end.y<=b._inspect.position.y and b._inspect.end.y<=b._close.position.y,"large controls form one column")
+	_check(not b._inspect.has_area(),"no inspection without an item")
 	var item: String=s.inv.list_at("kitchen")[0].id
+	b._selected=item
+	b._position_inspect(item)
+	_check(b._primary(item)=="take","selected stock has a primary action")
+	_check(b._use.end.x<=b._inspect.position.x and b._inspect.end.x<=b._close.position.x,"large actions do not overlap")
+	for rect:Rect2 in [b._use,b._inspect,b._close]:
+		_check(rect.size.x>=120 and rect.size.y>=50 and Rect2(Vector2.ZERO,b.size).encloses(rect) and not rect.intersects(area) and not rect.intersects(b._grids.kitchen.area),"large controls accessible outside both grids")
+	b._windows.bag.open=false
+	b._position_inspect(item)
+	_check(b._inspect.size.x>=120 and b._inspect.end.x<=b._tabs.bag.position.x and b._tabs.bag.end.x<=b._close.position.x,"folded bag leaves room for inspect and close")
+	b._windows.bag.open=true
+	b._position_inspect(item)
+	var inspected:=[]
+	b.inspect_requested.connect(func(id):inspected.append(id))
+	var inspect_click:=InputEventMouseButton.new()
+	inspect_click.button_index=MOUSE_BUTTON_LEFT
+	inspect_click.pressed=true
+	inspect_click.position=b._inspect.get_center()
+	b._gui_input(inspect_click)
+	_check(inspected==[item] and s.inv.items[item].loc=="kitchen","clicking inspect does not move or close")
 	var before: Dictionary=s.inv.dump()
 	b._center_on(item)
 	b._pick(item)

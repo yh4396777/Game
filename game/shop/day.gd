@@ -88,13 +88,13 @@ func _set_hour(target: int) -> void:
 
 
 func wait_until(target: int) -> String:
-	if event_driven: return "按事件推进钟点，到床边才能结束这一天。"
+	if event_driven: return "想歇了就回床边。"
 	if pressure >= 5:
 		return "店主已经撤离。"
 	if shop == "open" or raid == "away":
-		return "营业或外出期间不能等待。"
+		return "得先打烊回店。"
 	if target not in [12, 18, 22] or target <= hour:
-		return "请选择今天稍后的时段。"
+		return "已经过点了。"
 	_set_hour(target)
 	return ""
 
@@ -131,7 +131,7 @@ func settle(inv, industry=null,use_can := false, shared_supper:=false) -> String
 	if pressure >= 5:
 		return "店主已经撤离。"
 	if hour != 22 or shop == "open" or raid == "away":
-		return "请在 22:00 回店后结算。"
+		return "晚上十点回店歇下吧。"
 	if event_driven:
 		day+=1
 		hour=7
@@ -168,7 +168,8 @@ func dump() -> Dictionary:
 	}
 
 
-func restore(data: Dictionary) -> void:
+func restore(data: Dictionary) -> bool:
+	if not data.has_all(dump().keys()): return false
 	day = int(data.day)
 	hour = int(data.hour)
 	pressure = int(data.pressure)
@@ -180,9 +181,10 @@ func restore(data: Dictionary) -> void:
 	waterworks = data.waterworks
 	made = data.made
 	temperature = int(data.temperature)
-	scarce = data.get("scarce",false)
-	outside = int(data.get("outside",temperature-4))
-	exposure = int(data.get("exposure",2 if sign else 0))
+	scarce = data.scarce
+	outside = int(data.outside)
+	exposure = int(data.exposure)
 	log = data.log.duplicate()
-	receipts = data.get("receipts",[]).duplicate(true)
-	demand = data.get("demand","")
+	receipts = data.receipts.duplicate(true)
+	demand = data.demand
+	return true

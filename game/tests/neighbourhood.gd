@@ -34,6 +34,16 @@ func shot(name:String)->void:
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(OS.get_environment("APPDATA")+"/"+name+".png")
 
+func book_large(tab:String)->void:
+	g.panel.large_type=true
+	g.show_page("neighbours",tab)
+	await process_frame
+	var paragraphs:Array=g.panel.card.find_children("*","Label",true,false).filter(func(label):return label.autowrap_mode==TextServer.AUTOWRAP_WORD_SMART)
+	check(paragraphs.size()==2 and paragraphs[0].get_rect().end.y<paragraphs[1].position.y and paragraphs[1].get_rect().end.y<616,"large commission letter and fees fit "+tab)
+	await shot("large-"+tab)
+	g.panel.large_type=false
+	g.show_page("neighbours",tab)
+
 func key(code:Key)->void:
 	for state in [true,false]:
 		var e:=InputEventKey.new()
@@ -41,26 +51,47 @@ func key(code:Key)->void:
 		e.pressed=state
 		root.push_input(e,true)
 
-func hit(cmd:String)->void:
+func choice(cmd:String)->Button:
 	for b in g.panel._choices:
-		if b.get_meta("intent","")==cmd and b.is_visible_in_tree() and not b.disabled:
-			for state in [true,false]:
-				var e:=InputEventMouseButton.new()
-				e.button_index=MOUSE_BUTTON_LEFT
-				e.pressed=state
-				e.position=b.get_global_rect().get_center()
-				e.global_position=e.position
-				root.push_input(e,true)
-			return
-	check(false,"button "+cmd+" in "+g.panel.page+" "+g.panel.arg)
+		if b.get_meta("intent","")==cmd and b.is_visible_in_tree(): return b
+	return null
 
-func snapshot(msg:String)->void:
+func named(cmd:String,sender:String)->bool:
+	var b:=choice(cmd)
+	return b!=null and not b.disabled and sender in (b.text+" "+b.accessibility_name)
+
+func hit(cmd:String)->void:
+	var b:=choice(cmd)
+	if not b or b.disabled:
+		check(false,"button "+cmd+" in "+g.panel.page+" "+g.panel.arg)
+		return
+	var pos:=b.get_global_rect().get_center()
+	for state in [true,false]:
+		var e:=InputEventMouseButton.new()
+		e.button_index=MOUSE_BUTTON_LEFT
+		e.pressed=state
+		e.position=pos
+		e.global_position=pos
+		root.push_input(e,true)
+
+func enter(cmd:String)->void:
+	var target:=choice(cmd)
+	for i in g.panel._choices.size()+1:
+		if target and root.gui_get_focus_owner()==target:
+			key(KEY_ENTER)
+			return
+		key(KEY_DOWN)
+	check(false,"keyboard cannot reach "+cmd+" from "+g.panel.page)
+
+func snapshot(msg:String):
 	var store=Save.new("neighbours_"+str(Time.get_ticks_usec()))
 	var data:Dictionary=g._snapshot()
 	check(store.save(data),"save "+msg)
 	var clone=Session.new()
 	check(clone.restore(store.load_latest()),"load "+msg)
 	check(clone.day.cash==s.day.cash and clone.display.placements.size()==s.display.placements.size() and clone.neighbours.theatre.uid==s.neighbours.theatre.uid and clone.foley.master.size()==s.foley.master.size(),"identity "+msg)
+	check(clone.neighbours.pending_letter(clone)==s.neighbours.pending_letter(s) and clone.neighbours.visible_jobs(clone)==s.neighbours.visible_jobs(s),"mail and unlocked pages survive reload "+msg)
+	return clone
 
 func fresh(date:int)->void:
 	s.day.day=date
@@ -71,50 +102,312 @@ func fresh(date:int)->void:
 	s.bench.morning(s)
 	s.neighbours.morning(s)
 
+func visits()->void:
+	var shop=Session.new()
+	shop.new_game(61)
+	shop.flow.stage="trading"
+	shop.day.day=4
+	shop.trade.level=1
+	shop.flow.flags.sale_days=2
+	var n=shop.neighbours
+	check(n._next_job(shop)=="","store growth alone can't introduce a stranger's private request")
+	shop.trade.clues["met:foley"]=4
+	check(n._next_job(shop)=="","never ask on introduction day")
+	shop.trade.clues["met:foley"]=2
+	var guest:={"id":"tailor","priority":6,"kind":"cloth","seller":false,"story":false,"budget":50}
+	var regular:={"id":"bar","priority":5,"kind":"wine","seller":false,"story":false,"regular":true,"budget":225}
+	var pickup:={"id":"pickup-test","priority":2,"kind":"cup","pickup":"test","seller":false,"story":true,"budget":100}
+	shop.trade.queue=[pickup,regular,guest]
+	n._visits(shop)
+	check(n.visit_day==0,"don't take a sale slot in an empty shop")
+	var uid:String=shop.inv.add("cup","shelf",57,"旧街")
+	shop.trade._holds[uid]="bar"
+	n._visits(shop)
+	check(n.visit_day==0,"never replace reservations")
+	shop.trade._holds.clear()
+	shop.flow.flags.sale_days=1
+	n._visits(shop)
+	check(n.visit_day==0,"calendar alone cannot trigger a commission")
+	shop.flow.flags.sale_days=2
+	n._visits(shop)
+	check(shop.trade.queue[0]==pickup and shop.trade.queue[1].get("keepsake","")=="foley" and shop.trade.queue[2]==guest,"replace an unmatched regular, keep booked and ordinary buyers")
+	shop.prepare_counter()
+	check(shop.trade.queue.any(func(row):return row.get("local_pick",false) and row.kind=="cup"),"buyer for actual stock survives commission")
+
+func no_letter_before_meeting()->void:
+	var n=s.neighbours
+	check(not n.has_invitation(s) and not n.accept(s,"foley"),"undisclosed commissions cannot open from a new calendar day")
+	check(s.trade.queue.any(func(v):return v.get("keepsake")=="foley"),"a visit is planned for an established shop")
+	var skipped=Session.new()
+	check(skipped.restore(s.dump()),"restore before first visit")
+	skipped.display.light=45
+	skipped.foley.layout[0][0]+=1
+	for job in ["foley","vitrine"]:
+		check(not skipped.neighbours.can_use(skipped,job) and not skipped.neighbours.can_accept(skipped,job) and job not in skipped.neighbours.visible_jobs(skipped),"props do not replace an actual invitation "+job)
+	skipped.trade.queue=skipped.trade.queue.filter(func(v):return v.get("keepsake")=="foley")
+	check(skipped.trade.open(skipped.day)=="" and skipped.trade.early_close(skipped.day)=="","close before greeting Xiaoman")
+	check(skipped.neighbours.pending_letter(skipped)=="" and not skipped.trade.clues.has("asked:foley"),"no message from a visitor the player never spoke to")
+	key(KEY_P)
+	check(g.panel.page=="mobile" and not choice("letter/foley"),"a planned visit is private")
+	g.command("letter/foley")
+	check(g.panel.page=="mobile" and not s.trade.clues.has("read:foley"),"cannot open a nonexistent letter")
+	key(KEY_ESCAPE)
+
+func deferred_sound()->void:
+	var n=s.neighbours
+	s.trade.clues["asked:foley"]=s.day.day
+	key(KEY_P)
+	hit("letter/foley")
+	check(not n.can_accept(s,"foley") and not n.has_invitation(s) and choice("try_shutter")!=null,"opening Xiaoman's SMS does not accept the work")
+	g.command("neighbours/foley")
+	check(g.panel.page=="mail","can't skip the audition")
+	await shot("before-trial")
+	var cash:int=s.day.cash
+	hit("try_shutter")
+	check(not g.panel.visible and g.world.goal=="sign" and not n.tried(s),"must reach the door, not pull it from upstairs")
+	g.step(.03,1)
+	check(g.world.goal=="" and not n.tried(s),"interrupted walk does not count")
+	key(KEY_P)
+	hit("page/mail")
+	hit("letter/foley")
+	hit("try_shutter")
+	for i in 900:
+		g.step(1./60.)
+		if g.panel.visible: break
+	check(s.level==1 and absf(s.feet.x-249)<2 and g.panel.page=="mail","door reached, returns to same message")
+	check(n.tried(s) and not s.foley.accepted and choice("neighbours/foley")!=null and s.day.cash==cash,"free trial without promising")
+	await shot("after-trial")
+	var clone=snapshot("heard but not promised")
+	check(clone.neighbours.can_accept(clone,"foley") and not clone.neighbours.try_sound(clone) and not clone.foley.accepted,"audition survives, no automatic acceptance")
+	enter("neighbours/foley")
+	check(choice("agree/foley")!=null and not choice("studio/foley"),"terms before acceptance")
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	check(g.panel.arg=="inbox","reopened message keeps inbox origin")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="mobile" and not s.foley.accepted,"leaving the terms does not take the job")
+	key(KEY_ESCAPE)
+	for key_name in ["asked:foley","read:foley","trial:foley"]: s.trade.clues.erase(key_name)
+
+func first_letter()->void:
+	var n=s.neighbours
+	s.trade.clues["asked:vitrine"]=2
+	for field in ["foley","parcel","neighbours","display"]:
+		var incomplete:Dictionary=s.dump()
+		incomplete.erase(field)
+		check(not Session.new().restore(incomplete),"reject missing neighbourhood state "+field)
+		incomplete[field]={}
+		check(not Session.new().restore(incomplete),"reject empty neighbourhood state "+field)
+	for field in ["casebook","theatre"]:
+		var incomplete:Dictionary=s.dump()
+		incomplete.neighbours[field]={}
+		check(not Session.new().restore(incomplete),"reject empty project "+field)
+	var restored=Session.new()
+	check(restored.restore(s.dump()) and restored.neighbours.pending_letter(restored)=="vitrine","a current save preserves unread mail")
+	check(n.pending_letter(s)=="vitrine" and not n.has_invitation(s) and not n.can_accept(s,"vitrine"),"unread visit is not an unlocked job")
+	key(KEY_P)
+	check(named("letter/vitrine","电车售票员"),"the phone identifies the sender before reading")
+	await shot("pending-vitrine")
+	hit("page/shop_rank")
+	hit("page/management")
+	check(g.panel.page=="management" and not choice("neighbours"),"management hides unopened letters")
+	g.command("neighbours")
+	check(g.panel.page=="management","hidden management command cannot bypass reading")
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	g.command("neighbours/vitrine")
+	g.command("page/mail:letter:vitrine")
+	check(g.panel.page=="mobile" and n.pending_letter(s)=="vitrine","direct job command cannot bypass reading")
+	snapshot("unread visit")
+	hit("letter/vitrine")
+	check(g.panel.page=="mail" and g.panel.arg=="letter:vitrine" and s.trade.clues.has("read:vitrine"),"opening the letter marks it read")
+	check(n.pending_letter(s)=="" and n.has_invitation(s) and not s.display.accepted,"reading unlocks review without accepting")
+	await shot("letter-vitrine")
+	enter("neighbours/vitrine")
+	check(g.panel.page=="neighbours" and g.panel.arg=="vitrine","keyboard opens the job from its letter")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="mail" and g.panel.arg=="letter:vitrine","job returns to the original letter")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="mobile","direct notification returns to the phone")
+	snapshot("read visit")
+	hit("page/shop_rank")
+	hit("page/management")
+	check(named("neighbours","电车售票员"),"management names the sender of the first opened letter")
+	hit("neighbours")
+	check(g.panel.page=="neighbours" and g.panel.arg=="vitrine","management reopens the known request")
+
+func read_visit()->void:
+	for i in 12:
+		if g.panel._responses and (not g.panel._flow or not g.panel._flow.reading): return
+		key(KEY_ENTER)
+	check(false,"visitor has not reached a choice")
+
+func recording_letter()->void:
+	var n=s.neighbours
+	check(n.pending_letter(s)=="foley" and "foley" not in n.visible_jobs(s),"spoken acceptance alone does not unlock the recording desk")
+	check(not g.panel.visible and s.flow.unread(s),"unread message does not open a panel on its own")
+	var clone=snapshot("accepted before reading")
+	check(clone.foley.accepted and "foley" not in clone.neighbours.visible_jobs(clone),"save keeps acceptance separate from reading")
+	key(KEY_P)
+	check(named("letter/foley","小满"),"named notification after Xiaoman's visit")
+	await shot("pending-foley")
+	hit("page/mail")
+	check(g.panel.page=="mail" and g.panel.arg=="inbox" and n.pending_letter(s)=="foley","the inbox alone does not read the letter")
+	check(named("letter/foley","小满") and named("letter/vitrine","电车售票员"),"both senders in the inbox")
+	await shot("inbox")
+	enter("letter/foley")
+	check(g.panel.page=="mail" and g.panel.arg=="letter:foley" and s.trade.clues.has("read:foley"),"read Xiaoman's message with the keyboard")
+	check(not s.flow.unread(s) and not n.pending_letter(s) and "foley" in n.visible_jobs(s),"only an opened message clears the notification")
+	await shot("letter-foley")
+	g.panel.large_type=true
+	g.show_page("mail","letter:foley")
+	await shot("letter-foley-large")
+	g.panel.large_type=false
+	g.show_page("mail","letter:foley")
+	g.command("neighbours/vitrine")
+	check(g.panel.page=="mail" and g.panel.arg=="letter:foley","letter cannot open a different sender's request")
+	hit("neighbours/foley")
+	check(g.panel.page=="neighbours" and g.panel.arg=="foley","direct link selects the accepted job")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="mail" and g.panel.arg=="letter:foley","book returns to Xiaoman's message")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="mail" and g.panel.arg=="inbox","message opened from inbox returns to inbox")
+	hit("letter/foley")
+	hit("neighbours/foley")
+	check(s.foley.accepted and not choice("agree/foley") and choice("studio/foley")!=null,"rereading cannot accept twice")
+	snapshot("accepted and opened")
+
+func witness_letter()->void:
+	var n=s.neighbours
+	check(n.pending_letter(s)=="case" and "case" not in n.visible_jobs(s) and not n.can_accept(s,"case"),"a declined case needs an opened message")
+	# 还有一封较早的信未读。验证四位街坊和阿莫斯共用收件箱，读一封只解锁一项。
+	s.trade.clues["asked:parcel"]=s.day.day-1
+	check(s.flow.unread_count(s)==2 and n.pending_letter(s)=="case","most recent unread sender is shown first")
+	g.panel.large_type=true
+	key(KEY_P)
+	check(named("letter/case",n.sender("case")),"witness has a named notification")
+	hit("page/mail")
+	for job in n.LETTERS:
+		check(named("letter/"+job,n.sender(job)),"inbox identifies "+job)
+	check(named("page/mail:amos","阿莫斯") and s.flow.unread_count(s)==2,"original contact stays available below four requests")
+	await shot("all-mail-large")
+	hit("letter/case")
+	check(g.panel.page=="mail" and g.panel.arg=="letter:case" and n.can_accept(s,"case"),"read the witness letter without committing")
+	check(s.flow.unread_count(s)==1 and n.pending_letter(s)=="parcel" and "parcel" not in n.visible_jobs(s),"reading one sender never marks a different thread read")
+	await shot("letter-case")
+	key(KEY_ESCAPE)
+	enter("letter/parcel")
+	check(g.panel.arg=="letter:parcel" and not s.flow.unread(s) and not s.parcel.accepted,"open the earlier letter by keyboard")
+	await shot("letter-parcel-large")
+	key(KEY_ESCAPE)
+	g.panel.large_type=false
+	hit("letter/case")
+	hit("neighbours/case")
+	hit("agree/case")
+	check(n.casebook.active,"take the declined case by return letter")
+
 func run()->void:
+	visits()
 	live=DisplayServer.get_name()!="headless"
 	g=Game.new()
 	g.sandbox=true
 	root.add_child(g)
 	g.set_process(false)
 	g.command("new")
+	g.world.building.opening.stop()
 	s=g.s
+	s.draw_seed=61
 	g.panel.quiet_motion=true
 	g.panel.instant=true
 	s.flow.stage="trading"
+	s.flow.flags.read_shop_sms=true
 	s.flow.rank=4
 	s.market.flags.shop_rank=4
 	s.day.cash=1000
 	s.level=2
 	s.feet=Vector2(654,465)
+	s.inv.add("cup","shelf",57,"旧街")
+	s.trade.clues["met:foley"]=2
 	fresh(3)
 	g._sync(true)
 	await process_frame
 	var n=s.neighbours
-	var old:Dictionary=s.dump()
-	for field in ["foley","parcel","neighbours","display"]: old.erase(field)
-	check(Session.new().restore(old),"pre-update saves")
-	key(KEY_P)
-	hit("page/shop_rank")
-	hit("page/management")
-	hit("neighbours")
-	check(g.panel.page=="neighbours","entry from phone")
+	no_letter_before_meeting()
+	await deferred_sound()
+	await first_letter()
 	await shot("book")
+	await book_large("vitrine")
 	hit("keep/stock")
 	hit("stall/watch")
 	var cash:int=s.day.cash
 	g.command("stall/watch")
 	check(s.day.cash==cash and s.inv.count_kind("watch")==1,"stock once")
-	hit("keep/foley")
-	hit("studio/foley")
-	check(g.panel.page=="foley","instrument opens")
-	key(KEY_ESCAPE)
-	check(g.panel.page=="neighbours","back from studio")
+	g.command("keep/foley")
+	g.command("agree/foley")
+	g.command("studio/foley")
+	check(g.panel.arg=="stock" and not s.foley.accepted,"blocked hidden tab and device")
 	hit("keep/vitrine")
+	g.command("studio/vitrine")
+	check(g.panel.page=="neighbours" and not s.display.accepted,"read before accepting")
+	hit("agree/vitrine")
 	hit("studio/vitrine")
 	check(g.panel.page=="vitrine","display opens")
 	key(KEY_ESCAPE)
 	check(g.panel.page=="neighbours","back from window")
+	g.panel.clear()
+	var watch:String=s.inv.owned().filter(func(item):return item.kind=="watch")[0].id
+	check(s.display.place(s,watch,56,60,31,0)=="","watch on glass")
+	for row in [["bird_neon",55,37],["crate",72,68],["bottle",14,75],["tin",14,45],["cell",27,65],["bulb",24,66],["receiver",72,49]]:
+		var item:String=s.inv.add(row[0],"shelf",54,"旧街")
+		check(s.display.place(s,item,row[1],row[2],30,0)=="","place "+row[0])
+	check(n.projects(s).size()==4,"four different functional ensembles")
+	s.level=1
+	s.feet=Vector2(524,615)
+	g._sync(true)
+	g.show_page("gate")
+	g.command("open")
+	check(n.casebook.plate.get("bird",false),"captured reflected bird at opening")
+	for i in 44: g.step(.04)
+	await shot("shop")
+	var met:=false
+	while s.day.shop=="open":
+		s.trade.start_service()
+		var guest:Dictionary=s.trade.current()
+		if guest.get("keepsake","")=="foley":
+			g.show_page("dialog")
+			read_visit()
+			key(KEY_1)
+			read_visit()
+			await shot("visit")
+			check(not n.can_accept(s,"foley"),"can't promise an unfamiliar craft")
+			key(KEY_1)
+			read_visit()
+			check(n.tried(s) and not s.foley.accepted and n.can_accept(s,"foley"),"trying the door gives a choice without committing")
+			await shot("heard-shutter")
+			key(KEY_1)
+			met=s.foley.accepted
+			check(g.panel.page not in ["mail","mobile","neighbours","foley"],"the next customer or report takes precedence over incoming mail")
+			if not met and s.trade.serving: s.trade.dismiss(s.day)
+		elif guest.get("important",false): s.trade.conclude(s.day)
+		else: s.trade.dismiss(s.day)
+	check(met,"Xiaoman real visit")
+	s.flow.close(s)
+	s.flow.ack(s)
+	g.panel.clear()
+	s.level=2
+	s.feet=Vector2(654,465)
+	g._sync(true)
+	for i in 120: g.step(1./60.)
+	await recording_letter()
+	await book_large("foley")
+	hit("studio/foley")
+	check(g.panel.page=="foley","instrument opens")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="neighbours","back from studio")
+	check("theatre" not in n.visible_jobs(s),"finish recording before the theatre follows")
+	for i in 4: s.foley.draft.append(s.foley.hit(s,i,1600*i,71))
+	check(s.foley.deliver(s)=="" and s.foley.deliver(s)!="","delivery only once")
+	g.show_page("neighbours","foley")
 	hit("keep/theatre")
 	hit("theatre/buy")
 	var t=n.theatre
@@ -161,41 +454,6 @@ func run()->void:
 	check(second.neighbours.theatre.buyer=="退休放映员杜师傅" and second.day.cash==s.day.cash+72,"original worth more")
 	key(KEY_ESCAPE)
 	g.panel.clear()
-	var watch:String=s.inv.owned().filter(func(item):return item.kind=="watch")[0].id
-	check(s.display.place(s,watch,56,60,31,0)=="","watch on glass")
-	for row in [["bird_neon",55,37],["crate",72,68],["bottle",14,75],["tin",14,45],["cell",27,65],["bulb",24,66],["receiver",72,49]]:
-		var item:String=s.inv.add(row[0],"shelf",54,"旧街")
-		check(s.display.place(s,item,row[1],row[2],30,0)=="","place "+row[0])
-	check(n.projects(s).size()==4,"four different functional ensembles")
-	s.level=1
-	s.feet=Vector2(524,615)
-	g._sync(true)
-	g.show_page("gate")
-	g.command("open")
-	check(n.casebook.plate.get("bird",false),"captured reflected bird at opening")
-	for i in 44: g.step(.04)
-	await shot("shop")
-	var met:=false
-	while s.day.shop=="open":
-		s.trade.start_service()
-		var guest:Dictionary=s.trade.current()
-		if guest.get("keepsake","")=="foley":
-			g.show_page("dialog")
-			g.panel.advance_line()
-			g.command("more")
-			g.panel.advance_line()
-			await shot("visit")
-			g.command("keep_accept")
-			met=s.foley.accepted
-			if not met: s.trade.dismiss(s.day)
-		elif guest.get("important",false): s.trade.conclude(s.day)
-		else: s.trade.dismiss(s.day)
-	check(met,"Xiaoman real visit")
-	s.flow.close(s)
-	s.flow.ack(s)
-	g.panel.clear()
-	for i in 4: s.foley.draft.append(s.foley.hit(s,i,1600*i,71))
-	check(s.foley.deliver(s)=="" and s.foley.deliver(s)!="","delivery only once")
 	check(s.close_day()=="" and n.rates().get("lamp",0)<0 and n.rates().get("receiver",0)>0,"morning changes")
 	check(s.trade.queue.any(func(who): return who.has("street")),"quotes affected")
 	snapshot("linked")
@@ -217,8 +475,18 @@ func run()->void:
 	check(not n.casebook.ready(s),"too early")
 	fresh(18)
 	check(n.casebook.ready(s) and s.trade.queue.any(func(r):return r.get("keepsake")=="case"),"witness after 15 days")
-	g.show_page("neighbours","case")
-	hit("agree/case")
+	check(not n.accept(s,"case"),"photo alone does not establish a request")
+	s.trade.queue=s.trade.queue.filter(func(r):return r.get("keepsake")=="case")
+	check(s.trade.open(s.day)=="" and s.trade.start_service()=="","meet the witness")
+	g.show_page("dialog")
+	read_visit()
+	key(KEY_1)
+	read_visit()
+	key(KEY_2)
+	check(g.panel.page=="report" and not n.casebook.active,"decline in person and receive the closing report")
+	g.command("ack")
+	for i in 120: g.step(1./60.)
+	await witness_letter()
 	for i in 3:
 		hit("clue/"+str(i))
 		check_no_serial("case clue "+str(i))
@@ -241,12 +509,29 @@ func run()->void:
 	s.day.shop="closed"
 	s.day.hour=18
 	s.harbor.shortcuts.ferry=true
+	check(not n.father_ready(s),"recording alone doesn't bring the driver back")
+	s.harbor.driver_found=true
+	s.harbor.registered=true
 	s.flow.acknowledged=18
 	check(s.enter("ferry")=="","night outing")
 	s.feet=Vector2(794,615)
 	s.level=1
 	g._sync(true)
 	for i in 60: g.step(.016)
+	g.interact("listening")
+	check(g.panel.arg=="message" and not s.market.flags.get("sent",false),"ask about the driver first")
+	await shot("message")
+	key(KEY_ESCAPE)
+	check(not s.market.flags.get("sent",false),"no message without player choice")
+	g.interact("listening")
+	hit("family/message")
+	check(s.market.flags.get("sent",false) and not n.father_ready(s) and n.table(s)=="","allow time to return after sending word")
+	s.trade.clues.family_message=s.day.day-1
+	g._sync(true)
+	g.interact("listening")
+	await shot("supper")
+	hit("family/supper")
+	check(s.market.flags.get("reunion",false) and n.father_ready(s),"dinner before listening")
 	await shot("ferry")
 	g.interact("listening")
 	check(g.panel.page=="listening" and n.father_day==18,"listen with Liang")

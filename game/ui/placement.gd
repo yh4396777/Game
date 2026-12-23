@@ -26,7 +26,7 @@ func setup(host) -> void:
 	hide()
 	title=T.label(self,"",Rect2(76,787,432,64),26)
 	title.add_theme_font_override("font",T.story())
-	warning=T.label(self,"",Rect2(635,714,873,62),20,T.RUST,HORIZONTAL_ALIGNMENT_RIGHT)
+	warning=T.label(self,"",Rect2(92,714,1416,62),20,T.RUST,HORIZONTAL_ALIGNMENT_RIGHT)
 	_button("‹",525,62,cycle.bind(-1))
 	_button("›",590,62,cycle.bind(1))
 	rotate_tool=_button("转向",714,171,flip)
@@ -55,6 +55,11 @@ func begin(id: String) -> void:
 	game.notice.hide()
 	for control in get_children():
 		if control!=decor: control.visible=kind!="decor"
+	rotate_tool.text="R   转向" if game.panel.show_keys else "转向"
+	for child in get_children():
+		if child is Button: child.add_theme_font_size_override("font_size",T.px(24 if child==confirm else 22))
+	title.add_theme_font_size_override("font_size",T.px(24))
+	warning.add_theme_font_size_override("font_size",T.px(22))
 	mirror_tool.visible=kind=="facility"
 	if kind=="facility":
 		_start_facility()
@@ -67,16 +72,12 @@ func begin(id: String) -> void:
 	current=sites.find(Sites.site(game.s,kind))
 	ghost.picking=kind
 	ghost.dir=Sites.facing(game.s,kind)
-	rotate_tool.text="R   转向" if game.panel.show_keys else "转向"
-	for child in get_children():
-		if child is Button: child.add_theme_font_size_override("font_size",T.px(24 if child==confirm else 22))
-	title.add_theme_font_size_override("font_size",T.px(24))
-	warning.add_theme_font_size_override("font_size",T.px(22))
 	confirm.text="移到这里" if Sites.built(game.s,kind) else "施工    1 小时"
 	show()
 	update_preview()
 
 func update_preview() -> void:
+	warning.add_theme_color_override("font_color",T.RUST)
 	if kind=="facility":
 		_facility_preview()
 		return
@@ -179,11 +180,17 @@ func cancel() -> void:
 func commit() -> void:
 	if not visible or confirm.disabled: return
 	var err:=""
+	var tip:=""
 	if kind=="facility":
 		var p:Dictionary=ghost.facilities.preview
+		var f=game.s.facilities
+		if not f.Catalog.decor(p.plan) and not f.units.values().any(func(u):return u.plan==p.plan and u.level>=0):
+			var use:String="按 "+preload("res://ui/keymap.gd").label(KEY_E) if game.panel.show_keys else ""
+			tip=f.Catalog.room_name(p.level,p.x)+"已装好。走近"+use+"操作"
 		err=game.s.facilities.place(game.s,facility_key,materials,p.x,p.level,p.dir,p.mirror)
 	else: err=Sites.apply(game.s,kind,sites[current],ghost.dir)
 	if err!="":
+		warning.add_theme_color_override("font_color",T.RUST)
 		warning.text=err
 		queue_redraw()
 		return
@@ -191,7 +198,7 @@ func commit() -> void:
 	end()
 	game.audio.cue("build")
 	game._sync()
-	game.toast(game.s.day.log.back())
+	game.toast(game.s.day.log.back() if tip=="" else tip)
 	game.checkpoint()
 
 func begin_facility(id:String,ids:Array,source:String) -> void:
@@ -208,7 +215,7 @@ func _start_facility() -> void:
 	ghost.dir=u.get("dir",1)
 	rotate_tool.text="R  转向" if game.panel.show_keys else "转向"
 	mirror_tool.text="F  镜像" if game.panel.show_keys else "镜像"
-	confirm.text="确认安装" if not u else "移到这里"
+	confirm.text="确认安装" if not u or u.level<0 else "移到这里"
 	sites=[]
 	if plan in f.Catalog.STORAGE:
 		for x in f.Catalog.COUNTER_SITES:
@@ -246,6 +253,13 @@ func _facility_preview() -> void:
 		warning.text=f.check(game.s,f.PLANS[p.plan][3],materials,false)
 	p.invalid=warning.text!=""
 	confirm.disabled=p.invalid
+	if not p.invalid:
+		warning.add_theme_color_override("font_color",T.MINT)
+		if p.plan in f.Catalog.STORAGE:
+			warning.text="柜中货品可参与售货" if p.level==1 and p.x<820 else "这里仅作储物，移到售货区才能售货"
+		if materials and not f.units.has(facility_key):
+			var cost:String="安装消耗　"+f.Catalog.list_text(game.s.inv,f.PLANS[p.plan][3])
+			warning.text=cost if warning.text.is_empty() else cost+"　　　"+warning.text
 	ghost.sync(game.world)
 	queue_redraw()
 

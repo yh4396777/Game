@@ -41,7 +41,7 @@ func _ready() -> void:
 	s.day.day=2
 	s.day.cash=100
 	s.market.day_start=100
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.trade.generate(s.day,s.draw_seed,s.market.flags,{})
 	s.trade.teach()
 	var beef:String=s.inv.add("beef","shelf",50,"旧街 · 木箱")

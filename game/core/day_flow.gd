@@ -1,13 +1,16 @@
 extends RefCounted
 ## 只保存不能由 Day、Trade 和真实库存还原的里程碑。金币始终由 Day 记账。
-const VERSION := "design-v0.19.0"
-const COST := [0,0,500,1500,5000,12000,30000,80000]
+const VERSION := "design-v0.22.0"
+const Growth=preload("res://shop/growth.gd")
+const Prices=preload("res://shop/street_prices.gd")
+const COST := [0,0,390,1100,2800,6400,13600,28000]
 const KIT := ["plank","plank","fitting","electronic","beef","water","cup","open_plate"]
 const AMOS := ["我以前也经常跟人谈生意。","只要他们肯付钱。","滚。"]
 const INTRO_LINE:="最后一根。操，这日子过得还真他妈精致。没酒，没烟，没钱。倒是还有一屁股账单。"
-const WALK_LINE:="随便转转。总不能真他妈饿死在家里。"
+const WALK_LINE:="废井后头，清仓的箱子……得赶在收废品的前头。"
+const PHONE_LINE:="昨晚没电了，插上就忘了拔。阿莫斯？他找我准没好事。"
+const BAG_LINE:="肩带缝牢了。再背一趟，老伙计。"
 var modern := false
-var legacy := false
 var stage := ""
 var rank := 0
 var report := {}
@@ -16,8 +19,10 @@ var settled := 0
 var flags := {}
 var deliveries := []
 var supply_serial := 0
+var counter_book:=preload("res://shop/counter_book.gd").new()
 
 func fresh(s) -> void:
+	counter_book=preload("res://shop/counter_book.gd").new()
 	modern=true
 	s.day.event_driven=true
 	stage="intro"
@@ -33,28 +38,13 @@ func fresh(s) -> void:
 	s.level=2
 	s.day.record(INTRO_LINE)
 
-func adopt(s) -> void:
-	if modern: return
-	modern=true
-	s.day.event_driven=true
-	legacy=true
-	if s.run_id=="": s.run_id=Crypto.new().generate_random_bytes(16).hex_encode()
-	stage="trading"
-	rank=maxi(1,s.trade.level)
-	s.run.untimed=true
-	s.trade.event_driven=true
-	s.run.exit_time=0.
-	if s.day.shop=="missed" or s.day.raid!="fresh" or s.day.shop=="closed":
-		acknowledged=s.day.day
-	s.day.record("旧店续营 · 库存、已开楼层和原有背包均保留。")
-
 func floor_open(s,n:int) -> bool:
-	if not modern or legacy or s.away() or n in [1,2]: return true
+	if not modern or s.away() or n in [1,2]: return true
 	return s.facilities.expansions.has("third" if n==3 else "base")
 
 func can_leave(s) -> String:
 	if not s.ending.is_empty(): return "营业终止"
-	if stage=="intro": return "" if flags.has("bag") and flags.has("cabinet") else "先看看旧柜和随身包。"
+	if stage=="intro": return "" if flags.has_all(["mobile","read_tip","bag"]) else objective(s)
 	if stage!="trading": return objective(s)
 	if s.day.shop=="open": return "店还开着呢，要不干脆把钱也留在柜台上？"
 	if acknowledged!=s.day.day: return "今天还没开张。" if s.day.shop=="fresh" else "请完成营业并确认打烊报告。"
@@ -64,30 +54,53 @@ func can_leave(s) -> String:
 
 func objective_key()->int:
 	if stage=="intro":
-		if not flags.has("cabinet"): return KEY_E
-		if not flags.has("bag"): return KEY_TAB
+		if not flags.has("mobile"): return KEY_E
+		if not flags.has("read_tip"): return KEY_P
+		if not flags.has("bag"): return KEY_E
 	if stage=="setup" and not flags.has("prints"): return KEY_P
 	return 0
+
+func pocket(key:String) -> bool:
+	return not modern or stage!="intro" or flags.has(key)
+
+func amos_unread(s) -> bool:
+	if stage=="intro": return not flags.has("read_tip")
+	return s.day.day>=2 and not flags.has("read_shop_sms") and not flags.has("reply")
+
+func unread_count(s) -> int:
+	var count:=int(amos_unread(s))
+	if stage=="trading":
+		for job in s.neighbours.LETTERS:
+			if s.neighbours.unread(s,job): count+=1
+	return count
+
+func unread(s) -> bool:
+	return unread_count(s)>0
+
+func guiding(s) -> bool:
+	return modern and (stage!="trading" or (s.day.day==2 and acknowledged<2))
 
 func objective(s) -> String:
 	match stage:
 		"intro":
-			if not flags.has("cabinet"): return "查看老旧储物柜"
-			return "查看随身包" if not flags.has("bag") else "下楼，从临街门去旧城"
+			if not flags.has("mobile"): return "拿起床头充电的手机"
+			if not flags.has("read_tip"): return "打开手机，读阿莫斯的短信"
+			if not flags.has("bag"): return "从旧柜取下缝好的背包"
+			return "下楼，从临街门去旧街"
 		"walk":
 			if not flags.has("lost"): return "跨过废井旁的路障"
 			if not flags.has("plan"): return "看看街边小店卖什么"
 			return "取齐开店物资，向左回家" if not complete(s) else "从街口回家"
 		"setup":
-			if not flags.has("prints"): return "手机 · 已订购，领取两张蓝图"
+			if not flags.has("prints"): return "打开手机，领取开店蓝图"
 			if not flags.has("till"): return "在一楼柜台位置装好收银台"
 			if not flags.has("shelf"): return "在柜台右侧架起薄柜"
-			if not displayed(s): return "薄柜 · 陈列商品" if s.inv.owned().any(func(a):return a.kind in ["water","beef","cup"] and a.get("ml",1)>0) else "查看空薄柜"
+			if not displayed(s): return "打开薄柜，摆上一件商品" if s.inv.owned().any(func(a):return a.kind in ["water","beef","cup"] and a.get("ml",1)>0) else "查看空薄柜"
 			return "在临街门旁的玻璃上挂起营业牌"
 		"ready": return "上床睡觉，明天开始营业"
 	if not report.is_empty(): return "请确认打烊报告"
 	if s.day.shop=="fresh": return "到门旁翻开营业牌"
-	if s.day.shop=="open": return "收银台接待  %d / %d" % [s.trade.served,s.trade.total]
+	if s.day.shop=="open": return "到收银台招呼客人"
 	if s.away(): return ""
 	return "去临街门夜探，或上床休息" if s.day.raid=="fresh" else "整理带回的物资，上床休息"
 
@@ -130,6 +143,17 @@ func _take(s,kinds:Array) -> bool:
 func do_step(s,key:String) -> String:
 	var d=s.day
 	match key:
+		"mobile":
+			if stage!="intro" or flags.has(key): return objective(s)
+			flags.mobile=true
+			d.record("充好电的手机亮了，阿莫斯留了条消息。")
+			return PHONE_LINE
+		"bag":
+			if stage!="intro" or not flags.has_all(["mobile","read_tip"]) or flags.has(key): return objective(s)
+			flags.bag=true
+			flags.cabinet=true
+			d.record("背上旧包，去废井后找清仓的箱子。")
+			return BAG_LINE
 		"well":
 			if stage!="walk" or flags.has("lost"): return objective(s)
 			s.harbor.drop_shades(s)
@@ -148,6 +172,7 @@ func do_step(s,key:String) -> String:
 			if stage!="setup" or flags.has(key): return objective(s)
 		"till","shelf":
 			if stage!="setup" or not flags.has("prints") or flags.has(key): return objective(s)
+			if key=="shelf" and not flags.has("till"): return objective(s)
 			if not _take(s,["plank","electronic" if key=="till" else "fitting"]): return "把木板和配件从柜里取回来。"
 			d.hour=mini(20,d.hour+1)
 		"sign":
@@ -157,9 +182,9 @@ func do_step(s,key:String) -> String:
 			stage="ready"
 			d.hour=21
 			d.record("从今天起，老子就是个正经生意人了。……听着真他妈恶心。")
-		_: return "当前不能操作"
+		_: return objective(s)
 	flags[key]=true
-	return objective(s)
+	return {"prints":"这两块木板，一块搭台，一块做柜子。","till":"还响。等着收钱吧。","shelf":"空柜子可招不来人。","sign":"从今天起，老子就是个正经生意人了。……听着真他妈恶心。"}.get(key,"")
 
 func return_home(s) -> String:
 	if stage!="walk" or not flags.has("plan") or not complete(s): return objective(s)
@@ -177,7 +202,7 @@ func sleep_error(s) -> String:
 	if s.day.shop=="open": return "让顾客自己收钱？真是个天才的主意。"
 	if stage=="trading" and s.day.shop=="fresh": return "一毛钱还没赚，就想着睡觉？"
 	if stage!="trading" or s.away() or s.day.shop=="open" or acknowledged!=s.day.day: return "还不能睡。"+objective(s)
-	if settled>=s.day.day: return "今天已经结算过了"
+	if settled>=s.day.day: return "今晚已经睡过了。"
 	return ""
 
 func before_sleep(s) -> void:
@@ -191,7 +216,17 @@ func before_sleep(s) -> void:
 		d.hour=7
 		d.shop="fresh"
 		d.raid="fresh"
-		d.record("阿莫斯发来一条短信。街边杂货铺 · 开业金 100 G。")
+		d.record("阿莫斯转来开业金 100 G，托轮渡食堂送了吃喝。送饭的姑娘顺手垫好了卡住的卷闸门。")
+		# 开店木箱的食品可留在旧街，也可能已被吃掉。随开业金送来的这份货只入库一次。
+		var stock:={}
+		for kind in ["meal","water","meal","water"]:
+			var uid:String=s.inv.add_restock(kind,50,"阿莫斯的开业礼")
+			if uid=="": continue
+			if kind=="water": s.inv.items[uid].proof=1
+			stock[kind]=stock.get(kind,0)+1
+		var receipt:PackedStringArray=[]
+		for kind in stock: receipt.append("%s × %d"%[s.inv.info(kind).name,stock[kind]])
+		if receipt: d.record("阿莫斯的开业礼已入柜，%s。"%"、".join(receipt))
 	else:
 		d.hour=22
 
@@ -214,33 +249,42 @@ func ack(s) -> bool:
 	return true
 
 func upgrade(s) -> String:
-	if stage!="trading" or s.away() or rank>=7 or report or not s.ending.is_empty(): return "当前无法升级"
+	if rank>=7: return "铺子已经扩到头了。"
+	if stage!="trading" or s.away() or report or not s.ending.is_empty(): return "回店看完账再谈扩建。"
+	if not Growth.allows(s,"upgrade"): return "先开张做成一笔买卖。"
 	if not s.day.post(-COST[rank+1],"升级","店铺"): return "金币不足"
 	rank+=1
 	return ""
 
 func dump() -> Dictionary:
-	return {"design":VERSION,"modern":modern,"legacy":legacy,"stage":stage,"rank":rank,
+	return {"design":VERSION,"modern":modern,"stage":stage,"rank":rank,"counter_book":counter_book.dump(),
 		"report":report.duplicate(true),"ack":acknowledged,"settled":settled,"flags":flags.duplicate(true),
 		"deliveries":deliveries.duplicate(true),"serial":supply_serial}
 
 func restore(data:Dictionary,s) -> bool:
-	if data.is_empty(): return true
-	# 0.16 的日期和报告结构沿用。可选的吊篮状态独立迁移，不改读入的存档。
-	if data.get("design") not in [VERSION,"design-v0.18.0","design-v0.17.0","design-v0.16.0"] or not data.has_all(dump().keys()): return false
-	if not data.modern is bool or not data.legacy is bool or not data.stage is String: return false
+	if data.get("design")!=VERSION or data.has("legacy") or not data.has_all(dump().keys()): return false
+	if not data.modern is bool or not data.stage is String: return false
 	if not data.report is Dictionary or not data.flags is Dictionary or not data.deliveries is Array: return false
 	for val in [data.rank,data.ack,data.settled,data.serial]:
 		if not whole(val) or val<0: return false
 	if data.flags.has("reply") and (not whole(data.flags.reply) or int(data.flags.reply) not in [0,1,2]): return false
 	modern=data.modern
-	legacy=data.legacy
 	stage=data.stage
 	rank=int(data.rank)
 	report=data.report.duplicate(true)
 	acknowledged=int(data.ack)
 	settled=int(data.settled)
 	flags=data.flags.duplicate(true)
+	if not counter_book.restore(data.counter_book,s): return false
+	if not Prices.valid(s,flags): return false
+	if stage=="intro" and flags.has("bag") and not flags.has_all(["mobile","read_tip"]): return false
+	for key in ["mobile","read_tip","bag","read_shop_sms","hand_hint","tried_feature"]:
+		if flags.has(key) and flags[key]!=true: return false
+	if stage=="intro" and flags.has("read_tip") and not flags.has("mobile"): return false
+	for key in ["sale_days","last_sale"]:
+		if flags.has(key):
+			if not whole(flags[key]) or flags[key]<0 or flags[key]>s.day.day: return false
+			flags[key]=int(flags[key])
 	deliveries=data.deliveries.duplicate(true)
 	supply_serial=int(data.serial)
 	if not preload("res://shop/supplies.gd").valid(self,s.inv): return false

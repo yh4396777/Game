@@ -74,7 +74,7 @@ func _run() -> void:
 			s.day.day=9
 			s.day.hour=18
 			s.day.shop="closed"
-			s.flow.adopt(s)
+			preload("res://tests/trading_fixture.gd").prepare(s)
 			check(s.enter("walk_apartment")=="","leave shop")
 		if area=="apartment":
 			s.feet=Vector2(s.harbor.STREET_DOORS.apartment,615)

@@ -1,0 +1,4 @@
+interface:
+  display_name: "雾港杂货铺 · 联合迭代"
+  short_description: "从玩家目标定位跨系统问题，自主选择实现、分工和验证方式"
+  default_prompt: "用 $raid-studio 找出影响玩家当前选择的关键环节，按我的目标推进并验证效果。"

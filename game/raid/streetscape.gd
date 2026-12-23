@@ -1,0 +1,163 @@
+extends RefCounted
+## 整街坐标固定。先留出箱盖、转身、梯脚和机关占地，再落沿街生活痕迹。
+const Roads=preload("res://raid/avenues.gd")
+const Yards=preload("res://raid/yards.gd")
+const KINDS:=[
+	["line","rack","trolley","loom","net","mending"],
+	["lathe","boiler","chain","rack","trolley","bench"],
+	["trolley","bench","chain","lathe","line","boiler"],
+	["mending","bench","loom","line","rack","garden"],
+	["net","chain","garden","boiler","line","rack"]]
+const LABEL:={"supply":"配电闸","steam":"排汽阀","bell":"牵索铃","lamp":"工作灯","glass":"观测镜","tally":"值班簿","wind":"风向袋","sound":"传声管"}
+const ACTIONS:=["lamp","glass","tally","wind","sound"]
+const NAME:="street_fixture"
+
+static func key(line:int,index:int) -> String:
+	return "%d/%d"%[line,floori(index/float(Roads.SPAN))]
+
+static func valid(data:Variant,seen:Dictionary) -> bool:
+	if not data is Dictionary or data.size()>80: return false
+	var count:=0
+	for line in Roads.LINKS.size():
+		var ends:Array=Roads.LINKS[line]
+		if not seen.has(ends[0]) and not seen.has(ends[1]): continue
+		for zone in 16:
+			var id:="%d/%d"%[line,zone]
+			if data.has(id) and data[id] is bool and data[id]: count+=1
+	return count==data.size()
+
+static func dark(t,index:int) -> bool:
+	var n:=index%Roads.SPAN
+	return n>=30 and n<=37 and not t.power.has(key(t.road.line,index))
+
+static func _circuit(line:int,index:int) -> String:
+	return key(line,index)+("/west" if index%Roads.SPAN<33 else "/east")
+
+static func steaming(t,index:int) -> bool:
+	return not t.road.is_empty() and t.local_steam.has(_circuit(t.road.line,index))
+
+static func obscured(t) -> bool:
+	return not t.road.is_empty() and t.road.index%Roads.SPAN in [17,49] and steaming(t,t.road.index)
+
+static func _job(line:int,index:int,alt:bool) -> String:
+	var n:=index%Roads.SPAN
+	var zone:=floori(index/float(Roads.SPAN))
+	if n in [30,37] and not alt: return "supply"
+	# 各岗两侧有一对旁通阀，既能从反方向靠近，也能在穿过后放回原位。
+	if not alt and n in [8,25,44,56]: return "steam"
+	if alt and n in [15,44]: return "steam"
+	if alt and n in [17,49]: return "bell"
+	if not alt and n in [7,17,27,29,46,49]: return ""
+	var stride:=1+posmod(line+zone+int(alt),ACTIONS.size()-1)
+	var offset:=posmod(n*stride+zone*3+line+int(alt)*2,ACTIONS.size())
+	return ACTIONS[offset]
+
+static func groups(s,index:int) -> Array:
+	var t=s.harbor.trail
+	if index<0 or index>=Roads.COUNT or t.road.is_empty(): return []
+	var line:int=t.road.line
+	var r:={"line":line,"index":index}
+	var deck:Dictionary=s.harbor.TrailRun.Decks.live(s,index)
+	var street:int=s.harbor.TrailRun.Decks.street(s)
+	var n:=index%Roads.SPAN
+	var machine:=Yards.station(s,index)
+	var local:=Yards.find_site(line,index)
+	var neighbor:bool=local!="" and Yards.SITES[local].watch-2==n
+	var box:=Roads.bin_id(r)
+	var out:=[]
+	for layer in (2 if deck else 1):
+		var level:int=street+(deck.offset if layer else 0)
+		var mechanism:bool=not machine.is_empty() and machine.level==level
+		var reserve:=[]
+		if not layer:
+			if n in [17,29,49]: reserve.append(827)
+			if box!="": reserve.append(Roads.spots(r,street)[box][0])
+			if neighbor: reserve.append(preload("res://raid/road_folk.gd").PEOPLE[line].x)
+		if deck.get("stairs",false): reserve.append(deck.x)
+		if mechanism: reserve.append(machine.x)
+		var seed_value:=hash([line,index,layer,0x660])&0xffffff
+		var job:=_job(line,index,layer==1) if reserve.is_empty() else ""
+		if not layer:
+			for x in Roads.portals(line,index).values(): reserve.append(x)
+		for j in 3:
+			var spread:=121 if j==1 else 71
+			var x:int=Roads.BASE+roundi((j+.5)*Roads.WIDTH/3.)+posmod(seed_value>>(j*6),spread*2+1)-spread
+			if layer and ((deck.head and x<deck.x-85) or (deck.tail and x>deck.x+85)): continue
+			var blocked:=false
+			for focus in reserve:
+				if absf(focus-x)<(249. if mechanism else 172.): blocked=true
+			if not layer and n in [17,49] and (absf(x-500.)<89 or absf(x-1120.)<89): blocked=true
+			var pick:=posmod(seed_value+j*5+index,6)
+			var kind:String=KINDS[line][pick]
+			if job!="" and j==1 and not blocked: kind=job
+			if blocked: kind="drain"
+			var width:=97 if kind=="drain" else (59 if LABEL.has(kind) else 93+seed_value%42)
+			out.append({"level":level,"x":x,"width":width,"kind":kind,"variant":(seed_value+j)%5,
+				"active":steaming(t,index) if kind=="steam" else t.power.has(key(line,index)),"index":index})
+	return out
+
+static func fixture(s) -> Dictionary:
+	var t=s.harbor.trail
+	if not s.harbor.roaming or s.harbor.area!="street" or t.road.is_empty(): return {}
+	for row in groups(s,t.road.index):
+		if row.level==s.level and LABEL.has(row.kind): return row
+	return {}
+
+static func point(s) -> Array:
+	var row:=fixture(s)
+	if not row: return []
+	return [row.x,row.level,LABEL[row.kind]]
+
+static func use(s,facing:=1) -> String:
+	var row:=fixture(s)
+	if not row or not s.run.active(s) or s.run.carrying() or s.run.shaken>0. or s.run.slip>0. or absf(s.feet.x-row.x)>47: return ""
+	var t=s.harbor.trail
+	var r:Dictionary=t.road
+	var n:int=r.index%Roads.SPAN
+	var id:=key(r.line,r.index)
+	match row.kind:
+		"bell": return preload("res://raid/pull_bell.gd").use(s,facing)
+		"steam":
+			var circuit:=_circuit(r.line,r.index)
+			if row.active: t.local_steam.erase(circuit)
+			else: t.local_steam[circuit]=true
+			return "嗒。"
+		"supply":
+			if row.active: t.power.erase(id)
+			else: t.power[id]=true
+			return "嗒。"
+		"lamp":
+			var light:="lamp/%d/%d/%d"%[r.line,r.index,s.level]
+			if t.local_lamps.has(light): t.local_lamps.erase(light)
+			else: t.local_lamps[light]=true
+			return "嗒。"
+		"tally":
+			var loc:="waybox_%d_%d"%[r.line,r.index-n+([7,27,46][0 if n<18 else (1 if n<37 else 2)])]
+			if not t.due(loc,s.day.day) and not s.inv.list_at(loc): return "今天的提货单已经划掉了。"
+			return ["印泥未干，收货的是卸盐班。","领料栏还空着，铁件归机修班。","今天进站的电料没签收。","针线和干粮寄存在沿街铺面。","值守班留了灯具配件。"][r.line]
+		"glass":
+			var base:int=s.harbor.TrailRun.Decks.street(s)
+			var dir:=1 if n<=Roads.PLATFORM else -1
+			for distance in range(1,19):
+				var index:int=r.index+distance*dir
+				if index<0 or index>=Roads.COUNT: break
+				var route:Dictionary=s.harbor.TrailRun.Decks.live(s,index)
+				var side:="东" if dir>0 else "西"
+				if route.get("stairs",false):
+					return side+"边有一道"+("往上" if (route.offset>0)==(base==s.level) else "往下")+"的"+["台阶","管道","吊笼","扶梯","废料坡","旋梯"][["steps","pipe","lift","escalator","heap","spiral"].find(route.climb)]+"。"
+				if index%Roads.SPAN==Roads.PLATFORM: return side+"边能看见车站的顶灯。"
+			return "岸上起雾了，水天连成一片。"
+		"wind":
+			var direction:="往东" if n<29 else "往西"
+			return "回程车停在"+Roads.name_of(r)+"，"+direction+"走。"
+		"sound":
+			var watch:int=r.index-n+(17 if n<33 else 49)
+			if not s.harbor.trail.People.road_watch(s,r.line,watch): return "管子里只剩水滴声。"
+			var patrols:Array=s.harbor.patrols.get("way:%d/%d"%[r.line,watch],[])
+			if patrols and patrols[0].get("gone",false): return "管子里只剩水滴声。"
+			s.run.forewarn=true
+			return ("西" if watch<r.index else "东")+"头传来"+["潮水撞闸的响声。","缆绳绷紧的吱呀声。","铁轨的回响。","断断续续的放映声。","风穿过铁塔的声音。"][r.line]
+	return ""
+
+static func lamp(t,row:Dictionary) -> bool:
+	return t.local_lamps.has("lamp/%d/%d/%d"%[t.road.line,row.index,row.level])

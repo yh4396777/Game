@@ -49,11 +49,14 @@ func _bins()->void:
 	s.new_game(908)
 	s.day.day=40
 	s.flow.stage="trading"
+	# A four-cell drop also needs room for the machine output. Sample enough
+	# layouts to exercise the rarer fits as the selection pool grows.
+	const SAMPLES:=256
 	for room in Field.ROOMS:
 		var counts:={}
 		var region:String=Field.ROOMS[room]
 		var high:=0
-		for n in 120:
+		for n in SAMPLES:
 			for it in s.inv.list_at(room): s.inv.remove(it.id)
 			s.draw_seed=n+10
 			Bins._generate(s,room,40)
@@ -68,7 +71,7 @@ func _bins()->void:
 		for kind in expected:
 			verify(counts.has(kind),"never available "+room+"/"+kind)
 		if room=="counterfeit": verify(high>=80,"quality for office")
-		print(region,"/",room," x120 ",counts)
+		print(region,"/",room," x",SAMPLES," ",counts)
 
 func _production()->void:
 	var sold:={}

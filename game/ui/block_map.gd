@@ -127,7 +127,7 @@ static func _draw(c:Node2D,s,sites:Array,edges:Array,path:Array,id:String,source
 	var h=s.harbor
 	var route:Dictionary=h.ROUTES[id]
 	c.draw_string(T.display(),Vector2(48,59),"雾港街区图",0,-1,37,INK)
-	c.draw_string(T.FONT,Vector2(500,55),"第 %d 日　%s　外出 %d/1"%[s.day.day,s.weather_name(),int(s.day.raid=="fresh")],2,421,T.px(19),INK)
+	c.draw_string(T.FONT,Vector2(500,55),"第 %d 日　%s"%[s.day.day,s.weather_name()],2,421,T.px(19),INK)
 	c.draw_line(Vector2(952,40),Vector2(952,726),Color(INK,.48),1.3,true)
 	_blocks(c)
 	for e in edges:

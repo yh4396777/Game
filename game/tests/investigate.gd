@@ -183,15 +183,13 @@ func _inspect_marker() -> bool:
 		w.camera(z-w.zoom)
 		_advance(.65)
 		await _frame("08a-near" if z<1 else "08b-near")
-		var line: Rect2=w._focus_rect
-		var pin: Vector2=w.pin("trunk")
-		if not _check(w._focus_id=="trunk" and line.has_area(),"单一交互提示"): return false
-		if not _check(w.at_pointer(w.stage.to_local(line.get_center()))=="trunk" and w.at_pointer(pin)=="trunk","整行和物件同一命中"): return false
+		if not _check(w._focus_id=="" and not w._focus_rect.has_area(),"夜探没有悬浮交互提示"): return false
+		if not _check(w.at_pointer(w.pin("trunk"))=="trunk","物件仍可直接命中"): return false
 		if not _check(w.at_pointer(w.pin("fridge"))=="","不命中离屏物品"): return false
+	var shop_markers:bool=w.markers
 	_press(game,KEY_H)
 	game.step(STEP)
-	if not _check(w.nearby()=="trunk" and w._focus_rect==Rect2(),"隐藏浮标仍能互动"): return false
-	_press(game,KEY_H)
+	if not _check(w.markers==shop_markers and w.nearby()=="trunk" and w._focus_rect==Rect2(),"H 不改变店铺标记，夜探仅命中物件"): return false
 	w.camera(1-w.zoom)
 	return true
 

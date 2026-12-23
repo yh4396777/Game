@@ -49,8 +49,9 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 	var s:=Session.new()
 	s.new_game(seed_id)
 	check(s.day.cash==0 and s.inv.owned().is_empty(),"空店开局")
-	s.flow.flags.bag=true
-	s.flow.flags.cabinet=true
+	s.flow.do_step(s,"mobile")
+	s.flow.flags.read_tip=true
+	s.flow.do_step(s,"bag")
 	success(s.enter())
 	for key in ["well","stall"]: s.flow.do_step(s,key)
 	for item in s.inv.list_at("opening_box"): success(s.inv.move(item.id,"bag"))
@@ -75,7 +76,13 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 		if s.flow.deliveries:
 			s.level=1
 			s.feet.x=preload("res://shop/supplies.gd").DELIVERY_X
-			for row in s.flow.deliveries.duplicate(): success(Supply.collect(s,row.uid))
+			for row in s.flow.deliveries.duplicate():
+				var receipt:=Supply.collect(s,row.uid)
+				if receipt=="随身包装不下，改放售货柜。":
+					check(row in s.flow.deliveries,"首次领取失败货物仍在箱中")
+					receipt=Supply.collect(s,row.uid,true)
+				success(receipt)
+				check(row not in s.flow.deliveries,"配货只签收一次")
 			unload(s)
 		counter(s,commissions)
 		if date==4: street_buy(s,"lamp")
@@ -122,6 +129,7 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 	return {"upgrade":upgrade,"cash":s.day.cash}
 
 func counter(s:Session,commissions:bool) -> void:
+	s.prepare_counter()
 	var t=s.trade
 	success(t.open(s.day,s.market.orders))
 	s.market.opened(s)
@@ -131,11 +139,15 @@ func counter(s:Session,commissions:bool) -> void:
 			check(false,"来客队列提前结束")
 			return
 		success(t.start_service())
+		t.greet(s)
 		if g.get("important",false):
 			if g.id=="rain": success(t.answer_rain(s.day,0))
 			success(t.conclude(s.day))
 			continue
 		if g.has("keepsake"):
+			if commissions and g.keepsake=="foley":
+				t.hear(s.day)
+				check(s.neighbours.try_sound(s),"先试拉卷闸门")
 			if commissions and g.keepsake in ["foley","parcel"]: s.neighbours.accept(s,g.keepsake)
 			success(t.dismiss(s.day))
 			continue

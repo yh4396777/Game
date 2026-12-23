@@ -1,11 +1,4 @@
 extends RefCounted
-## Story keys stay independent from the UI and from saved progress.
-
-const PATH = "res://data/strings.json"
-
+## 稳定文本键供夜探、主场景与叙事共享。
 static func read() -> Dictionary:
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-	if parsed is Dictionary:
-		return parsed
-	push_error("无法读取原稿 " + PATH)
-	return {}
+	return preload("res://core/content.gd").table("strings")

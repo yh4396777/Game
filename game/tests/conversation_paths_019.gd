@@ -5,6 +5,7 @@ const Journal=preload("res://ui/journal.gd")
 const Trade=preload("res://shop/trade.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 const Session=preload("res://core/session.gd")
+const WalkIns=preload("res://shop/walk_ins.gd")
 
 func _day(date:int,rank:=7):
 	g.panel.clear()
@@ -59,15 +60,15 @@ func _approach(place:String) -> void:
 func _open(target:String) -> bool:
 	var s=g.s
 	var found:=false
+	var requested:=func(v):return v.get("topic","")==target if target in ["strike","water","number"] else v.id==target
 	for seed in range(1,181):
 		var t=Trade.new()
 		t.generate(s.day,seed,s.market.flags,s.market.orders)
 		if target=="first": t.teach()
-		var i:int=t.queue.find_custom(func(v):return v.get("topic","")==target if target in ["strike","water","number"] else v.id==target)
-		if i<0: continue
-		t.queue.push_front(t.queue.pop_at(i))
 		s.trade=t
 		s.draw_seed=seed
+		s.prepare_counter()
+		if t.queue.find_custom(requested)<0: continue
 		found=true
 		break
 	check(found,"no generated visit D%d %s"%[s.day.day,target])
@@ -75,6 +76,11 @@ func _open(target:String) -> bool:
 	g.show_page("gate")
 	g.command("open")
 	check(s.day.shop=="open" and not g.panel.visible,"open the shop for "+target)
+	# Only move the test subject after opening has matched the final stock.
+	var at:int=s.trade.queue.find_custom(requested)
+	check(at>=0,"target in final queue "+target)
+	if at<0: return false
+	s.trade.queue.push_front(s.trade.queue.pop_at(at))
 	return s.day.shop=="open"
 
 func _till() -> bool:
@@ -132,7 +138,7 @@ func _messages() -> void:
 		check(on_screen("573-0914") and not f.has("port"),"learn number before dialing")
 		if answer==2: await shot("messages")
 		hit("register_port/5730914")
-		check(f.has("port") and s.shop_level()==1 and on_screen("Lv.2"),"register without unlocking")
+		check(f.has("port") and s.shop_level()==1 and on_screen(s.trade.LEVELS[2]) and not on_screen("Lv.2"),"register without unlocking")
 		g.panel.clear()
 		key(KEY_P)
 		hit("page/mail")
@@ -160,6 +166,7 @@ func _rain() -> void:
 		check(s.trade.current().id=="rain" and s.trade.rain_reply<0,"no skipping rain")
 		_choose("rain_answer/%d"%answer)
 		_read()
+		check(["望风","脾气臭","长话短说"][answer] in g.panel._spoken,"the stranger answers the question before offering a clue")
 		check(s.trade.rain_reply==answer and s.trade.rain_return==8 and "黑市" in g.panel._spoken,"D4 rain clue %d"%answer)
 		check("地下黑市问问" in _visible_cue(),"complete clue remains above replies")
 		g.command("rain_answer/%d"%((answer+1)%3))
@@ -194,17 +201,31 @@ func _family() -> void:
 			continue
 		_choose("more")
 		_read()
-		check(s.trade.worker_heard and not s.market.orders.has("worker"),"family offer unlocked without signing")
+		check(s.trade.worker_heard and not s.market.orders.has("worker") and "5 G" in g.panel._spoken and "「" not in g.panel._spoken,"the guest states his own budget, no promise yet")
 		await shot("family")
+		check("worker_order" not in g.panel._active_answers.actions,"first meeting introduces the family, even at a high shop level")
+		_choose("dismiss")
+		var prior:Dictionary=s.trade.memories.dockworker
+		s=_day(5)
+		s.trade.memories.dockworker=prior
+		s.trade._worker_met=true
+		s.trade.worker_heard=true
+		s.inv.add("meal","bag",65,"柜里的口粮")
+		_meet(s.trade._worker_visit(5,s.market.flags))
+		check("热汤" in g.panel._spoken and "worker_order" not in g.panel._active_answers.actions,"he explains what happened before asking again")
+		_choose("more")
+		_read()
+		check("早班" in g.panel._spoken,"an early shift is his reason to reserve")
+		await shot("family-return")
 		_choose("worker_order")
 		g.command("worker_order")
-		check(s.market.orders.get("worker",{}).get("due")==4 and s.day.cash==800,"family one promise due tomorrow")
+		check(s.market.orders.get("worker",{}).get("due")==6 and s.day.cash==800,"family one promise due tomorrow")
 		var saved=_restore(s)
-		saved.day.day=4
+		saved.day.day=6
 		saved.day.shop="fresh"
 		saved.market.morning(saved)
 		saved.trade.generate(saved.day,saved.draw_seed,saved.market.flags,saved.market.orders)
-		check(saved.trade.queue.filter(func(v):return v.get("pickup")=="worker").size()==1,"one family pickup on D4")
+		check(saved.trade.queue.filter(func(v):return v.get("pickup")=="worker").size()==1,"one family pickup on D6")
 
 func _ordinary() -> void:
 	for row in [[5,"water","冒泡的管道"],[16,"strike","停下的吊车"],[9,"dealer","旧货买家"]]:
@@ -242,6 +263,138 @@ func _ordinary() -> void:
 		if not book: return
 		check(_entry(book,row[2])!="","journal learned "+who)
 
+func _meet(guest:Dictionary) -> void:
+	var s=g.s
+	s.trade.queue=[guest]
+	check(s.trade.open(s.day)=="" and s.trade.start_service()=="","start a controlled visit")
+	g.show_page("dialog")
+	_read()
+
+func _tao_order() -> void:
+	for phase in ["first","untested","repeat"]:
+		var s=_day(16 if phase=="first" else 9,3)
+		var t=s.trade
+		var id:String=s.inv.add("water","bag",85,"未开封的瓶装水")
+		var bottle:Dictionary=s.inv.items[id]
+		bottle.quality=85.
+		bottle.proof=0 if phase=="untested" else 3
+		if phase!="first":
+			t.memories.tao={"visits":1,"last":"sold","kind":"water","date":5,"asked":true}
+			t._tao_bought=true
+		_meet(t._tao(s.market.flags))
+		check(s.market.offer(s,true).is_empty(),"没有听到陶叔提出预订前，不能下单")
+		_choose("more")
+		_read()
+		if phase!="repeat":
+			check("market/tao" not in g.panel._active_answers.actions and s.market.execute(s,"accept:tao")!="","初见或无合格存货不预订 "+phase)
+			_choose("dismiss")
+			continue
+		check("market/tao" in g.panel._active_answers.actions and on_screen("上次的水挺好"),"老顾客提过预订再给留水选项")
+		await shot("tao-order")
+		_choose("market/tao")
+		check(g.panel.page=="market" and s.market.orders.is_empty(),"核对预订前没有收款")
+		key(KEY_ESCAPE)
+		_read()
+		check(g.panel.page=="more" and not s.market.orders.has("tao"),"先不预订，回到原话")
+		_choose("market/tao")
+		hit("deal/accept:tao")
+		_read()
+		check(s.market.orders.get("tao",{}).get("due")==11 and "说定了" in g.panel._spoken,"听完条款才收下预订，陶叔当面确认")
+		_choose("dismiss")
+
+func _clue_visits() -> void:
+	var s=_day(4,3)
+	s.flow.flags.lost=true
+	s.flow.flags.sale_days=0
+	for day in [4,8,9]:
+		s.day.day=day
+		s.flow.flags.sale_days=2 if day==9 else 0
+		s.trade=Trade.new()
+		s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders,s)
+		check(s.trade.queue.any(func(v):return v.id=="rain")==bool(day==9),"丢失眼镜后，从开店经历触发黑雨衣 D%d"%day)
+	for found in [false,true]:
+		s=_day(12,3)
+		s.market.flags.confirmed=true
+		s.harbor.driver_found=found
+		s.trade=Trade.new()
+		s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders,s)
+		var visits:Array=s.trade.queue.filter(func(v):return v.id=="cen")
+		check(visits.size()==1,"阿岑核实原件后再来")
+		if visits.is_empty(): continue
+		_meet(visits[0])
+		check("原件" in g.panel._spoken,"压痕先交代来历")
+		_choose("more")
+		_read()
+		check(("三楼" in g.panel._spoken)!=found and ("去南堤" in g.panel._active_answers.lines[0])!=found,"已经见过老梁，不再要求重找")
+		_choose("conclude")
+
+func _shop_talk() -> void:
+	for answer in ["open","night"]:
+		var s=_day(2,1)
+		g.panel.large_type=answer=="night"
+		_meet(s.trade._tao({}))
+		check("另一份给谁？" in g.panel._active_answers.lines,"Tao mentions both meals before Vic asks")
+		var ask:int=g.panel._active_answers.actions.find("more")
+		if ask<0: return
+		click(g.panel._choices[ask].get_global_rect().get_center())
+		check(g.panel.page=="more" and on_screen("老梁") and on_screen("明天"),"Tao explains the second meal, then asks about tomorrow")
+		check("market/tao" not in g.panel._active_answers.actions,"no promise before the shop can take orders")
+		await shot("tao-"+answer)
+		key(KEY_TAB)
+		key(KEY_TAB)
+		check(g.panel.page=="more" and g.panel._responses,"Tao's question survives a pack interruption")
+		_choose("reply/"+answer)
+		_read()
+		var response:String=g.panel._spoken
+		check(("下工早" if answer=="open" else "窗牌") in response and response!=g.panel._said,"Tao answers Vic instead of repeating Vic's reply")
+		check(not g.panel._active_answers.actions.has("more") and not g.panel._active_answers.actions.has("reply/open"),"one question per visit")
+		_choose("repeat_line")
+		_read()
+		check(g.panel._spoken==response and s.market.flags.reply==answer,"replay the guest's answer only")
+		var place:Dictionary=g.panel.speech_position()
+		g.panel.clear()
+		g.panel.reopen_speech(place,g.show_page)
+		check(g.panel._spoken==response and s.trade.current().answer==answer,"return to the same guest after the answer")
+		_choose("dismiss")
+	g.panel.large_type=false
+	var starter=_day(3,1)
+	_meet(starter.trade._story("dockworker","meal",5,4))
+	_choose("more")
+	_read()
+	check("worker_order" not in g.panel._active_answers.actions,"a new shop can offer a meal without making a promise")
+	_choose("goods")
+	check(g.panel.page=="retail","open shop inventory")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="more" and g.panel._responses and g.panel._active_answers.actions[g.panel._flow.focus]=="goods","cancel brings back the same question and row")
+	key(KEY_C)
+	key(KEY_ESCAPE)
+	check(g.panel.page=="more" and g.panel._responses,"cancel closing at the same question")
+	_choose("dismiss")
+	var visit=_day(7,3)
+	var lead:=WalkIns._inquiry(visit,WalkIns.INQUIRIES[0],false)
+	_meet(lead)
+	check(lead.offer_label in g.panel._active_answers.lines and lead.ask_label==g.panel._active_answers.lines[0],"an inquiry leads with a question about the product")
+	await shot("counter-inquiry")
+	_choose("more")
+	_read()
+	check(g.panel._spoken==lead.more,"a question reveals its own source")
+	check("booking" not in g.panel._active_answers.actions and "我记下了，有了再聊。" in g.panel._active_answers.lines,"no advance payment for an inquiry")
+	_choose("dismiss")
+	check(visit.market.orders.is_empty() and visit.day.cash==800,"no promise after dismissal")
+	var back=_day(9,3)
+	var cloth:String=back.inv.add("cloth","shelf",45,"雨巷旧柜")
+	var returning:=WalkIns._inquiry(back,WalkIns.INQUIRIES[0],true)
+	_meet(returning)
+	back.trade.queue.append(back.trade._tao({}))
+	back.trade.total=back.trade.queue.size()
+	check("booking" not in g.panel._active_answers.actions and returning.offer_label in g.panel._active_answers.lines,"the returning buyer is here to buy the actual cloth")
+	_choose("goods")
+	check(g.panel.page=="retail" and back.inv.items.has(cloth) and back.day.cash==800 and not g.notice.visible,"no reward during selection")
+	g.panel.sale_ids.assign([cloth])
+	g.panel.set_meta("sale_versions",{cloth:back.trade.snapshot(back.inv,cloth)})
+	g.command("sell_group")
+	check(not back.inv.items.has(cloth) and back.day.cash>800 and g.notice.visible and "袖子" in g.notice.text,"buyer responds to the sale after payment")
+
 func _journal() -> void:
 	var s=_day(5)
 	s.flow.flags.lost=true
@@ -249,7 +402,7 @@ func _journal() -> void:
 	var book=_book()
 	if not book: return
 	var clue:=_entry(book,"丢失的墨镜")
-	check("当前线索" in clue and "黑市" in clue and "3,000" not in clue,"unknown asking price")
+	check("当前线索" not in clue and "地下黑市" in clue and "3,000" not in clue,"unknown asking price")
 	for title in ["黑雨衣","留下的口粮","阿莫斯","港口供货人","小贩的名片","旧货买家","喝坏了肚子","冒泡的管道"]:
 		check(_entry(book,title)=="","not learned "+title)
 	await shot("journal")
@@ -261,6 +414,7 @@ func _journal() -> void:
 	g.panel.clear()
 	s.flow.flags.seen_glasses=true
 	s.flow.flags.reply=1
+	s.flow.flags.asked_port=true
 	s.flow.flags.port=true
 	s.trade.clues.number=4
 	s.trade.clues.water=5
@@ -268,7 +422,7 @@ func _journal() -> void:
 	book=_book()
 	if not book: return
 	check("3,000 G" in _entry(book,"丢失的墨镜"),"known price")
-	check("573-0914" in _entry(book,"小贩的名片") and "573-0914" in _entry(book,"港口供货人") and "573-0914" in _entry(book,"阿莫斯"),"keep source after calling, including previous SMS format")
+	check("573-0914" in _entry(book,"小贩的名片") and "573-0914" in _entry(book,"港口供货人") and "573-0914" in _entry(book,"阿莫斯"),"keep the actual sources after calling")
 	var groups:=[]
 	for row in book.records:
 		if groups.is_empty() or row.group!=groups.back(): groups.append(row.group)
@@ -393,6 +547,9 @@ func run() -> void:
 	await _rain()
 	await _family()
 	await _ordinary()
+	await _shop_talk()
+	await _tao_order()
+	_clue_visits()
 	await _journal()
 	_keys()
 	await _first_and_voice()

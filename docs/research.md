@@ -1,6 +1,6 @@
 # 六款竞品的机制拆解
 
-调研快照为 2026-12-15。玩家所说的《这就是我的战争》按《这是我的战争》即 This War of Mine 理解，《深空当铺》按《深空当铺：可能是偷的》理解。下文是基于公开说明和第三方项目的机制分析。未运行商业游戏或修改器，未读取用户存档，未还原闭源算法。所有对照实验都尚未执行，候选机制需要结合制作人文档评审。
+调研快照为 2026-12-15。玩家所说的《这就是我的战争》按《这是我的战争》即 This War of Mine 理解，《深空当铺》按《深空当铺：可能是偷的》理解。下文是基于公开说明和第三方项目的机制分析。未运行商业游戏或修改器，未读取用户存档，未还原闭源算法。所有对照实验都尚未执行，候选机制可结合实际项目验证。
 
 ## 1 · 这是我的战争　谁替外出者承担机会成本
 
@@ -40,14 +40,14 @@
 
 **拆解。** 区分潜在需求、能付费的需求、可以抵达的订单与完成交付。固定总供需，只改变顺序或履约成本，观察滞销与等待是否同时出现。若降价无效而调整匹配后成交增加，优先查匹配。可用聚合需求试验，无需先模拟每位居民。
 
-## 联合评审时如何定位问题
+## 如何定位跨系统问题
 
-| 制作人反馈 | 先区分的原因 | 最小对照和接手角色 |
+| 制作人反馈 | 先区分的原因 | 可做的对照 |
 | --- | --- | --- |
-| 总是拿同一种货 | 单格价值占优、销路稳定、形状容易放 | 同一批物资固定售价换形状，再固定形状换需求。背包与经济策划联查 |
-| 总在最后时刻才撤 | 信息出现太晚、继续搜收益过高、回程代价太低 | 固定掉落，只提前显示回程信息。关卡与体验设计联查 |
-| 店里很忙却挣不到钱 | 缺互补品、工位饱和、无法成交、回款延迟 | 对照可生产、可服务、已交付、已收款。经营与经济策划联查 |
-| 剧情物品挤掉经营物资 | 不知道用途、不可替代、占格与触发冲突 | 在相同背包布局下只改变用途提示，复查弃置和替代路径。编剧与背包策划联查 |
+| 总是拿同一种货 | 单格价值占优、销路稳定、形状容易放 | 同一批物资固定售价换形状，再固定形状换需求。分离装载与经济因素 |
+| 总在最后时刻才撤 | 信息出现太晚、继续搜收益过高、回程代价太低 | 固定掉落，只提前显示回程信息。检查折返动线和反馈时机 |
+| 店里很忙却挣不到钱 | 缺互补品、工位饱和、无法成交、回款延迟 | 对照可生产、可服务、已交付、已收款。查看从库存到回款的差距 |
+| 剧情物品挤掉经营物资 | 不知道用途、不可替代、占格与触发冲突 | 在相同背包布局下只改变用途提示，复查弃置和替代路径。追踪剧情触发和物品归属 |
 
 ## 工作流选材
 
@@ -55,10 +55,10 @@
 
 | 参考 | 采用的做法 | 本仓库的取舍 |
 | --- | --- | --- |
-| [Superpowers](https://github.com/obra/superpowers) 约 33.8 万星 | [完成前验证](https://github.com/obra/superpowers/blob/main/skills/verification-before-completion/SKILL.md) | 每项验收保留具体证据，失败重开方案 |
-| [Anthropic Skills](https://github.com/anthropics/skills) 约 20.8 万星 | [真实请求与评测](https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md) | 以用户反馈演练路由、确认和返工 |
-| [Claude Code Game Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) 约 4.32 万星 | 区分制作、设计与验收 | 按决策调用少数必要岗位，避免全员同时改文件 |
-| [Game Loop](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) 约 1.53 万星 | 由试玩结果驱动下一轮 | 固定 Godot，迭代先交提案，实施由制作人确认 |
+| [Superpowers](https://github.com/obra/superpowers) 约 33.8 万星 | [完成前验证](https://github.com/obra/superpowers/blob/main/skills/verification-before-completion/SKILL.md) | 用可复现证据定位偏差并继续修复 |
+| [Anthropic Skills](https://github.com/anthropics/skills) 约 20.8 万星 | [真实请求与评测](https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md) | 以用户反馈演练需求识别与迭代 |
+| [Claude Code Game Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) 约 4.32 万星 | 区分制作、设计与验收 | 沿实际任务整合设计、工程和验证，避免并发覆盖 |
+| [Game Loop](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) 约 1.53 万星 | 由试玩结果驱动下一轮 | 按实际需求在 Godot 中试做并验证 |
 | [Godogen](https://github.com/htdt/godogen) 约 7700 星 | 引擎验证与截图 | 区分无界面测试和实际画面证据 |
 
 另外参考 [MDA](https://users.cs.northwestern.edu/~hunicke/pubs/MDA.pdf) 从体验倒查规则、[Rami Ismail 的原型与垂直切片](https://ltpf.ramiismail.com/prototypes-and-vertical-slice/) 区分玩法疑问和生产能力、[Steve Bromley 的试玩主持方法](https://www.stevebromley.com/blog/2015/01/06/some-things-ive-learned-about-moderating-playtesting-sessions/) 区分行为与解释，以及 [Anthropic 的工作流模式](https://www.anthropic.com/research/building-effective-agents) 分离调度、执行和审查。没有全局安装外部技能或自动执行第三方代码。

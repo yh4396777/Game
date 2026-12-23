@@ -22,5 +22,7 @@ export_credentials.cfg
 *.pck
 /build/
 /dist/
+/tmp/factory_ui_shots/
+/tmp/harbor_econ_check/
 *.tmp
 *.log

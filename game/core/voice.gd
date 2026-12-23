@@ -1,6 +1,6 @@
 extends RefCounted
 ## Contextual lines never change stock, prices or dialogue state.
-var lines: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://data/voice.json"))
+var lines: Dictionary=preload("res://core/content.gd").table("voice")
 var walking := 0.
 var quiet := 0.
 var known := {}

@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 const Inventory=preload("res://pack/inventory.gd")
 const Consumables=preload("res://pack/consumables.gd")
 const Device=preload("res://shop/device.gd")
@@ -10,6 +11,29 @@ static func source(origin:String) -> String:
 static func weight(grams:int) -> String:
 	return "%.2f kg"%(grams/1000.) if grams%10==0 else "%d 克"%grams
 
+# 货格只抄实物和已知价格。完整来历、分类和描述留给检视。
+static func facts(inv,item:Dictionary) -> Array[String]:
+	var rows:Array[String]=[]
+	if inv.liquid(item)!="water": rows.append("品质 %d"%item.q)
+	var state:=state_text(item,false)
+	if state!="": rows.append(state)
+	return rows
+
+static func prices(inv,item:Dictionary) -> Array[String]:
+	var rows:Array[String]=[]
+	var known:bool=inv.liquid(item)!="water" or item.get("proof",0)>0
+	if known and inv.fresh_factor(item)>0:
+		var unit:="基础单价 " if Inventory.STACKS.has(item.kind) else "基价 "
+		rows.append(unit+price(inv.base_value(item)))
+	var cost:int=inv.purchase_price(item.id)
+	if cost>=0: rows.append("购入 "+preload("res://ui/theme.gd").money(cost))
+	elif item.has("material") and item.has("cost"): rows.append("材料成本 "+preload("res://ui/theme.gd").money(item.cost))
+	return rows
+
+static func price(amount:float) -> String:
+	if is_equal_approx(amount,roundf(amount)): return preload("res://ui/theme.gd").money(roundi(amount))
+	return "%.2f G"%amount
+
 static func order_notes(s,item:Dictionary) -> Array[String]:
 	var ids:Array=item.get("order_tags",[]).duplicate()
 	var legacy:String=item.get("order","")
@@ -17,7 +41,7 @@ static func order_notes(s,item:Dictionary) -> Array[String]:
 	var result:Array[String]=[]
 	for id in ids:
 		var order:Dictionary=s.market.orders.get(id,{})
-		if order: result.append("第 %d 日交给%s"%[order.due,order.name])
+		if order: result.append("%s交给%s"%[Relative.when(order.due,s.day.day),order.name])
 	if ids and not result: result.append("订单标记")
 	return result
 
@@ -54,16 +78,16 @@ static func properties(info: Dictionary,item: Dictionary) -> String:
 	if price>=0: text+="　购入价 %d G"%price
 	return text
 
-static func state_text(item:Dictionary) -> String:
+static func state_text(item:Dictionary,full:=true) -> String:
 	var fields:=[]
 	if item.has("ml"):
-		fields.append("%d / %d mL"%[item.ml,item.capacity])
+		fields.append("%d mL"%item.ml if not full and item.ml==item.capacity else "%d / %d mL"%[item.ml,item.capacity])
 		if item.liquid=="water": fields.append(Consumables.proof(item))
 	if item.kind=="test_cell": fields.append("电量 %d / 10"%item.charge)
 	if Consumables.TESTERS.has(item.kind):
 		fields.append("电量 %d / 10"%item.battery.charge if item.has("battery") else "未装电池")
 	var age:=Consumables.freshness(item)
-	if age!="": fields.append(age)
+	if age!="" and (full or age!="长期保存"): fields.append(age)
 	return "　".join(fields)
 
 static func detail(info:Dictionary,item:Dictionary) -> String:

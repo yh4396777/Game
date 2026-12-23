@@ -102,7 +102,7 @@ func journey() -> void:
 	check(not g.world.places.has("vertical_apartment_1"),"folded ladder upstairs only")
 	if not stairs(2) or not walk("vertical_apartment_2"): return
 	key(KEY_E)
-	check(not Vertical.opened(s,"apartment") and "衣柜" in g.notice.text,"clue to wardrobe")
+	check(not Vertical.opened(s,"apartment") and not g.notice.visible,"apartment mechanism remains closed without a route prompt")
 	search("closet")
 	Vertical.use(s,"vertical_apartment_2")
 	check(not Vertical.opened(s,"apartment"),"out of reach")
@@ -121,7 +121,7 @@ func journey() -> void:
 	if not stairs(1) or not stairs(0) or not walk("vertical_ferry_0"): return
 	await shot("lift-off")
 	key(KEY_E)
-	check(not Vertical.opened(s,"ferry") and "冷藏室" in g.notice.text,"cold locker clue")
+	check(not Vertical.opened(s,"ferry") and not g.notice.visible,"ferry mechanism remains closed without a route prompt")
 	var cell:=search("cold","cell")
 	if cell=="" or not walk("vertical_ferry_0"): return
 	s.inv.items[cell].marked=true
@@ -143,7 +143,7 @@ func journey() -> void:
 	check(s.harbor.searched.has("last:factory"),"feed the lathe")
 	if not stairs(1) or not walk("vertical_factory_1"): return
 	key(KEY_E)
-	check(not Vertical.opened(s,"factory") and "车床料箱" in g.notice.text,"winch clue")
+	check(not Vertical.opened(s,"factory") and not g.notice.visible,"factory mechanism remains closed without a route prompt")
 	var coil:=search("lathe","coil")
 	if coil=="" or not walk("vertical_factory_1"): return
 	await shot("hoist-off")
@@ -176,7 +176,7 @@ func _run() -> void:
 	s.day.day=4
 	s.day.hour=18
 	s.day.shop="closed"
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	await journey()
 	g.queue_free()
 	await process_frame

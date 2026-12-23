@@ -1,6 +1,9 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## Only real tickets count. Reservations are labels on physical items.
 const Lines=preload("res://shop/order_lines.gd")
+const Growth=preload("res://shop/growth.gd")
+const Supplies=preload("res://shop/supplies.gd")
 var refunds:={}
 const Day = preload("res://shop/day.gd")
 const Charter=preload("res://shop/charter.gd")
@@ -88,10 +91,9 @@ func dump() -> Dictionary:
 		"day_sales":day_sales,"builds":builds,"idle":idle,"assets":_assets,"inbound":inbound,"partners":partners,"last_load":last_load}.duplicate(true)
 
 func restore(data: Dictionary, inv) -> bool:
-	if data.is_empty(): return true
 	var all := dump()
 	for k in all:
-		if not data.has(k): continue
+		if not data.has(k): return false
 		if all[k] is int:
 			if not (data[k] is float or data[k] is int) or int(data[k])!=data[k]: return false
 			all[k]=int(data[k])
@@ -157,11 +159,9 @@ func restore(data: Dictionary, inv) -> bool:
 			if not row[key] is String: return false
 		if inv.info(row.kind).is_empty() or not _whole_fields(row,["day","qty","q","need","declined"]): return false
 	for row in all.accounts:
-		if not row is Dictionary or not row.has_all(["day","start","cash","paid","income","receipts"]): return false
-		if not _whole_fields(row,["day","start","cash","paid","income"]): return false
-		for k in ["buyers","sales"]:
-			if row.has(k) and not _whole_fields(row,[k]): return false
-		if not row.receipts is Array or not Day.valid_receipts(row.receipts,inv): return false
+		if not row is Dictionary or not row.get("balanced") is bool: return false
+		if not _whole_fields(row,["day","start","cash","paid","income","buyers","sales"]): return false
+		if not row.get("receipts") is Array or not Day.valid_receipts(row.receipts,inv): return false
 	for key in all.sold_lines:
 		var row = all.sold_lines[key]
 		if not key is String or not row is Dictionary or inv.info(key).is_empty() or not _whole_fields(row,["qty","cost","sold","last"]): return false
@@ -188,10 +188,9 @@ func restore(data: Dictionary, inv) -> bool:
 		if not all.peak_sale.get("line") is String or not (all.peak_sale.get("margin") is float or all.peak_sale.get("margin") is int): return false
 	for key in all.best:
 		if not key is String or inv.info(key).is_empty(): return false
-		if not all.best[key] is Dictionary or not _whole_fields(all.best[key],["q"]): return false
+		if not all.best[key] is Dictionary or not _whole_fields(all.best[key],["q","day"]): return false
 		if not all.best[key].get("source") is String or not all.best[key].get("buyer") is String: return false
-		if all.best[key].has("day") and not _whole_fields(all.best[key],["day"]): return false
-		if not all.best[key].get("material","") is String: return false
+		if not all.best[key].get("material") is String: return false
 	for key in all.short_totals:
 		if not key is String or inv.info(key).is_empty(): return false
 	for table in [all.idle,all.short_totals,all.assets,all.event_filled]:
@@ -237,6 +236,7 @@ func events(date:int) -> Dictionary:
 
 func morning(s) -> void:
 	s.day.receipts.clear()
+	if s.flow.flags.get("placard",{}).get("day",s.day.day)<s.day.day: s.flow.flags.erase("placard")
 	if not s.bench.sample.is_empty() or s.inv.count_kind("desk_fan")>0: flags.fan_demo=true
 	day_sales = 0
 	s.day.exposure = exposure(s)
@@ -262,15 +262,10 @@ func morning(s) -> void:
 			s.day.demand="water"
 			s.day.scarce=true
 		elif flags.city_events.has("festival"): s.day.demand="juice"
-	if not s.flow.modern and event.is_empty():
-		var next := campaign(s.day.day+1)
-		if not next.is_empty() and s.day.day!=15:
-			s.day.record("明日%s · %s紧缺两日" % [next.name,s.inv.info(next.kind).name])
-	elif not event.is_empty() and event.kind==s.day.demand: s.day.record("%s · %s紧缺" % [event.name,s.inv.info(event.kind).name])
+	if not event.is_empty() and event.kind==s.day.demand: s.day.record("%s · %s紧缺" % [event.name,s.inv.info(event.kind).name])
 	day_start = s.day.cash
 	_arrival(s)
-	if s.day.day==15: s.day.record("断桥延误。明后两天食堂还差两瓶水。")
-	if s.day.day==18: s.day.record("补给船已靠南堤，食堂重新开伙。")
+	if s.day.day==18: s.day.record("食堂重新开伙。")
 	if s.harbor.registered: legend["陈渡"]=true
 	if flags.get("handoff",false) and not flags.get("confirmed",false):
 		flags.confirmed = true
@@ -288,7 +283,9 @@ func morning(s) -> void:
 func opened(s) -> void:
 	if opened_day==s.day.day: return
 	opened_day=s.day.day
-	if s.flow.modern: s.neighbours.opened(s)
+	if s.flow.modern:
+		s.neighbours.opened(s)
+		preload("res://shop/street_prices.gd").open(s)
 
 func _observed(s) -> Array:
 	var recent := history.duplicate()
@@ -490,7 +487,7 @@ func arrival_warning(s,o: Dictionary) -> String:
 		else: return ""
 	if first>o.due:
 		if inbound.arrival>o.due: return "南堤的船晚 %d 天才到，等不了这批货。" % (inbound.arrival-o.due)
-		return "第 %d 日夜里取料，最快第 %d 日才能做好。" % [inbound.arrival,first]
+		return "%s夜里取料，最快%s才能做好。"%[Relative.when(inbound.arrival,s.day.day),Relative.when(first,s.day.day)]
 	return ""
 
 func need_text(s) -> String:
@@ -502,7 +499,7 @@ func need_text(s) -> String:
 		return "今晚缺水　·　低潮货箱或南堤补给船"
 	if not s.inv.count_kind("meal"): return "今晚缺餐　·　公寓冰箱或轮渡冷藏室"
 	for o in orders.values():
-		if locked(s,o).size()<o.qty: return "第 %d 天交%s　还缺 %d 份" % [o.due,s.inv.info(o.kind).name,o.qty-locked(s,o).size()]
+		if locked(s,o).size()<o.qty: return "%s交%s　还缺 %d 份"%[Relative.when(o.due,s.day.day),s.inv.info(o.kind).name,o.qty-locked(s,o).size()]
 	var rows := gap(s)
 	if rows.is_empty(): return "餐水还够 %d 天" % s.day.days_left(s.inv)
 	var first: Dictionary = rows[0]
@@ -510,8 +507,21 @@ func need_text(s) -> String:
 	return "备货　%s × %d%s" % [s.inv.info(first.kind).name,first.need,minimum]
 
 func offer(s, tao := false) -> Dictionary:
+	if s.flow.modern:
+		if not Growth.allows(s,"orders"): return {}
+		if not tao and ((s.flow.rank<2) or s.trade.queue.any(func(g):return g.id=="first")): return {}
 	var proposal:=_offer(s,tao)
+	if s.flow.modern and proposal and proposal.id.begins_with("dock-"):
+		# 码头的散单要有货源。酒和手工艺品得先实际经手，或已装好生产设备。
+		if not _sourced(s,proposal.kind): return {}
 	return schedule(proposal) if s.flow.modern else proposal
+
+func _sourced(s,kind:String) -> bool:
+	if s.inv.count_kind(kind)>0 or best.has(kind): return true
+	if s.flow.rank>=2 and preload("res://shop/supplies.gd").STOCK.has(kind): return true
+	if kind=="craft":
+		return s.facilities.units.values().any(func(u):return u.plan=="press" and u.level>=0 and not u.has("eta") and u.get("tier",1)>=3)
+	return Growth.installed(s,{"wine":["vat"],"medicine":["still"]}.get(kind,[]))
 
 # Never accept an eleventh appointment. Reserve known mandatory visits too.
 func schedule(proposal:Dictionary) -> Dictionary:
@@ -527,34 +537,47 @@ func schedule(proposal:Dictionary) -> Dictionary:
 
 func worker_offer(s) -> Dictionary:
 	if not s.flow.modern or not s.trade.serving or s.trade.current().get("id")!="dockworker": return {}
+	var guest:Dictionary=s.trade.current()
+	if (not guest.get("returning_worker",false) or not guest.get("heard",false) or not s.trade.memories.has("dockworker")): return {}
+	if s.flow.rank<2 and Growth.sale_days(s)<2: return {}
 	if not s.trade.worker_heard or orders.has("worker") or flags.has("signed:worker"): return {}
-	return schedule({"id":"worker","name":"港口工人","kind":"meal","min_q":1,
-		"qty":1,"total":5,"deposit":0,"due":s.day.day+1})
+	var meal:={"id":"worker","name":"港口工人","kind":"meal","min_q":1,
+		"qty":1,"total":5,"deposit":0,"due":s.day.day+1}
+	if Lines.stock(s.inv,meal)<1: return {}
+	return schedule(meal)
 
 func _offer(s, tao:bool) -> Dictionary:
 	var d = s.day
 	if not tao and s.flow.modern:
 		if d.day>=25: return _neighbour_request(s)
-		if d.day in [18,19] and not flags.has("signed:clinic") and not orders.has("clinic"):
+		if d.day in [18,19] and Growth.allows(s,"clinic") and not flags.has("signed:clinic") and not orders.has("clinic"):
 			return {"id":"clinic","name":"旧城区诊所","kind":"distilled","qty":8,"min_q":90,
 				"total":2400,"deposit":0,"due":20,"lines":[{"kind":"distilled","qty":8,"min_q":90},{"kind":"sealed_container","qty":6,"min_q":1}]}
-		if d.day in [22,23] and not flags.has("signed:lab") and not orders.has("lab"):
+		if d.day in [22,23] and s.flow.rank>=3 and not flags.has("signed:lab") and not orders.has("lab"):
 			return {"id":"lab","name":"企业实验室","kind":"water","qty":1,"ml":5000,
 				"min_q":85,"total":2800,"deposit":500,"due":24}
 	if not tao and s.flow.modern and d.day in [15,16] and not flags.has("signed:coffee") and not orders.has("coffee"):
-		return {"id":"coffee","kind":"coffee","qty":3,"min_q":1,"name":"咖啡取货人","deposit":100,"total":360,"due":17}
+		return {"id":"coffee","kind":"coffee","qty":3,"min_q":1,"name":"早班领班","deposit":100,"total":360,"due":17}
 	if not tao and s.flow.modern and d.day in [14,15,16,17] and not flags.has("signed:repair") and not orders.has("repair"):
 		return {"id":"repair","kind":"industrial_part","qty":5,"min_q":1,"name":"港口维修工",
 			"total":1200,"deposit":300,"due":18,"lines":[{"kind":"industrial_part","qty":5,"min_q":1},{"kind":"insulation","qty":2,"min_q":1}]}
 	var id := "tao" if tao else "dock-%d" % floori((d.day-1)/3.0)
 	if flags.has("signed:"+id) or orders.has(id): return {}
-	if tao and (d.day<15 or not s.trade.serving or s.trade.current().get("id")!="tao"): return {}
+	if tao:
+		if not s.trade.serving or s.trade.current().get("id")!="tao": return {}
+		if s.flow.modern:
+			if not s.trade._tao_bought or not s.trade.current().get("heard",false): return {}
+			if Lines.stock(s.inv,{"kind":"water","qty":1,"min_q":80})<1: return {}
+		elif d.day<15: return {}
 	var stage := floori((d.day-1)/3.0)
 	var kind: String = "water" if tao else ["cloth","wood","beer","medicine","wine","craft"][stage%6]
 	var q := 80 if tao else (40 if stage%6>=2 else 1)
 	var qty := 1 if tao or q>=40 else 2
 	var base_price: int = 44 if tao else roundi(s.inv.info(kind).price*qty*(1.45 if q>=40 else 1.2))
 	var total := roundi(base_price*(1.1 if not s.flow.modern and d.rep>=70 else 1.0))
+	# 码头公开收购按整批报价。新铺即使单独叫一趟车也有赚头，合并进货更划算。
+	if s.flow.modern and not tao and Supplies.STOCK.has(kind):
+		total=maxi(total,int(Supplies.STOCK[kind])*qty+Supplies.FREIGHT+12)
 	return {"id":id,"kind":kind,"min_q":q,"qty":qty,"due":d.day+2,"name":"陶叔" if tao else "码头","total":total,
 		"deposit":roundi(total*0.2) if s.flow.modern or d.rep>=30 else 0}
 
@@ -601,13 +624,16 @@ func _neighbour_request(s) -> Dictionary:
 	var index:=period%NOTICES.size()
 	var row:Array=NOTICES[index]
 	var rare:bool=s.flow.rank>=6 and index in [3,9]
+	if rare:
+		var work:String="mill" if index==3 else "bench"
+		rare=best.has(RARE[int(index==9)][4][0]) or s.facilities.units.values().any(func(u):return u.level>=0 and not u.has("eta") and u.plan==work and u.tier>=3)
 	var job:Array=WORKSHOP_JOBS.get(index,[])
 	var custom:=false
 	if rare:
 		row=RARE[int(index==9)]
 	elif s.flow.rank>=2 and job:
 		for unit in s.facilities.units.values():
-			if unit.level>=0 and (unit.plan==job[0] or (job[0]=="distiller" and unit.plan=="purifier")):
+			if unit.level>=0 and not unit.has("eta") and (unit.plan==job[0] or (job[0]=="distiller" and unit.plan=="purifier")):
 				row=[row[0],row[1],job[1],job[2],job[3],job[4],job[5]]
 				custom=true
 				break
@@ -644,13 +670,15 @@ func _neighbour_request(s) -> Dictionary:
 func introduce(s,buyer: String,source: String) -> void:
 	if buyer not in PARTNERS or partners.has(buyer): return
 	partners[buyer]={"source":source,"count":0,"misses":0,"next":s.day.day+1}
-	s.day.record("%s留下收货地址，明早看批购单。" % PARTNERS[buyer].name)
+	s.day.record("%s留下了收货地址。"%PARTNERS[buyer].name)
 
 func _partner_id(key: String,row: Dictionary) -> String:
 	return "supply-%s-%d" % [key,row.next]
 
 func partner_offer(s,key: String) -> Dictionary:
+	if s.flow.modern and not Growth.allows(s,"orders"): return {}
 	var proposal:=_partner_offer(s,key)
+	if s.flow.modern and proposal and s.flow.rank<3 and not _sourced(s,proposal.kind): return {}
 	return schedule(proposal) if s.flow.modern else proposal
 
 func _partner_offer(s,key:String) -> Dictionary:
@@ -667,6 +695,7 @@ func _partner_offer(s,key:String) -> Dictionary:
 		order.contact=key
 		if row.misses>0: order.request="上回没拿到货。这趟收齐了再付钱。"
 		elif row.count>0: order.request="上一批已经用上了，这次再帮我备些货。"
+		else: order.request="上回是为%s留的地址。"%row.source+profile.line
 		if row.count>=3:
 			var extra:Array=profile.cycle[(row.count+1+floori(row.count/3.)%2)%profile.cycle.size()]
 			var extra_qty:=1+floori(row.count/3.)%3
@@ -682,15 +711,6 @@ func partner_count(s) -> int:
 		if not partner_offer(s,key).is_empty(): count+=1
 	return count
 
-func migrate_tags(inv) -> void:
-	for item in inv.items.values():
-		var id:String=item.get("order","")
-		if id=="": continue
-		item.erase("order")
-		if not orders.has(id) or tagged(item,id): continue
-		if not item.has("order_tags"): item.order_tags=[]
-		item.order_tags.append(id)
-
 func tagged(item:Dictionary,id:String) -> bool:
 	return Lines.has_tag(item,id)
 
@@ -698,10 +718,10 @@ func can_tag(s,o:Dictionary,item:Dictionary) -> bool:
 	return orders.has(o.id) and Lines.tag_matches(s.inv,o,item)
 
 func toggle_tag(s,order_id:String,uid:String) -> String:
-	if not orders.has(order_id) or not s.inv.items.has(uid): return "订单或物品已变更。"
+	if not orders.has(order_id) or not s.inv.items.has(uid): return "单子或货找不到了，没能留下这件。"
 	var item:Dictionary=s.inv.items[uid]
 	var marked:=tagged(item,order_id)
-	if not marked and not can_tag(s,orders[order_id],item): return "品类与订单不符。"
+	if not marked and not can_tag(s,orders[order_id],item): return "客人要的不是这种货。"
 	var reason:String=s.inv.separate_mark([uid])
 	if reason!="": return reason
 	if marked:
@@ -763,6 +783,7 @@ func pickup_notice(s,o:Dictionary) -> String:
 
 func _complete(s,o: Dictionary,success: bool,submitted:=[]) -> void:
 	var d = s.day
+	if success and s.flow.modern: Growth.sold(s)
 	var basis := 0
 	var units:Array=submitted if s.flow.modern else locked(s,o)
 	if s.flow.modern:
@@ -795,7 +816,7 @@ func _complete(s,o: Dictionary,success: bool,submitted:=[]) -> void:
 		if success: buyer.count+=1
 		buyer.misses=0 if success else buyer.misses+1
 		buyer.next=d.day+2+mini(7,3*buyer.misses)
-		if not success: d.record("%s暂停进货，最早第 %d 日再联系。" % [o.name,buyer.next])
+		if not success: d.record("%s暂停进货，等对方再来联系。"%o.name)
 
 # The only successful modern handoff requires an explicit, still-valid draft.
 func submit(s,id:String,selection:Dictionary,decline:=false) -> String:
@@ -804,7 +825,7 @@ func submit(s,id:String,selection:Dictionary,decline:=false) -> String:
 		return "取货人已离开。"
 	var o:Dictionary=orders.get(id,{})
 	if o.is_empty() or o.due!=s.day.day or o.total-o.deposit!=g.budget or o.kind!=g.kind:
-		return "订单已处理或已变更。"
+		return "交货单和客人说的对不上，先别交货。"
 	var result:=Lines.check(s.inv,o,selection)
 	if not decline and result.error!="": return result.error
 	_finish_order(s,o,not decline,[] if decline else result.items)
@@ -830,7 +851,7 @@ func _finish_order(s,o:Dictionary,success:bool,submitted:Array) -> void:
 
 func resolve_due(s,o:Dictionary) -> bool:
 	if s.flow.modern:
-		# Closing a migrated save without its pickup visitor never takes stock.
+		# 未当面交货的订单只结算违约，不扣库存。
 		if not o.is_empty() and orders.has(o.id) and s.day.shop=="closed" and orders[o.id].due<=s.day.day:
 			_finish_order(s,orders[o.id],false,[])
 		return false
@@ -842,7 +863,7 @@ func resolve_due(s,o:Dictionary) -> bool:
 	_complete(s,o,ok)
 	if o.id=="coffee":
 		flags.coffee_result="kept" if ok else "broken"
-		s.day.record("咖啡取货人把五个空纸袋也叠好还了回来。" if ok else "取货人收起收据。「下次别拿我的早班开玩笑。」")
+		s.day.record("早班领班接过三袋咖啡。「赶上了，这下大伙能喝口热的。」" if ok else "取货人收起收据。「下次别拿我的早班开玩笑。」")
 	if not ok:
 		var due:=mini(debt,s.day.cash)
 		s.day.post(-due,"退款",o.name)
@@ -895,6 +916,9 @@ func _trace(i: Dictionary,buyer: String,date: int) -> void:
 
 func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
 	day_sales+=1
+	if s.flow.modern: Growth.sold(s)
+	if s.flow.modern and guest.get("id","")!="sample": s.flow.counter_book.sold(s,guest,items)
+	if guest.get("id","")!="sample": preload("res://shop/street_prices.gd").sold(s,items)
 	if s.flow.modern and items.any(func(i):return preload("res://pack/consumables.gd").FOOD.has(i.kind)):
 		if not s.body.has_food(s.inv): flags.sold_last_food=s.day.day
 		if items.any(func(i):return i.kind=="beef") and not s.inv.owned().any(func(i):return i.kind=="beef"):
@@ -911,7 +935,7 @@ func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
 			s.neighbours.theatre.background=false
 		if i.kind==guest.kind: supplied+=1
 		if i.kind in PARTNERS.get(guest.id,{}).get("goods",[]): matches.append(i.kind)
-	if not matches.is_empty():
+	if not matches.is_empty() and not guest.has("intro_job"):
 		matches.sort()
 		introduce(s,guest.id,s.inv.info(matches[0]).name)
 	if not s.flow.modern and supplied<int(guest.get("qty",1)) and not guest.has("purpose"):
@@ -923,13 +947,28 @@ func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
 	if not s.flow.modern and not guest.story: s.industry.record_sale(s,delegated)
 	s.display.prune(s)
 
+func family_visit(s,action:String) -> String:
+	if action=="message":
+		if not s.harbor.driver_found or flags.get("sent",false): return "还没找到老梁，或已带过口信"
+		flags.sent=true
+		s.day.record("给食堂送了老梁的平安信。")
+	elif action=="supper":
+		if not s.harbor.registered or not flags.get("sent",false) or flags.get("reunion",false) or s.day.hour<18: return "再等等晚饭。"
+		flags.reunion=true
+		s.day.record("小满把车停好，老梁又摆了一双筷子。")
+		if s.neighbours.father_ready(s): s.day.record(s.neighbours.family_news(s))
+	else: return "食堂没有这件事。"
+	return ""
+
 func execute(s,action: String) -> String:
-	if s.away() or s.day.pressure>=5 or not s.ending.is_empty() or s.flow.report: return "当前无法办理"
+	if s.away(): return "回到柜台再接单。"
+	if s.flow.report: return "先看完今天的打烊单。"
+	if s.day.pressure>=5 or not s.ending.is_empty(): return "店里已经忙不过来了。"
 	var op := action.get_slice(":",0)
 	var id := action.get_slice(":",1)
 	var d = s.day
 	var o: Dictionary = orders.get(id,{})
-	if s.flow.modern and op in ["delegate","keep","target"]: return "此项不可用。"
+	if s.flow.modern and op in ["delegate","keep","target"]: return "这笔生意得在柜台当面谈。"
 	match op:
 		"accept":
 			if not s.flow.modern and orders.size()>=3: return "交货箱只能同时处理三笔委托"
@@ -953,7 +992,7 @@ func execute(s,action: String) -> String:
 					if can_tag(s,o,candidate) and not tagged(candidate,id): return toggle_tag(s,id,candidate.id)
 				return "没有可标记的货。"
 			if op=="deliver":
-				if stock.size()!=o.qty: return "请先备齐整单"
+				if stock.size()!=o.qty: return "这单货还没凑齐"
 				if s.flow.modern: return "到期时由顾客来取。"
 				_complete(s,o,true)
 			elif op=="free":
@@ -965,16 +1004,16 @@ func execute(s,action: String) -> String:
 				s.inv.items[valid[0].id].order=id
 		"relieve":
 			var event := campaign(d.day)
-			if event.is_empty() or event.kind!=id or id=="water": return "本轮已收齐"
+			if event.is_empty() or event.kind!=id or id=="water": return "这批已经收齐了"
 			var stock := options(s,id)
-			if stock.is_empty(): return "没有可用现货"
+			if stock.is_empty(): return "手边没这批货"
 			s.inv.remove(stock[0].id)
 			event_filled[str(event.start)] = event.filled+1
 			d.record("%s · %s %d / 2" % [event.name,s.inv.info(id).name,event.filled+1])
 		"donate":
 			if d.day not in [16,17] or given>=2: return "食堂已经收齐，或已过收货日"
 			var stock := options(s,"water")
-			if stock.is_empty(): return "没有可用的饮用水"
+			if stock.is_empty(): return "手边没有能喝的水"
 			s.inv.remove(stock[0].id)
 			given+=1
 			flags.canteen=true
@@ -986,14 +1025,9 @@ func execute(s,action: String) -> String:
 			flags.canteen=true
 			s.inv.remove(options(s,id)[0].id)
 			d.record("把%s原件交给阿岑" % s.inv.info(id).name)
-		"message":
-			if not s.harbor.driver_found or flags.get("sent",false): return "还没找到老梁，或已带过口信"
-			flags.sent=true
-			d.record("给食堂送了老梁的平安信。")
-		"supper":
-			if not s.harbor.registered or not flags.get("sent",false) or flags.get("reunion",false) or d.hour<18: return "再等等晚饭。"
-			flags.reunion=true
-			d.record("小满把车停好，老梁又摆了一双筷子。")
+		"message","supper":
+			var issue:=family_visit(s,op)
+			if issue!="": return issue
 		"shelf","front":
 			var cost := 40 if op=="shelf" else 60
 			if d.hour>=18 or d.shop=="open" or d.cash<cost: return "请在白天备足现金"
@@ -1005,7 +1039,7 @@ func execute(s,action: String) -> String:
 				facade=true
 			d.post(-cost,"扩建","货架" if op=="shelf" else "门面")
 			d.advance_hour()
-			d.record("扩建 · 支付 %d G，明晨重算曝光" % cost)
+			d.record("扩建花了 %d G，明早再看生意。" % cost)
 		"pay": _pay(s)
 		"freight": return _prepay(s,id,int(action.get_slice(":",2)))
 		"charter": return _prepay(s,"charter",int(id),action.get_slice(":",2))
@@ -1014,9 +1048,9 @@ func execute(s,action: String) -> String:
 			if not reserve.has(id): return "请选择餐或水"
 			reserve[id]=clampi(int(reserve[id])+int(action.get_slice(":",2)),0,14)
 		"target":
-			if s.inv.info(id).is_empty(): return "未知商品"
+			if s.inv.info(id).is_empty(): return "货单上没这样东西。"
 			targets[id]=clampi(int(targets.get(id,0))+int(action.get_slice(":",2)),0,99)
-		_: return "此事项已失效"
+		_: return "这笔生意已经过了时候。"
 	return ""
 
 
@@ -1040,14 +1074,14 @@ func _prepay(s,id: String,date: int,code:="") -> String:
 	if not s.inv.list_at("freight").is_empty(): return "上次托运的货还在南堤"
 	var bill:=waybill(s,id)
 	if id=="charter":
-		if not flags.get("landed",false): return "先熟悉一下南堤的船期"
-		if date!=s.day.day-s.day.day%3+3: return "请重看船期"
+		if not flags.get("landed",false): return "先去南堤看看哪天有船。"
+		if date!=s.day.day-s.day.day%3+3: return "这趟赶不上了，得另挑船期。"
 		bill=Charter.invoice(s.inv,code,date,Charter.grade(s,date))
-	if bill.is_empty() or bill.arrival!=date: return "请重看船期"
-	if not s.day.post(-int(bill.total),"托运","南堤第 %d 日船" % date): return "余额不足"
+	if bill.is_empty() or bill.arrival!=date: return "这趟赶不上了，得另挑船期。"
+	if not s.day.post(-int(bill.total),"托运","南堤补给船"): return "余额不足"
 	inbound=bill
 	if id=="charter": last_load=code
-	s.day.record("第 %d 日到南堤补给船取货，已付 %d G" % [date,bill.total])
+	s.day.record("已付托运费 %d G。船靠南堤后，夜里去取货。"%bill.total)
 	return ""
 
 func _arrival(s) -> void:
@@ -1066,7 +1100,7 @@ func _arrival(s) -> void:
 				failed=s.inv.move(id,"freight",place[0],place[1],place[2])!=""
 			if failed:
 				s.inv.restore(before)
-				s.day.record("托运柜未清空，货物暂存船上")
+				s.day.record("托运柜里还有货，新货先留在船上。")
 				return
 			ids.append(id)
 			s.inv.items[id].cost=int(inbound.prices[kind])
@@ -1083,7 +1117,10 @@ func offer_booking(s,g: Dictionary) -> Dictionary:
 
 func _booking(s,g:Dictionary) -> Dictionary:
 	var id := "held-%d" % s.day.day
-	if s.flow.modern and g.get("no_booking",false): return {}
+	if s.flow.modern:
+		if g.get("no_booking",false) or g.get("lead",false) or g.get("lead_return",false) or not Growth.allows(s,"orders"): return {}
+		if s.trade.memories.get(g.get("id",""),{}).get("last")!="sold": return {}
+		if s.flow.rank<3 and not _sourced(s,g.get("kind","")): return {}
 	if g.get("purpose","") in ["带兜雨衣","旧绣样","港务台广播","客房通风"]: return {}
 	if g.is_empty() or flags.has("signed:"+id) or g.get("story",true) or g.get("seller",true): return {}
 	var qty := int(g.get("qty",1))
@@ -1103,8 +1140,8 @@ func _booking(s,g:Dictionary) -> Dictionary:
 func accept_booking(s,g: Dictionary) -> String:
 	if s.flow.modern and (s.day.shop!="open" or not s.trade.serving or s.trade.current()!=g): return "这位客人已经离开。"
 	var o := offer_booking(s,g)
-	if o.is_empty(): return "预订已失效"
-	if not s.flow.modern and (orders.size()>=3 or s.day.pressure>=4): return "暂时无法接受新单"
+	if o.is_empty(): return "客人没留下订金，这单没接成。"
+	if not s.flow.modern and (orders.size()>=3 or s.day.pressure>=4): return "手头忙不过来，先把接下的单子交了。"
 	flags["signed:"+o.id]=true
 	orders[o.id]=o
 	if s.flow.modern: s.trade.queue[0].outcome="booked"

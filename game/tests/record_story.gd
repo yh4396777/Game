@@ -101,9 +101,16 @@ func _run() -> void:
 	var copy=Session.new()
 	_check(copy.records.restore(JSON.parse_string(JSON.stringify(r.dump()))),"story restore alone")
 	_check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))),"save roundtrip during consignment")
-	r.listen(s,"seat","B","bar")
+	var quote:String=r.listen(s,"seat","B","bar")
+	_check("司机那份呢" in quote and "小满" not in quote and "老梁" not in quote,"第一次从酒吧听到的只有录音，不替父女见面")
 	r.transfer(s,"borrow")
 	_check(s.inv.items.has(id) and r.owns(s,"seat"),"same serial loan")
+	s.harbor.driver_found=true
+	s.market.flags.sent=true
+	quote=r.listen(s,"seat","B")
+	_check("老梁" in quote and "小满" not in quote,"捎过平安信也不会让小满出现在个人试听里")
+	s.harbor.driver_found=false
+	s.market.flags.erase("sent")
 	r.transfer(s,"return")
 	r.transfer(s,"redeem")
 	_check(s.inv.items.has(id) and r.custody=="shop" and s.day.cash==cash-260,"same serial buyback")
@@ -111,13 +118,17 @@ func _run() -> void:
 	_show_and_give(id)
 	var branch=Session.new()
 	_check(branch.restore(JSON.parse_string(JSON.stringify(s.dump()))),"claim branch snapshot")
-	branch.records.announce(branch)
+	_check("小满" not in branch.records.announce(branch),"未带过口信时不引导找小满作证")
 	_check(branch.run.patrols[2].get("named",false),"announcer summoned")
 	branch.run.patrols[2].gone=true
 	_check(branch.records.pass_by(branch)!="" and branch.records.flags.has("hearing"),"second phase has no new marks")
 	branch.records.claim(branch,"invite")
 	branch.finish(true)
-	branch.records.invite(branch)
+	var joined=Session.new()
+	_check(joined.restore(JSON.parse_string(JSON.stringify(branch.dump()))),"试听前可重进")
+	joined.market.flags.reunion=true
+	_check("老梁按住唱针" in joined.records.invite(joined),"团聚后父女一起听")
+	_check("空位" in branch.records.invite(branch) and not branch.market.flags.get("reunion",false),"尚未团聚，老梁不在店里")
 	_check(branch.records.flags.has("joined") and not branch.records.flags.has("license"),"private listening rights")
 	r.claim(s,"receipt")
 	_check(r.route=="receipt" and r.flags.has("license"),"signed receipt")
@@ -125,12 +136,15 @@ func _run() -> void:
 	s.market.flags.canteen=true
 	for i in 2: s.inv.add("meal","bag",80,"本店制作")
 	_visit()
-	r.service(s,"rack")
+	_check("轮渡食堂的小满" in r.service(s,"rack"),"首次取餐说明来人身份")
 	r.service(s,"bar")
 	_check(r.flags.has("rack") and not r.flags.has("replay"),"single venue")
 	s.feet.x=702
 	_check(r.pass_by(s)!="" and r.pass_by(s)=="","one private line")
 	s.finish(true)
+	_check("110 G" in r.journal_note(s) and r.contract<0,"口头询问不自动签团购")
+	r.contract_step(s)
+	_check(r.contract>s.day.day and r.Relative.when(r.contract,s.day.day) in r.journal_note(s),"签订后记下相对交期")
 	if DisplayServer.get_name()!="headless":
 		var desk=preload("res://ui/record_desk.gd").new()
 		root.add_child(desk)

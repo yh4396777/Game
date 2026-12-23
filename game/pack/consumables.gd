@@ -29,7 +29,7 @@ const DRINKS := {
 	"beer":[0,500], "spirits":[0,500], "wine":[0,750]
 }
 const TESTERS := {"tester_basic":1,"tester":2,"tester_pro":3}
-const PRECISION := ["未检测","是否达饮用级","水质等级","等级和一位小数"]
+const PRECISION := ["未检测","能否饮用","水质等级","水质等级与读数"]
 const GRADES := ["污染水","原水","饮用水","优质水","极纯水"]
 const BOUNDS := [0,20,60,75,90]
 
@@ -63,17 +63,12 @@ static func _integer(value, high:int) -> bool:
 	return (value is int or value is float) and is_finite(value) and value>=0 and value<=high and int(value)==value
 
 static func validate(item:Dictionary, all:Dictionary, serial:int, installed:Dictionary) -> bool:
-	# Legacy records contain none of the new fields. Never repair a partially
-	# written current record by refilling an empty or partially used vessel.
-	if not item.has("revision"):
-		for key in ["ml","capacity","liquid","quality","proof","battery","charge","age","vessel","tare"]:
-			if item.has(key): return false
-		fresh(item)
 	for key in ["revision","ml","capacity","tare","proof","age","aged_day","charge","vessel_price"]:
 		if item.has(key):
 			if not _integer(item[key],2147483647): return false
 			item[key]=int(item[key])
 	var kind:String=item.kind
+	if (TESTERS.has(kind) or kind=="test_cell" or NIGHTS.has(kind.get_slice("@",0))) and not item.has("revision"): return false
 	if not item.get("refilled",false) is bool or item.get("refilled",false)!=("@" in kind): return false
 	if BOTTLES.has(kind) or "@" in kind:
 		if not item.has_all(["ml","capacity","tare","vessel","liquid","revision"]): return false
@@ -200,7 +195,7 @@ static func _empty(inv,item:Dictionary) -> void:
 	if inv.held==item.id: inv.held=""
 
 static func eat(inv,body,sample:Dictionary) -> String:
-	if not _current(inv,sample): return "食品已变动，请重新选择。"
+	if not _current(inv,sample): return "这份吃的动过了，重新挑一份吧。"
 	if not FOOD.has(sample.kind): return "这种原料不能直接吃。"
 	if factor(sample)==0.: return "已经变质，不能食用。"
 	var effect:Array=FOOD[sample.kind]
@@ -217,7 +212,7 @@ static func eat(inv,body,sample:Dictionary) -> String:
 	return ""
 
 static func drink(inv,body,sample:Dictionary,amount:int=-1) -> String:
-	if not _current(inv,sample): return "饮品已变动，请重新选择。"
+	if not _current(inv,sample): return "再看看手里这瓶还剩多少。"
 	if sample.get("ml",0)<=0 or not DRINKS.has(sample.liquid): return "瓶里已经空了。"
 	if factor(sample)==0.: return "饮品已经变质。"
 	var item:Dictionary=inv.items[sample.id]
@@ -225,9 +220,9 @@ static func drink(inv,body,sample:Dictionary,amount:int=-1) -> String:
 	if item.liquid=="water": severity=2 if item.quality<20 else (1 if item.quality<60 else 0)
 	var ratio:float=[1.,.75,.5][severity]
 	if amount==-1:
-		if body.water>=body.WATER: return "已经喝够了。也可指定饮用量。"
+		if body.water>=body.WATER: return "已经不渴了。还想喝的话，挑个分量吧。"
 		amount=mini(item.ml,ceili((body.WATER-body.water)/ratio))
-	if amount<=0 or amount>item.ml: return "请重新选择饮用量。"
+	if amount<=0 or amount>item.ml: return "这瓶还有 %d 毫升，喝多少？"%item.ml
 	var effects:Array=DRINKS[item.liquid]
 	item.ml-=amount
 	if item.ml==0: _empty(inv,item)
@@ -236,29 +231,48 @@ static func drink(inv,body,sample:Dictionary,amount:int=-1) -> String:
 	return ""
 
 static func pour_error(inv,source:Dictionary,target:Dictionary) -> String:
-	if not _current(inv,source) or not _current(inv,target): return "容器已变动，请重新选择。"
-	if source.id==target.id: return "不能倒给自己。"
-	if source.get("ml",0)<=0: return "源瓶已空。"
-	if not target.has("capacity") or target.vessel=="empty_can": return "这个容器不能重新灌装。"
-	if target.ml>=target.capacity: return "目标瓶已满。"
+	if not _current(inv,source) or not _current(inv,target): return "瓶子动过了，重新挑两只吧。"
+	if source.id==target.id: return "再找一只瓶子接着。"
+	if source.get("ml",0)<=0: return "这瓶已经倒空了。"
+	if not target.has("capacity") or target.vessel=="empty_can": return "这个装不住，换个能拧紧的瓶子。"
+	if target.ml>=target.capacity: return "那瓶已经满了，换一只吧。"
 	if factor(source)==0. or factor(target)==0.: return "不能混入已变质的饮品。"
-	if target.ml>0 and source.liquid!=target.liquid: return "只能分装同一种饮品。"
+	if target.ml>0 and source.liquid!=target.liquid: return "两瓶装的东西不一样，找只空瓶吧。"
 	return ""
+
+# 买来的空瓶另存瓶价。倒水、再分装或只拿部分水加工时，瓶价留在原瓶。
+static func material_cost(item:Dictionary) -> int:
+	return int(item.get("cost",item.get("vessel_price",0)))
+
+static func portion(item:Dictionary,ml:int) -> int:
+	var cost:=maxi(0,material_cost(item)-int(item.get("vessel_price",0)))
+	if ml==item.ml: return cost
+	return floori(float(cost)*ml/item.ml)
 
 static func pour(inv,source:Dictionary,target:Dictionary,amount:int) -> String:
 	var error:=pour_error(inv,source,target)
 	if error!="": return error
 	amount=mini(amount,mini(source.ml,target.capacity-target.ml))
-	if amount<=0: return "倒入量须大于零。"
-	if target.loc=="bag" and source.loc!="bag" and inv.weight()+amount>inv.LIMIT: return "分装后背包会超重。"
+	if amount<=0: return "要倒几毫升？"
+	if target.loc=="bag" and source.loc!="bag" and inv.weight()+amount>inv.LIMIT: return "倒进去背包会超出 %d 克。"%(inv.weight()+amount-inv.LIMIT)
 	var a:Dictionary=inv.items[source.id]
 	var b:Dictionary=inv.items[target.id]
 	var old:int=b.ml
 	var old_quality:float=b.get("quality",0.)
 	var old_age:int=b.get("age",0)
 	var last_aged:int=maxi(a.get("aged_day",-1),b.get("aged_day",-1))
+	var tracked:bool=a.has("cost") or old>0 and b.has("cost")
+	var share:=portion(a,amount)
+	var total:=material_cost(b)+share
+	if tracked and (total<0 or total>2147483647): return "这两瓶的进货价算不清，先分开放。"
 	if old==0 and b.has("cost"): b.vessel_price=b.cost
 	_reset_goods(b)
+	if tracked:
+		b.cost=total
+		b.material="分装饮品"
+		if a.has("cost") and amount<a.ml:
+			a.cost-=share
+			a.material="分装余量"
 	b.kind=a.liquid+"@"+b.vessel
 	b.origin="自行分装"
 	b.refilled=true
@@ -277,12 +291,12 @@ static func pour(inv,source:Dictionary,target:Dictionary,amount:int) -> String:
 	return ""
 
 static func replace_cell(inv,instrument:Dictionary,cell:Dictionary) -> String:
-	if not _current(inv,instrument) or not _current(inv,cell): return "电池或检测器已经移动。"
-	if not TESTERS.has(instrument.kind) or cell.kind!="test_cell": return "请选择检测电池。"
+	if not _current(inv,instrument) or not _current(inv,cell): return "把检测器和电池放在手边再换。"
+	if not TESTERS.has(instrument.kind) or cell.kind!="test_cell": return "便携检测器得装检测电池。"
 	var tester:Dictionary=inv.items[instrument.id]
 	var old:Dictionary=tester.get("battery",{})
 	if old.is_empty() and tester.loc=="bag" and cell.loc!="bag" and inv.weight()+inv.grams_of(cell)>inv.LIMIT:
-		return "换电后背包会超重。"
+		return "装上电池，背包会超出 %d 克。"%(inv.weight()+inv.grams_of(cell)-inv.LIMIT)
 	var battery:Dictionary=cell.duplicate(true)
 	var address:Array=inv.field.sources.get(cell.id,[]).duplicate()
 	inv.remove(cell.id)
@@ -297,12 +311,13 @@ static func replace_cell(inv,instrument:Dictionary,cell:Dictionary) -> String:
 	return ""
 
 static func test_portable(inv,sample:Dictionary,instrument:Dictionary) -> String:
-	if not _current(inv,sample) or not _current(inv,instrument): return "水或设备已发生变化，请重新选择。"
-	if sample.get("liquid","")!="water" or not TESTERS.has(instrument.kind): return "请选择有水的瓶子和检测器。"
+	if not _current(inv,sample) or not _current(inv,instrument): return "重新拿好这瓶水和检测器再测。"
+	if sample.get("liquid","")!="water" or not TESTERS.has(instrument.kind): return "拿便携检测器测一瓶水。"
 	var level:int=TESTERS[instrument.kind]
 	if sample.proof>=level: return ""
 	var tester:Dictionary=inv.items[instrument.id]
-	if tester.get("battery",{}).get("charge",0)<=0: return "需要 1 格电量，当前没有可用电量。"
+	if not tester.has("battery"): return "测一瓶水用 1 格电，先装一块检测电池。"
+	if tester.battery.get("charge",0)<=0: return "测一瓶水用 1 格电。电池空了，换一块吧。"
 	tester.battery.charge-=1
 	inv.items[sample.id].proof=level
 	_touch(inv.items[sample.id])
@@ -312,7 +327,7 @@ static func test_portable(inv,sample:Dictionary,instrument:Dictionary) -> String
 static func test_batch(inv,samples:Array,power:Dictionary) -> String:
 	var pending:={}
 	for sample in samples:
-		if not _current(inv,sample): return "待检清单已变动，请重新核对。"
+		if not _current(inv,sample): return "有瓶水动过了，重新挑一批再测。"
 		if sample.get("liquid","")=="water" and sample.proof<3: pending[sample.id]=true
 	if pending.size()>power.get("energy",0): return "需要 %d 点能源，现有 %d 点。"%[pending.size(),power.get("energy",0)]
 	if pending.is_empty(): return ""

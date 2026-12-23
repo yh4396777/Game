@@ -107,7 +107,7 @@ func _process(delta:float)->void:
 	if view==sign_view and not _dirty: set_process(false)
 
 func _notification(what:int)->void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and display:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and display:
 		_cancel()
 		_flush()
 
@@ -167,7 +167,11 @@ func _remove()->void:
 	if p.sound: p.sound.cue("paper")
 	_save()
 
+func _can_deliver()->bool:
+	return display.accepted and not display.delivered and dragging=="" and display.pending().is_empty() and mini(scores.x,scores.y)>=Display.GOAL
+
 func _business()->void:
+	if not _can_deliver(): return
 	var err:String=display.deliver(s)
 	if p.sound: p.sound.cue("paper" if err=="" else "warn")
 	if err.is_empty():
@@ -321,7 +325,7 @@ func _input(ev:InputEvent)->void:
 							KEY_G: _action("guide")
 							KEY_V: _action("rack")
 							KEY_ENTER,KEY_KP_ENTER:
-								if display.accepted and display.delivered==0: _business()
+								_business()
 
 
 
@@ -423,7 +427,7 @@ func _notes()->void:
 	_label("鲸   %d%%"%a,1256,405,125,21,T.GOLD if a>=Display.GOAL else T.PAPER)
 	_label("船   %d%%"%b,1395,405,125,21,T.GOLD if b>=Display.GOAL else T.PAPER)
 	draw_line(Vector2(1254,430),Vector2(1533,430),T.RULE)
-	if not projects.is_empty() and not guide and not (display.accepted and display.delivered==0 and mini(a,b)>=Display.GOAL):
+	if not projects.is_empty() and not guide and (not display.accepted or display.delivered>0):
 		_label("街坊的新点子",1254,478,274,21,T.PAPER)
 		for i in projects.size():
 			var k:String=projects[i]
@@ -436,14 +440,14 @@ func _notes()->void:
 		_label("第 %d 天已交稿"%display.delivered,1254,474,272,20,T.GOLD)
 		_label("「那条鲸追了我一路。」",1254,522,271,18,T.PAPER)
 	elif display.accepted:
-		_label("售票员的委托",1254,478,272,21,T.PAPER)
-		_label("两幅各达 %d%%"%Display.GOAL,1254,522,271,19,T.MINT)
+		if not _can_deliver(): _label("两幅各达 %d%%"%Display.GOAL,1254,478,271,19,T.SOFT)
 		var missing:Array=display.pending()
 		if not missing.is_empty():
 			for i in missing.size():
-				_label(s.inv.info(missing[i]).name+"待摆",1254,569+i*34,274,18,T.SOFT)
+				Icons.draw_item(self,missing[i],Rect2(1256,504+i*43,42,42))
+				_label(s.inv.info(missing[i]).name+"待摆",1310,536+i*43,217,18,T.SOFT)
 
-		if missing.is_empty() and mini(a,b)>=Display.GOAL:
+		if _can_deliver():
 			_button("sell","交稿  +%d G"%Display.FEE,"↵",Rect2(1240,735,305,65),true)
 		else: _label("约定报酬   %d G"%Display.FEE,1254,780,265,20,T.GOLD)
 	else:
@@ -493,7 +497,8 @@ func _draw()->void:
 	if status!="": _label(status,358,789,851,22,T.GOLD)
 	elif guide and not row.is_empty() and row.kind in Lens.STUDY:
 		_label(HELP[row.kind]+"  金线标示纵深和灯位。",358,789,853,18,T.SOFT)
-	elif T.hints: _label("Tab 选货    Q E 调纵深    方向键微调    [ ] 移灯",358,789,855,18,T.SOFT)
+	elif T.hints and selected!="":
+		_label("Tab 选货    Q E 调纵深    方向键微调    [ ] 移灯" if row else "Tab 选货",358,789,855,18,T.SOFT)
 
 
 static var _halo:GradientTexture2D

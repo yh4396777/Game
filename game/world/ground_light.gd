@@ -23,6 +23,8 @@ func _init() -> void:
 
 func sync(m,actor,k,depth:float) -> void:
 	visible=k.visible and actor.visible and depth<.65
+	if actor==m.player and m.vertical_kind in ["drop","pipe"]:
+		visible=m.vertical_progress<.055 or m.vertical_progress>.97
 	if not visible: return
 	var b=m.building
 	var image=b._image
@@ -36,6 +38,9 @@ func sync(m,actor,k,depth:float) -> void:
 	strength=alpha*clampf(actor._power*.34+actor._window_power*.16+flare*.45,0.,.61)
 	# 栈道上层为镂空钢格。候船室、栈桥雨棚和后院不会凭空积出与露天地面等深的水。
 	film=actor._film if actor._mirror else 0.
+	if m.street.visible and m.street.trail_stage.visible and m.vertical_kind=="":
+		# 檐下仍有天空散射，接地投影不跟随直射灯一起完全消失。
+		strength=maxf(strength,.23*alpha)
 	if strength<=.018: strength=0.
 	var base:Vector2=actor.position
 	var pixel:float=image.scale.x

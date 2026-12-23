@@ -16,12 +16,6 @@ static func _num(val,lo:float,hi:float)->bool:
 	return (val is int or val is float) and val>=lo and val<=hi
 
 func restore(data:Dictionary)->bool:
-	if data.is_empty():
-		placements.clear()
-		light=50.
-		accepted=false
-		delivered=0
-		return true
 	if not data.get("placements") is Dictionary or data.placements.size()>LIMIT: return false
 	if not data.get("accepted") is bool or not _num(data.get("light"),0,100): return false
 	if not _num(data.get("delivered"),0,2147483647) or data.delivered!=int(data.delivered): return false
@@ -54,7 +48,7 @@ func place(s,id:String,x:float,y:float,z:float,rot:int)->String:
 	if not available(s,id): return "货物已不在店里。"
 	prune(s)
 	if not placements.has(id) and placements.size()>=LIMIT: return "橱窗已满，请先撤下一件。"
-	if not is_finite(x) or not is_finite(y) or not is_finite(z): return "位置无效。"
+	if not is_finite(x) or not is_finite(y) or not is_finite(z): return "这儿摆不了，换个地方。"
 	placements[id]={"kind":s.inv.items[id].kind,"x":clampf(x,0,100),"y":clampf(y,0,100),"z":clampf(z,0,100),"rot":posmod(rot,360)}
 	return ""
 
@@ -77,7 +71,7 @@ func deliver(s)->String:
 	if not pending().is_empty(): return "还差"+s.inv.info(pending()[0]).name+"。"
 	var value:=scores()
 	if mini(value.x,value.y)<GOAL: return "鲸与船的轮廓都要达到 %d%%。"%GOAL
-	if not s.day.post(FEE,"尾款","高架电车 · 双影橱窗"): return "账款未入，请重试。"
+	if not s.day.post(FEE,"尾款","高架电车 · 双影橱窗"): return "钱没收着，这件货先留在橱窗里。"
 	delivered=s.day.day
 	s.day.record("橱窗验收 · 从街边看见鲸，从高架看见船。")
 	return ""

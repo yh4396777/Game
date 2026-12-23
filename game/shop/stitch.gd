@@ -82,9 +82,6 @@ static func _valid_inputs(row: Dictionary, used: Dictionary) -> bool:
 	return kinds in MODES
 
 func restore(data: Dictionary) -> bool:
-	if data.is_empty():
-		job={}; sample={}; orders=[]
-		return true
 	if not data.get("job") is Dictionary or not data.get("sample") is Dictionary or not data.get("orders") is Array: return false
 	var trial: Dictionary=data.job
 	var saved: Dictionary=data.sample

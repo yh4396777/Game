@@ -126,8 +126,14 @@ func worker_offer() -> void:
 	setup(3)
 	game.s.flow.modern=true
 	game.s.flow.stage="trading"
-	game.s.flow.rank=1
+	game.s.flow.rank=2
 	game.s.trade.event_driven=true
+	game.s.inv.add("meal","bag",65,"柜里的口粮")
+	# 此处专测回访的鼠标选择，初见与回访日由 trade_019 连续跑过。
+	var trade=game.s.trade
+	trade._remember({"id":"dockworker","kind":"meal","greeted":true,"heard":true},1)
+	for i in trade.queue.size():
+		if trade.queue[i].id=="dockworker": trade.queue[i]=trade._worker_visit(3,{})
 	key(KEY_E)
 	key(KEY_SPACE)
 	game.step(1.95)

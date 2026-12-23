@@ -133,7 +133,7 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 		# Pointer and keyboard share one cursor. A stationary mouse must
 		# never highlight a second row after a keyboard move or reflow.
 		b.add_theme_stylebox_override("hover",StyleBoxEmpty.new())
-		b.add_theme_stylebox_override("focus",T.box(Color(T.PAPER,.052)))
+		b.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 		b.accessibility_name=lines[i]
 		_buttons.append(b)
 		p._choices.append(b)
@@ -147,7 +147,7 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 			T.label(b,str(i+1),Rect2(offset,text_top,gutter,line),30 if _large else 20,T.SOFT)
 		b.draw.connect(func():
 			var active:=b.has_focus() and not reviewing and not reading
-			title.add_theme_color_override("font_color",T.FOCUS if active else T.PAPER)
+			title.add_theme_color_override("font_color",T.FOCUS if active else Color("ccc9bf"))
 			if active: T.pointer(b,Vector2((6 if column else 16),h*.5),T.FOCUS,4.8 if _large else 4.0))
 		y+=height
 	if column:

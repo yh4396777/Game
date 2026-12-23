@@ -22,7 +22,7 @@ static func occupied(inv,layout:Dictionary) -> Dictionary:
 static func check(inv,layout:Dictionary,kind:String,spot:Array) -> String:
 	if kind not in LOTS or layout.has(kind) or spot.size()!=3: return "这批货已装上船"
 	for value in spot:
-		if not (value is int or value is float) or int(value)!=value or value<0 or value>3: return "舱位无效"
+		if not (value is int or value is float) or int(value)!=value or value<0 or value>3: return "货得放在船舱里。"
 	return Grid.check(HOLD,occupied(inv,layout),Grid.cells(inv.info(kind).shape,spot[2]),Vector2i(spot[0],spot[1]))
 
 static func encode(layout:Dictionary) -> String:

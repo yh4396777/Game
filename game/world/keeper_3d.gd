@@ -5,6 +5,7 @@ const PAINT = preload("res://art/keeper_study.png")
 const UNIT := 1.7/461.0
 const TORCH_SIDE := -1
 const Profile = preload("res://world/tailor.gd")
+const Attitude = preload("res://world/keeper_attitude.gd")
 var finish := ShaderMaterial.new()
 var complexion := ShaderMaterial.new()
 var surface := ShaderMaterial.new()
@@ -14,6 +15,7 @@ var hips: Node3D
 var spine: Node3D
 var head: Node3D
 var satchel: Node3D
+var rucksack: Node3D
 var clock := 0.0
 var facing_goal := 0.0
 var initialized := false
@@ -43,6 +45,10 @@ var rhythm := 1.
 var start_offset := 0.
 var seated:=0.
 var vault:=0.
+var transit:=""
+var transit_dir:=1
+var elevation:=0.
+var impact:=0.
 var speaking:=false
 var greeting:=0.
 var attention:=0.
@@ -58,6 +64,8 @@ var _dry:=false
 var _rest_arm:={}
 var _gesture_release:=0.
 var _hand_target:=Vector3.ZERO
+var attitude:Attitude
+var tools:=preload("res://world/field_tools.gd").new()
 
 func set_stride(cycle: float,height: float,rise:=0.) -> void:
 	steps.stride(cycle,height,rise)
@@ -67,6 +75,17 @@ func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
 	if outside: temperature=s.day.outside if is_inf(air) else air
 	posture.y=1.-smoothstep(3.,13.,temperature)
 	if role!="": return
+	if s.flow.modern and not attitude: attitude=Attitude.new()
+	if attitude: attitude.observe(s,sneak)
+	tools.observe(s)
+	var carried:bool=s.flow.modern and (s.flow.stage!="intro" or s.flow.flags.has("bag"))
+	satchel.visible=carried or not s.flow.modern
+	if carried and not rucksack:
+		var gear=preload("res://world/opening_gear.gd")
+		rucksack=gear.pack(self,true)
+		spine.add_child(rucksack)
+		rucksack.position=gear.BACK
+	if rucksack: rucksack.visible=carried
 	if s.has_method("wearing_glasses"): wear_glasses(s.wearing_glasses())
 	posture.x=smoothstep(.06,.9,float(s.inv.weight())/s.inv.LIMIT)
 	posture.z=clampf((3.-s.run.health)*.5 if s.away() else s.day.pressure*.24,0.,1.)
@@ -118,8 +137,10 @@ func as_guest(id: String,identity:="",look:="") -> void:
 	initialized=false
 
 func _redress(id: String) -> void:
+	attitude=null
 	role=id
 	parcel=null
+	rucksack=null
 	for part in root.get_children():
 		root.remove_child(part)
 		part.queue_free()
@@ -195,6 +216,9 @@ func _turn(phase: String,dt: float) -> void:
 	if phase=="in": yaw=-1.05
 	if phase=="out": yaw=.99
 	facing_goal=PI-yaw if direction>0 else yaw
+	if transit=="pipe": facing_goal=-PI*.5
+	# 螺旋的世界坐标为 (cos θ, sin θ)，身体朝切线，反向下楼时转过半圈。
+	if transit=="spiral": facing_goal=PI*.5*transit_dir-3.*PI*elevation
 	if not initialized or dt>.18:
 		root.rotation.y=facing_goal
 		yaw_speed=0.
@@ -211,6 +235,7 @@ func _turn(phase: String,dt: float) -> void:
 
 func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet: bool,stamp:=-1.) -> void:
 	if station: station.restore(self)
+	if attitude: attitude.restore()
 	for part in _rest_arm: part.basis=_rest_arm[part]
 	_rest_arm.clear()
 	var dt:=maxf(0.,stamp-previous_time) if stamp>=0. and previous_time>=0. else .033
@@ -247,7 +272,8 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	var pulse:=reach if phase=="pulse" else 0.
 	var lean:=0. if phase in ["evade","hurt","call","pulse"] else clampf(reach,0.,1.)
 	var study:=float(examining and not walking and lean<=0. and phase=="idle")
-	var free_hands:bool=role=="" and not station and phase=="idle" and not speaking and not examining and reach<=0. and not lit
+	var held_tool:=tools.use(self,phase,lean)
+	var free_hands:bool=held_tool=="" and not tools.lamp and role=="" and not station and transit=="" and phase=="idle" and not speaking and not examining and reach<=0. and not lit
 	_idle_time=_idle_time+dt if free_hands and (_hungry or _dry) else 0.
 	var quiet:=fposmod(_idle_time,26.)
 	var stomach:=smoothstep(4.,4.67,quiet)*(1.-smoothstep(5.72,6.49,quiet)) if _hungry else 0.
@@ -258,6 +284,10 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	var load:=.125*burden+.065*fatigue+.056*chill+.18*creeping
 	var relaxed:=1.-pace
 	var lift:=sin(t)*pace
+	var airborne:=sin(PI*clampf(elevation,0.,1.)) if transit=="drop" else 0.
+	if transit=="drop": incline+=.12+.12*airborne
+	elif transit=="heap": incline+=.14
+	incline+=impact*.23
 	bend=lerpf(bend,incline+load+(.235 if role=="patrol" else .32)*lean+.53*duck-.21*recoil+.09*study+.08*call+.18*pulse,blend)
 	var eyes:=.015+.054*pace+.09*(stomach+lips) if role=="" else -.014
 	eyes+=attention*(.084 if role=="" else -.116)
@@ -272,6 +302,11 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	if stairs: dip=24.*pace
 	dip=lerpf(dip,3.5-keys[0]*.56,capture)+steps.brake*1.6+steps.launch*5.
 	var height:=238.-6.*guard_ready-dip-duck*32.-recoil*17.-6.*burden-4.*fatigue-26.*creeping
+	if transit=="drop":
+		height-=30.*(1.-smoothstep(0.,.17,elevation))
+	elif transit=="heap":
+		height-=13.
+	height-=impact*38.
 	hips.rotation.y=lerpf(-.094*swing,-keys[2],capture)
 	var twist:=lerpf(.15*swing,keys[2]-keys[3],capture)
 	chest_yaw=lerpf(chest_yaw,twist+near_side*((.06 if receiving else .20)*relaxed+.075*pace-.28*lean-.43*pulse)+.14*stride_turn+.27*near_side*guard_ready,blend)
@@ -293,8 +328,16 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	satchel.rotation.z=bag_target+decay*(offset*co+(bag_speed+drag*offset)*si)
 	bag_speed=decay*(bag_speed*co-(spring*spring*offset+drag*bag_speed)*si)
 	satchel.scale=Vector3(1.+.12*burden,1.+.20*burden,1.+.26*burden)
+	if rucksack: rucksack.rotation.z=.34*satchel.rotation.z
 	_breathe(recoil)
 	steps.place(self,phase,step_phase,pace,height,burden)
+	if airborne>0.:
+		for side in [-1,1]:
+			var tag:=str(side)
+			var fold:float=airborne*(.72+.27*side)
+			joints["Thigh"+tag].rotation.z-=fold
+			joints["Leg"+tag].rotation.z+=fold*1.45
+			joints["Boot"+tag].rotation.z-=fold*.30
 	if seated>0. or vault>0.:
 		hips.position.y=lerpf(hips.position.y,133.,seated)-vault*30.
 		spine.rotation.z+=.15*seated+.21*vault
@@ -309,10 +352,11 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 			thigh.rotation.z-=vault*(1.+.38*side)
 			shin.rotation.z+=vault*(1.28-.14*side)
 			boot.rotation.z=-thigh.rotation.z-shin.rotation.z+vault*.19
-	var torch_on:=lit and not stairs and lean<=.0 and not study
-	var grip:=float(study or (call>.06 and playing_echo))
+	var hand_free:bool=role=="" and not station and not stairs and transit=="" and lean<=.0 and not study and phase not in ["evade","hurt"]
+	var torch_on:bool=lit and hand_free
+	var grip:=float(study or held_tool!="" or (call>.06 and playing_echo))
 	if role=="" or study_kind=="water" or is_instance_valid(parcel):
-		var kind: String=study_kind if study else ("echo" if call>.06 and playing_echo else "")
+		var kind: String=study_kind if study else ("echo" if call>.06 and playing_echo else held_tool)
 		preload("res://world/hand_props.gd").hold(self,kind,1)
 	finish.set_shader_parameter("step_phase",swing)
 	finish.set_shader_parameter("wet",float(wet))
@@ -325,7 +369,9 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		var a:=cos(t)*maxf(arm_follow,pace)*sign_id
 		var step: float=steps.lift[0 if sign_id<0 else 1]
 		var active:=sign_id==(-facing if role!="" else 1)
-		var light_hand:=sign_id==TORCH_SIDE and torch_on
+		var light_hand:=sign_id==TORCH_SIDE and (torch_on or (hand_free and tools.lamp))
+		var equipped:=sign_id==1 and held_tool!=""
+		var hold:=tools.pose(swing) if equipped else Vector3.ZERO
 		joints["Light"+tag].visible=light_hand
 		var arm:=a*(.43-.16*burden-.11*chill)+.055-bend*.67+.073*sign_id*near_side*relaxed
 		var elbow:=-.19-rest_elbow*relaxed*(1. if sign_id<0 else .37)-.24*step-.09*sign_id*near_side*relaxed-.23*burden-.19*creeping
@@ -367,22 +413,43 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		elif active and lean>0.:
 			arm=lerpf(arm,-1.38-bend,lean)
 			elbow=-.14-sin(PI*lean)*.54
+		if equipped:
+			arm=hold.x
+			elbow=hold.y
+		elif light_hand and not lit:
+			arm=-.16+.08*swing
+			elbow=-.67
 		arm+=.82*duck*sign_id-.37*recoil
 		elbow-=.68*duck+.77*recoil
+		match transit:
+			"pipe":
+				# 手臂交替探向上一段管箍，重心随脚点起落。
+				var grip_phase:float=sin(elevation*TAU*4.)*sign_id
+				arm=-1.63+.64*grip_phase
+				elbow=-1.03-.34*grip_phase
+			"drop":
+				arm=-.56-airborne*(.52+.59*sign_id)
+				elbow=-.45
+			"heap":
+				arm-=.61+.29*a
+				elbow-=.29
 		var shoulder: Node3D=joints["Arm"+tag]
 		var fore: Node3D=joints["Sleeve"+tag]
-		var limb:=1. if pulse else (1.-exp(-dt*47.) if walking and phase==last_phase else blend)
+		var limb:=1. if pulse or (equipped and phase=="pulse") else (1.-exp(-dt*47.) if walking and phase==last_phase else blend)
 		shoulder.rotation.x=lerpf(shoulder.rotation.x,(-.075-clearance+.25*study+.13*warm)*sign_id,blend)
 		shoulder.rotation.z=lerpf(shoulder.rotation.z,arm,limb)
 		fore.rotation.z=lerpf(fore.rotation.z,elbow,limb)
 		var hand: Node3D=joints["Hand"+tag]
 		var wrist:=-.12+.39*call if active else .02
-		if light_hand:
+		if equipped:
+			wrist=clampf(hold.z-PI*.5-spine.rotation.z-shoulder.rotation.z-fore.rotation.z,-.98,1.05)
+		elif light_hand and lit:
 			# 手腕补偿躯干与前臂的角度，抬灯时保持同一只手握持。
 			var incline_light:=spine.rotation.z+shoulder.rotation.z+fore.rotation.z
 			wrist=clampf(-PI*.5+torch_pitch*.87-incline_light,-.66,.66)
-		hand.rotation.z=lerpf(hand.rotation.z,wrist,blend)
+		hand.rotation.z=lerpf(hand.rotation.z,wrist,limb if equipped else blend)
 		var curl:=.22+fatigue*.13
+		if transit=="pipe": curl=.88
 		if active: curl=lerpf(curl,.04,lean)
 		if light_hand or (sign_id==1 and (grip or role=="tao")): curl=.94
 		elif sign_id==1: curl+=pulse*.65
@@ -406,6 +473,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	elif _gesture_release>0.:
 		_gesture_release=move_toward(_gesture_release,0.,dt*5.)
 		if _gesture_release>0.: _rest_hand(_hand_target,_gesture_release)
+	if attitude: attitude.pose(self,phase,reach,lit or held_tool!="" or tools.lamp,dt)
 
 # Right palm follows the breathing torso, or wipes across the lower lip.
 # Solve in chest space so turning never reverses which hand is used.
@@ -424,9 +492,10 @@ func _rest_hand(target:Vector3,weight:float) -> void:
 	var elbow:=axis*along+pole*sqrt(maxf(0.,upper*upper-along*along))
 	var a:=Basis(Quaternion(sleeve.position.normalized(),elbow.normalized()))
 	var b:=Basis(Quaternion(palm.position.normalized(),(a.inverse()*(delta-elbow)).normalized()))
-	arm.basis=arm.basis.slerp(a,weight)
-	sleeve.basis=sleeve.basis.slerp(b,weight)
-	palm.basis=palm.basis.slerp(Basis(Vector3.FORWARD,.1),weight)
+	# 连续持物时消除反复插值累积的浮点误差，保持关节基正交。
+	arm.basis=arm.basis.orthonormalized().slerp(a,weight)
+	sleeve.basis=sleeve.basis.orthonormalized().slerp(b,weight)
+	palm.basis=palm.basis.orthonormalized().slerp(Basis(Vector3.FORWARD,.1),weight)
 
 func emitter() -> Node3D:
 	return joints["Light"+str(TORCH_SIDE)]

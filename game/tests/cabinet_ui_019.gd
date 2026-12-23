@@ -99,6 +99,10 @@ func _installed() -> void:
 	check(f.buy(s,"chiller")=="","cooling blueprint")
 	var parts:=supply(C.PLANS.chiller[3])
 	check(f.place(s,"chiller",parts,1162,1,1,false)=="","place chiller")
+	# 只有两台争用同一份储能时，才有可调整的供电顺序。
+	_position(604)
+	check(f.stow(s,"unit_2")=="","clear a bay for the second chiller")
+	check(f.place(s,"chiller",supply(C.PLANS.chiller[3]),604,1,1,false)=="","place competing chiller")
 	_position(1174)
 	click(g.world.stage.to_global(f.bounds("unit_1").get_center()))
 	check(not g.panel.visible,"non-sales area has no remote access")

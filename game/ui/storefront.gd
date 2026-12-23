@@ -1,6 +1,9 @@
 extends RefCounted
 const T=preload("res://ui/theme.gd")
 const Reading=preload("res://ui/reading.gd")
+const Growth=preload("res://shop/growth.gd")
+const WalkIns=preload("res://shop/walk_ins.gd")
+const Stock=preload("res://shop/supplies.gd")
 const PAGES:=["suppliers","cart","management","mobile","bulletin","mail","supply","delivery","supply_log","sleep","gate","shutter","report","retreat","shades","shop_rank","counter_stock","retail","tutorial_build"]
 const FEED:=["旧城的公交又改了线。站牌背后贴着手写的发车时刻。","港务处收购木板。运货的车开不进老街，司机们得自己扛。","夜班船提前靠岸。收音机里照例报错了船名。","楼里的水管总算接通了。楼下还有人在排队借桶。"]
 
@@ -21,45 +24,95 @@ static func view(p,id:String,arg:String) -> void:
 			p._choice("装好收银台" if desk else "架起薄柜","短木板 × 1    "+("废旧电子零件" if desk else "金属零件")+" × 1","安装","lesson/"+arg)
 		"gate":
 			var pickups:int=s.market.orders.values().filter(func(o):return o.due<=d.day).size()
-			var units:int=s.inv.owned().filter(func(it):return s.inv.sellable(it)).size()
-			var visits:="来客 %d 人    可售 %d 件"%[s.trade.total,units]
-			if pickups: visits+="    取货 %d 单"%pickups
-			p._choice("第 %d 日   %s"%[d.day,s.weather_name()],visits,"开始营业","open")
+			var units:int=WalkIns.stock(s).size()
+			var visits:="柜里和包里有 %d 件可卖"%units if units else "还没有能卖的货，先去旧街补几件吧。"
+			if units==0 and not Stock.local_open(s): visits="柜上和包里都没货。"
+			if pickups: visits="可售 %d 件    今天约好取货 %d 单"%[units,pickups]
+			var output:String=s.facilities.auto_receipt(s)
+			if not pickups and output!="": visits=output
+			elif not pickups and units>0:
+				var sign:=preload("res://shop/street_prices.gd").gate_note(s)
+				if sign!="": visits=sign
+			var title:="第 %d 日   %s"%[d.day,s.weather_name()]
+			if not Stock.local_open(s) or f.rank>=2 and units>=3:
+				p._choice(title,visits,"开始营业","open")
+				return
+			var w:=774 if p.large_type else 604
+			var y:=184 if p.large_type else 147
+			var h:=72 if p.large_type else 56
+			var lines:=Reading.rows(visits,w-88,T.px(22))
+			var line_h:=T.px(33)
+			var top:=y-66
+			y+=maxi(0,lines.size()-1)*line_h
+			p._card(title,w,y+h+30,false)
+			for line in lines:
+				p._label(line,44,top,w-88,line_h,T.px(22))
+				top+=line_h
+			var start:=w-34-(241 if p.large_type else 188)
+			p._btn("返回","back",29,y,134,false,h,T.px(21))
+			var refill:Button=p._btn("旧街补货","page/local_stock",175,y,start-184,false,h,T.px(21))
+			var open:Button=p._btn("开始营业","open",start,y,w-start-34,true,h,T.px(22))
+			if units<2: refill.grab_focus()
+			else: open.grab_focus()
 		"shutter":
-			p._choice("提前打烊","已接待 %d/%d 人，剩余 %d 人。今天不能再开店。\n重要来客和到期取货仍需接待。"%[s.trade.served,s.trade.total,s.trade.total-s.trade.served],"确认打烊","shut")
+			p._choice("提前打烊","今天不能再开门。已约好取货和专程来访的客人仍要接待。","确认打烊","shut")
 		"sleep": _sleep(p)
 		"retreat": p._choice("撤回店铺","归还未用的搜获物，买下的物品保留，不退款。今晚不能再出门。","确认撤回","return_now")
-		"shades": p._choice("那副墨镜","铜缝的位置都没变。摊主把牌子推了过来。","买回  −3,000 G","redeem")
+		"shades": p._choice("那副墨镜",s.records.counter.shades_offer(s),"买回  −3,000 G","redeem")
 		"report": _report(p,f.report)
 
 static func _report(p,r:Dictionary) -> void:
-	var width:=680 if p.large_type else 522
-	var row:=62 if p.large_type else 46
-	var top:=113 if p.large_type else 96
-	var foot:=top+6*row+54
+	var sales:int=r.rows["商品销售"]
+	var paid:int=r.rows["订单收入"]
+	var total:=sales+paid
+	var change:int=r.cash-p.s.market.day_start
+	var news:=preload("res://shop/street_prices.gd").closing_note(p.s,r.date)
+	var width:=718 if p.large_type else 525
+	var row:=T.px(39)
+	var counts:=PackedStringArray()
+	if r.arrived>0: counts.append("接待 %d 人"%r.arrived)
+	if r.count>0: counts.append("成交 %d 笔"%r.count)
+	if r.get("units",0)>0: counts.append("售出 %d 件"%r.units)
+	if r.get("completed",0)>0: counts.append("交单 %d 笔"%r.completed)
+	var summary:=Reading.rows("　".join(counts),width-88,T.px(19))
+	var lines:=[]
+	if sales and paid: lines.append(["商品销售",sales])
+	if paid: lines.append(["订单收入",paid])
+	if not paid or sales: lines.append(["营业收入",total])
+	if change!=r.net: lines.append(["今日现金变化",change])
+	lines.append(["现有现金",r.cash])
+	var tonight:String=p.s.flow.counter_book.summary(p.s)
+	var notes:=Reading.rows(tonight,width-88,T.px(18))
+	var extra:String=p.s.flow.counter_book.extra(r.date)
+	if extra!="": notes.append_array(Reading.rows(extra,width-88,T.px(18)))
+	if news!="": notes.append_array(Reading.rows(news,width-88,T.px(18)))
+	var head:=102 if p.large_type else 84
 	var button_h:=72 if p.large_type else 56
-	_card(p,"第 %d 日  ·  打烊"%r.date,width,foot+button_h+25)
-	var half:=floori((width-80)*.5)
-	var counts:=["接待 %d 人"%r.arrived,"成交 %d 笔"%r.count,"售出 %d 件"%r.get("units",0),"完成订单 %d 笔"%r.get("completed",0)]
-	for index in counts.size():
-		p._label(counts[index],44+(index%2)*half,top+floori(index*.5)*row,half,row,T.px(22))
-	var y:=top+row*2+14
-	var rows:Dictionary=r.rows
-	var total:int=rows["商品销售"]+rows["订单收入"]
-	for pair in [["商品销售",rows["商品销售"]],["订单收入",rows["订单收入"]],["营业收入",total],["持有金币",r.cash]]:
-		var combined:bool=pair[0]=="营业收入"
-		if combined:
-			p._line(y+10)
-			y+=22
-		var size:=T.px(25 if combined else 22)
-		p._label(pair[0],44,y,half,row,size,T.PAPER if combined else T.SOFT)
-		var amount:=T.money(pair[1])
-		var available:=width-90-ceili(T.FONT.get_string_size(pair[0],0,-1,size).x)-20
-		while size>18 and T.FONT.get_string_size(amount,0,-1,size).x>available: size-=1
-		var label:Label=p._label(amount,width-44-available,y,available,row,size)
-		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	var count:=summary.size()+lines.size()+notes.size()
+	row=mini(row,floori(float(836-head-button_h-70)/count))
+	var foot:=head+row*count+43
+	p._card("第 %d 日  ·  打烊"%r.date,width,foot+button_h+27,false)
+	var y:=head
+	for line in summary:
+		p._label(line,44,y,width-88,row,T.px(19),T.SOFT).add_theme_font_override("font",T.story())
 		y+=row
-	var action:Button=p._btn("确认报告","ack",40,foot,width-80,true,button_h,T.px(22))
+	p._line(y+10)
+	y+=22
+	for pair in lines:
+		var main:bool=pair[0]=="营业收入" or pair[0]=="订单收入" and not sales
+		var px:=T.px(24 if main else 20)
+		p._label(pair[0],44,y,width-88,row,px,T.PAPER if main else T.SOFT)
+		var amount:=T.money(pair[1],pair[0]=="今日现金变化")
+		var available:=width-108-ceili(T.FONT.get_string_size(pair[0],0,-1,px).x)
+		while px>18 and T.FONT.get_string_size(amount,0,-1,px).x>available: px-=1
+		var value:Label=p._label(amount,width-44-available,y,available,row,px,T.GOLD if main else T.PAPER)
+		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		y+=row
+	for note in notes:
+		p._label(note,44,y+12,width-88,row,T.px(18),T.PAPER).add_theme_font_override("font",T.story())
+		y+=row
+	var action:Button=p._btn("收好账单","ack",width-259,foot,222,true,button_h,T.px(22))
+	action.accessibility_name="收好账单，确认打烊报告"
 	action.set_meta("entry",true)
 
 static func _sleep(p)->void:
@@ -70,19 +123,22 @@ static func _sleep(p)->void:
 	var risks:Array=s.body.forecast().causes
 	var state:String=s.body.status(true)
 	var lines:=[]
-	if plan.running or plan.paused:
-		var paused:="　暂停 %d 台"%plan.paused if plan.paused else ""
-		lines.append("生产中 %d 台%s　明早完成 %d 批"%[plan.running,paused,plan.ready])
+	if plan.get("expiring",0): lines.append("托盘上有 %d 批食品今晚会坏，趁早取出冷藏。"%plan.expiring)
+	if plan.get("spoiled",0): lines.append("托盘上有 %d 批食品已变质，清空后才能再开工。"%plan.spoiled)
+	var active:=PackedStringArray()
+	if plan.running: active.append("在做 %d 台"%plan.running)
+	if plan.paused: active.append("暂停 %d 台"%plan.paused)
+	if plan.ready: active.append("明早约可取 %d 批"%plan.ready)
+	if active: lines.append("　".join(active))
 	if due: lines.append("明日到期 %d 单"%due)
 	if not risks and s.market.debt>0 and d.cash>0:
 		lines.append("今晚补退定金 %d G。"%mini(s.market.debt,d.cash))
 	if s.flow.stage=="ready": lines.append("明早开张，开业金 100 G。")
-	elif d.raid=="fresh": lines.append("今日外出机会尚未使用。")
+	elif d.raid=="fresh" and not risks: lines.append("睡下就错过今晚的夜探。")
 	if s.facilities.chillers().size()>s.power.energy: lines.append("储能不足，部分冷柜今晚按常温保存。")
-	if state!="": lines.append(state)
+	if state!="" and not risks: lines.append("醒来时会"+state.replace("  ","、")+"。")
 	if risks:
-		lines.append("老雷「这一觉睡下去，明天可能就不用开门了。」")
-		lines.append("继续睡下去会永久结束本局。")
+		lines=["、".join(risks)+"，现在睡下会永久结束本局。"]
 	var px:=T.px(21)
 	var width:=662 if p.large_type else 512
 	var max_width:=914 if p.large_type else 686
@@ -93,11 +149,11 @@ static func _sleep(p)->void:
 	var top:=115 if p.large_type else 98
 	var y:=top+step*rows.size()+(20 if rows else 0)
 	var button_h:=72 if p.large_type else 56
-	_card(p,"第 %d 天  ·  准备睡觉"%d.day,width,y+button_h+26)
+	_card(p,"休息到明早",width,y+button_h+26)
 	if rows:
 		var message:Label=p._label("\n".join(rows),44,top,width-88,step*rows.size(),px,T.RUST if risks else T.PAPER)
 		Reading.typeset(message,px,step)
 	var action_w:=252 if p.large_type else 194
-	var cancel:Button=p._btn("继续活动","back",35,y,action_w,false,button_h,px)
-	p._btn("仍然睡下" if risks else "确认睡眠","settle/"+("final" if risks else "safe"),width-35-action_w,y,action_w,not risks,button_h,T.px(22))
+	var cancel:Button=p._btn("先不睡","back",35,y,action_w,false,button_h,px)
+	p._btn("仍然睡下" if risks else "睡下","settle/"+("final" if risks else "safe"),width-35-action_w,y,action_w,not risks,button_h,T.px(22))
 	if risks: cancel.grab_focus()

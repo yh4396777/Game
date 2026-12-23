@@ -1,9 +1,11 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## Owns permanent plans, construction permissions and installed/stored machines.
 ## Draft IDs stay in the panel. No inventory leaves the bag until a commit succeeds.
 const Climate=preload("res://world/climate.gd")
 const SUN_CROPS:=["grain","grape"]
 const SUN_QUALITY:=3
+const MAX_BASIS:=2147483647
 const Goods=preload("res://pack/consumables.gd")
 const Catalog = preload("res://shop/facility_catalog.gd")
 const Inventory = preload("res://pack/inventory.gd")
@@ -15,6 +17,8 @@ const Paths = preload("res://shop/facility_paths.gd")
 const Fluid = preload("res://shop/facility_fluid.gd")
 const Supply = preload("res://shop/supplies.gd")
 const Display=preload("res://shop/facility_display.gd")
+const Production=preload("res://shop/production_flow.gd")
+var production:=Production.new()
 var shelf_labels:={}
 var fixed_levels := {"till":1,"shelf":1}
 var known := {}
@@ -40,40 +44,47 @@ func source(s,key:String) -> String:
 	return ""
 
 func redeem(s,key:String) -> String:
-	if s.away() or s.flow.report or s.flow.stage!="trading": return "请回店后再领取"
+	if s.flow.report: return "先看完今天的账。"
+	if s.away() or s.flow.stage!="trading": return "回店后再领图纸。"
 	var origin:=source(s,key)
-	if origin=="": return "领取条件已变化"
+	if origin=="":
+		if known.has(key): return "这张图纸已经收好了。"
+		if key=="test_station": return "先找回那份停电记录。"
+		if key=="packer": return "先问问港口供货人。"
+		return "这张图纸还领不到。"
 	known[key]=true
-	s.day.record("%s · 解锁%s蓝图"%[origin,PLANS[key][0]])
+	s.day.record("%s · 收到%s图纸"%[origin,PLANS[key][0]])
 	return ""
 
 func buy(s, key:String, expansion:=false) -> String:
 	var book:Dictionary=EXTRA if expansion else PLANS
 	var target:Dictionary=expansions if expansion else known
-	if not s.flow.report.is_empty() or key=="tailor": return "当前无法购买"
-	if not book.has(key) or target.has(key): return "已经解锁"
-	if s.away() or expansion and s.day.shop=="open": return "请在营业前后回店办理"
+	if s.flow.report: return "先看完今天的账。"
+	if key=="tailor" or not book.has(key): return "这张图纸已经停售。"
+	if target.has(key): return "这里已经扩建过了。" if expansion else "这张图纸已经收好了。"
+	if s.away(): return "回店再买。"
+	if expansion and s.day.shop=="open": return "打烊后才能动工。"
 	var entry:Array=book[key]
 	if expansion and key=="roof":
 		for decoration in s.installs.get("decor",{}):
 			var record:Dictionary=s.installs.decor[decoration]
-			if record.level==2 and Catalog.LADDER.intersects(Decor.box(decoration,record.x,2)): return "请先移开二楼东窗边的装饰"
-	if expansion and entry[3]!="" and not expansions.has(entry[3]): return "请先开通"+EXTRA[entry[3]][0]
-	if s.shop_level()<entry[1]: return "需要店铺 Lv.%d"%entry[1]
-	if not expansion and source(s,key)!="": return "此蓝图已可免费领取"
+			if record.level==2 and Catalog.LADDER.intersects(Decor.box(decoration,record.x,2)): return "先挪开二楼东窗边的装饰。"
+	if expansion and entry[3]!="" and not expansions.has(entry[3]): return "先把"+EXTRA[entry[3]][0]+"建好。"
+	if s.shop_level()<entry[1]: return "店铺得先升到 %d 级。"%entry[1]
+	if not expansion and source(s,key)!="": return "这张图纸可以免费领。"
 	var title:String=entry[0]+("" if expansion else "蓝图")
-	if not s.day.post(-entry[2],"build",title): return "金币不足"
+	if not s.day.post(-entry[2],"build",title): return "还差 %d G。"%(entry[2]-s.day.cash)
 	target[key]=true
 	if expansion and key=="roof": units.intake=_gutter()
 	s.day.record("购入"+title)
 	return ""
 
 static func material_error(item:Dictionary,manual:=true) -> String:
-	if item.get("loc")!="bag" or item.get("home","")!="": return "背包内容已变化，请重新选择"
-	if Goods.factor(item)<=0: return "变质原料不能投产"
-	if item.get("liquid")=="water" and (item.ml!=500 or item.capacity!=500): return "需要每瓶 500 mL 满装原料，请先分装"
+	if item.get("loc")!="bag" or item.get("home","")!="": return "先把这份材料装进背包。"
+	if Goods.factor(item)<=0: return "这份已经变质，换一份新鲜的。"
+	if item.get("liquid")=="water" and (item.ml!=500 or item.capacity!=500): return "换一整瓶 500 mL 的水。"
 	if not manual and (item.get("marked",false) or item.get("personal",false) or item.get("order","")!="" or item.get("order_tags",[])):
-		return "预留或标记的物品不会自动消耗"
+		return "这份留过记号，先换一份。"
 	return ""
 
 static func ingredient(kind:String,need:Dictionary) -> String:
@@ -81,12 +92,16 @@ static func ingredient(kind:String,need:Dictionary) -> String:
 	if kind=="distilled" and need.has("water"): return "water"
 	return kind
 
+static func reserved(s,item:Dictionary) -> bool:
+	return item.id in s.inv.equipped.values() or s.trade.held_for(item.id)!=""
+
 func available(s, need:Dictionary,manual:=false) -> Array:
 	var result:=[]
 	var left:=need.duplicate()
 	for item in s.inv.list_at("bag"):
 		var kind:=ingredient(item.kind,need)
 		if left.get(kind,0)<=0 or material_error(item,manual)!="": continue
+		if not manual and reserved(s,item): continue
 		result.append(item.id)
 		left[kind]-=1
 	return result
@@ -115,11 +130,13 @@ func check(s, need:Dictionary, ids:Array, manual:=true) -> String:
 	var seen:={}
 	for id in ids:
 		var item:Dictionary=s.inv.items.get(id,{})
-		if seen.has(id) or item.get("id")!=id: return "背包内容已变化，请重新选择"
+		if seen.has(id): return "同一份材料只能用一次。"
+		if item.get("id")!=id: return "这份材料不在包里了。"
 		var blocked:=material_error(item,manual)
 		if blocked!="": return blocked
+		if not manual and reserved(s,item): return "正在穿戴或替客人留着，换一份吧。"
 		var kind:=ingredient(item.kind,need)
-		if left.get(kind,0)<=0: return "材料与配方不符"
+		if left.get(kind,0)<=0: return "这批用不着更多"+Catalog.material_name(s.inv,kind)+"。"
 		seen[id]=true
 		left[kind]-=1
 		if not left[kind]: left.erase(kind)
@@ -143,8 +160,8 @@ static func fixed_near(s,id:String) -> bool:
 	return absf(s.feet.x-(524 if id=="till" else 773))<=47
 
 func upgrade_fixed(s,id:String,ids:Array) -> String:
-	if not fixed_near(s,id): return "请靠近设施"
-	if s.day.shop=="open" or s.flow.report: return "请在营业前后调整"
+	if not fixed_near(s,id): return "走近些再动手。"
+	if s.day.shop=="open" or s.flow.report: return "打烊后再调整。"
 	var need:=Catalog.upgrade_cost(id,fixed_levels[id])
 	if not need: return "已经满级"
 	var err:=check(s,need,ids)
@@ -156,11 +173,11 @@ func upgrade_fixed(s,id:String,ids:Array) -> String:
 	return ""
 
 func order_product(s,key:String,stamp:int) -> String:
-	if not Catalog.PRODUCTS.has(key) or serial!=stamp: return "请刷新订购单"
-	if s.flow.stage!="trading" or s.flow.rank<2 or s.away() or s.flow.report: return "请在店内订购"
+	if not Catalog.PRODUCTS.has(key) or serial!=stamp: return "家具单改过了，再看一眼报价。"
+	if s.flow.stage!="trading" or s.flow.rank<2 or s.away() or s.flow.report: return "回店后再订家具。"
 	var product:Array=Catalog.PRODUCTS[key]
 	var eta:=Supply.arrival(s,[key])
-	if not s.day.post(-product[1]-Supply.FREIGHT,"采购","%s · 第 %d 日达"%[product[0],eta]): return "金币不足"
+	if not s.day.post(-product[1]-Supply.FREIGHT,"采购","%s · 预计%s送到"%[product[0],Relative.when(eta,s.day.day)]): return "算上运费还差 %d G。"%(product[1]+Supply.FREIGHT-s.day.cash)
 	serial+=1
 	units["unit_%d"%serial]={"plan":key,"name":product[0],"tier":1,"batch":{},"purchase":serial,
 		"eta":eta,"level":-1,"x":0,"dir":1,"mirror":false}
@@ -209,20 +226,23 @@ func cooling(s) -> Dictionary:
 	return levels
 
 func test_rain(s,id:String,last:int,amount:int) -> String:
-	if not near(s,id): return "请靠近集雨槽"
+	if not near(s,id): return "到集雨槽边取样。"
 	var b:Dictionary=units[id].batch
-	if b.get("line")!="catch" or b.left!=0 or b.get("ml",0)!=amount or b.last!=last: return "储槽已变化，请重新核对"
+	if b.get("line")!="catch" or b.left!=0 or b.get("ml",0)!=amount or b.last!=last: return "槽里的水量变了，重新取样吧。"
 	if b.proof==3: return ""
-	if s.power.energy<1: return "检测需要 1 点储能"
-	s.power.energy-=1
+	if units[id].tier<3:
+		if s.power.energy<1: return "检测需要 1 点储能"
+		s.power.energy-=1
 	b.proof=3
 	return ""
 
 func charge(s,id:String,uid:String) -> String:
-	if not near(s,id) and not remote(s,id): return "请靠近设备"
-	if units[id].plan not in ["test_station","chiller","cold_case","power","rain"]: return "设备不支持储能"
+	if not near(s,id) and not remote(s,id): return "走到机器旁再动手。"
+	var unit:Dictionary=units[id]
+	if unit.plan not in ["test_station","chiller","cold_case","power","rain"] and not (unit.tier==3 and unit.plan in Catalog.ROOF_PLANS) and not production.learned.has(id): return "能源券可以拿去供能机换电。"
 	var item:Dictionary=s.inv.items.get(uid,{})
-	if item.get("kind")!="energy" or item.loc!="bag": return "背包中没有这张能源券"
+	if item.get("kind")!="energy" or item.loc!="bag": return "这张能源券不在包里。"
+	if material_error(item,false)!="" or reserved(s,item): return "这张券留着有用，先取消预留。"
 	s.inv.remove(uid)
 	s.power.energy+=5
 	return ""
@@ -245,17 +265,17 @@ func overlap(rect:Rect2, ignore:="", floor_space:=false) -> String:
 	return ""
 
 func blocked(s, x:int, level:int, dir:int, ignore:="",tier:=0) -> String:
-	if s.away() or s.day.shop=="open" or s.flow.report: return "请在营业前后布置"
-	if abs(dir)!=1: return "请重新转向"
+	if s.away() or s.day.shop=="open" or s.flow.report: return "打烊后再摆放。"
+	if abs(dir)!=1: return "换个朝向再试。"
 	if level==4:
-		if not expansions.has("roof") or roof_station!=2 or x!=Catalog.PAD_X: return "请到屋顶安装台旁"
-		if roof_device()!="" and roof_device()!=ignore: return "请先清空安装台"
+		if not expansions.has("roof") or roof_station!=2 or x!=Catalog.PAD_X: return "到屋顶引水台旁再装。"
+		if roof_device()!="" and roof_device()!=ignore: return "先把引水台上的机器搬开。"
 		return ""
 	var plan:String=units.get(ignore,{}).get("plan",ignore)
 	var draft:Dictionary=units.get(ignore,{}).duplicate()
 	draft.merge({"plan":plan,"dir":dir,"level":level,"x":x,"tier":tier if tier else draft.get("tier",1)},true)
 	var rect:=footprint(draft)
-	if not Paths.fits(expansions,draft,rect): return "请选择已开放的安装区，门口与楼梯须留空"
+	if not Paths.fits(expansions,draft,rect): return "这里摆不下，换块更宽的空地。"
 	for id in units:
 		if id==ignore: continue
 		var other:Dictionary=units[id]
@@ -265,32 +285,33 @@ func blocked(s, x:int, level:int, dir:int, ignore:="",tier:=0) -> String:
 	for key in s.installs.get("decor",{}):
 		var pos:Dictionary=s.installs.decor[key]
 		if (Catalog.layer(plan)=="wall")!=Decor.ITEMS[key][4]: continue
-		if pos.level==level and rect.grow(3).intersects(Decor.box(key,pos.x,level)): return "请先移开装饰"
+		if pos.level==level and rect.grow(3).intersects(Decor.box(key,pos.x,level)): return "先挪开这里的装饰。"
 	var trial:=units.duplicate()
 	trial[ignore]=draft
-	if not Paths.connected(trial,expansions,level,s.level,s.feet.x): return "请为人物、楼梯及操作面留出通路"
+	if not Paths.connected(trial,expansions,level,s.level,s.feet.x): return "过道被堵住了，往旁边挪一挪。"
 	if Catalog.layer(plan)!="floor": return ""
 	for k in ["store","waterworks"]:
 		if not Sites.built(s,k): continue
 		var slot:=Sites.site(s,k)
 		if Sites.SITES[slot][1]!=level: continue
 		if absf(Sites.point(slot).x-x)<(106 if k=="store" else 90): return "这里已有设备"
-		if absi(Sites.approach(slot,Sites.facing(s,k))-x-12*dir)<44: return "操作面重叠，请转向"
+		if absi(Sites.approach(slot,Sites.facing(s,k))-x-12*dir)<44: return "两台机器挤在一起，转个方向试试。"
 	return ""
 
 func place(s, key:String, ids:Array, x:int, level:int, dir:int, mirror:bool) -> String:
 	var moving:=units.has(key)
-	if units.get(key,{}).get("plan",key)=="tailor": return "已停用的设备"
+	if units.get(key,{}).get("plan",key)=="tailor": return "旧缝制台已经停用了。"
 	if key=="intake": return "集雨槽固定在檐沟上"
-	if level==4 and units.get(key,{}).get("plan",key) not in Catalog.ROOF_PLANS: return "安装台仅连接水处理设备"
+	if level==4 and units.get(key,{}).get("plan",key) not in Catalog.ROOF_PLANS: return "引水台只能装水处理设备。"
 	var err:=blocked(s,x,level,dir,key)
 	if err!="": return err
 	if moving:
-		if units[key].has("eta") and units[key].eta>s.day.day: return "还没送到"
-		if units[key].level>=0 and not near(s,key): return "请靠近设施"
-		if not units[key].batch.is_empty(): return "请完成生产并取空托盘"
+		if production.manages(key): return "先关掉连在这里的自动补货。"
+		if units[key].has("eta") and units[key].eta>s.day.day: return "还在路上，预计%s送到。"%Relative.when(units[key].eta,s.day.day)
+		if units[key].level>=0 and not near(s,key): return "走近些再动手。"
+		if units[key].batch: return "等这批做完再搬。" if units[key].batch.left else "先把托盘清空。"
 	else:
-		if not known.has(key) or not PLANS.has(key): return "请先购买蓝图"
+		if not known.has(key) or not PLANS.has(key): return "先买下这张图纸。"
 		err=check(s,PLANS[key][3],ids,false)
 		if err!="": return err
 		for uid in ids: s.inv.remove(uid)
@@ -306,16 +327,17 @@ func place(s, key:String, ids:Array, x:int, level:int, dir:int, mirror:bool) -> 
 
 func manage_error(s,id:String) -> String:
 	if id=="intake": return "集雨槽固定在檐沟上"
-	if not near(s,id): return "请靠近设施"
-	if s.day.shop=="open" or s.flow.report: return "请在营业前后调整"
-	if units[id].batch: return "请完成生产并取空托盘"
+	if not near(s,id): return "走近些再动手。"
+	if s.day.shop=="open" or s.flow.report: return "打烊后再调整。"
+	if production.manages(id): return "先关掉连在这里的自动补货。"
+	if units[id].batch: return "等这批做完再动工。" if units[id].batch.left else "先把托盘清空。"
 	return ""
 
 func rename_unit(s,id:String,title:String) -> String:
 	if id=="intake": return "集雨槽固定在檐沟上"
-	if not near(s,id): return "请靠近设施"
+	if not near(s,id): return "走近些再动手。"
 	title=title.strip_edges()
-	if title.is_empty() or title.length()>14 or not title.is_valid_filename(): return "请使用 1 至 14 个有效字符"
+	if title.is_empty() or title.length()>14 or not title.is_valid_filename(): return "名字写 1 到 14 个字，别用特殊符号。"
 	units[id].name=title
 	if units[id].plan in Catalog.STORAGE: s.inv.sync_cabinets(units)
 	return ""
@@ -328,7 +350,7 @@ func _disconnect_cabinet(s,id:String) -> void:
 func stow(s,id:String) -> String:
 	var err:=manage_error(s,id)
 	if err!="": return err
-	if units[id].plan in Catalog.STORAGE and s.inv.list_at(id): return "先取空柜内物品。"
+	if units[id].plan in Catalog.STORAGE and s.inv.list_at(id): return "先把柜子腾空。"
 	units[id].level=-1
 	units[id].x=0
 	if units[id].plan in Catalog.STORAGE: _disconnect_cabinet(s,id)
@@ -367,38 +389,70 @@ func dismantle(s,id:String,confirmed:bool) -> String:
 	var err:=manage_error(s,id)
 	if err!="": return err
 	var cabinet:bool=units[id].plan in Catalog.STORAGE
-	if cabinet and s.inv.list_at(id): return "先取空柜内物品。"
-	if not confirmed: return "请确认拆除"
+	if cabinet and s.inv.list_at(id): return "先把柜子腾空。"
+	if not confirmed: return "确定要拆掉吗？"
 	err=_grant(s,salvage(id),40,"拆除 · "+units[id].name)
 	if err!="": return err
 	s.day.record("拆除 · "+units[id].name)
+	production.learned.erase(id)
 	units.erase(id)
 	if cabinet: _disconnect_cabinet(s,id)
 	return ""
 
+static func input_basis(inv,ids:Array,receipt:Dictionary={}) -> int:
+	var total:=0
+	for uid in ids:
+		var item:Dictionary=inv.items.get(uid,{})
+		if not item or not _number(item.get("cost",0),0,MAX_BASIS): return -1
+		if not _number(item.get("vessel_price",0),0,MAX_BASIS): return -1
+		total+=Goods.material_cost(item)
+	if receipt: total=Fluid.basis(inv,receipt)
+	return total if total<=MAX_BASIS else -1
+
 func start(s,id:String,line:String,ids:Array,amounts:Dictionary={}) -> String:
-	if not near(s,id) and not remote(s,id): return "请靠近设施"
+	if not near(s,id) and not remote(s,id): return "走近些再动手。"
+	if production.links.has(id): return "先关掉这台机器的自动补货。"
 	var unit:Dictionary=units[id]
-	if unit.plan=="tailor" or not PLANS.has(unit.plan): return "设备不可用"
-	if unit.batch: return "本机已有批次"
+	if unit.plan=="tailor" or not PLANS.has(unit.plan): return "这台旧机器已经停用了。"
+	if unit.batch: return "上一批还没做完。" if unit.batch.left else "先把托盘清空。"
 	if line=="echo" and (s.inv.count_kind("echo")>0 or units.values().any(func(u): return u.batch.get("line","")=="echo")):
 		return "已有回声匣"
-	if not Catalog.can_produce(unit.plan,line,unit.tier): return "本机不支持该配方"
+	if not Catalog.can_produce(unit.plan,line,unit.tier): return unit.name+"还做不了这个。"
 	var spec:=Catalog.recipe(line,unit.tier)
 	var batch:={"line":line,"left":spec.days,"began":s.day.day,"last":s.day.day,"paused":false}
 	# 一台机只留一组独占托盘。输出位由配方指定，材料不足或托盘有货都不能开工。
+	var receipt:={}
 	if line in Catalog.WATER_LINES:
-		var receipt:=Fluid.quote(s.inv,line,unit.tier,ids,amounts)
+		receipt=Fluid.quote(s.inv,line,unit.tier,ids,amounts)
 		if receipt.error!="": return receipt.error
 		batch.vessels=receipt.vessels
-		Fluid.consume(s.inv,receipt)
 	else:
 		var err:=check(s,spec.need,ids)
 		if err!="": return err
+	batch.basis=input_basis(s.inv,ids,receipt)
+	if batch.basis<0: return "这批料算不出成本，还没开工。"
+	if receipt: Fluid.consume(s.inv,receipt)
+	else:
 		for uid in ids: s.inv.remove(uid)
 	if spec.days==0: batch.finished=s.day.day
 	unit.batch=batch
 	s.day.record("启动 · "+unit.name)
+	return ""
+
+func boost(s,id:String) -> String:
+	if not near(s,id) and not remote(s,id): return "走到机器旁再动手。"
+	var unit:Dictionary=units[id]
+	var b:Dictionary=unit.batch
+	if unit.tier!=3 or b.get("line") not in Catalog.WATER_LINES or b.left!=1: return "只有三级机器正在处理的水能加速。"
+	if _pause_reason(unit,s.weather_name())!="": return "酸雨时不能加速"
+	if s.power.energy<Catalog.BOOST_COST: return "储能不足"
+	s.power.energy-=Catalog.BOOST_COST
+	b.left=0
+	b.last=s.day.day
+	b.finished=s.day.day
+	b.paused=false
+	b.boosted=true
+	s.day.record("%s · 加速完成，消耗 %d 点储能"%[unit.name,Catalog.BOOST_COST])
 	return ""
 
 # 以入睡当日的天气推进一次。预览使用同样的函数作用在副本上。
@@ -412,7 +466,7 @@ static func _pause_reason(unit:Dictionary,weather:String) -> String:
 
 static func _advance_batch(unit:Dictionary,date:int,weather:String) -> bool:
 	if unit.plan=="rain" and unit.level>=0 and not unit.batch and weather in ["雨天","暴雨"] and unit.get("last_rain",0)<date:
-		unit.batch={"line":"catch","left":1,"began":date-1,"last":date-1,"paused":false}
+		unit.batch={"line":"catch","left":1,"began":date-1,"last":date-1,"paused":false,"basis":0}
 	var batch:Dictionary=unit.batch
 	if not batch or batch.last>=date: return false
 	var rain:bool=batch.line=="catch"
@@ -433,9 +487,24 @@ static func _advance_batch(unit:Dictionary,date:int,weather:String) -> bool:
 
 func next_day(s,weather:String="") -> void:
 	Supply.update_transit(s)
-	for unit in units.values():
-		if _advance_batch(unit,s.day.day,weather):
+	for id in units:
+		var unit:Dictionary=units[id]
+		if _advance_batch(unit,s.day.day,weather) and not production.links.has(id):
 			s.day.record("%s · 整批待领取"%unit.name)
+	if s.flow.modern: production.morning(s)
+
+func auto_info(s,id:String,line:="",bin_id:="kitchen",limit:=1,refuel:=false)->Dictionary:
+	return production.info(s,id,line,bin_id,limit,refuel)
+
+func auto_set(s,id:String,line:String,limit:int,bin_id:="kitchen",refuel:=false)->String:
+	return production.enable(s,id,line,limit,bin_id,refuel)
+
+func auto_stop(s,id:String)->String:
+	return production.disable(s,id)
+
+func auto_receipt(s)->String:
+	if production.date!=s.day.day or not production.received: return ""
+	return "今早入柜 · "+Catalog.list_text(s.inv,production.received)
 
 static func _output(unit:Dictionary) -> Dictionary:
 	var spec:=Catalog.recipe(unit.batch.line,unit.tier)
@@ -446,15 +515,30 @@ static func _output(unit:Dictionary) -> Dictionary:
 func output(id:String) -> Dictionary:
 	return _output(units[id])
 
+# 与真正发货共用同一个完工日期和常温保鲜规则。-1 表示不腐败。
+func tray(s,id:String) -> Dictionary:
+	var u:Dictionary=units.get(id,{})
+	if u.get("level",-1)<0 or not u.batch or u.batch.left: return {}
+	var spec:=_output(u)
+	var age:=maxi(0,s.day.day-int(u.batch.get("finished",s.day.day)))
+	var life:=-1
+	for kind in spec.out:
+		if not Goods.NIGHTS.has(kind): continue
+		var left:=maxi(0,Goods.NIGHTS[kind][0]-age)
+		if life<0 or left<life: life=left
+	return {"out":spec.out,"quality":spec.quality,"basis":u.batch.basis,"life":life,"spoiled":life==0}
+
 func forecast(s,id:String,line:="") -> Dictionary:
 	if not units.has(id) or units[id].level<0: return {}
 	var u:Dictionary=units[id].duplicate(true)
 	var today:int=s.day.day
 	if line!="":
 		if not Catalog.can_produce(u.plan,line,u.tier): return {}
-		u.batch={"line":line,"left":Catalog.recipe(line,u.tier).days,"began":today,"last":today,"paused":false}
+		u.batch={"line":line,"left":Catalog.recipe(line,u.tier).days,"began":today,"last":today,"paused":false,"basis":0}
 	if not u.batch and (u.plan!="rain" or _pause_reason(u,s.weather_name())!=""): return {}
-	if u.batch and u.batch.left==0: return {"day":today,"spec":_output(u),"pause":""}
+	if u.batch and u.batch.left==0:
+		if line=="" and tray(s,id).spoiled: return {}
+		return {"day":today,"spec":_output(u),"pause":""}
 	var pause:=_pause_reason(u,s.weather_name())
 	var seed_:=posmod(s.draw_seed,65521)
 	# 各生产配方最长五天。集雨若两周都无雨，界面仍显示待雨，不承诺收货日。
@@ -467,7 +551,11 @@ func tonight(s) -> Dictionary:
 	var result:={"running":0,"ready":0,"paused":0}
 	for id in units:
 		var u:Dictionary=units[id]
-		if u.batch and not u.batch.left: continue
+		if u.batch and not u.batch.left:
+			var life:int=tray(s,id).life
+			if life==1: result.expiring=result.get("expiring",0)+1
+			elif life==0: result.spoiled=result.get("spoiled",0)+1
+			continue
 		var plan:=forecast(s,id)
 		if plan.is_empty(): continue
 		if plan.pause!="": result.paused+=1
@@ -477,6 +565,14 @@ func tonight(s) -> Dictionary:
 
 # 运行灯和阀门反映今天，批次保存的 paused 则是上一次结算结果。
 func display_unit(s,id:String) -> Dictionary:
+	var view:=_display_unit(s,id)
+	if not production.links.has(id): return view
+	var live:=view.duplicate()
+	live.auto_active=true
+	live.auto_waiting=not view.batch or not view.batch.left or view.batch.paused
+	return live
+
+func _display_unit(s,id:String) -> Dictionary:
 	var u:Dictionary=units[id]
 	if u.plan in Catalog.COLD: return cold_display(s,id)
 	if u.level<0: return u
@@ -496,9 +592,15 @@ func state(id:String,s=null) -> String:
 	var unit:Dictionary=units[id]
 	if unit.level<0: return "待摆放" if unit.has("eta") else "已收纳"
 	if not unit.batch:
+		if production.links.has(id): return "自动补货 · 待开工"
 		if s and unit.plan=="rain": return "集雨中" if _pause_reason(unit,s.weather_name())=="" else _pause_reason(unit,s.weather_name())
 		return "已摆放" if Catalog.decor(unit.plan) else "空闲"
-	if not unit.batch.left: return "已完成 · 待领取"
+	if not unit.batch.left:
+		if s:
+			var life:int=tray(s,id).life
+			if life==0: return "托盘里的货坏了"
+			if life==1: return "今晚变质 · 待领取"
+		return "已完成 · 待领取"
 	if s:
 		var pause:=_pause_reason(unit,s.weather_name())
 		if pause!="": return pause
@@ -506,32 +608,51 @@ func state(id:String,s=null) -> String:
 	return "生产中"
 
 func claim(s,id:String) -> String:
-	if not near(s,id) and not remote(s,id): return "请靠近设施"
+	if not near(s,id) and not remote(s,id): return "走近些再动手。"
 	var unit:Dictionary=units[id]
-	if not unit.batch or unit.batch.left: return "没有待领取的批次"
+	if not unit.batch: return "托盘是空的。"
+	if unit.batch.left: return "这批还没做好。"
 	var spec:=output(id)
-	var err:=_grant(s,spec.out,spec.quality,unit.name,unit.batch)
+	var train:bool=s.flow.modern and not production.links.has(id) and not tray(s,id).spoiled
+	var err:=_grant(s,spec.out,spec.quality,unit.name,unit.batch,Catalog.list_text(s.inv,spec.need))
 	if err!="": return err
+	if train: production.train(id,unit,unit.batch.line)
 	unit.batch={}
 	s.day.record("领取 · "+Catalog.list_text(s.inv,spec.out))
 	return ""
 
-func _grant(s,goods:Dictionary,quality:int,source:String,batch:Dictionary={}) -> String:
+func discard(s,id:String,finished:int) -> String:
+	if not near(s,id) and not remote(s,id): return "走到机器旁再动手。"
+	if units[id].batch.get("finished")!=finished or not tray(s,id).get("spoiled",false): return "托盘里的货换过了，这次没扔。"
+	s.day.record("清除变质品 · "+Catalog.list_text(s.inv,output(id).out))
+	units[id].batch={}
+	return ""
+
+func _grant(s,goods:Dictionary,quality:int,source:String,batch:Dictionary={},material:="",dest:="bag") -> String:
 	# Stage against a cloned inventory so a rejected batch cannot consume even one UID.
 	var trial:=Inventory.new()
-	if not trial.restore(s.inv.dump()): return "背包暂时无法接收"
+	if not trial.restore(s.inv.dump()): return "先整理背包，货还在原处。"
+	var count:=0
+	for kind in goods: count+=int(goods[kind])
+	var basis:int=batch.basis if batch else -1
+	var index:=0
 	for kind in goods:
 		for i in goods[kind]:
-			var err:=trial.room_for(kind,"bag")
+			var err:=trial.room_for(kind,dest)
 			if err!="": return err+"，请先整理背包"
-			var uid:String=trial.add(kind,"bag",quality,source)
-			if uid=="": return "无法整批放入背包"
+			var uid:String=trial.add(kind,dest,quality,source)
+			if uid=="": return "背包装不下这一整批。"
 			var item:Dictionary=trial.items[uid]
+			if basis>=0:
+				# 所有产物共同分摊，跨品种沿用同一序号，余款只分一次。
+				item.cost=floori(float(basis)/count)+int(index<basis%count)
+				item.material=material
+				index+=1
 			if kind=="echo": item.loops=5
 			if batch.has("vessels"):
-				if i>=batch.vessels.size(): return "缺少回用瓶"
+				if i>=batch.vessels.size(): return "这批水的原瓶不够了。"
 				var old:String=batch.vessels[i]
-				if trial.items.has(old) or not trial.issued(old): return "回用瓶记录有误"
+				if trial.items.has(old) or not trial.issued(old): return "这只瓶子和原来那批对不上。"
 				trial.items.erase(uid)
 				item.id=old
 				trial.items[old]=item
@@ -547,35 +668,26 @@ func sections(inv) -> Array:
 	return Display.sections(inv,fixed_levels.shelf,shelf_labels)
 
 func dump() -> Dictionary:
-	return {"shelf_labels":shelf_labels,"fixed_levels":fixed_levels,"known":known,"expansions":expansions,"units":units,"serial":serial,"tracked":tracked}.duplicate(true)
+	return {"shelf_labels":shelf_labels,"fixed_levels":fixed_levels,"known":known,"expansions":expansions,"units":units,"serial":serial,"tracked":tracked,"production":production.dump()}.duplicate(true)
 
 static func _number(v,lo:int,hi:int) -> bool:
 	return (v is float or v is int) and is_finite(v) and lo<=v and v<=hi and int(v)==v
 
-func restore(data:Dictionary) -> bool:
-	if data.is_empty():
-		roof_station=0
-		shelf_labels={}
-		fixed_levels={"till":1,"shelf":1}
-		known={}
-		expansions={}
-		units={}
-		tracked=""
-		serial=0
-		return true
+func restore(data:Dictionary,today:=100000000) -> bool:
+	if not data.has_all(dump().keys()): return false
 	if not data.get("known") is Dictionary or not data.get("expansions") is Dictionary or not data.get("units") is Dictionary: return false
 	if not _number(data.get("serial"),0,100000000): return false
 	for key in data.known:
 		if not PLANS.has(key) or not is_same(data.known[key],true): return false
-	if data.get("tracked","")!="" and not data.known.has(data.tracked): return false
+	if data.tracked!="" and not data.known.has(data.tracked): return false
 	for key in data.expansions:
 		if not EXTRA.has(key) or not is_same(data.expansions[key],true): return false
 		if EXTRA[key][3]!="" and not data.expansions.has(EXTRA[key][3]): return false
 	var restored:Dictionary=data.units.duplicate(true)
-	if data.expansions.has("roof") and not restored.has("intake"): restored.intake=_gutter()
+	if data.expansions.has("roof")!=restored.has("intake"): return false
 	var has_device:=false
 	var taken:={}
-	var fixed=data.get("fixed_levels",{"till":1,"shelf":1})
+	var fixed=data.fixed_levels
 	if not fixed is Dictionary: return false
 	for key in Catalog.FIXED:
 		if not _number(fixed.get(key),1,3): return false
@@ -625,6 +737,11 @@ func restore(data:Dictionary) -> bool:
 		for key in ["left","began","last"]: b[key]=int(b[key])
 		if b.has("finished") and (b.left!=0 or not _number(b.finished,b.began,b.last)): return false
 		if b.has("finished")!=(b.left==0): return false
+		if not _number(b.get("basis"),0,MAX_BASIS) or b.line=="catch" and b.basis!=0: return false
+		b.basis=int(b.basis)
+		if b.has("boosted"):
+			if not is_same(b.boosted,true) or u.tier!=3 or b.line not in Catalog.WATER_LINES or b.left!=0 or b.finished!=b.last: return false
+			duration=0
 		if b.has("vessels")!=(b.line in Catalog.WATER_LINES): return false
 		if b.line=="catch" and not b.left:
 			var amount:int=Catalog.recipe("catch",u.tier).out.rainwater*500
@@ -648,10 +765,11 @@ func restore(data:Dictionary) -> bool:
 		if u.plan not in Catalog.COLD or not restored.has(loc) or restored[loc].plan not in Catalog.STORAGE or restored[loc].level<0: return false
 	for level in range(4):
 		if not Paths.connected(restored,data.expansions,level): return false
-	var labels=data.get("shelf_labels",{})
+	var labels=data.shelf_labels
 	if not labels is Dictionary or labels.size()>20: return false
 	for key in labels:
 		if not key is String or not labels[key] is String: return false
+	if not data.production is Dictionary or not production.restore(data.production,restored,today): return false
 	shelf_labels=labels.duplicate()
 	fixed_levels={"till":int(fixed.till),"shelf":int(fixed.shelf)}
 	known=data.known.duplicate()
@@ -659,5 +777,5 @@ func restore(data:Dictionary) -> bool:
 	expansions=data.expansions.duplicate()
 	units=restored
 	serial=int(data.serial)
-	tracked=data.get("tracked","")
+	tracked=data.tracked
 	return true

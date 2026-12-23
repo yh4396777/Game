@@ -34,7 +34,7 @@ float grain(vec2 p){
 float sole_contact(vec2 p){
 	float coverage=0.;
 	for(int i=0;i<4;i+=2){
-		vec2 scale=vec2(1.,.37)*shade.x;
+		vec2 scale=vec2(1.,.52)*shade.x;
 		vec2 a=(p-soles[i].xy)/scale;
 		vec2 b=(soles[i+1].xy-soles[i].xy)/scale;
 		float t=clamp(dot(a,b)/max(dot(b,b),.001),0.,1.);
@@ -42,7 +42,8 @@ float sole_contact(vec2 p){
 		float cover=1.-smoothstep(.65,6.-2.25*pressure,length(a-b*t));
 		coverage=max(coverage,pressure*cover);
 	}
-	return .55*weight*coverage;
+	// 阴雨路面的湿反光需要被鞋底压住，抬脚仍由各自的压力衰减。
+	return .72*weight*coverage;
 }
 
 float shadow(vec2 p){

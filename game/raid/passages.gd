@@ -2,31 +2,12 @@ extends RefCounted
 ## 两侧坐标是门槛的脚点。带门闩的通道从 a 侧开启，之后双向永久通行。
 ## 图、指路、行走、转场和存档都读这张表。
 # 旧街沿东西两头展开。高架去拆迁缺口，井盖只能从废线一端打开。
-const FRONT:={"apartment":[362,1],"ferry":[1400,1],"scrapyard":[1052,2],"subway":[486,1]}
-const SHOP_X:=780
-const NAMES:={"apartment":"西巷","ferry":"东堤","scrapyard":"断墙","subway":"管井"}
-const CROSSINGS:={
-	"apartment/ferry":"晾衣廊","ferry/depot":"冷库坡道","depot/factory":"封存地道",
-	"factory/subway":"废轨","subway/apartment":"检修管","scrapyard/factory":"回收车道",
-	"subway/office":"地铁天桥","office/club":"空中连廊","depot/fringe":"电缆桥","fringe/club":"中继栈道"
-}
-const ROUTES:=[
-	# 公寓二楼的晾衣廊越过水道，通到轮渡办公室。
-	["apartment","ferry",[1230,2],[1220,2],"washline"],
-	# 冷藏室的冷链坡道进南堤卸货区。沿地下封存区去机厂。
-	["ferry","depot",[310,0],[1220,1],""],
-	["depot","factory",[1220,0],[309,2],""],
-	# 旧货运隧道直通夜市。夜市检修廊的尽头是公寓水箱。
-	["factory","subway",[1220,0],[311,0],"rail"],
-	["subway","apartment",[1220,2],[309,0],"pipes"],
-	# 拆迁后从机壳回收区打开机厂后门，绕开临水货梯。
-	["scrapyard","factory",[308,2],[309,0],"scrap"],
-	# 商场采购处、会所和中继站由屋顶栈桥衔接。
-	["subway","office",[308,3],[315,2],""],
-	["office","club",[1220,2],[313,3],""],
-	["depot","fringe",[1220,3],[310,3],""],
-	["fringe","club",[1220,2],[309,0],"relay"]
-]
+const Night = preload("res://raid/night_catalog.gd")
+const SHOP_X := 780
+static var FRONT: Dictionary = Night.INDEX.front
+static var NAMES: Dictionary = Night.INDEX.names
+static var CROSSINGS: Dictionary = Night.INDEX.crossings
+static var ROUTES: Array = Night.INDEX.passages
 
 static func entrance(s,site:String) -> Array:
 	if s.flow.modern and FRONT.has(site): return FRONT[site]
@@ -56,10 +37,10 @@ static func links(s) -> Array:
 				"a_gate":[h.LANDING,2],"b_gate":[h.BACK_DOORS.pier,1]})
 			edges.append({"a":"pier","b":"depot","open":false,"latch":false,
 				"a_gate":[h.BOW,1],"b_gate":[385,1]})
-		for row in ROUTES:
-			if not h.open_site(s,row[0]) or not h.open_site(s,row[1]): continue
-			edges.append({"a":row[0],"b":row[1],"open":row[4]=="" or h.unlatched.has(row[4]),
-				"latch":row[4]!="","a_gate":row[2],"b_gate":row[3]})
+		for row in Night.INDEX.links:
+			if not h.open_site(s,row.a) or not h.open_site(s,row.b): continue
+			edges.append({"a":row.a,"b":row.b,"open":not row.has("latch") or h.unlatched.has(row.latch),
+				"latch":row.has("latch"),"a_gate":row.a_gate,"b_gate":row.b_gate})
 	return edges
 
 static func path_to(s,start:String,dest:String) -> Array[String]:
@@ -90,16 +71,16 @@ static func gates(s) -> Dictionary:
 	var events:={}
 	var h=s.harbor
 	if not s.flow.modern or s.flow.stage!="trading" or not s.away(): return events
-	for row in ROUTES:
-		if h.area not in [row[0],row[1]]: continue
-		var forward:bool=h.area==row[0]
-		var other:String=row[1] if forward else row[0]
+	for row in Night.INDEX.links:
+		if h.area not in [row.a,row.b]: continue
+		var forward:bool=h.area==row.a
+		var other:String=row.b if forward else row.a
 		if not h.open_site(s,other): continue
-		var key:String=row[4]
+		var key:String=row.get("latch","")
 		var opened:bool=key=="" or h.unlatched.has(key)
 		events["via_"+other]={
-			"dest":other,"key":key,"pos":row[2] if forward else row[3],
-			"arrival":row[3] if forward else row[2],"open":opened,"usable":opened or forward}
+			"dest":other,"key":key,"pos":row.a_gate if forward else row.b_gate,
+			"arrival":row.b_gate if forward else row.a_gate,"open":opened,"usable":opened or forward}
 	return events
 
 # A repaired private bridge ends the expedition immediately. Never tell a
@@ -132,6 +113,7 @@ static func through(m,axis:int) -> String:
 	var s=m.s
 	if not axis or not s.away() or not s.flow.modern or s.flow.stage!="trading": return ""
 	if m.stair or s.run.shaken>0 or s.run.slip>0 or s.run.carrying(): return ""
+	if s.harbor.roaming: return s.harbor.TrailRun.through(m,axis)
 	var area:String=s.harbor.area
 	if m.cross_guard!="" and m.places.has(m.cross_guard):
 		var last:Array=m.places[m.cross_guard]
@@ -173,5 +155,5 @@ static func restore(data:Variant) -> bool:
 	if not data is Dictionary: return false
 	for key in data:
 		if not key is String or key=="" or data[key]!=true: return false
-		if not ROUTES.any(func(row): return row[4]==key): return false
+		if not Night.INDEX.links.any(func(row): return row.get("latch")==key): return false
 	return true

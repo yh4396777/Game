@@ -1,16 +1,19 @@
 extends RefCounted
 ## The morning draw and the remaining queue survive closing the counter and reloading.
 
+const Cast = preload("res://core/cast.gd")
 const WAIT := 60.0
 const Lines=preload("res://shop/order_lines.gd")
 const Food=preload("res://pack/consumables.gd")
 const Dialogue=preload("res://shop/visitor_dialogue.gd")
 const DayFlow=preload("res://core/day_flow.gd")
+const Growth=preload("res://shop/growth.gd")
+const Prices=preload("res://shop/street_prices.gd")
 var memories:={}
 var clues:={}
 var callbacks:={}
 const RAIN_REPLIES:=["你是谁？","你怎么找到这里的？","有屁快放。"]
-const RAIN_MEMORY:=["上次你肯听我把话说完。这次换我请你。","你还是觉得有人跟着你？这趟我一个人来的。","别急着骂，我买完就走。"]
+const RAIN_MEMORY:=["是我，井边给你望风的。还认得这件雨衣吧？","这回不用打听，循着你门上的招牌就找着了。","别急着骂，我买完就走。"]
 var rain_pending:=false
 var rain_reply:=-1
 var rain_return:=0
@@ -18,11 +21,6 @@ var worker_heard:=false
 
 const Device=preload("res://shop/device.gd")
 const REQUESTS := ["water", "cloth", "wood", "screw"]
-const WALK_INS := [
-	{"id":"family","name":"附近居民","more":"楼里的水管一到早上就响，得先放掉满满一盆。"},
-	{"id":"dealer","name":"旧货买家","more":"我收旧货。拆下来还能拼出一台能响的。"},
-	{"id":"steward","name":"企业采购员","more":"单子上写得明白，没检测结果就签不了字。"}
-]
 const STOCK := {"wood": 3, "screw": 2, "metal": 5, "cloth": 5, "cup": 6}
 
 var event_driven:=false
@@ -43,18 +41,6 @@ var received := 0
 var paid := 0
 const PROCESSED := ["beer","medicine","tobacco","spirits","wine","lamp","raincoat","lantern","flask","chime","sailboat","satchel","flashlight"]
 const PRECIOUS := ["water","wine","craft","custom","receiver","compass","musicbox","glass_ship","travel_set"]
-## A requested item is always considered. An unsolicited item must suit this
-## visitor, independent of prices, storage and previous offers.
-const INTERESTS := {
-	"tao":["餐具","织物","饭盒","值班簿","食物","钥匙","照明"],
-	"porter":["施工","配件","照明","录音","商品","旅行"],
-	"baker":["作物","水源","种源","餐具","建材","酒坊","诊所"],
-	"tailor":["织物","旅行","拆解","配件","收藏"],
-	"clerk":["线索","收音机","照明","旅行","收藏"],
-	"keeper":["食物","饮水","日用品","酒坊","诊所","水源","种源"]
-}
-
-
 # 一次晨间抽签。名额按优先级分配，实际进门顺序可以不同。
 const LEVELS := ["未正式营业","街边杂货铺","小型杂货铺","社区杂货铺","综合杂货铺","知名杂货铺","区域贸易商店","雾港贸易中心"]
 const LEVEL_BY_EXPOSURE := [1,1,2,3,4,5,5,6,7,7]
@@ -70,7 +56,6 @@ var _worker_due := 0
 var _reopening_end := 0
 var _holds := {}
 var requested := {}
-static var _people := {}
 
 # A visitor describes the job. Only the nominal order is reserved if the
 # player asks them to come back. Other suitable items are tried in person.
@@ -110,15 +95,13 @@ func _contextual(g: Dictionary,flags: Dictionary,date: int) -> void:
 		keys.append_array(["带兜雨衣","旧绣样"])
 	if flags.get("radio_craft",false): keys.append("港务台广播")
 	if flags.get("fan_demo",false): keys.append("客房通风")
-	if event_driven and date>=9:
+	if event_driven:
+		keys=keys.filter(func(job):return memories.get(NEEDS[job].id,{}).get("last")=="sold")
 		keys=keys.filter(func(job):return not queue.any(func(person):return person.id==NEEDS[job].id))
 		if keys.is_empty(): return
 	var purpose: String = keys[(date-2)%keys.size()]
 	var task: Dictionary = NEEDS[purpose]
-	for person in _guests().buyers:
-		if person.id==task.id:
-			g.name=person.name
-			break
+	g.name=Cast.name_for(task.id)
 	g.id=task.id
 	g.kind=task.goods[0]
 	g.line=task.line
@@ -150,19 +133,19 @@ static func requirement(g: Dictionary,item: Dictionary) -> String:
 	return ""
 
 static func _guests() -> Dictionary:
-	if _people.is_empty():
-		_people = JSON.parse_string(FileAccess.get_file_as_string("res://data/customers.json"))
-	return _people
+	return Cast.customers()
 
 
 func level_name() -> String:
 	return LEVELS[level]
 
 
-func regulars() -> Dictionary:
+func regulars(known_only:=false) -> Dictionary:
 	var names := {}
 	var pool: Dictionary = _guests().regulars
-	for id in pool: names[id] = pool[id].name
+	for id in pool:
+		if known_only and not memories.has(id) and id not in _holds.values(): continue
+		names[id] = pool[id].name
 	return names
 
 
@@ -193,7 +176,7 @@ func prune(inv) -> void:
 		if not inv.items.has(id): _holds.erase(id)
 
 
-func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
+func generate(d, seed_value: int, flags := {}, orders := {}, shop=null) -> void:
 	if _draw_day == d.day or d.pressure >= 5: return
 	_draw_day = d.day
 	_opening_receipts=0
@@ -216,6 +199,7 @@ func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
 		event_driven=true
 		rank=clampi(int(flags.shop_rank),1,7)
 	level = 0 if d.day==1 and d.shop=="fresh" else rank
+	var small:bool=shop!=null and event_driven and rank<=2
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%d:%d" % [seed_value, d.day])
 	total = rank + rng.randi_range(2,3)
@@ -223,7 +207,7 @@ func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
 	var peddler := rng.randf()<chance
 	var people := _guests()
 	# 重要情节、订单、回访、普通剧情、特殊交易依次占位。溢出的剧情留到下次。
-	if d.day>=6 and _reopening_end==0:
+	if d.day>=6 and _reopening_end==0 and (not small or Growth.allows(shop,"bar")):
 		var notice := _story("notice","wine",0,1)
 		if event_driven:
 			notice.line="老雷，明晚复航。接下来三天，酒吧老板都要来收葡萄酒。"
@@ -233,12 +217,21 @@ func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
 	if flags.get("confirmed",false) and not _cen_seen:
 		var cen := _story("cen","ledger",0,1)
 		cen.important = true
+		if shop!=null and shop.harbor.driver_found:
+			cen.more="老梁写的。你在南堤见过他吧？他替小满早跑了一班，所以登记的日子对不上。"
+			cen.reply_label="难怪。谢谢你，阿岑。"
 		queue.append(cen)
-	if event_driven and d.day==4 and rain_reply<0: rain_pending=true
+	if event_driven and rain_reply<0:
+		if shop!=null and shop.flow.flags.has("lost"):
+			if Growth.sale_days(shop)>=2 or shop.harbor.trail.seen.has("booth"): rain_pending=true
+		elif d.day==4: rain_pending=true
 	if event_driven and rain_pending and rain_reply<0:
-		queue.append({"id":"rain","name":"穿黑雨衣的陌生人","kind":"cup","budget":0,
+		var tip:="你丢的那副墨镜，镜腿上补过铜吧？\n从检票亭旁下站台西阶，往右走到夜市站台。\n去地下黑市问问，一楼有个失物摊。"
+		if shop!=null and shop.flow.flags.has("bought_glasses"):
+			tip="井里捞起你那副墨镜的，是个收旧货的。\n地下黑市，失物摊楼下。缺钱周转就带点旧货去找他。"
+		queue.append({"id":"rain","name":Cast.name_for("rain"),"kind":"cup","budget":0,
 			"line":"好久不见，老雷。我还以为那天晚上你已经死了。",
-			"more":"老码头那座废井。那晚有人在井边捡了东西，去地下黑市问问。",
+			"more":tip,
 			"important":true,"priority":1,"story":true,"seller":false,"offers":[]})
 	if event_driven:
 		var appointments:int=orders.values().filter(func(o):return o.due==d.day).size()
@@ -254,8 +247,9 @@ func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
 		queue.append(_pickup(order))
 		if order.id=="tao": tao_pickup = true
 	if event_driven and rain_reply>=0 and rain_return>0 and d.day>=rain_return and queue.size()<total:
-		queue.append({"id":"rain_return","name":"穿黑雨衣的陌生人","kind":"cup","budget":80,
-			"line":RAIN_MEMORY[rain_reply]+" 有杯子吗？","more":"井边捡的东西，都有人往黑市送。",
+		queue.append({"id":"rain_return","name":"黑雨衣","kind":"cup","budget":80,
+			"line":RAIN_MEMORY[rain_reply]+" 有杯子吗？","ask_label":"捡东西那个人，你认识？",
+			"more":"认识，收旧货的。夜市站台进去，下一层就能见着。\n上回我的搪瓷杯也卖给他了。这不，又得买一个。",
 			"priority":3,"story":true,"seller":false,"offers":[]})
 	if event_driven and queue.size()<total:
 		for id in callbacks:
@@ -266,14 +260,15 @@ func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
 		queue.append(_tao(flags))
 	if _worker_due>0 and d.day>=_worker_due and queue.size()<total:
 		queue.append(_story("dockreturn","cup",24,3))
-	if d.day>=3 and not _worker_met and queue.size()<total:
-		queue.append(_story("dockworker","meal",5,4))
-	if queue.size()<total and ((orders.has("coffee") and orders.coffee.due==d.day+1) or (event_driven and d.day==16)):
+	if queue.size()<total and (not small or Growth.sale_days(shop)>0):
+		var worker:=_worker_visit(d.day,flags)
+		if worker: queue.append(worker)
+	if queue.size()<total and ((orders.has("coffee") and orders.coffee.due==d.day+1) or (event_driven and d.day==16 and (not small or shop.inv.count_kind("coffee")>0))):
 		var rush:=coffee_guest()
 		if not orders.has("coffee"): rush.more="客人夜里才到，少不了要喝咖啡。"
 		queue.append(rush)
 	var regulars_today := []
-	if d.day>=2:
+	if d.day>=2 and (not small or Growth.allows(shop,"regulars") or _holds or _reopening_end>=d.day):
 		if _reopening_end>=d.day: regulars_today.append("bar")
 		var pool: Array = people.regulars.keys()
 		# Rotate the first regular deterministically. A saved item brings its owner
@@ -290,16 +285,22 @@ func generate(d, seed_value: int, flags := {}, orders := {}) -> void:
 	var bar_due: bool = _reopening_end>=d.day
 	if bar_due and queue.size()<total:
 		queue.append(_regular(regulars_today.pop_front(),rng,true))
-	vendor = peddler and queue.size()<total
+	vendor = peddler and queue.size()<total and (not small or rank>=2)
 	if vendor: queue.append(_vendor(d.day,seed_value))
 	for n in range(int(bar_due),2 if rank>=5 else 1):
 		if regulars_today.is_empty() or queue.size()>=total: break
-		queue.append(_regular(regulars_today.pop_front(),rng,false))
+		var client:=_regular(regulars_today.pop_front(),rng,false)
+		if shop!=null and event_driven: _reserved_request(shop,client,rank)
+		queue.append(client)
 	var pool: Array = []
-	var seek_task: bool = d.day>=2 and (d.day%3==2 or flags.get("sewn",false) or flags.get("radio_craft",false) or flags.get("fan_demo",false))
+	# 社区店以上先给晨间陈列留出客位，避免先抽满散客。约访照常排，街市需求至少保留一席。
+	if shop!=null and event_driven and rank>=3 and shop.flow.counter_book.night==d.day-1 and not shop.flow.counter_book.arrivals.is_empty():
+		var street:=2 if weather in ["高温","寒潮"] else 1
+		total=mini(total,maxi(queue.size()+street,5))
+	var seek_task: bool = (not small or rank>=2) and d.day>=2 and (d.day%3==2 or flags.get("sewn",false) or flags.get("radio_craft",false) or flags.get("fan_demo",false))
 	while queue.size()<total:
 		if event_driven and d.day>=9:
-			pool=(people.buyers+WALK_INS).filter(func(person):return not queue.any(func(entry):return entry.id==person.id))
+			pool=(people.buyers+people.walk_ins).filter(func(person):return not queue.any(func(entry):return entry.id==person.id))
 		if pool.is_empty(): pool = people.buyers.duplicate()
 		var i := rng.randi_range(0,pool.size()-1)
 		if not queue.is_empty() and pool[i].id==queue.back().id: i=(i+1)%pool.size()
@@ -347,8 +348,7 @@ func _price_visits(seed_value:int,date:int,rank:int,flags:Dictionary) -> void:
 			g.qty=1
 			g.line="复航这几天都得备点葡萄酒。得有四十分。"
 			continue
-		var price_id:String={"dealer":"broker","steward":"office"}.get(g.id,g.id)
-		var row:Array=_guests().get("prices",{}).get(price_id,[130,480,88,108])
+		var row:Array=_guests().prices.get(g.id,[130,480,88,108])
 		var progress:=clampf((rank-1)/6.+rng.randf_range(0.,.24),0.,1.)
 		g.budget=clampi(maxi(g.budget,roundi(lerpf(float(row[0]),float(row[1]),progress))),int(row[0]),int(row[1]))
 		g.rate=rng.randi_range(int(row[2]),int(row[3]))
@@ -356,7 +356,7 @@ func _price_visits(seed_value:int,date:int,rank:int,flags:Dictionary) -> void:
 		var news:Dictionary=flags.get("city_events",{})
 		if news.has("layoffs") and g.id=="porter" and not g.has("purpose"):
 			g.id="unemployed"
-			g.name="失业工人"
+			g.name=Cast.name_for(g.id)
 			g.kind="meal"
 			g.food=true
 			g.min_q=1
@@ -391,10 +391,17 @@ func _price_visits(seed_value:int,date:int,rank:int,flags:Dictionary) -> void:
 		if g.id=="dealer":
 			g.kind=["scrap_radio","clock","turntable","desk_fan"][date%4]
 			g.min_q=1
-			g.line="我就看中那种%s。你到底卖不卖？"%_catalog()[g.kind].name
-			g.ask_label="你拿去干什么？"
-			g.offer_label="卖。看在你这么有眼光的份上。"
-			if not clues.has("dealer"): g.name="？？？"
+			var label:String=_catalog()[g.kind].name
+			g.offer_label="我找找，你先看看成色。"
+			if not clues.has("dealer"):
+				g.name="？？？"
+				g.line="老板，有%s吗？旧一点也行，我能拆开用。"%label
+				g.ask_label="拆了能做什么？"
+				g.more="我在废线夜市收旧货。几台坏机器，拆拆拼拼，总能凑出一台好的。"
+			else:
+				g.line="老雷，今天来收%s。有没有能拆的？"%label
+				g.ask_label="夜市的生意还行吗？"
+				g.more="有人专买修过的。说新机器不肯给人看里头，还是老家伙好。"
 			continue
 		var name:String=_catalog()[g.kind].name
 		if g.id=="broker": g.line="%s还有吗？我转手也得挣点。"%name
@@ -420,7 +427,7 @@ func _price_visits(seed_value:int,date:int,rank:int,flags:Dictionary) -> void:
 			g.line="能直接吃的，还有能喝的水，两样我都要。"
 
 func coffee_guest() -> Dictionary:
-	return {"id":"coffee_rush","name":"会所管事","kind":"coffee","qty":1 if event_driven else 3,"priority":5,
+	return {"id":"coffee_rush","name":Cast.name_for("coffee_rush"),"kind":"coffee","qty":1 if event_driven else 3,"priority":5,
 		"line":"今晚来了贵客。咖啡每袋一百八，我这儿有五百四十。" if event_driven else "今晚来了贵客。三袋咖啡，五百四十，我现在就拿。",
 		"more":"听说你替人留着？明天的事明天再说吧。",
 		"story":true,"seller":false,"offers":[],"budget":540}
@@ -434,7 +441,7 @@ func teach() -> void:
 		queue.remove_at(free)
 	elif queue.size()<10: total+=1
 	else: return
-	queue.push_front({"id":"first","name":"街坊","kind":"beef","budget":105,"line":"老板，有吃的吗？",
+	queue.push_front({"id":"first","name":Cast.name_for("first"),"kind":"beef","budget":105,"line":"老板，有吃的吗？",
 		"more":"工地刚下夜班。给我来份能直接吃的。","story":true,"seller":false,"offers":[],"priority":1})
 	buyers=total-int(vendor)
 
@@ -443,26 +450,56 @@ func _story(id: String,kind: String,budget: int,priority: int) -> Dictionary:
 	return {"id":id,"name":profile.name,"kind":kind,"story":true,"priority":priority,
 		"line":profile.line,"more":profile.more,"budget":budget,"seller":false,"offers":[]}
 
+func _worker_visit(date:int,flags:Dictionary)->Dictionary:
+	if date<3: return {}
+	var guest:=_story("dockworker","meal",5,4)
+	if not _worker_met: return guest
+	# 上回没买到的工人只再来问一次。已经买到或约过的，走取货和道谢的回访。
+	var prior:Dictionary=memories.get("dockworker",{})
+	if not event_driven or prior.get("visits",0)!=1 or prior.get("last")!="skipped": return {}
+	if date<int(prior.date)+2 or _worker_due!=0 or flags.has("signed:worker"): return {}
+	guest.returning_worker=true
+	guest.name="港口工人"
+	guest.line="上回没买到口粮，食堂分了碗热汤给丫头。今天有口粮吗？"
+	guest.more="我接了个早班，明早得赶着出门。手里有 5 G，想给丫头带份口粮。"
+	return guest
+
 
 func _tao(flags: Dictionary) -> Dictionary:
-	var guest := _story("tao","water",8,3)
+	var guest := _story("tao","water",40 if event_driven else 8,3)
 	if event_driven:
 		var past:Dictionary=memories.get("tao",{})
 		guest.heard_facts={}
+		var knows:bool=past.get("asked",false) or past.get("knows_liang",false)
+		if knows: guest.heard_facts.knows_liang=true
 		for fact in ["reunion","sent","promise","reply"]:
 			if flags.has(fact): guest.heard_facts[fact]=flags[fact]
+		if flags.get("reunion",false):
+			guest.ask_label="老梁又跟你搭班了？"
+			guest.more="嗯，食堂那份饭再不用留到半夜了。他吃得比我都快。\n明天还开门吗？"
+		elif flags.get("sent",false):
+			guest.ask_label="食堂捎的信收到了？"
+			guest.more="收到了。知道老梁平安，靠窗那份饭我就放心给他留着了。\n老雷，明天还开门吧？"
+		elif knows:
+			guest.ask_label="靠窗那份饭还留着？"
+			guest.more="留着呢。他闺女小满在食堂帮忙，每晚都把他那双筷子搁在碗边。\n明天还开门吗？"
+		else:
+			guest.ask_label="另一份给谁？"
 		if flags.get("reunion",false) and not past.get("reunion",false):
-			guest.line="饭不用替他留了，他能自己来了。"
+			guest.line="老梁回来了，饭不用我替他留了。"
 		elif flags.get("sent",false) and not past.get("sent",false) and not flags.get("reunion",false):
 			guest.line="食堂捎了口信。老梁平安就好。"
 		elif flags.has("promise") and flags.promise!=past.get("promise"):
 			guest.line="答应我的水，准时收到了。" if flags.promise=="kept" else "上次没拿到水。今天我先看看现货。"
-		elif flags.has("reply") and flags.reply!=past.get("reply"):
-			guest.line="你说照常开，我就照常来了。" if flags.reply=="open" else "上次说要出门，路上还顺利吧？"
+		elif not past.is_empty() and flags.has("reply") and flags.reply!=past.get("reply"):
+			guest.line="你说照常开，我就照常来了。" if flags.reply=="open" else "上回你说要出门，我怕扑空，先看了眼窗牌。"
 		elif past.get("last")=="sold":
 			guest.line="上回那点水，一趟班下来喝得一滴不剩。"
-		else: return guest
+		elif past.is_empty(): return guest
+		else: guest.line="老雷，我刚换完班。"
 		guest.reply=true
+		if not knows and not flags.get("sent",false) and not flags.get("reunion",false):
+			guest.line+=" 食堂还给我留着两份饭。"
 		guest.line+=" 有能喝的水吗？"
 		return guest
 	if _tao_bought: guest.line = _guests().tao.again
@@ -486,6 +523,23 @@ func _pickup(o: Dictionary) -> Dictionary:
 		"more":"按约定交货，缺货就退定金。" if event_driven else "还没齐的话，今晚之前送到交货箱也行。","seller":false,"offers":[],
 		"min_q":int(o.min_q),"qty":mini(int(o.qty),3),"budget":int(o.total-o.deposit)}
 
+
+# 先看店主给本人留的货。知名店的熟客也会浏览主柜，只挑合口味、够成色的东西。
+func _reserved_request(s,g:Dictionary,rank:int)->void:
+	var ids:=_holds.keys()
+	if rank>=5:
+		for item in s.inv.list_at("shelf"):
+			if not _holds.has(item.id): ids.append(item.id)
+	for uid in ids:
+		var item:Dictionary=s.inv.items.get(uid,{})
+		if _holds.get(uid,g.id)!=g.id or not can_hold(item,g.id) or not s.inv.sellable(item): continue
+		if item.get("order_tags",[]) or item.get("marked",false): continue
+		var candidate:=g.duplicate()
+		candidate.kind=item.kind
+		var price:=price_for(s.inv,uid,candidate)
+		if price<=0 or price>candidate.budget: continue
+		g.kind=item.kind
+		return
 
 func _regular(id: String,rng: RandomNumberGenerator,festival: bool) -> Dictionary:
 	var profile: Dictionary = _guests().regulars[id]
@@ -575,7 +629,7 @@ func open(d,orders = null) -> String:
 	if d.shop != "fresh" or d.hour < 7 or d.hour >= 12 or d.pressure >= 5:
 		return "今天已经不能再开门了。"
 	if _draw_day != d.day or queue.is_empty():
-		return "今天的来客名单尚未排好。"
+		return "门外还没人，等一会儿再开门吧。"
 	if orders is Dictionary: sync_orders(orders)
 	level = maxi(1,level)
 	total = queue.size()
@@ -606,7 +660,8 @@ func greet(s) -> void:
 	var g:Dictionary=queue.front()
 	if g.get("greeted",false): return
 	g.greeted=true
-	Dialogue.accessory(g,s,clues)
+	Prices.observe(s,g)
+	preload("res://story/chronicle.gd").greet(g, s)
 	if not g.get("regular",false): return
 	if not clues.has("recognized") and s.flow.flags.has("bought_glasses") and s.wearing_glasses():
 		g.line="老雷，这副眼镜还是你戴着顺眼。"+g.line
@@ -629,8 +684,8 @@ func hear(d,lid_known:=false) -> void:
 	if g.id=="dockworker": worker_heard=true
 	if g.has("keepsake") or g.has("street_pick") or g.id.begins_with("coast_"): return
 	if g.id=="dealer":
-		g.name="旧货买家"
-		clues.dealer=d.day
+		g.name=Cast.name_for(g.id)
+		if not clues.has("dealer"): clues.dealer=d.day
 	var topic:String=g.get("topic","")
 	if topic=="" or clues.has(topic): return
 	clues[topic]=d.day
@@ -650,19 +705,31 @@ func order_result(o:Dictionary,kept:bool,date:int) -> void:
 		memories[o.contact]=row
 
 func _remember(g:Dictionary,date:int) -> void:
+	if g.get("regular",false) and not g.get("greeted",false) and not g.get("heard",false) and g.get("outcome")!="sold": return
+	if g.has("intro_job"):
+		if g.get("greeted",false):
+			clues["met:"+g.intro_job]=date
+			if g.get("outcome")=="sold": clues["bought:"+g.intro_job]=date
+		return
 	if g.has("followup"): callbacks.erase(g.followup)
 	if g.has("keepsake"):
-		clues["asked:"+g.keepsake]=date
+		if g.get("greeted",false): clues["asked:"+g.keepsake]=date
 		return
 	if g.has("pickup") or g.get("important",false) or g.has("bench_return"): return
+	if g.id=="tao": _tao_due=date+3
+	if g.id in ["dockworker","dockreturn","rain_return","tao","dealer"] and not g.get("greeted",false) and not g.get("heard",false) and g.get("outcome")!="sold": return
 	if g.id=="rain_return": rain_return=0
 	if g.id=="dockworker": _worker_met=true
 	if g.id=="dockreturn": _worker_due=0
-	if g.id=="tao": _tao_due=date+3
 	var last:Dictionary=memories.get(g.id,{})
 	var result:={"date":date,"visits":int(last.get("visits",0))+1,"last":g.get("outcome","skipped"),
 		"asked":g.get("heard",false),"kind":g.kind}
 	if g.has("heard_facts"): result.merge(g.heard_facts)
+	if g.get("lead",false) and result.last!="sold":
+		result.wanted=g.kind
+		clues.last_inquiry=date
+	elif last.has("wanted") and (g.kind!=last.wanted or result.last!="sold"):
+		result.wanted=last.wanted
 	# A pickup can happen after today's guests have already been drawn.
 	if last.has("order_result") and not g.has("no_booking"): result.order_result=last.order_result
 	memories[g.id]=result
@@ -698,7 +765,7 @@ static var _definitions := {}
 
 static func _catalog() -> Dictionary:
 	if _definitions.is_empty():
-		_definitions = JSON.parse_string(FileAccess.get_file_as_string("res://data/items.json"))
+		_definitions = preload("res://core/content.gd").table("items")
 	return _definitions
 
 static func purchase_price(kind: String,q: int) -> int:
@@ -714,7 +781,7 @@ func accepts(guest: Dictionary,kind: String) -> bool:
 	if guest.has("purpose"): return kind in NEEDS[guest.purpose].goods
 	if guest.get("kind","")==kind: return true
 	if guest.id in _guests().regulars: return kind in _guests().regulars[guest.id].likes
-	var interests: Array = INTERESTS.get(guest.id,[])
+	var interests: Array = Cast.person(guest.id).get("interests",[])
 	for tag in _catalog().get(kind.get_slice("@",0),{}).get("tags",[]):
 		if tag in interests: return true
 	return false
@@ -805,9 +872,12 @@ func _legacy_offer(inv,id:String) -> int:
 # Keep fractional prices until all selected liquids are accounted for.
 func offer_amount(inv,id:String) -> float:
 	if not event_driven: return _legacy_offer(inv,id)
-	if not inv.items.has(id) or queue.is_empty(): return 0.
+	if queue.is_empty(): return 0.
+	return price_for(inv,id,queue[0])
+
+func price_for(inv,id:String,g:Dictionary,with_display:=true) -> float:
+	if not inv.items.has(id) or _holds.get(id,g.id)!=g.id: return 0.
 	var item:Dictionary=inv.items[id]
-	var g:Dictionary=queue[0]
 	if g.seller or g.has("pickup") or g.get("important",false) or not inv.sellable(item): return 0.
 	var liquid:String=inv.liquid(item)
 	var key:String=liquid if liquid!="" else item.kind
@@ -831,6 +901,8 @@ func offer_amount(inv,id:String) -> float:
 	var quality:=1. if liquid!="" else _rate(item.q)
 	var market:=1.25 if in_demand(key) else 1.
 	market*=1.+.01*float(g.get("street",{}).get(key,0))
+	market*=Prices.multiplier(inv,item,key,g)
+	if with_display: market*=1.+.01*display_bonus(inv,item,g)
 	var profile:Dictionary=_guests().regulars.get(g.id,{})
 	var rate:float=float(g.get("rate",profile.get("percent",100)))/100.
 	var preference:float=g.get("preference",1.)
@@ -838,6 +910,11 @@ func offer_amount(inv,id:String) -> float:
 	elif g.get("food_or_drink",false) and food: preference*=1.1
 	var price:=base*quality*market*rate*preference
 	return price if liquid!="" else maxf(1.,roundf(price))
+
+func display_bonus(inv,item:Dictionary,g:Dictionary)->int:
+	# 散装饮品沿用按毫升与水质报价的规则。
+	if not event_driven or level<2 or item.loc!="shelf" or inv.liquid(item)!="" or not Prices.regular(g): return 0
+	return Prices.display_rate(level)
 
 func _matches(g:Dictionary,kind:String) -> bool:
 	if g.has("purpose"): return kind in NEEDS[g.purpose].goods
@@ -877,8 +954,11 @@ func selection(inv,ids:Array,versions:Dictionary={}) -> Dictionary:
 		water=water or inv.liquid(item)=="water"
 		food=food or Food.FOOD.has(item.kind)
 	result.price+=floori(fluids+1e-8)
+	if guest.has("lot") and not result.stale and result.items.size()>=guest.lot:
+		result.lot_pay=Prices.lot_pay(guest)
+		result.price+=result.lot_pay
 	if result.stale:
-		result.error="所选货物或报价已变，请重新选择。"
+		result.error="这批货的价钱得重新算，先别收钱。"
 	elif fluids>0. and floori(fluids+1e-8)==0: result.error="液体合计不足 1 G，请再合并一些。"
 	elif result.price>guest.budget: result.error="超出预算 %d G"%(result.price-guest.budget)
 	elif guest.get("both",false) and not (water and food): result.error="还需要饮用水。" if food else "还需要即食食品。"
@@ -893,7 +973,10 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 	if deal.error!="": return deal.error
 	# 提交前完成整单验证。即使折叠多个来源，同一实物只入账一次。
 	var basis:=0
+	var display:=0
 	for item in deal.items:
+		if display_bonus(s.inv,item,g)>0:
+			display+=int(offer_amount(s.inv,item.id))-int(price_for(s.inv,item.id,g,false))
 		basis+=int(item.get("cost",0))
 		_holds.erase(item.id)
 		s.inv.remove(item.id)
@@ -902,6 +985,8 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 			s.bench.outside[item.id]=item.device
 	var kind:String=deal.items[0].kind
 	s.day.post(deal.price,"零售",g.name,kind,deal.items.size(),basis,deal.price)
+	if s.flow.modern: s.flow.counter_book.credit(s.day.day,display,deal.get("lot_pay",0))
+	if deal.has("lot_pay"): s.day.record("%s捎走%s × %d，货款里多给了 %d G。"%[g.name,s.inv.info(kind).name,deal.items.size(),deal.lot_pay])
 	received+=int(deal.price)
 	if g.id=="tao" and s.inv.liquid(deal.items[0])=="water": _tao_bought=true
 	if g.id=="dockworker" and kind=="meal": worker_helped(s.day)
@@ -914,13 +999,13 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 
 func worker_helped(d) -> void:
 	_worker_due=d.day+2
-	d.record("工人把口粮裹进外套。「后天我下了工再来。」")
+	d.record("港口工人把口粮裹进外套。「丫头在等我。改天再来道谢。」")
 
 func sell(d,inv,id: String,free_only := false) -> String:
-	if event_driven: return "请从售货栏选择实物并确认。"
-	if not serving or d.shop!="open": return "请先接待买家。"
+	if event_driven: return "从柜上挑出要卖的货。"
+	if not serving or d.shop!="open": return "等客人到柜台再卖。"
 	var price := quote(inv,id,free_only)
-	if price<=0: return "数量、品质或预算不合适。物品已保留。"
+	if price<=0: return "客人没买，货还在柜上。"
 	var guest := current()
 	var bundle := batch(inv,id,free_only)
 	var kind: String = bundle[0].kind
@@ -963,7 +1048,7 @@ func buy(d, inv, offer_index: int) -> String:
 
 
 func collect(s) -> String:
-	if s.flow.modern: return "请选择实际交付的货物。"
+	if s.flow.modern: return "挑出这单要交的货。"
 	var guest := current()
 	if not serving or s.day.shop!="open" or not guest.has("pickup"): return "没有正在取货的订单。"
 	var o: Dictionary = s.market.orders.get(guest.pickup,{})
@@ -971,9 +1056,9 @@ func collect(s) -> String:
 	if o.kind!=guest.kind or o.qty!=guest.qty or o.total-o.deposit!=guest.budget:
 		return "交货单和尾款对不上。"
 	var stock: Array = s.market.locked(s,o)
-	if stock.size()!=o.qty: return "请先在交货箱备齐这单货。"
+	if stock.size()!=o.qty: return "交货箱里还缺货。"
 	for item in stock:
-		if item.kind!=o.kind or item.q<o.min_q: return "成色或货品不符。"
+		if item.kind!=o.kind or item.q<o.min_q: return "这件跟客人订的对不上。"
 	var error: String = s.market.execute(s,"deliver:"+o.id)
 	if error!="": return error
 	received += guest.budget
@@ -988,7 +1073,7 @@ func early_close(d) -> String:
 	# unplayed story beats remain eligible on their own original terms.
 	if event_driven and not _greeted: start_service()
 	var active:bool=event_driven and queue[0].has("pickup")
-	if event_driven and not active: _remember(queue[0],d.day)
+	if event_driven and not active and not queue[0].has("keepsake") and not queue[0].has("intro_job") and not queue[0].has("lead"): _remember(queue[0],d.day)
 	queue = queue.filter(func(g): return g.get("important",false) or (event_driven and g.has("pickup")))
 	closing = not queue.is_empty()
 	if active: return ""
@@ -1002,7 +1087,7 @@ func answer_rain(d,answer:int) -> String:
 	rain_pending=false
 	rain_reply=answer
 	rain_return=d.day+4
-	d.record("码头线索 · 那件黑雨衣说，废井边捡走东西的人常去地下黑市。")
+	d.record("黑雨衣 · 检票亭下站台西阶，往右到夜市站台。地下黑市一楼有失物摊，楼下收旧货。")
 	return ""
 
 func conclude(d) -> String:
@@ -1014,7 +1099,7 @@ func conclude(d) -> String:
 		d.record("复航 · 明起三天，酒吧收葡萄酒，至少 40 分。" if event_driven else "复航 · 明起三天，酒吧每天收两瓶葡萄酒，至少 40 分，预算 375 G。")
 	elif queue[0].id=="cen":
 		_cen_seen = true
-		d.record("阿岑认出了老梁改过的班次。去南堤安置点核对。")
+		d.record("阿岑认出了老梁改过的班次。他替小满提前跑了一班。" if queue[0].has("reply_label") else "阿岑认出了老梁改过的班次。去南堤仓库三楼的安置点核对。")
 	queue.pop_front()
 	_advance(d)
 	return ""
@@ -1027,6 +1112,10 @@ func dismiss(d, timeout: bool = false) -> String:
 	if event_driven and queue[0].has("pickup") and not queue[0].get("resolved",false): return "请先处理取货。"
 	if event_driven and not _greeted: start_service()
 	var guest: Dictionary = queue.pop_front()
+	if guest.has("intro_job") and guest.get("greeted",false):
+		d.record({"foley":"认识了轮渡食堂的小满。开张那箱饭是她送的，还帮忙垫好了卷闸门。","parcel":"有位母亲来挑路上用的东西。她儿子头一回出海。","vitrine":"高架电车的售票员来了。他家孩子喜欢看店里的影子。"}[guest.intro_job])
+	if guest.get("lead",false) and guest.get("outcome")!="sold":
+		d.record(guest.name+"在找"+_catalog()[guest.kind].name+"。"+(guest.hint if guest.get("heard",false) else ""))
 	if event_driven: _remember(guest,d.day)
 	elif guest.id == "tao":
 		_tao_due = d.day + 3
@@ -1099,11 +1188,12 @@ func dump() -> Dictionary:
 
 
 func restore(data: Dictionary) -> bool:
+	if not data.has_all(dump().keys()): return false
 	for table in ["memories","clues","callbacks"]:
-		if not data.get(table,{}) is Dictionary: return false
-	memories=data.get("memories",{}).duplicate(true)
-	clues=data.get("clues",{}).duplicate()
-	callbacks=data.get("callbacks",{}).duplicate(true)
+		if not data[table] is Dictionary: return false
+	memories=data.memories.duplicate(true)
+	clues=data.clues.duplicate()
+	callbacks=data.callbacks.duplicate(true)
 	for id in memories:
 		var old=memories[id]
 		if not id is String or not old is Dictionary or old.get("last") not in ["sold","skipped","booked"]: return false
@@ -1111,6 +1201,7 @@ func restore(data: Dictionary) -> bool:
 			if not DayFlow.whole(old.get(k)) or old[k]<0: return false
 			old[k]=int(old[k])
 		if old.get("order_result","") not in ["","kept","broken"]: return false
+		if old.has("wanted") and (not old.wanted is String or not _catalog().has(old.wanted)): return false
 	for id in clues:
 		if not id is String: return false
 		if id in ["recognized","finder","disc"]:
@@ -1123,42 +1214,44 @@ func restore(data: Dictionary) -> bool:
 		for k in ["due","budget"]:
 			if not DayFlow.whole(row.get(k)) or row[k]<1: return false
 			row[k]=int(row[k])
-	if not data.get("requested",{}) is Dictionary: return false
-	if not data.get("queue",[]) is Array or data.queue.size()>10: return false
+	if not data.requested is Dictionary: return false
+	if not data.queue is Array or data.queue.size()>10: return false
 	for key in ["rain_reply","rain_return","opening_receipts"]:
-		var value=data.get(key,0)
+		var value=data[key]
 		if not (value is int or value is float) or int(value)!=value: return false
-	if not data.get("rain_pending",false) is bool: return false
-	_opening_receipts=int(data.get("opening_receipts",0))
+	if not data.rain_pending is bool: return false
+	_opening_receipts=int(data.opening_receipts)
 	if _opening_receipts<0: return false
-	rain_pending=data.get("rain_pending",false)
-	rain_reply=int(data.get("rain_reply",-1))
-	rain_return=int(data.get("rain_return",0))
+	rain_pending=data.rain_pending
+	rain_reply=int(data.rain_reply)
+	rain_return=int(data.rain_return)
 	if rain_reply< -1 or rain_reply>=RAIN_REPLIES.size() or rain_return<0: return false
-	if not data.get("worker_heard",false) is bool: return false
-	worker_heard=data.get("worker_heard",false)
+	if not data.worker_heard is bool: return false
+	worker_heard=data.worker_heard
 	requested.clear()
-	for key in data.get("requested",{}):
+	for key in data.requested:
 		if not key is String or not _catalog().has(key.get_slice(":",0)): return false
 		var q := int(key.get_slice(":",1))
 		var count = data.requested[key]
 		if q<1 or q>100 or not (count is int or count is float) or int(count)!=count or count<1: return false
 		requested[key]=int(count)
 	for field in ["level","total","arrived","served","worker_due","reopening_end"]:
-		var n = data.get(field,0)
+		var n = data[field]
 		if not (n is float or n is int) or int(n)!=n or n<0: return false
 	for field in ["closing","greeted","worker_met","cen_seen"]:
-		if not data.get(field,false) is bool: return false
-	if not data.get("holds",{}) is Dictionary: return false
-	for id in data.get("holds",{}):
+		if not data[field] is bool: return false
+	if not data.holds is Dictionary: return false
+	for id in data.holds:
 		if not id is String or not data.holds[id] is String or data.holds[id] not in _guests().regulars: return false
 	for guest in data.queue:
 		if not guest is Dictionary: return false
+		if not Prices.valid_quote(guest,_catalog()): return false
 		var min_water=guest.get("water_min",60)
 		if not (min_water is float or min_water is int) or int(min_water)!=min_water or int(min_water) not in [-1,60,75,90]: return false
-		for key in ["food","both","food_or_drink","resolved","heard","greeted","no_booking","lid_story"]:
+		for key in ["food","both","food_or_drink","resolved","heard","greeted","no_booking","lid_story","lead","lead_return","local_pick","returning_worker"]:
 			if not guest.get(key,false) is bool: return false
-		for key in ["ask_label","offer_label","topic","followup"]:
+		if guest.get("lead",false) and (not guest.get("hint") is String or not _catalog().has(guest.get("kind",""))): return false
+		for key in ["ask_label","offer_label","reply_label","topic","followup"]:
 			if not guest.get(key,"") is String: return false
 		if guest.has("followup") and not callbacks.has(guest.followup): return false
 		if not guest.get("heard_facts",{}) is Dictionary: return false
@@ -1169,6 +1262,7 @@ func restore(data: Dictionary) -> bool:
 			var v=guest.street[k]
 			if not _catalog().has(k) or not (v is int or v is float) or v!=int(v) or v< -50 or v>60: return false
 		if guest.has("keepsake") and (guest.keepsake not in ["foley","parcel","vitrine","case"] or not guest.get("ask") is String): return false
+		if guest.has("intro_job") and (guest.intro_job not in ["foley","parcel","vitrine"] or guest.has("keepsake")): return false
 		if guest.has("rate") and (not (guest.rate is int or guest.rate is float) or guest.rate!=int(guest.rate) or guest.rate<1 or guest.rate>300): return false
 		if guest.has("purpose"):
 			if guest.purpose not in NEEDS or guest.get("qty")!=1 or not guest.has("min_q"): return false
@@ -1177,17 +1271,17 @@ func restore(data: Dictionary) -> bool:
 		if not guest.get("regular",false) is bool: return false
 		var priority = guest.get("priority",6)
 		if not (priority is int or priority is float) or int(priority)!=priority or priority<1 or priority>6: return false
-		if data.get("closing",false) and not guest.get("important",false) and not guest.has("pickup"): return false
-	if data.get("level",0)>=LEVELS.size() or data.get("total",0)>10: return false
-	paid = int(data.get("paid",0))
-	received = int(data.get("received",0))
-	scarce = data.get("scarce",false)
-	demand = data.get("demand","water" if scarce else "")
-	weather = str(data.get("weather",""))
+		if data.closing and not guest.get("important",false) and not guest.has("pickup"): return false
+	if data.level>=LEVELS.size() or data.total>10: return false
+	paid = int(data.paid)
+	received = int(data.received)
+	scarce = data.scarce
+	demand = data.demand
+	weather = str(data.weather)
 	queue = data.queue.duplicate(true)
 	for guest in queue:
 		guest.budget = int(guest.budget)
-		for field in ["qty","min_q","priority","rate","water_min"]:
+		for field in ["qty","min_q","priority","rate","water_min","lot"]:
 			if guest.has(field): guest[field]=int(guest[field])
 		for offer in guest.offers:
 			offer.price = int(offer.price)
@@ -1199,15 +1293,15 @@ func restore(data: Dictionary) -> bool:
 	_draw_day = int(data.draw_day)
 	_tao_due = int(data.tao_due)
 	_tao_bought = data.tao_bought
-	total = int(data.get("total",buyers+int(vendor)))
-	level = int(data.get("level",clampi(total-2,1,7)))
-	arrived = int(data.get("arrived",maxi(0,total-queue.size()+int(patience>0))))
-	served = int(data.get("served",maxi(0,arrived-int(patience>0 and not serving))))
-	closing = data.get("closing",false)
-	_greeted = data.get("greeted",serving)
-	_cen_seen = data.get("cen_seen",false)
-	_worker_met = data.get("worker_met",false)
-	_worker_due = int(data.get("worker_due",0))
-	_reopening_end = int(data.get("reopening_end",0))
-	_holds = data.get("holds",{}).duplicate()
+	total = int(data.total)
+	level = int(data.level)
+	arrived = int(data.arrived)
+	served = int(data.served)
+	closing = data.closing
+	_greeted = data.greeted
+	_cen_seen = data.cen_seen
+	_worker_met = data.worker_met
+	_worker_due = int(data.worker_due)
+	_reopening_end = int(data.reopening_end)
+	_holds = data.holds.duplicate()
 	return served<=arrived and arrived<=total

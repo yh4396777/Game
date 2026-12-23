@@ -49,6 +49,27 @@ func reload_game(s):
 	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))),"save / reload "+str(s.day.day))
 	return copy
 
+func required_fields() -> void:
+	var s=trading()
+	var data:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
+	check(Session.new().restore(data),"current ledger and empty optional tables load")
+	for section in ["day","trade","market","industry"]:
+		for field in data[section]:
+			var incomplete:Dictionary=data.duplicate(true)
+			incomplete[section].erase(field)
+			check(not Session.new().restore(incomplete),"reject missing "+section+"."+field)
+	s.market.accounts.push_front(s.market.balance(s))
+	s.market._trace({"kind":"cup","q":50,"origin":"旧港"},"路人",s.day.day)
+	check(Session.new().restore(s.dump()),"complete sales and account records")
+	for field in ["balanced","buyers","sales"]:
+		var incomplete:Dictionary=s.dump()
+		incomplete.market.accounts[0].erase(field)
+		check(not Session.new().restore(incomplete),"reject incomplete account "+field)
+	for field in ["day","material"]:
+		var incomplete:Dictionary=s.dump()
+		incomplete.market.best.cup.erase(field)
+		check(not Session.new().restore(incomplete),"reject incomplete quality record "+field)
+
 func quotes() -> void:
 	var s=trading()
 	customer(s,-1)
@@ -141,6 +162,8 @@ func evidence() -> void:
 func appointments() -> void:
 	var s=trading()
 	customer(s,-1)
+	check(s.market.offer_booking(s,s.trade.current()).is_empty(),"第一次上门不能直接预订")
+	s.trade.memories.keeper={"date":s.day.day-1,"visits":1,"last":"sold","kind":"water"}
 	var machine:Dictionary=s.market.offer_booking(s,s.trade.current())
 	var a:=water(s,80,0)
 	check(Lines.valid(s.inv,machine) and Lines.amount(s.inv,machine,a)==1,"only explicit utility-water contracts waive proof")
@@ -208,11 +231,30 @@ func worker() -> void:
 			t.dismiss(s.day)
 		t.start_service()
 		check(t.current().get("id")=="dockworker" and s.market.execute(s,"accept:worker")!="","listen before promising food")
-		t.worker_heard=true
+		t.greet(s)
+		t.hear(s.day)
+		var meal:String=s.inv.add("meal","bag",62,"街口")
+		check(not meal.is_empty() and s.market.execute(s,"accept:worker")!="","cannot take an order on the first visit, even with food")
+		t.dismiss(s.day)
+		if s.day.shop=="open": t.early_close(s.day)
+		s.day.day=5
+		s.day.hour=7
+		s.day.shop="fresh"
+		s.market.morning(s)
+		t.generate(s.day,72,s.market.flags,s.market.orders)
+		var returning:int=t.queue.find_custom(func(g):return g.get("returning_worker",false))
+		check(returning>=0,"the worker comes back after a missed meal")
+		if returning<0: return
+		t.queue.push_front(t.queue.pop_at(returning))
+		t.open(s.day,s.market.orders)
+		t.start_service()
+		t.greet(s)
+		check(s.market.execute(s,"accept:worker")!="","hearing the first visit cannot commit today")
+		t.hear(s.day)
 		check(s.market.execute(s,"accept:worker")=="" and s.market.execute(s,"accept:worker")!="","one food promise")
 		t.dismiss(s.day)
 		if s.day.shop=="open": t.early_close(s.day)
-		s.day.day=4
+		s.day.day=6
 		s.day.hour=7
 		s.day.shop="fresh"
 		s.market.morning(s)
@@ -228,11 +270,10 @@ func worker() -> void:
 		t.start_service()
 		var selection:={}
 		if kept:
-			var id:String=s.inv.add("meal","bag",62,"街口")
-			check(Lines.choose(s.inv,s.market.orders.worker,selection,0,id)=="","pledged meal")
+			check(Lines.choose(s.inv,s.market.orders.worker,selection,0,meal)=="","pledged meal")
 		check(s.market.submit(s,"worker",selection,not kept)=="" and s.day.cash==(105 if kept else 100),"worker pickup")
 		s=reload_game(s)
-		s.day.day=6
+		s.day.day=8
 		s.trade.generate(s.day,72,s.market.flags,s.market.orders)
 		check(s.trade.queue.any(func(g):return g.id=="dockreturn")==kept,"delivery determines worker return")
 
@@ -251,9 +292,12 @@ func off_hours() -> void:
 	var o:Dictionary=s.market.offer(s)
 	check(o.kind=="beer" and s.market.execute(s,"accept:"+o.id)=="","bottled order")
 	beer.order=o.id
+	check(not Session.new().restore(s.dump()),"reject a hard reservation in a tagged inventory")
+	beer.erase("order")
+	check(s.market.toggle_tag(s,o.id,uid)=="","tag the bottle")
 	s=reload_game(s)
 	beer=s.inv.items[uid]
-	check(not beer.has("order") and s.market.tagged(beer,o.id),"migrate a reserved bottle to a soft tag")
+	check(not beer.has("order") and s.market.tagged(beer,o.id),"a soft tag survives reload")
 	beer.personal=true
 	var draft:=[{"port":"R","uid":uid}]
 	var quote:Array=s.coast.quote(s,draft)
@@ -321,15 +365,19 @@ func coffee() -> void:
 func multiline() -> void:
 	for date in [14,18]:
 		var s=trading(date)
-		var o:Dictionary=s.market.offer(s)
 		var clinic:bool=date==18
+		var sample:=""
+		if clinic:
+			check(s.market.offer(s).is_empty(),"clinic needs a real source")
+			sample=s.inv.add("distilled","bag",60,"蒸馏样品")
+		var o:Dictionary=s.market.offer(s)
 		check(o.id==("clinic" if clinic else "repair") and o.lines.size()==2,"named two-row order")
 		check(s.market.execute(s,"accept:"+o.id)=="" and s.day.cash==100+o.deposit,"multi-row deposit")
 		var selected:={}
 		for n in o.lines.size():
 			var line:Dictionary=o.lines[n]
 			for j in line.qty:
-				var uid:String=s.inv.add(line.kind,"shelf" if n==0 else "kitchen",60,"配货")
+				var uid:String=sample if clinic and n==0 and j==0 else s.inv.add(line.kind,"shelf" if n==0 else "kitchen",60,"配货")
 				check(uid!="","stock for both rows")
 				if clinic and n==0:
 					check(Lines.amount(s.inv,line,s.inv.items[uid])==0,"distilled water requires independent proof")
@@ -531,6 +579,7 @@ func counter_ui() -> void:
 	game.queue_free()
 
 func run() -> void:
+	required_fields()
 	quotes()
 	evidence()
 	lab()

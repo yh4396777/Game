@@ -212,6 +212,9 @@ func _take(item: Dictionary, mouse: bool) -> bool:
 	var pack=game.panel.pack
 	if mouse:
 		_click(pack,_point(item),MOUSE_BUTTON_RIGHT)
+		var action:int=pack._menu.find_custom(func(entry):return entry[0]=="move")
+		if not _check(action>=0 and item.loc==pack._loc,"右键展开菜单，原物不动"): return false
+		_click(pack,pack._menu_origin+Vector2(pack._menu_width()*.5,action*48+24))
 	else:
 		# 在实际格盘把本轮奖励移入背包，避开原有手电及上一件。
 		_tap(KEY_ENTER)

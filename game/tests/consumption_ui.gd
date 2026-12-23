@@ -284,6 +284,7 @@ func _run() -> void:
 	check(panel._consumption._ok.text=="还是喝" and panel._consumption._risk.text.contains("没测过"),"unknown warning")
 	panel._consumption._slider.value=700
 	check(panel._consumption._qty.value==700 and panel._consumption._preview.text.contains("800 mL"),"amount and projection")
+	check(panel._consumption._ok.accessibility_description.contains("800 mL"),"accessible preview follows the selected amount")
 	_escape()
 	check(not is_instance_valid(panel._consumption) and s.inv.items[water].ml==1500 and commits==0,"cancel does not consume")
 	_menu(instrument,"cell")
@@ -319,7 +320,7 @@ func _run() -> void:
 	_menu(water,"pour")
 	panel._center_on(bottle)
 	_tap(panel._pointer)
-	check(panel._consumption._risk.text.contains("失效"),"mixing reminder")
+	check("混在一起" in panel._consumption._risk.text and "水质就得重测" in panel._consumption._risk.text,"mixing reminder")
 	_escape()
 	check(s.inv.items[bottle].proof==3 and commits==4,"cancel retains proof")
 	panel._batch=[soup,water]

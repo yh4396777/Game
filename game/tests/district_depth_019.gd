@@ -21,7 +21,7 @@ func setup(s,date:int)->void:
 	s.day.day=date
 	s.day.hour=18
 	s.day.shop="closed"
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.harbor.morning(s)
 
 func sample(site:String,date:=4):
@@ -291,7 +291,7 @@ func originals()->void:
 	# 营业牌进入装配，序章木箱不用三日搜刮周期。
 	var first=Session.new()
 	first.new_game(89)
-	first.flow.flags={"bag":true,"cabinet":true}
+	first.flow.flags={"bag":true,"cabinet":true,"mobile":true,"read_tip":true}
 	verify(first.enter("street")=="","intro")
 	var plate:String=first.inv.field.originals.open_plate.id
 	for it in first.inv.list_at("opening_box"): first.inv.move(it.id,"bag")
@@ -373,14 +373,14 @@ func restaurant()->bool:
 		g.step(1./60.,int(s.feet.x<695.))
 		if run.danger(s): break
 	verify(run.danger(s) and guard.state=="alert" and run.health==3,"recognizable windup before first injury")
-	verify(g.beat_hud.warning_text()=="空格  侧闪","default evasive action")
+	verify(g.beat_hud.sound_caption()=="" and not g.notice.visible,"windup has no action prompt")
 	verify(g.audio._last.has("warn"),"danger cue requested")
 	var events:int=g.audio.ROUTE.get("warn",1)
 	var level:float=g.audio.levels[events]
 	for volume in [0.,.25,.5,.75,1.]:
 		g.audio.volume(events,volume)
 		var bus:=AudioServer.get_bus_index(g.audio.BUSES[events])
-		verify(AudioServer.is_bus_mute(bus)==(volume==0.) and g.beat_hud.warning_text()=="空格  侧闪","visual warning independent of sound")
+		verify(AudioServer.is_bus_mute(bus)==(volume==0.) and g.beat_hud.sound_caption()=="","volume changes never add combat prompts")
 		if volume>0.: verify(is_equal_approx(AudioServer.get_bus_volume_linear(bus),volume*volume),"event volume")
 	g.audio.volume(events,level)
 	await shot("ferry-alert")
@@ -389,18 +389,20 @@ func restaurant()->bool:
 	g.panel.captions=true
 	g.panel.large_type=true
 	g.panel.deep_ink=true
-	verify(g.beat_hud.warning_text()=="脚步声靠近    V  侧闪","one warning, remapped key")
+	var markers:bool=g.world.markers
+	key(g,KEY_H)
+	verify(g.world.markers==markers and g.beat_hud.sound_caption()=="脚步声靠近","H, large type and rebind leave just sound captions")
 	g.panel.show_keys=false
-	verify(g.beat_hud.warning_text()=="脚步声靠近    侧闪","hidden keys")
+	verify(g.beat_hud.sound_caption()=="脚步声靠近","sound caption without key labels")
 	g.panel.show_keys=true
 	var stamina:float=s.body.stamina
 	s.body.stamina=0.
-	verify("侧闪" not in g.beat_hud.warning_text(),"no unaffordable action")
+	verify(g.beat_hud.sound_caption()=="脚步声靠近","sound independent of stamina")
 	s.body.stamina=stamina
-	g.toast("沿坡道去南堤。")
+	g.toast("「七个人，都到了。」")
 	var anchor:Vector2=g.world.stage.to_global(s.feet)
-	var warning_at:Vector2=g.beat_hud.warning_position(anchor)
-	verify(warning_at.y+48.<g.notice.position.y and warning_at.y<anchor.y-112*g.world.stage.scale.y,"large remapped warning clears existing toast and player")
+	var caption_at:Vector2=g.beat_hud.caption_position(anchor)
+	verify(caption_at.y+48.<g.notice.position.y and caption_at.y<anchor.y-112*g.world.stage.scale.y,"sound caption clears dialogue and player")
 	await shot("ferry-remap")
 	key(g,KEY_SPACE)
 	verify(run.slip<=0. and s.body.stamina==stamina,"old key unbound")
@@ -429,7 +431,7 @@ func restaurant()->bool:
 	verify(run.health==2 and s.body.injury==1 and run.last_hit,"one visible hit")
 	verify(g.world.building.keeper.last_phase=="hurt" and g.audio._last.has("warn"),"hit pose and event cue together")
 	if DisplayServer.get_name()!="headless": verify(g.audio._players.warn.stream!=null,"rendered cue stream")
-	verify("擦伤" in g.hud._hint and g.hud._hint_left>0. and run.encounter.linger==0. and not g.notice.visible,"damage information in one place with captions")
+	verify(run.health==2 and s.body.injury==1 and run.encounter.linger==0. and not g.notice.visible,"damage changes health without a message")
 	await shot("ferry-wound")
 	for i in 22: g.step(1./60.)
 	verify(run.health==2 and absf(guard.x-s.feet.x)>=run.CLEARANCE-.1,"recovery spacing")

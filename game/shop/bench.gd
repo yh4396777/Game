@@ -1,4 +1,5 @@
 extends RefCounted
+const Relative=preload("res://core/relative_time.gd")
 ## The rack holds whole machines, each with a small private tray.
 ## Entries in the personal box and outside holders are the actual parts, not rewards.
 const D = preload("res://shop/device.gd")
@@ -6,19 +7,19 @@ const RACK := 5
 const BOX := 12
 const CLIENTS := {"bar":"酒吧老板","keeper":"旅店掌柜","engineer":"退休工程师","porter":"仓库领班","collector":"收藏家"}
 const OFFERS := {
-	"radio":["scrap_radio",11,"original","旧磅房清出的旧机，没试过。"],
-	"fan_a":["desk_fan",16,"quiet","南楼客房撤下的甲机。"],
-	"fan_b":["desk_fan",14,"noisy","南楼洗衣房撤下的乙机。"],
-	"player":["turntable",33,"standard","换过配件，附两张试音片。"],
-	"box":["port_box",17,"empty","旧港系列，原主拆过。"],
-	"tone":["record",6,"standard","旧港系列通用音色板。"],
-	"swing":["fan",5,"standard","南风台扇摆头轮。"],
-	"board":["radio",8,"standard","船厂库存接收板。"],
-	"speaker":["radio",7,"standard","手摇机用扬声器。"],
-	"plug":["radio",3,"standard","手摇机用插头。"],
-	"umbrella":["umbrella",5,"","伞骨已经折了。"],
-	"cloth":["cloth",5,"","一小匹斜纹布。"],
-	"kit":["kit",18,"","修复取下的模块。"]}
+	"radio":["scrap_radio",11,"original","旧磅房清出来的，收不到台。开盖用测试笔查一查，坏件能焊，也能换。"],
+	"fan_a":["desk_fan",16,"quiet","南楼客房撤下的。马达轻声，少了个摆头轮。"],
+	"fan_b":["desk_fan",14,"noisy","南楼洗衣房撤下的。能左右送风，高档时轴承有点响。"],
+	"player":["turntable",33,"standard","原主换过音色板，留了两张试音片。听听《旧港纪念》，合唱还在吗？"],
+	"box":["port_box",17,"empty","旧港系列，音色板让人拆走了。和海燕唱片机用的是同一款。"],
+	"tone":["record",6,"standard","海燕唱片机和旧港八音盒都装得上。通用板只能奏出前半段弦音。"],
+	"swing":["fan",5,"standard","给南风台扇装上这只轮子，风就能吹到两边了。"],
+	"board":["radio",8,"standard","船厂留下的接收板。收音机能试音却收不到台，先查查这块板。"],
+	"speaker":["radio",7,"standard","手摇收音机用的扬声器。试音时也没声，可以查查它。"],
+	"plug":["radio",3,"standard","手摇收音机用的插头。指示灯都不亮，先查这里。"],
+	"umbrella":["umbrella",5,"","伞骨折了。送到拆解分拣台，还能收回布料和发条。"],
+	"cloth":["cloth",5,"","一小匹斜纹布。再找两块木板，能在木工台做一艘帆船模型。"],
+	"kit":["kit",18,"","把坏零件拆到托盘上再焊。每焊好一件，用掉一个修理包。"]}
 var rack:={}
 var box:={}
 var sold:={}
@@ -33,17 +34,14 @@ var last_intake:=0
 var last_fan:=0
 var serial:=0
 var festival:={}
+var handmade:=false
 
 func dump() -> Dictionary:
 	return {"rack":rack,"box":box,"sold":sold,"outside":outside,"jobs":jobs,"bought":bought,
 		"trust":trust,"sample":sample,"playing":playing,"history":history,
-		"last_intake":last_intake,"last_fan":last_fan,"serial":serial,"festival":festival}.duplicate(true)
+		"last_intake":last_intake,"last_fan":last_fan,"serial":serial,"festival":festival,"handmade":handmade}.duplicate(true)
 
 func restore(data:Dictionary,s) -> bool:
-	if data.is_empty():
-		for item in s.inv.items.values():
-			if item.has("device"): return false
-		return true
 	var sample_data:=dump()
 	for k in sample_data:
 		if not data.has(k): return false
@@ -111,8 +109,14 @@ func _note(s,line:String) -> void:
 func available(s) -> bool:
 	return not s.away() and s.day.shop!="open" and s.day.hour<22 and s.day.pressure<5
 
+func _closed_reason(s) -> String:
+	if s.away(): return "回到店里再动手。"
+	if s.day.shop=="open": return "先把店门关上，再来忙手作台。"
+	return "今天先歇歇，明早再来。"
+
 func _work(s,d:Dictionary) -> String:
-	if not available(s) or not rack.has(d.id): return "先收市再动工"
+	if not available(s): return _closed_reason(s)
+	if not rack.has(d.id): return "这台机器已经搬走了。"
 	if not d.work:
 		if s.day.hour>=18 and not s.flow.modern: return "明早再开工"
 		d.work=true
@@ -123,7 +127,7 @@ func _work(s,d:Dictionary) -> String:
 	return ""
 
 func clean(s,id:String,cell:int) -> String:
-	if not rack.has(id) or cell<0 or cell>=D.DUST: return "超出铭牌"
+	if not rack.has(id) or cell<0 or cell>=D.DUST: return "刷子挪到铭牌上再擦。"
 	var d:Dictionary=rack[id]
 	if cell in d.clean: return ""
 	var err:=_work(s,d)
@@ -131,7 +135,7 @@ func clean(s,id:String,cell:int) -> String:
 	return err
 
 func turn(s,id:String,amount:float) -> String:
-	if not rack.has(id) or not rack[id].parts.has("screw"): return "螺钉不在位"
+	if not rack.has(id) or not rack[id].parts.has("screw"): return "螺钉已经取下来了。"
 	var d:Dictionary=rack[id]
 	var angle:=clampf(d.turn+amount,0,D.TURNS)
 	if is_equal_approx(float(d.turn),angle): return ""
@@ -144,7 +148,7 @@ func detach(s,id:String,slot:String) -> String:
 	var d:Dictionary=rack[id]
 	var reason:=D.blocked(d,slot)
 	if reason!="": return reason
-	if d.tray.size()>=10: return "托盘满了"
+	if d.tray.size()>=10: return "托盘满了，先挪几件到零件盒。"
 	var err:=_work(s,d)
 	if err!="": return err
 	var p:Dictionary=d.parts[slot]
@@ -158,13 +162,14 @@ func locate(d:Dictionary,pid:String) -> Dictionary:
 	return d.tray.get(pid,box.get(pid,{}))
 
 func transfer(s,id:String,pid:String,to_box:bool) -> String:
-	if not available(s) or not rack.has(id): return "不在工位"
+	if not available(s): return _closed_reason(s)
+	if not rack.has(id): return "这台机器已经搬走了。"
 	var d:Dictionary=rack[id]
 	var src:Dictionary=d.tray if to_box else box
 	var dest:Dictionary=box if to_box else d.tray
-	if not src.has(pid): return "不在这里"
-	if dest.size()>=(BOX if to_box else 10): return "没有空位"
-	if not to_box and not D.fits(d,src[pid]): return "型号不合"
+	if not src.has(pid): return "托盘里没这件了。" if to_box else "零件盒里没这件了。"
+	if dest.size()>=(BOX if to_box else 10): return "零件盒满了。" if to_box else "托盘满了。"
+	if not to_box and not D.fits(d,src[pid]): return "这台机器用不了这件零件。"
 	dest[pid]=src[pid]
 	src.erase(pid)
 	return ""
@@ -173,8 +178,8 @@ func install(s,id:String,pid:String,slot:String) -> String:
 	if not rack.has(id): return "机身已移走"
 	var d:Dictionary=rack[id]
 	var p:=locate(d,pid)
-	if p.is_empty() or slot!=p.slot or not D.fits(d,p): return "接合位置不对"
-	if p.flip: return "反面朝外"
+	if p.is_empty() or slot!=p.slot or not D.fits(d,p): return "这件零件装不到这里。"
+	if p.flip: return "拿反了，翻过来再装。"
 	var reason:=D.blocked(d,slot,true)
 	if reason!="": return reason
 	var err:=_work(s,d)
@@ -187,27 +192,39 @@ func install(s,id:String,pid:String,slot:String) -> String:
 	d.probed.erase(slot)
 	return ""
 
+func repair_kit(s) -> String:
+	for item in s.skills.available(s,["kit"]):
+		if s.trade.held_for(item.id)=="": return item.id
+	return ""
+
+func missing_kit(s) -> String:
+	if bought.get("kit",0)==s.day.day: return "还缺一个修理包，旧货行明天才补货。"
+	return "还缺一个修理包，旧货行卖 %d G。"%OFFERS.kit[1]
+
 func mend(s,id:String,pid:String,kit:String) -> String:
-	if not rack.has(id) or not rack[id].tray.has(pid): return "先取下模块"
+	if not rack.has(id) or not rack[id].tray.has(pid): return "先把坏零件拆到托盘上。"
 	var d:Dictionary=rack[id]
 	var p:Dictionary=d.tray[pid]
-	if not p.broken: return "信号正常"
+	if not p.broken: return "这件没坏，省下修理包吧。"
 	var material:Dictionary=s.inv.items.get(kit,{})
-	if material.get("kind")!="kit" or not s.skills._free(material) or s.trade.held_for(kit)!="": return "缺修理包"
+	if material.get("kind")!="kit" or not s.skills._free(material) or s.trade.held_for(kit)!="": return missing_kit(s)
 	var err:=_work(s,d)
 	if err!="": return err
 	p.broken=false
 	p.repair=kit
-	d.cost+=material.get("cost",0)
+	p.cost+=material.get("cost",0)
 	s.inv.remove(kit)
 	return ""
 
 func receive(s,id:String) -> String:
 	var item:Dictionary=s.inv.items.get(id,{})
-	if not available(s) or not s.inv.is_owned_location(item.get("loc")) or item.home!="" or item.get("order","")!="" or s.trade.held_for(id)!="": return "只接收未预留的现货"
+	if not available(s): return _closed_reason(s)
+	if not s.inv.is_owned_location(item.get("loc")) or item.home!="": return "把东西带回店里再拆。"
+	if item.get("order","")!="" or s.trade.held_for(id)!="": return "这件给客人留着，换一件吧。"
 	if item.kind=="port_tone":
 		if box.size()>=BOX: return "零件盒已满"
 		box[id]=D.part(id,"record","tone","original","")
+		box[id].cost=item.get("cost",0)
 	elif item.kind in D.MODELS:
 		if rack.size()>=RACK: return "工位满了，先把合好的货收回"
 		rack[id]=item.device if item.has("device") else D.make(item)
@@ -223,14 +240,16 @@ func _credit(s,d:Dictionary) -> void:
 	_note(s,s.inv.info(D.actual_kind(d)).name+"又响了。")
 
 func pack(s,id:String) -> String:
-	if not available(s) or not rack.has(id) or rack[id].owner!="": return "仅限自有物"
+	if not available(s): return _closed_reason(s)
+	if not rack.has(id): return "工位上已经没这台了。"
+	if rack[id].owner!="": return "客人寄修的机器，得还给本人。"
 	var d:Dictionary=rack[id]
-	if not D.saleable(d): return "拧紧外壳，核对托盘上的散件"
-	if not D.state(d).runs and d.model!="radio": return "缺件机留在工位，或按现状交旧货行"
+	if not D.saleable(d): return D.closure_hint(d)
+	if not D.state(d).runs and d.model!="radio": return "机器还没转起来，先查查哪件没装好。"
 	var kind:=D.actual_kind(d)
 	var entry:={"id":id,"kind":kind,"origin":d.origin,"home":"","loc":"shelf","q":int(d.q),
-		"rot":0,"cost":int(d.cost),"device":d}
-	if not s.inv.reclaim(entry): return "没有空位，仍留在工位"
+		"rot":0,"cost":D.basis(d),"device":d}
+	if not s.inv.reclaim(entry): return "柜子和背包都放不下，机器还在工位上。"
 	if id==s.neighbours.theatre.uid: s.neighbours.theatre.background=false
 	_credit(s,d)
 	d.kind=kind
@@ -243,8 +262,9 @@ func offer_name(s,key:String) -> String:
 	var row:Array=OFFERS[key]
 	return D.label(row[0],key) if row[0] in D.SLOTS else s.inv.info(row[0]).name
 
-func buy(s,key:String) -> String:
-	if not available(s) or not OFFERS.has(key) or bought.get(key,0)==s.day.day: return "这批已售完"
+func buy(s,key:String,received:Array=[]) -> String:
+	if not available(s): return _closed_reason(s)
+	if not OFFERS.has(key) or bought.get(key,0)==s.day.day: return "今天这件卖完了，明天再来看看。"
 	var row:Array=OFFERS[key]
 	var price:int=row[1]
 	if s.day.cash<price: return "还差 %d G"%(price-s.day.cash)
@@ -255,9 +275,10 @@ func buy(s,key:String) -> String:
 		serial+=1
 		var pid:="R%05d"%serial
 		box[pid]=D.part(pid,kind,key,row[2],"")
+		box[pid].cost=price
 		kind=""
 	elif kind in D.MODELS:
-		if rack.size()>=RACK: return "工位已满"
+		if rack.size()>=RACK: return "工位满了，先收起一台装好的机器。"
 		var id:String=s.inv.issue()
 		rack[id]=D.make({"id":id,"kind":kind,"cost":price,"origin":"城南旧货行 · "+key,"q":80 if key=="radio" else 58},"",row[2])
 	else:
@@ -265,8 +286,9 @@ func buy(s,key:String) -> String:
 		for loc in ["shelf","store","bag"]:
 			ref=s.inv.add(kind,loc,52,"旧货行尾货")
 			if ref!="": break
-		if ref=="": return "先腾出位置"
+		if ref=="": return "陈列柜和背包都放不下，先腾个位置。"
 		s.inv.items[ref].cost=price
+		received.append(ref)
 	s.day.post(-price,"采购",title,kind,1)
 	bought[key]=s.day.day
 	return ""
@@ -282,11 +304,12 @@ func bid(p:Dictionary) -> int:
 	return 0
 
 func part_deal(s,pid:String,buyback:bool) -> String:
-	if not available(s): return "歇业时办理交割"
+	if not available(s): return _closed_reason(s)
 	if buyback:
-		if not sold.has(pid) or box.size()>=BOX: return "核对持有人与盒中空位"
+		if not sold.has(pid): return "对方手里没这件了。"
+		if box.size()>=BOX: return "零件盒满了，先腾个位置。"
 		var deal:Dictionary=sold[pid]
-		if not s.day.post(-int(deal.price)-7,"采购",deal.buyer+" · "+D.label(deal.part.model,deal.part.slot)): return "现金不够"
+		if not s.day.post(-int(deal.price)-7,"采购",deal.buyer+" · "+D.label(deal.part.model,deal.part.slot)): return "买回来还差 %d G。"%(int(deal.price)+7-s.day.cash)
 		box[pid]=deal.part
 		sold.erase(pid)
 		_note(s,"从"+deal.buyer+"购回"+D.label(deal.part.model,deal.part.slot))
@@ -303,7 +326,10 @@ func part_deal(s,pid:String,buyback:bool) -> String:
 	return ""
 
 func recycle(s,id:String) -> String:
-	if not available(s) or not box.has(id) or box[id].owner!="" or bid(box[id])!=0: return "先核对废件归属"
+	if not available(s): return _closed_reason(s)
+	if not box.has(id): return "零件盒里没这件了。"
+	if box[id].owner!="": return "这是客人寄放的零件，得留着。"
+	if bid(box[id])!=0: return "这件还能卖 %d G，别当废件扔了。"%bid(box[id])
 	var label:=D.label(box[id].model,box[id].slot)
 	box.erase(id)
 	_note(s,"废件回收 · "+label)
@@ -316,14 +342,23 @@ func salvage_list(d:Dictionary) -> Array:
 	if D.good(d,"screw"): result.append("screw")
 	return result
 
-func strip(s,id:String) -> String:
+func strip_block(s,id:String) -> String:
 	if id==s.neighbours.theatre.uid: return "戏院只留下这一台。可以拆修，或交给下一位主人。"
-	if not rack.has(id) or rack[id].owner!="" or not available(s): return "仅限自有物"
+	if not available(s): return _closed_reason(s)
+	if not rack.has(id): return "工位上已经没这台了。"
+	if rack[id].owner!="": return "客人的机器得原样奉还，不能拆料。"
 	var d:Dictionary=rack[id]
-	if not d.tray.is_empty(): return "先核对托盘上的散件"
+	if not d.tray.is_empty(): return "托盘上还有散件，装回机器或收进零件盒。"
 	for p in d.parts.values():
-		if p.owner!="": return "先取下有寄存记录的部件"
+		if p.owner!="": return "先拆下客人寄放的"+D.label(p.model,p.slot)+"。"
+	return ""
+
+func strip(s,id:String,received:Array=[]) -> String:
+	var reason:=strip_block(s,id)
+	if reason!="": return reason
+	var d:Dictionary=rack[id]
 	var before:Dictionary=s.inv.dump()
+	var recovered:=[]
 	for kind in salvage_list(d):
 		var ref:=""
 		for dest in ["shelf","bag","store","kitchen"]:
@@ -331,18 +366,20 @@ func strip(s,id:String) -> String:
 			if ref!="": break
 		if ref=="":
 			s.inv.restore(before)
-			return "空间不足，原件保留"
+			return "收不下拆出的"+s.inv.info(kind).name+"，机器还没拆。"
+		recovered.append(ref)
 	var err:=_work(s,d)
 	if err!="":
 		s.inv.restore(before)
 		return err
 	rack.erase(id)
+	received.append_array(recovered)
 	_note(s,s.inv.info(d.kind).name+"已拆成散料")
 	return ""
 
 func request(day:int) -> Dictionary:
 	var key:String=["bar","keeper","engineer"][(day-1)%3]
-	var prompt:String={"bar":"帮我把灰清了，周五要用。那张旧港纪念片，我还留着。原件照旧。",
+	var prompt:String={"bar":"酒吧里等着用，帮我把灰清了。那张旧港纪念片我还留着，里头的原件也别换。",
 		"keeper":"前台天天放《白帆》。擦干净就好。","engineer":"擦擦铭牌。里面是我的题字，交还时得开盖看看。"}[key]
 	return {"client":key,"type":"clean","fee":12,"terms":prompt,"due":day+2}
 
@@ -358,7 +395,7 @@ func visiting(s) -> bool:
 	return s.trade.serving and not g.get("story",true) and g.id==request(s.day.day).client and pending(s)
 
 func accept(s,at_till:=false) -> String:
-	if at_till and not visiting(s) or not at_till and not available(s): return "先核对寄件人"
+	if at_till and not visiting(s) or not at_till and not available(s): return "打烊后再收客人的机器。"
 	if last_intake==s.day.day: return "今天的寄件已签收"
 	if rack.size()>=RACK: return "工位已满"
 	var j:=request(s.day.day)
@@ -391,13 +428,14 @@ func _claim_reason(j:Dictionary,d:Dictionary) -> String:
 	return ""
 
 func deliver(s,id:String) -> String:
-	if not available(s) or not rack.has(id) or not jobs.has(id): return "先核对寄件单"
+	if not available(s): return _closed_reason(s)
+	if not rack.has(id) or not jobs.has(id): return "寄修簿上没这台机器。"
 	var d:Dictionary=rack[id]
 	var j:Dictionary=jobs[id]
-	if not D.saleable(d): return "先合好机身，核对托盘上的散件"
+	if not D.saleable(d): return D.closure_hint(d)
 	var f:=D.state(d)
 	if j.type=="clean" and not f.clean: return "铭牌上还有灰"
-	if not f.runs: return "当面试机没有响应"
+	if not f.runs: return "当面一试，机器没动静。"
 	var again:bool=j.status=="rework"
 	if again or j.client=="engineer":
 		var reason:=_claim_reason(j,d)
@@ -420,9 +458,11 @@ func deliver(s,id:String) -> String:
 	return ""
 
 func display(s,id:String) -> String:
-	if not available(s) or not rack.has(id) or rack[id].owner!="": return "只能摆自有货"
+	if not available(s): return _closed_reason(s)
+	if not rack.has(id) or rack[id].owner!="": return "挑一台自家的机器摆上柜台。"
 	var d:Dictionary=rack[id]
-	if not D.saleable(d) or not D.state(d).runs: return "先合好试机"
+	if not D.saleable(d): return D.closure_hint(d)
+	if not D.state(d).runs: return "机器没动静，拿测试笔查一查。"
 	match d.model:
 		"fan":
 			if not d.tests.has("1"): return "先试一下高档"
@@ -484,19 +524,20 @@ func sell(s,id:String) -> String:
 	outside[id]=d
 	rack.erase(id)
 	if playing==id: playing=""
-	s.day.post(price,"零售",who+" · "+s.inv.info(D.actual_kind(d)).name,D.actual_kind(d),1,d.cost,price)
+	s.day.post(price,"零售",who+" · "+s.inv.info(D.actual_kind(d)).name,D.actual_kind(d),1,D.basis(d),price)
 	s.market.day_sales+=1
 	if who=="退休工程师": s.market.introduce(s,"engineer","收音机")
 	_note(s,s.inv.info(D.actual_kind(d)).name+"交给"+who)
 	return ""
 
 func resolve(s,id:String,how:String) -> String:
-	if not available(s) or not jobs.has(id) or jobs[id].status!="claim": return "没有待处理的返件"
+	if not available(s): return _closed_reason(s)
+	if not jobs.has(id) or jobs[id].status!="claim": return "客人没把这台送回来。"
 	var j:Dictionary=jobs[id]
 	var title:String=s.inv.info(outside[id].kind).name
 	if how=="rework":
 		if rack.size()>=RACK: return "工位已满"
-		if j.type=="sample" and j.seen.id!=id: return "不是客人试过的那台，无法返修"
+		if j.type=="sample" and j.seen.id!=id: return "客人试的是另一台，得按约赔付 50 G。"
 		rack[id]=outside[id]
 		rack[id].work=false
 		outside.erase(id)
@@ -505,7 +546,7 @@ func resolve(s,id:String,how:String) -> String:
 		if not s.day.post(-50,"赔付",CLIENTS[j.client]+" · "+title): return "还差 %d G"%(50-s.day.cash)
 		j.status="settled"
 		trust[j.client]=maxi(0,int(trust.get(j.client,0)))
-	else: return "查不到处理记录"
+	else: return "这台要接回来修，还是赔给客人？"
 	_note(s,("赔付 " if how=="pay" else "返工 ")+title)
 	return ""
 
@@ -531,7 +572,7 @@ func morning(s) -> void:
 		var i:=_visit_slot(s,j.client)
 		if i>=0:
 			s.trade.queue[i]={"id":j.client,"name":CLIENTS[j.client],"line":why if why!="" else "上回那台"+title+"，用着挺好。",
-				"more":"第 %d 天交的 %s。单子在柜台，打烊后再细说。"%[int(j.seen.get("day",j.due)),title],
+				"more":"%s交的那台%s。单子在柜台，打烊后再细说。"%[Relative.when(int(j.seen.get("day",j.due)),s.day.day),title],
 				"story":true,"priority":3,"seller":false,"offers":[],"budget":0,"kind":outside[id].kind,"bench_return":id}
 	_program(s)
 
@@ -539,12 +580,12 @@ func announce(s) -> void:
 	if not festival.is_empty() and festival.day>=s.day.day: return
 	var day:int=s.day.day+1+posmod(4-s.day.day,7)
 	festival={"day":day,"drinks":"","coat":"","track":""}
-	_note(s,"第 %d 日 · 旧港最后一场广播。乐队在找旧绣样，酒吧要备酒。"%day)
+	_note(s,"旧港最后一场广播定在%s。"%Relative.when(day,s.day.day))
 
 func radio_line(s) -> String:
 	if not festival.is_empty() and festival.day>=s.day.day:
-		return "第 %d 日　旧港最后一场广播"%festival.day
-	return s.harbor.shipping_text(s.day.day+1).get_slice("\n",0)
+		return "%s　旧港最后一场广播"%Relative.when(festival.day,s.day.day)
+	return s.harbor.shipping_text(s.day.day+1,s).get_slice("\n",0)
 
 # Return visits and advance purchases use a real place in today's queue.
 # Leave story, pickup, peddler and promised visits intact.

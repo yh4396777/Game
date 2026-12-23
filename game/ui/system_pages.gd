@@ -3,10 +3,10 @@ extends RefCounted
 const T=preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 const HELP=[
-	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
+	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","店内交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
 	["背包",[["Tab / B","背包与装备"],["右键","物品操作"],["R / 滚轮","拖动时旋转"],["F / Shift + F","拖动时镜像"],["Ctrl + 右键","快捷补货"],["Ctrl + A","全选当前容器"],["P / J","手机 / 日志"],["V","查看物品"],["Esc","放回 / 关闭"]]],
 	["对白",[["E / 左键","补全 / 下一句"],["1 — 4","选择回应"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C","提前打烊"]]],
-	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击（耗弹）"]]]
+	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击"]]]
 ]
 
 static func render(p) -> void:
@@ -18,10 +18,12 @@ static func render(p) -> void:
 			p._card("雾港杂货铺",w,620,false)
 			p._btn("继续","back",42,117,w-84,true,64,T.px(24))
 			var entries:={"help":"操作","sound":"声音","journal":"日志","keymap":"场景键位","access":"显示与辅助","license":"制作与许可"}
+			if p.s.flow.stage=="intro": entries.erase("journal")
 			var i:=0
 			var half:=int((w-100)*.5)
 			for cmd in entries:
-				p._btn(entries[cmd],cmd,42+i%2*(half+16),198+(i>>1)*79,half,false,64,px)
+				var span:=w-84 if entries.size()%2==1 and i==entries.size()-1 else half
+				p._btn(entries[cmd],cmd,42+i%2*(half+16),198+(i>>1)*79,span,false,64,px)
 				i+=1
 			p._line(471)
 			p._btn("重新开始","reset",42,507,w-84,false,63,T.px(20))
@@ -56,13 +58,13 @@ static func render(p) -> void:
 			for n in range(1,4):
 				var y:=127+98*(n-1)
 				var title:String=p.store.slot_info(n)
-				var blocked:=title in ["空档","损坏或版本不兼容"]
+				var blocked:=title in ["空档","存档损坏",p.store.WRONG_VERSION]
 				p._label("%02d"%n,44,y,55,62,T.px(20),T.SOFT)
 				p._label(title,110,y,w-475,62,T.px(20) if blocked else px,T.SOFT if blocked else T.PAPER)
 				var read:Button=p._btn("读取","slot_read/"+str(n),w-354,y,146,false,62,px)
 				read.disabled=blocked
 				read.focus_mode=Control.FOCUS_NONE if blocked else Control.FOCUS_ALL
-				if p.page=="slots": p._btn("写入","slot_write/"+str(n),w-191,y,149,false,62,px).disabled=p.s.day.pressure>=5
+				if p.page=="slots": p._btn("写入","slot_write/"+str(n),w-191,y,149,false,62,px).disabled=p.s.day.pressure>=5 or (blocked and title!="空档")
 			if p.page=="slots" and p.s.day.pressure>=5: p._label("已离港，无法写入。",44,415,w-88,48,T.px(20),T.RUST)
 		"save_error":
 			var w:=908 if big else 704
@@ -72,7 +74,7 @@ static func render(p) -> void:
 			p._btn("返回","back",44,h-100,160,false,60,px).grab_focus()
 			if not p.s.flow.modern: p._btn("另存","slots",int(w*.5)-80,h-100,160,false,60,px)
 			if not p.store.auto_blocked(): p._btn("重试","retry",w-204,h-100,160,true,60,T.px(24))
-			elif p.s.flow.modern and p.store.can_repair(): p._btn("保留坏档并续存","retry",w-341,h-100,297,true,60,px)
+			elif p.s.flow.modern and p.store.can_repair(): p._btn("保留原档并续存","retry",w-341,h-100,297,true,60,px)
 		"keymap": KeyMap.new().setup(p)
 		"sound": _sound(p)
 		"help": _help(p)
@@ -123,17 +125,15 @@ static func _sound(p) -> void:
 	sliders.front().grab_focus()
 
 static func _help(p) -> void:
-	var page:=clampi(int(p.get_meta("help_section",0)),0,HELP.size()-1)
-	var w:=1020 if T.large else 908
-	p._card("操作",w,782)
-	for i in HELP.size():
-		var b:=T.button(p.card,HELP[i][0],Rect2(48+i*(w-96)*.25,98,(w-120)*.25,58),_section.bind(p,i),false,T.px(20))
-		p._choices.append(b)
-		if i==page:
-			b.grab_focus()
-			b.draw.connect(func():
-				var x:=b.size.x*.5
-				b.draw_line(Vector2(x-20,56),Vector2(x+20,56),T.PAPER,2.))
+	var f=p.s.flow
+	var intro:bool=f.stage=="intro"
+	var trading:bool=not f.modern or f.stage=="trading"
+	var sections:=[0]
+	if f.pocket("bag"): sections.append(1)
+	if trading: sections.append(2)
+	if trading or p.s.away(): sections.append(3)
+	var page:=int(p.get_meta("help_section",0))
+	if page not in sections: page=0
 	var keys:Array=HELP[page][1].duplicate(true)
 	if page==0:
 		keys[0][0]=KeyMap.label(KEY_A)+"  "+KeyMap.label(KEY_D)
@@ -146,8 +146,30 @@ static func _help(p) -> void:
 	elif page==3:
 		for pair in [[0,KEY_SHIFT],[2,KEY_R],[3,KEY_Q],[4,KEY_SPACE],[5,KEY_K]]: keys[pair[0]][0]=KeyMap.label(pair[1])
 		keys[1][0]=KeyMap.label(KEY_F)+" / "+KeyMap.label(KEY_L)
+	if page==0:
+		if not trading: keys.remove_at(3)
+		if intro:
+			keys.remove_at(5)
+			if f.pocket("mobile"): keys.insert(3,[KeyMap.label(KEY_P),"手机"])
+	elif page==1:
+		if intro: keys.remove_at(6)
+		if not trading: keys.remove_at(4)
+	var w:=1020 if T.large else 908
+	var top:=180 if sections.size()>1 else 106
+	p._card("操作",w,top+keys.size()*61+38)
+	if sections.size()>1:
+		var step:=float(w-96)/sections.size()
+		for slot in sections.size():
+			var i:int=sections[slot]
+			var b:=T.button(p.card,HELP[i][0],Rect2(48+slot*step,98,step-6,58),_section.bind(p,i),false,T.px(20))
+			p._choices.append(b)
+			if i==page:
+				b.grab_focus()
+				b.draw.connect(func():
+					var x:=b.size.x*.5
+					b.draw_line(Vector2(x-20,56),Vector2(x+20,56),T.PAPER,2.))
 	for n in keys.size():
-		var y:=180+n*61
+		var y:=top+n*61
 		p._label(keys[n][0],72,y,412,54,T.px(20),T.SOFT)
 		p._label(keys[n][1],int(w*.52),y,int(w*.46),54,T.px(22))
 

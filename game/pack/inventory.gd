@@ -5,13 +5,14 @@ extends RefCounted
 const Grid = preload("res://pack/grid.gd")
 const Consumables = preload("res://pack/consumables.gd")
 const Field = preload("res://raid/field_stock.gd")
+const Gear = preload("res://pack/field_gear.gd")
 var field := Field.new()
 const BAGS:=[
 	["旧挎包",5,4,25000,0],["帆布背包",6,5,35000,180],["登山包",7,6,48000,430],
 	["远行包",8,7,65000,780],["港务背架",9,8,80000,1350],["旧式大包",8,6,65000,0]
 ]
 const SLOTS:=["头部","躯干","手套","脚部","饰品一","饰品二","饰品三","饰品四","武器","背包"]
-const WEARABLE:={"cap":0,"raincoat":1,"gloves":2,"boots":3,"compass":4,"shades":4,"custom":4,"patch":4,"chime":4,"watch":4,"receiver":4,"slug_pistol":8,
+const WEARABLE:={"cap":0,"raincoat":1,"gloves":2,"boots":3,"compass":4,"shades":4,"custom":4,"patch":4,"chime":4,"watch":4,"receiver":4,"slug_pistol":8,"fire_axe":8,
 	"old_lcd":4,"dock_badge":4,"pocket_radio":4,"memory_ring":4,"company_pin":4}
 const PROTECTED:=["open_plate","shades","brass","ledger","clue","old_map","lab_record"]
 const STACKS:={"pellet":30,"card":10,"document":20}
@@ -28,24 +29,18 @@ const CabinetSpec=preload("res://shop/facility_catalog.gd")
 var _cabinets:Dictionary={}
 var _bin_order:Array=[SALES_BIN]
 var _disabled_bins:Array=[]
-const SIZES := {
-	"opening_box": Vector2i(6, 4),
-	"lathe": Vector2i(6, 4),
-	"counterfeit": Vector2i(6, 4),
-	"barter": Vector2i(6, 4),
-	"circuit": Vector2i(6, 4),
-	"relay": Vector2i(6, 4),
-	"vault": Vector2i(6, 4),
+# 夜探箱子与其地面共用 Field.ROOMS，避免添加可搜索点时漏掉库存或读档尺寸。
+static var SIZES := _sizes()
 
-	"bag": Vector2i(8, 6), "kitchen": Vector2i(6, 4),
-	"shelf": Vector2i(6, 3), "store": Vector2i(12, 8),
-	"tools": Vector2i(6, 4), "fridge": Vector2i(6, 4), "tank": Vector2i(6, 4),
-	"closet": Vector2i(6, 4), "locker": Vector2i(6, 4), "relief": Vector2i(6, 4),
-	"cold": Vector2i(6, 4), "office": Vector2i(6, 4), "galley": Vector2i(6, 4),
-	"unload": Vector2i(6, 4), "sealed": Vector2i(6, 4), "manifest": Vector2i(6, 4),
-	"shipment": Vector2i(6, 4), "trunk": Vector2i(6, 4), "shore": Vector2i(6, 4),
-	"freight": Vector2i(6, 4)
-}
+static func _sizes() -> Dictionary:
+	var sizes := {
+		"opening_box": Vector2i(6, 4), "freight": Vector2i(6, 4),
+		"bag": Vector2i(8, 6), "kitchen": Vector2i(6, 4),
+		"shelf": Vector2i(6, 3), "store": Vector2i(12, 8)
+	}
+	for room in Field.BOX_IDS: sizes[room] = Field.BOX_SIZE
+	sizes.make_read_only()
+	return sizes
 
 var items: Dictionary = {}
 var built := false
@@ -58,7 +53,7 @@ var _catalog: Dictionary
 
 
 func _init() -> void:
-	_catalog = JSON.parse_string(FileAccess.get_file_as_string("res://data/items.json"))
+	_catalog = preload("res://core/content.gd").table("items")
 	Consumables.build_catalog(_catalog)
 	for entry: Dictionary in _catalog.values():
 		entry.grams = int(entry.grams)
@@ -124,7 +119,8 @@ func _read_cabinets(units:Dictionary,out:Dictionary,saved:bool) -> bool:
 	for id in units:
 		var unit=units[id]
 		if not unit is Dictionary: return false
-		var plan=unit.get("plan","cabinet" if saved else "")
+		if saved and not unit.has_all(["plan","tier","name"]): return false
+		var plan=unit.get("plan","")
 		if plan not in CabinetSpec.STORAGE:
 			if saved: return false
 			continue
@@ -274,7 +270,7 @@ func tidy(loc:String,keep_anchors:=false) -> String:
 	for item in stock:
 		if groups[Vector2i(item.x,item.y)].any(func(uid):return items[uid].get("lock",false)):
 			var anchor:=Vector2i(item.x,item.y)
-			if _layout_error(item.kind,loc,anchor,Grid.orientation(item),taken)!="": return "锁定物品放不下"
+			if _layout_error(item.kind,loc,anchor,Grid.orientation(item),taken)!="": return "锁住的%s摆不开，先解锁再整理。"%info(item.kind).name
 			_stamp(taken,item,[item.x,item.y,Grid.orientation(item)])
 			plan[item.id]=item
 	for item in stock:
@@ -282,7 +278,7 @@ func tidy(loc:String,keep_anchors:=false) -> String:
 		var turn:=Grid.orientation(item)
 		if not keep_anchors or _layout_error(item.kind,loc,Vector2i(item.x,item.y),turn,taken)!="":
 			var pos:=_free_slot(item.kind,loc,turn,taken)
-			if pos.x<0: return "无法排下全部物品，保留原位"
+			if pos.x<0: return "还是放不下，东西都留在原处。"
 			_set_pose(item,pos.x,pos.y,pos.z)
 		_stamp(taken,item,[item.x,item.y,Grid.orientation(item)])
 		plan[item.id]=item
@@ -331,6 +327,14 @@ func owned() -> Array:
 	for item: Dictionary in items.values():
 		if is_owned_location(item.loc):
 			found.append(item.duplicate())
+	return found
+
+
+## 只把仍随身的本趟新物计入带回统计，包括已穿上的原件。
+func pending_loot() -> Array:
+	var found := []
+	for id in _returns:
+		found.append(items[id].duplicate())
 	return found
 
 
@@ -385,25 +389,29 @@ func _stamp(taken: Dictionary, item: Dictionary, pos: Array) -> void:
 
 func _access(kind: String, loc: String, id: String) -> String:
 	if not _catalog.has(kind):
-		return "物品资料缺失"
+		return "认不出这件货，先留在原处。"
 	if _cabinets.has(loc) and not _accepts(_cabinets[loc],kind):
-		if id=="" or items[id].loc!=loc: return "这台冷柜暂不支持此类物品"
+		if id=="" or items[id].loc!=loc:
+			var name:String=_catalog[kind].name
+			if kind in ["grape_seed","grain_seed","leaf_seed"]: return name+"要用三级冷柜。"
+			if kind in Consumables.FOOD or kind in Consumables.DRINKS: return name+"要用二级以上的冷柜。"
+			return name+"放普通储物柜里就好。"
 	if not SIZES.has(loc) and not Field.ground(loc) and not is_bin(loc):
-		return "找不到这个容器"
+		return "原来的箱柜找不到了，换个地方放。"
 	if loc == "store" and not built:
-		return "请先在地下室建仓"
+		return "地下室还没建仓库。"
 	if not id.is_empty():
 		var item: Dictionary = items[id]
-		if item.loc=="worn": return "请先卸下装备"
+		if item.loc=="worn": return "得先把它卸下来。"
 		if field.departed and item.loc!=loc:
-			if is_owned_location(item.loc) and is_owned_location(loc): return "外出时不能远程调拨店内物品"
+			if is_owned_location(item.loc) and is_owned_location(loc): return "回店后再整理柜子。"
 			if field.can_stash(item.loc,loc): return ""
 		if not is_owned_location(item.loc) and loc != "bag" and loc != item.loc:
-			return "外出搜到的物品只能带进随身包"
+			return "想带走就先装进背包。"
 		if is_owned_location(item.loc) and not is_owned_location(loc) and loc != item.home:
-			return "仅本趟新物可退回原容器"
+			return "只能放回拿走它的地方。"
 		if item.home != "" and loc != "bag" and loc != item.home:
-			return "请先撤离，再卸入店内"
+			return "先带回店里，再放进柜子。"
 		if item.loc == loc:
 			return ""
 	if loc == "bag":
@@ -416,7 +424,7 @@ func _access(kind: String, loc: String, id: String) -> String:
 ## Preview and commit share the same checks.
 func placement_error(id: String, loc: String, x: int, y: int, rot: int) -> String:
 	if not items.has(id):
-		return "物品已移走"
+		return "这件已经挪走了。"
 	var kind: String = items[id].kind
 	var reason := _access(kind, loc, id)
 	if reason != "":
@@ -428,34 +436,34 @@ func _layout_error(kind: String, loc: String, at: Vector2i, rot: int, taken: Dic
 	var shape: String = _catalog[kind].shape
 	var offsets := Grid.cells(shape, rot)
 	if loc == "store" and at.y >= 0 and at.y % 8 + Grid.bounds(shape, rot).y > 8:
-		return "物品不能跨仓页摆放"
+		return "这一页摆不开，往上挪或翻到下一页。"
 	if loc == "bag" and extra_slots:
 		for cell in offsets:
 			if at.y + cell.y == dimensions("bag").y-1 and at.x + cell.x >= extra_slots:
-				return "这里没有临时格位"
+				return "加出来的口袋没这么宽，往左挪挪。"
 	var error := Grid.check(dimensions(loc), taken, offsets, at)
 	if error != "" and not is_owned_location(loc):
 		for offset in offsets:
 			var other: String = taken.get(at + offset, "")
 			if _returns.has(other):
-				return "这格为本趟已取走的物品预留"
+				return "这格得空着，留给原来的东西放回来。"
 	return error
 
 
 ## Exchange top-left anchors in one commit, including both return addresses.
 func swap(id: String, other: String, rot: int, commit := true) -> String:
 	if id == other or not items.has(id) or not items.has(other):
-		return "请选择两件不同的物品"
+		return "再挑一件来交换吧。"
 	var a: Dictionary = items[id]
 	var b: Dictionary = items[other]
-	if stack(id).size()>1 or stack(other).size()>1: return "请先拆分叠放的物品"
-	if a.loc=="worn" or b.loc=="worn": return "请先卸下装备"
+	if stack(id).size()>1 or stack(other).size()>1: return "先把这一叠拆开再交换。"
+	if a.loc=="worn" or b.loc=="worn": return "得先把它卸下来。"
 	if a.loc != b.loc:
 		if field.departed:
 			if not field.can_stash(a.loc,b.loc) and not field.can_stash(b.loc,a.loc):
-				return "只能交换当前搜刮箱与背包里的物品"
+				return "只能拿背包里的东西和眼前这箱交换。"
 		elif not is_owned_location(a.loc) or not is_owned_location(b.loc) or a.home != "" or b.home != "":
-			return "本趟新货只能取走或退回，不能跨箱交换"
+			return "这件货只能装包或放回原箱。"
 		var extra := 0
 		if a.loc == "bag": extra = grams_of(b) - grams_of(a)
 		if b.loc == "bag": extra = grams_of(a) - grams_of(b)
@@ -517,7 +525,7 @@ func _no_space(loc: String, kind: String, id: String) -> String:
 	var container := "背包" if loc == "bag" else "容器"
 	if available < Grid.cells(_catalog[kind].shape).size():
 		return container + "空间不足"
-	return "%s空格不连通，请先整理物品" % container
+	return "%s里的空位太散，先挪出一整块" % container
 
 
 func room_for(kind: String, loc: String) -> String:
@@ -558,6 +566,7 @@ func _create_item(kind:String,loc:String,q:int,origin:String,pos:Vector3i) -> St
 		"rot": pos.z % 4, "q": q, "origin": origin, "home": ""
 	}
 	if pos.z & 4: items[id].mirror=true
+	if Gear.Mods.OPTIONS.has(kind): items[id].tune=""
 	Consumables.fresh(items[id])
 	return id
 
@@ -598,7 +607,7 @@ func reclaim(entry: Dictionary) -> bool:
 
 func move(id: String, loc: String, x: int = -1, y: int = -1, rot: int = -1) -> String:
 	if not items.has(id):
-		return "物品已移走"
+		return "这件已经挪走了。"
 	var item: Dictionary = items[id]
 	if rot<0: rot=Grid.orientation(item)
 	if x == -1 and y == -1:
@@ -639,6 +648,7 @@ func finish_run(success: bool) -> void:
 				dest=Field.GROUND+Field.room(dest)
 				pos=_find_slot(item.kind,dest,id,Grid.orientation(item))
 			if pos.x>=0:
+				if item.loc=="worn": equipped.erase(SLOTS[item.x])
 				item.loc=dest
 				_set_pose(item,pos.x,pos.y,pos.z)
 		item.home = ""
@@ -703,14 +713,14 @@ func stack(id:String) -> Array:
 func merge_stack(id:String,target:String,commit:=true) -> String:
 	var a:Dictionary=items.get(id,{})
 	var b:Dictionary=items.get(target,{})
-	if a.is_empty() or b.is_empty() or id==target or a.kind!=b.kind or not STACKS.has(a.kind): return "不可合并"
+	if a.is_empty() or b.is_empty() or id==target or a.kind!=b.kind or not STACKS.has(a.kind): return "这两件叠不到一起。"
 	if a.home!="" or b.home!="" or not is_owned_location(b.loc) or not is_owned_location(a.loc): return "先把物品带回店里"
 	var reason:=_access(a.kind,b.loc,id)
 	if reason!="": return reason
 	var group:=stack(target)
 	if group.size()>=int(STACKS[b.kind]) or group.has(id): return "这一叠已满"
 	for uid in group:
-		if not _stack_match(a,items[uid]): return "品相或标记不同"
+		if not _stack_match(a,items[uid]): return "品相或标记不同，得分开放。"
 	if commit:
 		a.loc=b.loc
 		_set_pose(a,b.x,b.y,Grid.orientation(b))
@@ -752,7 +762,7 @@ func separate_mark(ids:Array) -> String:
 		if subset.size()==group.size(): continue
 		if not spaces.has(item.loc): spaces[item.loc]=occupied(item.loc,"",true)
 		var pos:=_free_slot(item.kind,item.loc,Grid.orientation(item),spaces[item.loc])
-		if pos.x<0: return "标记不同，需留出拆分位置。"
+		if pos.x<0: return "单独做记号得先腾个位置，把这件分出来。"
 		_stamp(spaces[item.loc],item,[pos.x,pos.y,pos.z])
 		for member in subset: plan[member]=pos
 	for id in plan:
@@ -762,7 +772,7 @@ func separate_mark(ids:Array) -> String:
 
 
 func set_mark(ids:Array,flag:String,enabled:bool) -> String:
-	if flag not in ["marked","personal","lock"]: return "标记无效。"
+	if flag not in ["marked","personal","lock"]: return "换个记号吧。"
 	var changed:=ids.filter(func(id):return items.has(id) and items[id].get(flag,false)!=enabled)
 	var reason:=separate_mark(changed)
 	if reason!="": return reason
@@ -773,7 +783,7 @@ func set_mark(ids:Array,flag:String,enabled:bool) -> String:
 	return ""
 
 
-# The kitchen ID is retained for old saves. Renaming only changes its title.
+# 重命名只改显示名称，厨房编号始终固定。
 func bin_name(id:String=SALES_BIN) -> String:
 	var label=window_layout.get(id+"_name","")
 	if label is String and not label.is_empty() and label.length()<=8: return label
@@ -862,7 +872,7 @@ func _restock_item(item:Dictionary) -> String:
 		_set_pose(item,pos.x,pos.y,pos.z)
 		_clear_hand()
 		return ""
-	return "售货区域没有足够的可用空间。"
+	return "售货柜空间不够，先腾个位置。"
 
 
 func transfer(ids:Array,dest:String,restock:=false,s=null,source:="") -> Dictionary:
@@ -870,16 +880,21 @@ func transfer(ids:Array,dest:String,restock:=false,s=null,source:="") -> Diction
 	var reason:=""
 	var seen:={}
 	if restock and (dest!=SALES_BIN or not can_restock(s,source)):
-		return {"moved":0,"remaining":ids.size(),"reason":"请在店内非售货区打开来源容器。"}
+		return {"moved":0,"remaining":ids.size(),"reason":"到柜台外的储物柜或仓库旁取货。"}
 	for id in ids:
 		if seen.has(id): continue
 		seen[id]=true
 		if not items.has(id):
-			reason="物品已移走。"
+			reason="有件货已经挪走了。"
 			continue
 		var a:Dictionary=items[id]
 		if restock and (a.loc!=source or not stockable(a)):
-			if reason=="": reason="变质物品不能补货。" if fresh_factor(a)<=0 else "保留、锁定或不属于当前容器的物品未移动。"
+			if reason=="":
+				if a.loc!=source: reason="有件货已经挪走了。"
+				elif fresh_factor(a)<=0: reason="变质的货不能上柜。"
+				elif a.get("personal",false): reason="自留的东西没上柜。"
+				elif a.get("order","")!="": reason="给客人留的货没上柜。"
+				else: reason="有些东西还要用，留在原处了。"
 			continue
 		if restock:
 			var error:=_restock_item(a)
@@ -894,7 +909,7 @@ func transfer(ids:Array,dest:String,restock:=false,s=null,source:="") -> Diction
 				if result=="": break
 		if result!="": result=move(id,dest)
 		if result=="": moved+=1
-		elif reason=="": reason="售货区域没有足够的可用空间。" if restock else result
+		elif reason=="": reason=result
 	return {"moved":moved,"remaining":seen.size()-moved,"reason":reason}
 
 
@@ -903,7 +918,7 @@ func _clear_hand() -> void:
 
 
 func hold(id:String) -> String:
-	if id!="" and items.get(id,{}).get("loc")!="bag": return "请先放进背包"
+	if id!="" and items.get(id,{}).get("loc")!="bag": return "先把它装进背包。"
 	if id!="" and equipped.has("武器"):
 		var reason:=unequip("武器")
 		if reason!="": return reason
@@ -929,9 +944,13 @@ func wear_slot(kind:String,index:=-1) -> int:
 
 func equip(id:String,index:=-1) -> String:
 	var item:Dictionary=items.get(id,{})
-	if item.get("loc")!="bag" or item.home!="": return "先把物品带回店里"
+	if item.get("loc")!="bag": return "穿戴前先装进背包。"
+	if not field.can_wear(item): return "先把这件带回店里。"
 	index=wear_slot(item.kind,index)
-	if index<0: return "不适合这个位置"
+	if index<0:
+		var slot:=wear_slot(item.kind)
+		if slot<0: return "这件东西穿戴不了。"
+		return "试试放在「%s」。"%SLOTS[slot]
 	var key:String=SLOTS[index]
 	var prev:Dictionary=items.get(equipped.get(key,""),{})
 	if opening_kit and prev.get("kind","")=="shades": return "出门还得戴着它。"
@@ -947,16 +966,17 @@ func equip(id:String,index:=-1) -> String:
 
 func _return_gear(prev:Dictionary,except_id:String) -> String:
 	if prev.is_empty(): return ""
-	if weight()+grams_of(prev)-(grams_of(items[except_id]) if except_id!="" else 0)>limit(): return "背包太重"
+	var excess:=weight()+grams_of(prev)-(grams_of(items[except_id]) if except_id!="" else 0)-limit()
+	if excess>0: return "放回%s后，背包会超出 %d 克。"%[info(prev.kind).name,excess]
 	var pose:=_free_slot(prev.kind,"bag",Grid.orientation(prev),occupied("bag",except_id))
-	if pose.x<0: return "背包装不下旧装备"
+	if pose.x<0: return "背包放不下%s，先腾个位置。"%info(prev.kind).name
 	prev.loc="bag"
 	_set_pose(prev,pose.x,pose.y,pose.z)
 	return ""
 
 
 func unequip(key:String) -> String:
-	if not equipped.has(key): return "位置为空"
+	if not equipped.has(key): return "这里没戴东西。"
 	if opening_kit and items[equipped[key]].kind=="shades": return "出门还得戴着它。"
 	var reason:=_return_gear(items[equipped[key]],"")
 	if reason=="": equipped.erase(key)
@@ -964,14 +984,14 @@ func unequip(key:String) -> String:
 
 
 func discard_error(ids:Array) -> String:
-	if ids.is_empty(): return "请先选择随身物品"
+	if ids.is_empty(): return "想从包里丢掉哪件？"
 	var seen:={}
 	for id in ids:
 		var item:Dictionary=items.get(id,{})
-		if seen.has(id) or item.get("loc")!="bag": return "随身物品已变，请重新选择"
+		if seen.has(id) or item.get("loc")!="bag": return "包里的东西动过了，再挑一次。"
 		seen[id]=true
 		if opening_kit and item.origin=="旧街 · 木箱" and item.kind in ["plank","fitting","electronic"]: return "开店物资先留着。"
-		if item.kind in PROTECTED or "剧情" in _catalog[item.kind].tags or item.get("device",{}): return "重要物品不能丢弃"
+		if item.kind in PROTECTED or "剧情" in _catalog[item.kind].tags or item.get("device",{}): return "%s还要用，不能丢弃。"%info(item.kind).name
 	return ""
 
 
@@ -1007,23 +1027,23 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var sizes := SIZES.duplicate()
 	var cabinets:={}
-	if not data.get("cabinets",{}) is Dictionary or not _read_cabinets(data.get("cabinets",{}),cabinets,true): return false
+	if not data.get("cabinets") is Dictionary or not _read_cabinets(data.cabinets,cabinets,true): return false
 	var next_owned:=OWN.duplicate()
 	for key in cabinets:
 		if cabinets[key].level<0: continue
 		sizes[key]=_bin_size(cabinets[key])
 		next_owned.append(key)
-	var order=data.get("bin_order",[SALES_BIN])
-	var disabled=data.get("disabled_bins",[])
+	var order=data.get("bin_order")
+	var disabled=data.get("disabled_bins")
 	if not order is Array or not disabled is Array or order.size()!=cabinets.size()+1: return false
 	for key in order:
 		if (key!=SALES_BIN and not cabinets.has(key)) or order.count(key)!=1: return false
 	for key in disabled:
 		if not order.has(key) or disabled.count(key)!=1: return false
-	for room in Field.ROOMS: sizes[Field.GROUND+room]=Field.GROUND_SIZE
-	var shelf_rows = data.get("shelves", 3)
-	var pages = data.get("store_pages", 1)
-	var extra = data.get("extra_slots", 0)
+	for room in Field.BOX_IDS: sizes[Field.GROUND+room]=Field.GROUND_SIZE
+	var shelf_rows = data.get("shelves")
+	var pages = data.get("store_pages")
+	var extra = data.get("extra_slots")
 	if not _whole(shelf_rows) or shelf_rows < 3 or shelf_rows > 7:
 		return false
 	if not _whole(pages) or pages < 1 or pages > 268435455 or (not data.built and pages != 1):
@@ -1032,12 +1052,12 @@ func restore(data: Dictionary) -> bool:
 		return false
 	sizes.store = Vector2i(12, 8 * int(pages))
 	sizes.shelf = Vector2i(6, int(shelf_rows))
-	var tier=data.get("bag_tier",-1)
+	var tier=data.get("bag_tier")
 	if not _whole(tier) or tier < -1 or tier>4: return false
 	var bag:Array=BAGS[int(tier)]
 	sizes.bag=Vector2i(bag[1],int(bag[2])+int(extra>0))
 	var worn:Dictionary={}
-	var hand=data.get("held","")
+	var hand=data.get("held")
 	if not hand is String: return false
 	var serial := int(data.serial)
 	var restored: Dictionary = data.items.duplicate(true)
@@ -1059,6 +1079,7 @@ func restore(data: Dictionary) -> bool:
 		var number := int(String(id).trim_prefix("P"))
 		if number < 1 or number > serial or id != "P%05d" % number or item.get("id") != id:
 			return false
+		if not Gear.valid(item): return false
 		if not _catalog.has(item.get("kind")) or (item.get("loc")!="worn" and not sizes.has(item.get("loc"))):
 			return false
 		if not item.get("origin") is String or not item.get("home") is String:
@@ -1086,21 +1107,21 @@ func restore(data: Dictionary) -> bool:
 		for flag in ["mirror","lock","personal","marked"]:
 			if not item.get(flag,false) is bool: return false
 		if item.loc=="worn":
-			if item.home!="" or not _valid_slot(item.kind,item.x) or item.y!=0 or item.rot!=0 or worn.has(SLOTS[item.x]): return false
+			if not _valid_slot(item.kind,item.x) or item.y!=0 or item.rot!=0 or worn.has(SLOTS[item.x]): return false
 			worn[SLOTS[item.x]]=id
-			continue
-		var anchor:=Vector2i(item.x,item.y)
-		if STACKS.has(item.kind) and item.loc in next_owned and taken[item.loc].has(anchor):
-			var prior:String=taken[item.loc][anchor]
-			if not restored.has(prior) or restored[prior].kind!=item.kind or item.home!="" or restored[prior].home!="" or restored[prior].q!=item.q: return false
-			stack_sizes[prior]=int(stack_sizes.get(prior,1))+1
-			if stack_sizes[prior]>int(STACKS[item.kind]): return false
-		elif not _check_slot(sizes, taken, item, item.loc, [item.x, item.y, Grid.orientation(item)]):
-			return false
-		if item.loc == "bag":
-			grams += grams_of(item)
+		else:
+			var anchor:=Vector2i(item.x,item.y)
+			if STACKS.has(item.kind) and item.loc in next_owned and taken[item.loc].has(anchor):
+				var prior:String=taken[item.loc][anchor]
+				if not restored.has(prior) or restored[prior].kind!=item.kind or item.home!="" or restored[prior].home!="" or restored[prior].q!=item.q: return false
+				stack_sizes[prior]=int(stack_sizes.get(prior,1))+1
+				if stack_sizes[prior]>int(STACKS[item.kind]): return false
+			elif not _check_slot(sizes, taken, item, item.loc, [item.x, item.y, Grid.orientation(item)]):
+				return false
+			if item.loc == "bag":
+				grams += grams_of(item)
 		if item.home != "":
-			if item.loc != "bag" or item.home in next_owned or not sizes.has(item.home):
+			if item.loc not in ["bag","worn"] or item.home in next_owned or not sizes.has(item.home):
 				return false
 			if not returns.get(id) is Array or returns[id].size() != 3:
 				return false
@@ -1116,11 +1137,11 @@ func restore(data: Dictionary) -> bool:
 	if grams > int(bag[3]) or pending != returns.size() or serial < 0:
 		return false
 	if hand!="" and restored.get(hand,{}).get("loc")!="bag": return false
-	if not data.get("layout",{}) is Dictionary: return false
+	if not data.get("layout") is Dictionary: return false
 	var next_field:=Field.new()
-	if not next_field.restore(data.get("field",{}),restored,serial,returns): return false
+	if not next_field.restore(data.get("field"),restored,serial,returns): return false
 	field=next_field
-	window_layout=data.get("layout",{}).duplicate(true)
+	window_layout=data.layout.duplicate(true)
 	_cabinets=cabinets
 	_bin_order=order.duplicate()
 	_disabled_bins=disabled.duplicate()

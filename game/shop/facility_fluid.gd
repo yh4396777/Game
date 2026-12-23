@@ -20,41 +20,72 @@ static func quote(inv,line:String,tier:int,ids:Array,amounts:Dictionary={}) -> D
 	for uid in ids:
 		var item:Dictionary=inv.items.get(uid,{})
 		if seen.has(uid) or item.get("id")!=uid or item.get("loc")!="bag" or item.get("home","")!="":
-			result.error="背包内容已变化，请重新选择"
+			result.error="包里这几样动过了，再选一次。"
 			return result
 		seen[uid]=true
 		if item.kind=="energy" and recipe.need.has("energy"):
 			result.energy.append(uid)
 			continue
 		if not accepts(line,item):
-			result.error="材料与配方不符"
+			result.error="这批用雨水。" if line=="strain" else "这批用原水。"
 			return result
 		if item.kind in EMPTY:
 			empty.append(uid)
 			continue
 		var amount=amounts.get(uid,item.ml)
 		if not amount is int or amount<=0 or amount>item.ml:
-			result.error="请核对瓶中剩余量"
+			result.error="瓶里只剩 %d mL，调小用量吧。"%item.ml
 			return result
 		result.take[uid]=amount
 		result.total+=amount
 		if amount==item.ml and item.capacity==500: spent.append(uid)
 	for uid in amounts:
 		if not result.take.has(uid):
-			result.error="来源已变化，请重新选择"
+			result.error="原先选的水瓶不在了，再挑一瓶。"
 			return result
 	result.vessels=empty+spent.slice(0,maxi(0,count-empty.size()))
-	if result.total<count*500: result.error="还缺 %d mL 原水"%(count*500-result.total)
+	if result.total<count*500: result.error="还缺 %d mL %s"%[count*500-result.total,"雨水" if line=="strain" else "原水"]
 	elif result.total>count*500: result.error="超出 %d mL，请调整用量"%(result.total-count*500)
-	elif result.vessels.size()<count: result.error="还缺 %d 只 500 mL 配套空瓶"%(count-result.vessels.size())
-	elif empty.size()>count: result.error="配套空瓶过多"
+	elif result.vessels.size()<count: result.error="还缺 %d 只 500 mL 空瓶"%(count-result.vessels.size())
+	elif empty.size()>count: result.error="多选了 %d 只空瓶。"%(empty.size()-count)
 	elif result.energy.size()!=recipe.need.get("energy",0): result.error="需要能源券 ×1"
 	return result
+
+# 分装过的水按实际余量计算。自动选料仍只用整瓶，不擅自抽取半瓶。
+static func shortfall(inv,line:String,tier:int) -> Dictionary:
+	var need:Dictionary=C.recipe(line,tier).need
+	var kind:="rainwater" if line=="strain" else "raw"
+	var ml:int=need[kind]*500
+	var vessels:int=need[kind]
+	var coupons:int=need.get("energy",0)
+	for item in inv.list_at("bag"):
+		if item.get("home","")!="": continue
+		if item.kind=="energy": coupons-=1
+		if not accepts(line,item): continue
+		ml-=item.ml
+		if item.capacity==500: vessels-=1
+	var missing:={}
+	var bottles:=maxi(0,ceili(ml/500.))
+	if bottles: missing[kind]=bottles
+	if vessels>bottles: missing.empty_bottle=vessels-bottles
+	if coupons>0: missing.energy=coupons
+	return missing
+
+static func basis(inv,receipt:Dictionary) -> int:
+	var total:=0
+	for uid in receipt.take:
+		if uid not in receipt.vessels: total+=Goods.portion(inv.items[uid],receipt.take[uid])
+	for uid in receipt.vessels+receipt.energy:
+		total+=Goods.material_cost(inv.items[uid])
+	return total
 
 static func consume(inv,receipt:Dictionary) -> void:
 	for uid in receipt.take:
 		if uid in receipt.vessels: continue
 		var item:Dictionary=inv.items[uid]
+		if item.has("cost") and item.ml>receipt.take[uid]:
+			item.cost-=Goods.portion(item,receipt.take[uid])
+			item.material="分装余量"
 		item.ml-=receipt.take[uid]
 		if item.ml==0: Goods._empty(inv,item)
 		Goods._touch(item)

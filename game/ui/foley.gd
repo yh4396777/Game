@@ -47,6 +47,7 @@ func setup(host) -> void:
 	p=host
 	s=p.s
 	f=s.foley
+	if f.draft.is_empty() and s.trade.clues.has("trial:foley"): selected=4
 	size=Vector2(1600,900)
 	mouse_filter=MOUSE_FILTER_STOP
 	add_child(deck)
@@ -160,9 +161,11 @@ func _listen(master:=false) -> void:
 	deck.start(events,0)
 	queue_redraw()
 
+func _can_submit() -> bool:
+	return f.accepted and not deck.running and (f.delivered>0 or f.ready(f.draft))
+
 func _submit() -> void:
-	if not f.accepted: return
-	if deck.running: _stop()
+	if not _can_submit(): return
 	if f.delivered:
 		_listen(true)
 		return
@@ -257,10 +260,10 @@ func _press(pos:Vector2) -> void:
 	if EXIT.has_point(pos):
 		_leave()
 		return
-	if RECORD.has_point(pos): _record()
-	elif LISTEN.has_point(pos): _listen()
-	elif UNDO.has_point(pos): _undo()
-	elif CLEAR.has_point(pos):
+	if RECORD.has_point(pos) and (not deck.running or deck.live): _record()
+	elif LISTEN.has_point(pos) and not deck.live and (deck.running or f.draft): _listen()
+	elif UNDO.has_point(pos) and not deck.running and (takes or f.draft): _undo()
+	elif CLEAR.has_point(pos) and not deck.running and f.draft:
 		if deck.running: _stop()
 		if clearing:
 			_remember()
@@ -333,14 +336,18 @@ func _input(e:InputEvent) -> void:
 	if e.echo and e.keycode not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_MINUS,KEY_EQUAL]: return
 	if e.keycode==KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
-		_leave()
+		if grab>=0 or shifting>=0 or sliding or clearing: _notification(NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+		else: _leave()
 		return
 	if shifting>=0 or grab>=0: return
 	clearing=false
 	match e.keycode:
-		KEY_R: _record()
-		KEY_P: _listen()
-		KEY_U: _undo()
+		KEY_R:
+			if not deck.running or deck.live: _record()
+		KEY_P:
+			if not deck.live and (deck.running or f.draft): _listen()
+		KEY_U:
+			if not deck.running and (takes or f.draft): _undo()
 		KEY_SPACE,KEY_E: _perform(selected)
 		KEY_HOME:
 			if deck.running: _stop()
@@ -410,7 +417,7 @@ func _inspector() -> void:
 	var detail:String=F.NAMES[n]
 	T.text(self,detail,1166,153,T.px(24),T.PAPER)
 	var owner:bool=f.owns(s,n)
-	var note:="店内" if n==4 else ("留声" if n==6 else ("自备" if owner else "借用 6 G"))
+	var note:="" if owner or f.delivered else "借用 %d G"%F.RENT
 	T.text(self,note,1334,152,T.px(18),T.GOLD,172,2)
 	T.text(self,F.SOUNDS[n],1166,200,T.px(21),Audio.COLORS[n])
 	T.text(self,"力度",1166,244,T.px(18),T.SOFT)
@@ -424,12 +431,16 @@ func _inspector() -> void:
 	if f.delivered:
 		T.text(self,"第 %d 日已交母带"%f.delivered,1166,405,T.px(20),T.SOFT)
 		T.text(self,"编辑仅影响工作带",1166,441,T.px(18),T.SOFT)
-		_action(SUBMIT,"听小满的母带",true,"↵")
+		if _can_submit(): _action(SUBMIT,"听小满的母带",false,"↵")
 	elif f.accepted:
 		var rent:int=f.rental(f.draft)
-		if rent: T.text(self,"报酬 %d G　借用 −%d G"%[F.FEE,rent],1166,402,T.px(19),T.PAPER)
-		if not f.ready(f.draft): T.text(self,"至少四种声源，录满四秒",1166,440,T.px(18),T.SOFT)
-		_action(SUBMIT,"交付  +%d G"%(F.FEE-rent),f.ready(f.draft),"↵")
+		T.text(self,"酬金 %d G"%F.FEE+("　借用 −%d G"%rent if rent else ""),1166,402,T.px(18),T.PAPER)
+		if not f.ready(f.draft):
+			var first:int=Audio.LIMIT
+			for event in f.draft: first=mini(first,event.t)
+			var elapsed:=maxi(0,Audio.length(f.draft)-first)
+			T.text(self,"声源 %d / 4     %.1f / 4 秒"%[f.types(f.draft),floori(elapsed/100.)/10.],1166,440,T.px(18),T.SOFT)
+		if _can_submit(): _action(SUBMIT,"交付  +%d G"%(F.FEE-rent),true,"↵")
 	else:
 		T.text(self,"工作带",1166,411,T.px(21),T.SOFT)
 
@@ -447,10 +458,10 @@ func _draw() -> void:
 		prop(n,point(pos[0],pos[1]),depth(pos[1]),age.get(n,-1.),selected==n,hovered==n)
 	_inspector()
 	_track()
-	_action(RECORD,"停录" if deck.live else ("停止" if deck.running else "录制"),true,"R")
-	_action(LISTEN,"停止" if deck.running else "回听",false,"P")
-	_action(UNDO,"撤销",false,"U")
-	_action(CLEAR,"确认清带" if clearing else "清带")
+	if not deck.running or deck.live: _action(RECORD,"停录" if deck.live else "录制",not _can_submit() or f.delivered>0,"R")
+	if not deck.live and (f.draft or deck.running): _action(LISTEN,"停止" if deck.running else "回听",deck.running,"P")
+	if not deck.running and (f.draft or takes): _action(UNDO,"撤销",false,"U")
+	if not deck.running and f.draft: _action(CLEAR,"确认清带" if clearing else "清带")
 	draw_line(Vector2(74,767),Vector2(1516,767),T.RULE,1.)
 	var tip:=notice
 	if tip=="" and not age.is_empty(): tip=F.SOUNDS[last_sound.n]+"   ·   "+F.MOTION[last_sound.n]+F.NAMES[last_sound.n]
@@ -458,7 +469,7 @@ func _draw() -> void:
 	if tip=="" and hovered==4: tip="拉动把手，拖动顶梁摆放"
 	if tip=="":
 		if deck.live: tip="按数字演奏，拖动道具调远近" if T.hints else "轻触道具演奏，拖动调远近"
-		elif f.draft.is_empty(): tip="先按录制，再轻触或摇动道具"
+		elif f.draft.is_empty() and not f.delivered: tip="录制时轻触或摇动道具"
 		elif active_clip>=0: tip="拖动声段调顺序，右键删除"
 		elif hovered>=0: tip="拖动道具调远近"
 	T.text(self,tip,795,817,T.px(18),T.SOFT,445,1)

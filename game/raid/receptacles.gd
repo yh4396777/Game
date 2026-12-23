@@ -1,0 +1,94 @@
+extends RefCounted
+## 容器外观和开法随原用途固定。内容、归还地点、补给周期仍由既有库存管理。
+const Night = preload("res://raid/night_catalog.gd")
+const Trail = preload("res://raid/trail.gd")
+
+# 每项依次为开法、外形与颜色。用地段 ID 标注，和建筑里的同名货位（如 relay）分开。
+const STREET := {
+	"laundry":["parcel","table","honey"], "pump":["locker","tall","teal"],
+	"kite":["parcel","flat","rust"], "rooftank":["bin","drum","blue"],
+	"fish":["crate","net","blue"], "silo":["crate","slats","honey"],
+	"sluice":["locker","short","rust"], "chain":["crate","net","rust"],
+	"turntable":["bin","skip","rust"], "crane":["locker","pair","blue"],
+	"spool":["parcel","table","green"], "gantry":["bin","skip","blue"],
+	"loom":["parcel","flat","teal"], "rail":["bin","drum","rust"],
+	"tunnel":["locker","pair","green"], "drain":["bin","wheels","green"],
+	"plaza":["locker","pair","honey"], "annex":["safe","recess","blue"],
+	"signboard":["locker","short","blue"], "roofbar":["crate","slats","green"],
+	"court":["parcel","table","plain"], "relay":["crate","band","teal"],
+	"beacon":["locker","tall","rust"], "turbine":["crate","band","rust"],
+	"underlight":["crate","slats","blue"],
+	"villa_store":["crate","slats","honey"], "villa_secret":["safe","recess","teal"],
+	"dorm_store":["locker","tall","green"], "dorm_secret":["parcel","flat","honey"],
+	"mill_store":["crate","band","rust"], "mill_secret":["locker","pair","blue"],
+	"sewer_store":["bin","drum","green"], "sewer_secret":["crate","band","teal"],
+	"salon_store":["crate","slats","green"], "salon_secret":["safe","recess","honey"],
+	"tower_store":["locker","short","blue"], "tower_secret":["locker","tall","teal"]
+}
+const TINTS := {
+	"rust":Color(1.14,.82,.68), "green":Color(.78,1.,.85), "blue":Color(.8,.91,1.12),
+	"teal":Color(.72,1.,1.04), "honey":Color(1.10,.96,.76), "plain":Color.WHITE
+}
+# 五条露天长街从本地常见实物中选取，不消耗补给或剧情的随机序列。
+const LINES := [
+	["laundry","kite","rooftank","fish","drain"], ["fish","chain","silo","crane","turntable"],
+	["spool","gantry","rail","turbine","sluice"], ["loom","drain","plaza","laundry","roofbar"],
+	["beacon","relay","signboard","court","rooftank"]
+]
+const ROOMS := {
+	"tools":"crate", "fridge":"locker", "tank":"crate", "closet":"locker",
+	"locker":"locker", "relief":"parcel", "trunk":"crate", "shore":"crate",
+	"cold":"locker", "office":"safe", "galley":"crate", "unload":"crate",
+	"sealed":"safe", "manifest":"locker", "shipment":"crate", "lathe":"crate",
+	"counterfeit":"locker", "barter":"locker", "circuit":"crate", "relay":"locker", "vault":"safe"
+}
+const OLD_NAMES := {
+	"tools":"工具箱", "fridge":"冰箱", "tank":"水箱", "closet":"衣柜",
+	"locker":"铁柜", "relief":"救济箱", "trunk":"旧车后备箱", "shore":"潮滩货箱", "shipment":"补给船"
+}
+const LABELS := {"crate":"木箱", "locker":"储物柜", "safe":"保险箱", "parcel":"快递盒", "bin":"垃圾箱"}
+const SIZE := {
+	"crate":Vector2(72,54), "locker":Vector2(54,98), "safe":Vector2(62,59),
+	"parcel":Vector2(60,42), "bin":Vector2(58,70)
+}
+const SHAPES := {
+	"slats":Vector2(61,44), "band":Vector2(73,38), "short":Vector2(61,72), "pair":Vector2(78,97),
+	"table":Vector2(51,36), "flat":Vector2(66,34), "drum":Vector2(46,65), "skip":Vector2(76,54)
+}
+const LIFT := {"table":39, "recess":24}
+
+static func _entry(loc: String) -> Array:
+	if loc.begins_with("waybox_"):
+		var fields := loc.split("_")
+		if fields.size() == 3 and fields[1].is_valid_int() and fields[2].is_valid_int():
+			var line := fields[1].to_int()
+			if line >= 0 and line < LINES.size():
+				var pool: Array = LINES[line]
+				return STREET[pool[posmod(loc.hash(),pool.size())]]
+	return STREET.get(Trail.BINS.get(loc,""),[])
+
+static func kind(loc: String) -> String:
+	var entry := _entry(loc)
+	return ROOMS.get(loc,"crate") if entry.is_empty() else entry[0]
+
+static func tint(loc: String) -> Color:
+	if loc.begins_with("waybox_"):
+		var shades := TINTS.keys()
+		return TINTS[shades[posmod((loc + "/paint").hash(),shades.size())]]
+	var entry := _entry(loc)
+	return Color.WHITE if entry.is_empty() else TINTS[entry[2]]
+
+static func style(loc: String) -> String:
+	var entry := _entry(loc)
+	return "" if entry.is_empty() else entry[1]
+
+static func label(loc: String) -> String:
+	if ROOMS.has(loc): return Night.INDEX.rooms.get(loc,OLD_NAMES.get(loc,""))
+	return LABELS[kind(loc)]
+
+## 街景绘制和鼠标命中都从脚点向上量，柜门上沿也能点到。
+static func bounds(loc: String, foot: Vector2) -> Rect2:
+	var variant := style(loc)
+	var size: Vector2 = SHAPES.get(variant,SIZE[kind(loc)])
+	size.y += LIFT.get(variant,0)
+	return Rect2(foot - Vector2(size.x * .5, size.y), size)

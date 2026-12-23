@@ -159,6 +159,7 @@ func _pack(host) -> void:
 	pack._batch=[card,b]
 	pack._show_menu(card)
 	pack._menu_action("discard")
+	check(floori((pack._pointer.y-pack._menu_origin.y)/48)==1,"discard defaults to the safe option")
 	var select_all:=InputEventKey.new()
 	select_all.ctrl_pressed=true
 	select_all.keycode=KEY_A
@@ -172,9 +173,15 @@ func _pack(host) -> void:
 	inv.remove(original_id)
 	for k in 4: check(inv.upgrade_bag()=="","upgrade")
 	check(inv.bag_offer()=={} and inv.dimensions("bag")==Vector2i(9,8),"max")
-	var legacy:Dictionary=inv.dump()
-	legacy.erase("bag_tier")
-	check(inv.restore(legacy) and inv.bag_tier==-1 and inv.limit()==65000,"legacy")
+	var current:Dictionary=inv.dump()
+	for field in current:
+		var missing:=current.duplicate(true)
+		missing.erase(field)
+		check(not inv.restore(missing) and inv.dump()==current,"拒绝缺少库存字段 "+field)
+	for field in current.field:
+		var missing:=current.duplicate(true)
+		missing.field.erase(field)
+		check(not inv.restore(missing) and inv.dump()==current,"拒绝缺少外出记录 "+field)
 	pack.free()
 
 func _restock(host) -> void:
@@ -208,7 +215,7 @@ func _restock(host) -> void:
 	pack._batch=ids.duplicate()
 	pack._target=ids.front()
 	pack._menu_action("stock")
-	check(pack._hint.contains("成功放入 9 件，剩余 3 件") and inv.list_at("kitchen").size()==24 and inv.list_at("shelf").is_empty(),"partial restock goes only to the ordinary cabinet")
+	check(pack._hint.contains("副柜补了 9 件，还剩 3 件") and inv.list_at("kitchen").size()==24 and inv.list_at("shelf").is_empty(),"partial restock goes only to the ordinary cabinet")
 	check(inv.items[ids.back()]==last and inv.held==ids.back() and inv.list_at("bag").size()==3,"rejected items and hand unchanged")
 	var one:String=inv.add("card","bag",50,"通行卡")
 	check(inv.transfer([one],"kitchen",true,s,"bag").moved==1 and inv.occupied("kitchen").size()==24,"merge before searching free cells")
@@ -266,6 +273,8 @@ func _sale(host,budget:int) -> void:
 		check(host.sale_ids==ids and commands.is_empty(),"undo trim")
 		tap(grid,grid.TRIM.get_center())
 	await shot("sale-"+str(budget))
+	tap(grid,grid.CONFIRM.get_center(),MOUSE_BUTTON_RIGHT)
+	check(commands.is_empty() and s.day.cash==before and not host.sale_ids.is_empty(),"right click cannot submit a sale")
 	tap(grid,grid.CONFIRM.get_center())
 	tap(grid,grid.CONFIRM.get_center(),MOUSE_BUTTON_LEFT,true)
 	check(commands==[""] and inv.held=="" and s.day.cash==before+(420 if budget==500 else 285),"one group sale")
@@ -298,10 +307,10 @@ func _warnings(host) -> void:
 	grid._select([bottle])
 	check(grid._quote.notice=="订单标记 1 件","spare covers the order")
 	grid._select([spare])
-	check(grid._quote.notice=="订单标记 1 件" and grid._quote.items.size()==2,"only the tag is shown, without a projected shortage")
+	check(grid._quote.notice=="卖出后，陶叔的水还差 1 瓶　·　订单标记 1 件" and grid._quote.items.size()==2,"whole sale depletes the last eligible spare")
 	await shot("sale-one-risk")
 	grid._select([meal])
-	check(grid._quote.error=="" and grid._quote.items.size()==3 and grid._quote.notice=="订单标记 1 件　·　自留 1 件","only soft marks from all cabinets")
+	check(grid._quote.error=="" and grid._quote.items.size()==3 and grid._quote.notice=="卖出后，陶叔的水还差 1 瓶　·　食堂的口粮还差 1 份　·　订单标记 1 件　·　自留 1 件","actual order shortages and soft marks from all cabinets")
 	await shot("sale-mixed-risk")
 	grid._select([spare],true)
 	check(grid._quote.items.size()==2 and not host.sale_ids.has(spare),"deselect releases the spare")

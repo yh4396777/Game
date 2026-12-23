@@ -11,13 +11,11 @@ var interact: Label
 var _last: Array = []
 var _page := ""
 var _blocked := false
-var _hint := ""
-var _hint_left := 0.0
-var _health := -1
 var captions := false
-var _stealth := false
 var _condition:=""
 var _left:=0.
+var _lesson:Button
+var _unread:=false
 
 func setup(session, map) -> void:
 	s = session
@@ -33,6 +31,12 @@ const Keys = preload("res://ui/keymap.gd")
 const Pocket = preload("res://ui/pocket_icons.gd")
 
 func _ready() -> void:
+	_lesson=T.button(self,"",Rect2(),command.emit.bind("follow_lesson"))
+	_lesson.name="OpeningStep"
+	_lesson.hide()
+	_lesson.add_theme_color_override("font_outline_color",Color("080d10dd"))
+	_lesson.add_theme_constant_override("outline_size",5)
+	for state in ["hover","pressed"]: _lesson.add_theme_stylebox_override(state,T.keycap(Color("263838c0"),Color("829c9575")))
 	for kind in ["mobile","bag"]:
 		var b:=T.button(self,"",Rect2(713 if kind=="mobile" else 807,796,80,64),command.emit.bind(kind))
 		b.name=kind
@@ -45,8 +49,8 @@ func _ready() -> void:
 func _app_icon(b:Button,kind:String) -> void:
 	var hot:=b.is_hovered() or b.has_focus()
 	T.shade(b,Rect2(-19,-15,118,94),Vector2(.5,.5),.84)
-	Pocket.draw(b,kind,hot)
-	if not hot: return
+	Pocket.draw(b,kind,hot,_unread and kind=="mobile")
+	if s.away() or (not hot and not (kind=="bag" and s.flow.stage=="intro")): return
 	var key:=Keys.label(KEY_P if kind=="mobile" else KEY_TAB)
 	var label:=b.accessibility_name+("   "+key if T.hints else "")
 	var px:=T.px(T.CAPTION)
@@ -59,22 +63,42 @@ func _process(delta: float) -> void:
 	if _left>0.:
 		_left=maxf(0.,_left-delta)
 		queue_redraw()
-	if _hint_left <= 0: return
-	_hint_left = maxf(0.0,_hint_left-delta)
-	if _hint_left == 0: queue_redraw()
+
+func _guide(blocked:bool) -> void:
+	if not _lesson: return
+	_lesson.visible=not s.away() and not blocked and world.markers and s.flow.guiding(s) and world.building.opening.scene=="" and not s.trade.serving and not world.closeup.departing() and world.destination<0 and not world.stair and not s.flow.report
+	if not _lesson.visible: return
+	var target:=preload("res://world/threshold.gd").guide(s)
+	var key:=KEY_P if s.flow.objective_key()==KEY_P else KEY_E
+	if key==KEY_E and (not world.places.has(target) or (target in ["bedside","closet_home"] and world.nearby()==target and world._focus_id==target)):
+		_lesson.hide()
+		return
+	var caption:=Keys.hint(key,s.flow.objective(s),T.hints and (key==KEY_P or world.nearby() in ["",target]))
+	var px:=T.px(20)
+	if _lesson.text==caption and _lesson.get_theme_font_size("font_size")==px: return
+	_lesson.text=caption
+	_lesson.accessibility_name=caption
+	_lesson.add_theme_font_size_override("font_size",px)
+	_lesson.size=Vector2(ceilf(T.FONT.get_string_size(caption,0,-1,px).x)+40,px+27)
+	_lesson.position=Vector2(T.SAFE.end.x-_lesson.size.x,37)
 
 func refresh(blocked: bool, active_page := "") -> void:
 	_blocked = blocked
 	_page = active_page if blocked else ""
 	var away: bool = s.away()
-	if s.flow.modern and not blocked and not s.trade.serving and _condition!=s.body.status():
+	if s.flow.modern and not away and not blocked and not s.trade.serving and _condition!=s.body.status():
 		_condition=s.body.status()
 		_left=5. if _condition!="" else 0.
+	_guide(blocked)
+	if _unread!=s.flow.unread(s):
+		_unread=s.flow.unread(s)
+		if has_node("mobile"): get_node("mobile").queue_redraw()
 	for key in ["mobile","bag"]:
 		var button=get_node_or_null(key)
 		if button:
-			button.visible=s.flow.modern and not blocked and not world.closeup.departing()
+			button.visible=s.flow.modern and s.flow.pocket(key) and world.building.opening.scene!=key and not blocked and not world.closeup.departing()
 			button.position.x=(1352 if key=="mobile" else 1446) if away else (713 if key=="mobile" else 807)
+			if not away and (not s.flow.pocket("bag") or world.building.opening.scene=="bag"): button.position.x=760
 	tip = ""
 	if not blocked and world.destination < 0 and not world.stair:
 		tip = world.nearby()
@@ -97,20 +121,6 @@ func refresh(blocked: bool, active_page := "") -> void:
 		interact.position=Vector2(404,32) if _page=="pack" else Vector2(566,34)
 		if blocked and _page not in ["pack","inspect","lock","trunk","echo","radio"]:
 			interact.position=Vector2(59,14)
-	if not away or (s.flow.modern and s.flow.stage!="trading"):
-		_hint_left = 0
-		_health = -1
-		_stealth = false
-	elif _health != s.run.health or _stealth != world.quiet:
-		if _health >= 0 and s.run.health < _health:
-			_hint = "伤得不轻，先找出口。" if s.run.health==1 else "擦伤了。"
-			if s.run.untimed and s.run.wound_detail!="":
-				_hint=s.run.wound_detail+"  ·  "+_hint
-		else:
-			_hint = "静步" if world.quiet else "正常行走"
-		_hint_left = 0.0 if _health<0 and not world.quiet else 2.5
-		_health = s.run.health
-		_stealth = world.quiet
 	queue_redraw()
 
 func _draw() -> void:
@@ -118,14 +128,9 @@ func _draw() -> void:
 		T.carbon(self,interact.get_rect().grow(3),.91)
 	if s.flow.modern:
 		if not _blocked:
-			_day_line()
-			if _left>0. and not s.trade.serving and (not world.closeup.visible or world.closeup._approach<.05): _body_note()
-		if _hint_left>0 and (_page=="" or _page=="pack"):
-			var px:=T.px(T.BODY)
-			var width:=T.FONT.get_string_size(_hint,0,-1,px).x+54
-			var bounds:=Rect2(800-width*.5,14 if _blocked else 35,width,px+29)
-			T.carbon(self,bounds,.93)
-			T.text(self,_hint,bounds.position.x,bounds.get_center().y+px*.35,px,T.PAPER,width,HORIZONTAL_ALIGNMENT_CENTER)
+			if not s.away(): _day_line()
+			if s.away() and not s.harbor.trail.road.is_empty(): _needle()
+			if not s.away() and _left>0. and not s.trade.serving and (not world.closeup.visible or world.closeup._approach<.05): _body_note()
 		return
 	if not s.away() or (_blocked and _page not in ["pack","inspect","echo","lock","trunk","radio"]): return
 	var remaining := ceili(s.run.remaining)
@@ -145,10 +150,6 @@ func _draw() -> void:
 			draw_arc(Vector2(722,center.y),13,-PI*.5,-PI*.5+TAU*s.run.exit_time/s.run.HOLD,32,T.PAPER,2.3,true)
 		return
 	_watch(remaining,caption)
-	if _hint_left>0:
-		var bounds:=Rect2(1304,183 if T.large else 146,240,56)
-		T.shade(self,bounds.grow(24),Vector2(.5,.5),.92)
-		T.text(self,_hint,bounds.position.x,bounds.get_center().y+px*.33,T.px(20),T.PAPER,bounds.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _watch(seconds: int, caption: String) -> void:
 	var center:=Vector2(1469,106) if T.large else Vector2(1484,87)
@@ -170,7 +171,8 @@ func _watch(seconds: int, caption: String) -> void:
 
 func _day_line() -> void:
 	var px:=T.px(20)
-	var words:=["第 %d 日" % s.day.day,s.weather_name(),"%d G" % s.day.cash]
+	var words:=["第 %d 日" % s.day.day,s.weather_name()]
+	if s.flow.stage!="intro": words.append(T.money(s.day.cash))
 	var x:=T.SAFE.position.x
 	var y:=T.SAFE.position.y+px*.82
 	var span:=T.FONT.get_string_size("".join(words),0,-1,px).x+px*1.4*(words.size()-1)
@@ -179,10 +181,37 @@ func _day_line() -> void:
 	if T.deep: T.carbon(self,area,.95)
 	for i in words.size():
 		if i:
-			draw_line(Vector2(x+px*.7,y-px*.65),Vector2(x+px*.7,y),Color(T.SOFT,.46),1.3,true)
+			draw_circle(Vector2(x+px*.7,y-px*.32),1.6,Color(T.SOFT,.66),true,-1,true)
 			x+=px*1.4
 		T.text(self,words[i],x,y,px,T.SOFT if i==1 else T.PAPER)
 		x+=T.FONT.get_string_size(words[i],0,-1,px).x
+
+# 只有主动戴上罗盘的玩家看到一枚指针。相邻站台等距时按真实脚点取近处。
+func _needle() -> void:
+	const Roads=preload("res://raid/avenues.gd")
+	const Equipment=preload("res://pack/field_gear.gd")
+	var equipped:=false
+	for slot in ["饰品一","饰品二","饰品三","饰品四"]:
+		if Equipment.ready(s.inv,slot,"compass"):
+			equipped=true
+			break
+	if not equipped: return
+	var index:int=s.harbor.trail.road.index
+	var offset:float=(index%Roads.SPAN-Roads.PLATFORM)*Roads.WIDTH+s.feet.x-827.
+	var period:float=Roads.SPAN*Roads.WIDTH
+	if offset<-.5*period and index>=Roads.SPAN: offset+=period
+	if offset>.5*period and index<Roads.COUNT-Roads.SPAN: offset-=period
+	var pos:=Vector2(800,64)
+	var point:=Vector2.UP if absf(offset)<22. else Vector2.LEFT*signf(offset)
+	var across:=point.orthogonal()
+	draw_circle(pos,21,Color("142224df"))
+	draw_arc(pos,20,0,TAU,44,T.GOLD,1.4,true)
+	for d in 8:
+		var tick:=Vector2.RIGHT.rotated(TAU*d/8.)
+		draw_line(pos+tick*15.,pos+tick*19.,T.SOFT,1.,true)
+	for side in [-1,1]:
+		draw_colored_polygon(PackedVector2Array([pos+across*4.,pos+point*15.*side,pos-across*4.]),T.RUST if side>0 else T.PAPER)
+	draw_circle(pos,2.4,T.GOLD)
 
 func _body_note() -> void:
 	var px:=T.px(19)

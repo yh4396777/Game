@@ -1,26 +1,30 @@
 extends RefCounted
+const Equipment=preload("res://pack/field_gear.gd")
 const Goods=preload("res://pack/consumables.gd")
+const Advice=preload("res://shop/transfer_advice.gd")
+const Relative=preload("res://core/relative_time.gd")
 ## 旧货商只看拿到现场的物件。交割后离开人物库存，赎回时沿用原编号。
 const STOCK:=["disc_night","disc_boat","flashlight","lamp","clock","scrap_radio"]
 const TAKES:=["disc_night","disc_boat","flashlight","lamp","clock","scrap_radio","cup","cloth","umbrella","tin","desk_fan","port_tone","cell","wine","glass_ship","spring","coil","flask","coffee"]
-const NOTES:=["这两天旧公寓有人找一张换班表。","到船日，轮渡办公室会整理旧节目。","磅房那摞空票，别整叠扔掉。"]
+const ROUTE:="废线商街的检票亭旁，下站台西阶。过了换轨岔口，往右到夜市站台，进废线夜市。"
 const SPAN:=3
 var lots:={}
 var sold_on:=-1
 var coffee_bought:=0
 var sold_today:={}
+var visited:=false
 const COFFEE_LIMIT:=3
 const COFFEE_PRICE:=100
 
 func dump() -> Dictionary:
-	return {"lots":lots.duplicate(true),"sold_on":sold_on,"coffee_bought":coffee_bought,"sold_today":sold_today.duplicate()}
+	return {"lots":lots.duplicate(true),"sold_on":sold_on,"coffee_bought":coffee_bought,"sold_today":sold_today.duplicate(),"visited":visited}
 
 func restore(data:Dictionary,s=null) -> bool:
-	if data.is_empty(): return true
+	if not data.get("visited") is bool: return false
 	var stamp=data.get("sold_on")
-	var bought=data.get("coffee_bought",0)
-	if not data.get("sold_today",{}) is Dictionary: return false
-	for key in data.get("sold_today",{}):
+	var bought=data.get("coffee_bought")
+	if not data.get("sold_today") is Dictionary: return false
+	for key in data.sold_today:
 		if not key is String or not key.begins_with("stock-") or data.sold_today[key]!=true: return false
 	if not (bought is int or bought is float) or bought!=int(bought) or bought<0 or bought>COFFEE_LIMIT: return false
 	if not data.get("lots") is Dictionary or not (stamp is float or stamp is int) or stamp!=int(stamp): return false
@@ -28,21 +32,54 @@ func restore(data:Dictionary,s=null) -> bool:
 		var lot=data.lots[id]
 		if not lot is Dictionary or not lot.get("unit") is Dictionary: return false
 		var unit:Dictionary=lot.unit
-		if not id is String or unit.get("id")!=id or not _takes(unit): return false
+		if not id is String or unit.get("id")!=id or not _takes(unit) or not Equipment.valid(unit): return false
 		if unit.get("home")!="" or unit.get("loc")!="bag" or not unit.get("origin") is String: return false
 		for x in [lot.get("day"),unit.get("q")]:
 			if not (x is int or x is float) or x!=int(x) or x<1: return false
 		if unit.q>100 or unit.get("order","")!="": return false
 		if s and (not s.inv.issued(id) or s.inv.items.has(id) or s.day.day<lot.day): return false
 		if s and (s.inv.info(unit.kind).is_empty() or not Goods.validate(unit,s.inv.items,s.inv._serial,{})): return false
-	sold_today=data.get("sold_today",{}).duplicate()
+	sold_today=data.sold_today.duplicate()
 	sold_on=int(stamp)
 	coffee_bought=int(bought)
 	lots=data.lots.duplicate(true)
+	visited=data.visited
 	return true
 
 func near(s) -> bool:
-	return s.run.active(s) and s.harbor.area=="subway" and s.level==0 and absf(s.feet.x-760)<42
+	return s.run.active(s) and s.harbor.area=="subway" and s.harbor._close(s,760,0)
+
+func shades_clue(s) -> String:
+	var f:Dictionary=s.flow.flags
+	if s.market.flags.get("glasses_witness",false): return "拾得人已作证"
+	if f.has("glasses_lost"): return "夜市 B1 找拾得人"
+	if f.has("bought_glasses"): return "已找回"
+	if f.has("seen_glasses"): return "夜市 1F · 3,000 G"
+	if visited or s.trade.rain_reply>=0: return "夜市站台 · 失物摊"
+	return "在黑市打听"
+
+func shades_offer(s) -> String:
+	var line:="左边镜腿那道铜缝，是我亲手补的。"
+	if s.day.cash<3000:
+		return line+"\n还差 %d G。楼下的旧货商收旧物。"%(3000-s.day.cash)
+	var reason:String=s.inv.room_for("shades","bag")
+	if reason!="": return line+"\n"+reason+"，得先腾个位置。"
+	return line+"\n买回就能戴上。就算中途撤回，墨镜也归我。"
+
+func shades_receipt(s) -> String:
+	return "墨镜戴回来了。世界总算暗回了原来的样子。　−3,000 G" if s.wearing_glasses() else "墨镜已收进背包。　−3,000 G"
+
+func scene(c:CanvasItem,shades:bool) -> void:
+	const Hall=preload("res://world/hall_props.gd")
+	const Icons=preload("res://ui/icons.gd")
+	# 木箱上留着原件和回条。买回墨镜后失物摊还在，货架上不再能取到第二副。
+	c.draw_texture_rect_region(Hall.ATLAS,Rect2(627,574,52,42),Hall.CRATE,Color("d2bab0"))
+	if shades: Icons.draw_item(c,"shades",Rect2(630,553,46,26))
+	c.draw_texture_rect_region(Hall.ATLAS,Rect2(734,724,52,42),Hall.CRATE,Color("c2b3a0"))
+	Icons.draw_item(c,"disc_night",Rect2(739,693,37,37),Color("d7bda9"))
+	c.draw_rect(Rect2(766,724,12,17),Color("c6ad82"))
+	for y in [728,731,734]: c.draw_line(Vector2(768,y),Vector2(776,y),Color("7c4f3b"),1.)
+	c.draw_circle(Vector2(774,737),2,Color("a04837"))
 
 func cycle(s) -> int:
 	return floori((s.day.day-1)/float(SPAN))
@@ -53,7 +90,11 @@ func offer(s) -> String:
 func hint(s) -> String:
 	if s.market.flags.get("glasses_witness",false): return "我告诉他们了。老雷，还是老地方见。"
 	if s.flow.flags.has("glasses_lost"): return "那副墨镜是我从井里捡的。你要找旧识，我作证。"
-	return NOTES[cycle(s)%NOTES.size()]
+	if lots: return "回条还在。想拿哪件，先对对价钱。"
+	if s.inv.field.state("shades")=="market" and s.flow.flags.has("lost"):
+		return "镜腿上焊过铜的那副？我搁一楼失物摊了。差钱的话，包里的旧货我也收。"
+	if coffee_left(s)>0: return "烘焙铺托我卖几袋咖啡。赶着交货的话，就先拿去。"
+	return "想出手什么？我收杯子、旧唱片，也收水。先挑一件问个价。"
 
 func testify(s) -> String:
 	if not near(s) or s.inv.field.state("shades")!="lost" or not s.flow.flags.has("glasses_lost"): return ""
@@ -73,12 +114,16 @@ func _daily_rows(s) -> Array:
 	]
 	if rng.randf()<.35: offers.append("tester_pro")
 	if rng.randf()<.3: offers.append("slug_pistol")
+	# 轮换货架放在原有批次之后，保持成交编号和蓝图抽签稳定。
+	for shift in [0,4]:
+		var gear:String=Equipment.STOCK[(s.day.day-1+shift)%Equipment.STOCK.size()]
+		if gear not in offers: offers.append(gear)
 	var rows:=[]
 	for index in offers.size():
 		var id:="stock-%d-%d"%[s.day.day,index]
 		if sold_today.has(id): continue
 		var kind:String=offers[index]
-		rows.append({"id":id,"kind":kind,"q":70,"origin":"废线夜市 · 今日现货",
+		rows.append({"id":id,"kind":kind,"q":70,"origin":Equipment.EFFECT.get(kind,"废线夜市 · 今日现货"),
 			"amount":-int(s.inv.info(kind).price)})
 	if rng.randf()<.35:
 		var plan:String=["purifier","test_station","chiller"][rng.randi_range(0,2)]
@@ -91,6 +136,30 @@ func _daily_rows(s) -> Array:
 func coffee_left(s) -> int:
 	if not s.market.orders.has("coffee") and not s.market.flags.get("coffee_sold",false): return 0
 	return COFFEE_LIMIT-coffee_bought
+
+func buyback(s,unit:Dictionary) -> int:
+	return _pay(s,unit)+maxi(3,ceili(.2*s.inv.info(unit.kind).price))
+
+func description(s,unit:Dictionary) -> String:
+	if unit.has("plan"): return unit.name
+	if unit.get("liquid","")=="water": return "水 %d mL"%unit.ml
+	return s.inv.info(unit.kind).name
+
+func reserved(unit:Dictionary) -> bool:
+	return unit.get("order","")!="" or not unit.get("order_tags",[]).is_empty()
+
+static func expiry(day:int,today:int)->String:
+	return "今晚截止" if day+SPAN==today else Relative.when(day+SPAN,today)+"截止"
+
+func receipts(s) -> String:
+	var lines:=PackedStringArray()
+	for lot in lots.values():
+		var deadline:=int(lot.day)+SPAN
+		if deadline<s.day.day: continue
+		var when:=expiry(int(lot.day),s.day.day)
+		lines.append("%s　品质 %d　%d G　%s"%[description(s,lot.unit),lot.unit.q,buyback(s,lot.unit),when])
+	if lines.is_empty(): return ""
+	return "回购原件　·　过期就转卖\n"+"\n".join(lines)
 
 func quotes(s) -> Array:
 	var rows:=[]
@@ -105,11 +174,12 @@ func quotes(s) -> Array:
 		var lot:Dictionary=lots[id]
 		if s.day.day>int(lot.day)+SPAN: continue
 		var row:Dictionary=lot.unit.duplicate()
-		row.amount=-_pay(s,row)-maxi(3,ceili(.2*s.inv.info(row.kind).price))
+		row.amount=-buyback(s,row)
 		rows.append(row)
 	for unit in s.inv.list_at("bag"):
 		if not _takes(unit): continue
 		unit.amount=_pay(s,unit)
+		unit.warning=Advice.warning(s,unit)
 		if unit.amount>0: rows.append(unit)
 	if s.flow.modern: rows.append_array(_daily_rows(s))
 	return rows
@@ -118,20 +188,23 @@ func _pay(s,it:Dictionary) -> int:
 	if it.get("liquid","")=="water": return floori(Goods.base_value(it,0.)*.8)
 	return maxi(1,floori(s.inv.info(it.kind).price*(.32+.004*it.q)))
 
-func deal(s,id:String,amount:int,revision:=-1) -> String:
+func deal(s,id:String,amount:int,revision:=-1,shown:Dictionary={}) -> String:
 	var match_row:={}
 	for row in quotes(s):
 		if row.id==id and row.amount==amount and (revision<0 or row.get("revision",0)==revision):
 			match_row=row
 			break
-	if match_row.is_empty(): return "那份报价已经失效。"
+	if match_row.is_empty() or (not shown.is_empty() and shown!=match_row): return "货或价钱跟刚才对不上了，这笔没成交。"
 	var key:String=match_row.kind
 	if match_row.has("plan"):
 		if not s.day.post(amount,"build",match_row.name): return "现金不够。"
 		s.facilities.known[key]=true
-		s.day.record("废线夜市 · 购入"+match_row.name)
-		return "已解锁，回店即可建造。"
-	var label:String=s.inv.info(key).name
+		visited=true
+		s.day.record("废线夜市 · 购入%s　%d G"%[match_row.name,amount])
+		s.changed()
+		return "%s　%d G。图纸收好了。"%[match_row.name,amount]
+	var label:=description(s,match_row)
+	var reclaiming:=lots.has(id)
 	if amount<0:
 		if s.day.cash+amount<0: return "现金不够，差 %d G。"%(-s.day.cash-amount)
 		if id=="buy" or id.begins_with("coffee-") or id.begins_with("stock-"):
@@ -148,7 +221,8 @@ func deal(s,id:String,amount:int,revision:=-1) -> String:
 			var item:Dictionary=lots[id].unit.duplicate(true)
 			if s.inv.weight()+s.inv.grams_of(item)>s.inv.limit(): return "背包太重了。"
 			var pos:Vector3i=s.inv._find_slot(key,"bag","",0)
-			if not s.inv.issued(id) or s.inv.items.has(id) or pos.x<0: return "这张回条有问题。"
+			if pos.x<0: return "背包装不下，回条还在。"
+			if not s.inv.issued(id) or s.inv.items.has(id): return "这张回条有问题。"
 			item.erase("mirror")
 			s.inv._set_pose(item,pos.x,pos.y,pos.z)
 			item.q=int(item.q)
@@ -163,14 +237,22 @@ func deal(s,id:String,amount:int,revision:=-1) -> String:
 		s.inv.remove(id)
 		lots[id]={"day":s.day.day,"unit":unit}
 		s.day.post(amount,"零售","废线夜市 · "+label,key,1,0,amount)
+	visited=true
 	s.changed()
-	s.day.record("旧货商 · %s   %+d G"%[label,amount])
-	if id.begins_with("coffee-"): return "咖啡已入包，摊上还剩 %d 袋。"%coffee_left(s)
-	if amount>0: return "%s，最迟第 %d 日取回。"%[label,s.day.day+SPAN]
-	return "你那件我认得，给你留着呢。" if id.begins_with("P") else "已装进背包。撤回时保留。"
+	var action:="卖出" if amount>0 else ("回购" if reclaiming else "买入")
+	s.day.record("旧货商 · %s%s　%+d G"%[action,label,amount])
+	if id.begins_with("coffee-"): return "咖啡装好了，摊上还剩 %d 袋。"%coffee_left(s)
+	if amount>0:
+		return "卖出%s　+%d G。回条夹在港区日志里。买回要 %d G，%s。"%[label,amount,buyback(s,match_row),expiry(s.day.day,s.day.day)]
+	if reclaiming: return "原来的%s拿回来了　%d G。回条结清。"%[label,amount]
+	return "%s已装进背包　%d G。撤回时也能保留。"%[label,amount]
 
 func daily(s) -> void:
 	for key in sold_today.keys():
 		if key.get_slice("-",1).to_int()<s.day.day: sold_today.erase(key)
+	var expired:=PackedStringArray()
 	for id in lots.keys():
-		if s.day.day>int(lots[id].day)+SPAN: lots.erase(id)
+		if s.day.day>int(lots[id].day)+SPAN:
+			expired.append(description(s,lots[id].unit))
+			lots.erase(id)
+	if expired: s.day.record("废线夜市 · 回条到期，旧货商已转卖"+"、".join(expired)+"。")

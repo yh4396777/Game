@@ -13,7 +13,7 @@ func _create(place:String):
 	s.day.shop="closed"
 	s.day.hour=18
 	s.day.cash=2500
-	s.flow.adopt(s)
+	preload("res://tests/trading_fixture.gd").prepare(s)
 	s.harbor.shortcuts[place]=true
 	_check(s.enter(place)=="","enter "+place)
 	s.level=1

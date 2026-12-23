@@ -85,18 +85,8 @@ static func crop(id:String) -> Rect2:
 	var extent:=PAINT.get_size()/4.
 	return Rect2(Vector2(idx%4,idx>>2)*extent,extent).grow(-3.)
 
-# Collection visits carry an order id. Match the name for older orders that
-# did not save a customer id. Unknown recipients keep the ordinary buyer.
 static func key(g:Dictionary) -> String:
-	var id:String=g.get("id","")
-	if not g.has("pickup"): return "dockworker" if id=="dockreturn" else id
-	var people:Dictionary=preload("res://shop/trade.gd")._guests()
-	if g.pickup=="tao" or g.name==people.tao.name: return "tao"
-	for code in people.regulars:
-		if g.name==people.regulars[code].name: return code
-	for b in people.buyers:
-		if g.name==b.name: return b.id
-	return id
+	return preload("res://core/cast.gd").face_for(g)
 
 static func bind_head(actor,role:String,id:String) -> void:
 	var face: ShaderMaterial=actor.complexion

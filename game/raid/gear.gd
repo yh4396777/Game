@@ -15,11 +15,11 @@ func dump() -> Dictionary:
 	return {"history":history.duplicate(),"serial":serial}
 
 func restore(data: Dictionary) -> bool:
-	if not data.get("history",{}) is Dictionary or not data.get("serial","") is String: return false
+	if not data.get("history") is Dictionary or not data.get("serial") is String: return false
 	history.clear()
 	for key in MODES:
-		if data.get("history",{}).get(key,false)==true: history[key] = true
-	serial = data.get("serial","")
+		if data.history.get(key,false)==true: history[key] = true
+	serial = data.serial
 	return true
 
 func mode(item: Dictionary) -> String:
@@ -53,8 +53,8 @@ func preview(s, target: String) -> Dictionary:
 	var p := {"item":it,"target":target,"error":"","cost":0,"free":s.inv.capacity("bag")-s.inv.occupied("bag").size(),
 		"after":{},"balance":s.day.cash,"part":"","trade":target=="legacy"}
 	if target not in MODES: p.error = "未选择样式"
-	elif it.is_empty(): p.error = "已转手" if serial!="" else "第 8 日起　南堤 · 旧磅房"
-	elif s.day.day<8: p.error = "尚未开放"
+	elif s.day.day<8: p.error = "暂时不能定制"
+	elif it.is_empty(): p.error = "已转手" if serial!="" else "南堤 · 旧磅房"
 	elif s.away() or s.day.shop=="open" or s.day.hour>=18: p.error = "白天歇业时定制"
 	elif it.get("order","")!="": p.error = "已预留给藏家"
 	elif mode(it)==target: p.error = "已装配"
@@ -99,8 +99,8 @@ func preview(s, target: String) -> Dictionary:
 func commit(s, target: String) -> String:
 	if target=="order":
 		if s.away() or s.day.day<8 or s.day.hour>=18 or s.day.shop=="open" or s.day.pressure>=4: return "暂时无法接单"
-		if current(s).is_empty() or s.market.flags.has(OFFER): return "委托已失效"
-		if s.market.orders.size()>=3: return "交货箱已满"
+		if current(s).is_empty() or s.market.flags.has(OFFER): return "藏家已经不收了。"
+		if s.market.orders.size()>=3: return "手上还有三笔单子，先交一笔。"
 		s.market.orders[OFFER] = {"id":OFFER,"kind":TYPES.legacy,"name":"旧港藏家","qty":1,"min_q":1,
 			"due":s.day.day+2,"total":REWARD,"deposit":0}
 		s.market.flags[OFFER] = true

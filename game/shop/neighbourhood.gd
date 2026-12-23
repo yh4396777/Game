@@ -1,5 +1,7 @@
 extends RefCounted
 ## 只在开门时公开装置，次晨结算。来客报价随当日名单一起存盘。
+const Growth=preload("res://shop/growth.gd")
+const WalkIns=preload("res://shop/walk_ins.gd")
 const STOCK:={"tin":6,"bottle":9,"crate":12,"watch":21,"bird_neon":26,"cup":4,
 	"umbrella":5,"desk_fan":16,"lamp":28,"bulb":12,"cell":7,"receiver":38,"grain":5,"scrap_radio":11}
 const PROJECTS:={
@@ -8,9 +10,76 @@ const PROJECTS:={
 	"air":["楼下的广播","收音机架在木箱上，朝着街口。","酒吧也开了点歌台，四处找旧音响。",{"receiver":45,"scrap_radio":50,"turntable":25}],
 	"retro":["旧物展","用红鸟霓虹灯照亮两种不同旧物。","旧物在码头流行开来。",{"clock":44,"umbrella":45,"watch":55,"desk_fan":30,"crate":30}]}
 const JOBS:={
-	"foley":[3,"xiaoman","小满","老板，能不能帮我录一趟末班船？","我知道。我要它回来的时候。","那条船八年前就拆了。","末班船"],
-	"parcel":[4,"clerk","离港少年的母亲","明早，他就搭远洋轮走了。能替我包点东西吗？","让他先吃饭，拿到船票，最后才看见那张照片。否则，怕他走不了。","想让他先看见什么？","离港包裹"],
-	"vitrine":[5,"announcer","电车售票员","我儿子从街上看见一头鲸。我在车上，看见一条船。","同一扇橱窗，两种影子。赶上晚班车，就请你收设计费。","同一扇窗？","鲸与船"]}
+	"foley":{"id":"xiaoman","name":"小满","title":"末班船",
+		"hello":"雷老板，我是食堂的小满。开张的饭送来了，门也给您垫好了。隔壁值夜的托我捎点东西，有%s吗？",
+		"question":"卡了半天的门，你怎么弄好的？","answer":"塞片铁皮就行，我爹老梁教的。就是落下来的声音大，跟渡船放跳板似的。",
+		"offer":"多亏你了。我给你找找。",
+		"line":"雷老板，上回垫过的门还顺手吗？我回食堂一路都在想，那声儿真像我爹以前接的末班船。",
+		"ask":"我这破门，哪儿像船了？",
+		"more":"小时候，跳板一响，我就知道爹要回家吃饭了。老船拆了，我还想让他听一回。您把门往下带一点，再松手。"},
+	"parcel":{"id":"clerk","name":"离港少年的母亲","title":"离港的包裹",
+		"hello":"我儿子头一回出海，包都快塞不下了。我来买点路上用的，有%s吗？",
+		"question":"头一回出门，恨不得把家搬上船吧？","answer":"他一晕船就不肯去饭堂。怕他饿，偏偏这孩子总把吃的塞最底下。",
+		"offer":"我拿给您。路上用的搁上头。",
+		"line":"上回来买东西，我看你这柜子收得真齐整。儿子要登船了，我一瞧见全家福，手就往回缩。",
+		"ask":"怕他舍不得走？",
+		"more":"是我舍不得。饭盒、回程票、照片我都带来了。能帮我按这个顺序让他拆开吗？封口前能试拆，签收给你 45 G。"},
+	"vitrine":{"id":"announcer","name":"电车售票员","title":"鲸与船",
+		"hello":"我在高架电车上卖票。儿子在你这窗下等我，盯着货架的影子不肯走。劳驾，有%s吗？",
+		"question":"影子有什么好瞧的？","answer":"他说像头鲸。我从车上往下看，明明是条船。下了班还得跟他争一回。",
+		"offer":"我拿给你，让他再看会儿。",
+		"line":"还记得在窗下等我的小子吗？他把你家橱窗的影子画给我了。下周我要换线，想留个纪念。",
+		"ask":"是想让我照着画摆一回？",
+		"more":"对，灯和图我带来了。你拿店里的旧货试摆，他从街上看见鲸，我从车上看见船。两边都像，给你 180 G。"}}
+const LETTERS:=["foley","parcel","vitrine","case"]
+
+func letters(s)->Array:
+	var result:=[]
+	for job in LETTERS:
+		if not s.trade.clues.has("asked:"+job): continue
+		if job=="case" and (not casebook.plate or s.trade.clues["asked:case"]<casebook.plate.date): continue
+		result.append(job)
+	result.sort_custom(func(a,b):return s.trade.clues["asked:"+a]>s.trade.clues["asked:"+b])
+	return result
+
+func unread(s,job:String)->bool:
+	return s.trade.clues.get("asked:"+job,0)>s.trade.clues.get("read:"+job,0)
+
+func pending_letter(s)->String:
+	for job in letters(s):
+		if unread(s,job): return job
+	return ""
+
+func sender(job:String)->String:
+	return "橱窗前的客人" if job=="case" else JOBS[job].name
+
+func subject(job:String)->String:
+	return "玻璃上的倒影" if job=="case" else JOBS[job].title
+
+func message(s,job:String)->String:
+	match job:
+		"foley":
+			if s.foley.delivered: return "雷老板，带子收到了。靠岸那一下，我差点跑出去接船。谢谢您。"
+			if is_taken(s,job): return "雷老板，录音机留下了。风扇像船机，敲杯沿像船钟。别忘了咱们那声跳板响，爹当年就是踩着它回家的。"
+			if not tried(s): return "雷老板，我是食堂的小满。还记得我垫过的卷闸门吗？拉一小截，松手听听。像不像老渡船靠岸放跳板？我想给爹留段声音。"
+			return "雷老板，要是您也觉得像，能帮我录一段吗？我把录音机借您。爹一听见跳板响，准能认出那班船。"
+		"parcel": return "麻烦您替儿子包好行李。让他先拿到吃的，再看见回程票，全家福放在最底下。\n\n寄出两夜后签收，付您 %d G。"%s.parcel.CASES[0].price
+		"vitrine": return "我儿子在街边等车，我在车上。就用您店里那些旧货，让他看见鲸，我看见船。\n\n两幅影子都摆好，我付 %d G。"%s.display.FEE
+		"case": return "橱窗那件旧物，跟母亲年轻时用的一样。"+casebook.dialogue(s)[4]
+	return ""
+
+func tried(s)->bool:
+	return s.trade.clues.has("trial:foley") or can_use(s,"foley")
+
+func try_sound(s)->bool:
+	if tried(s) or s.away() or s.flow.stage!="trading": return false
+	var t=s.trade
+	if s.day.shop=="open":
+		if not t.serving or t.current().get("keepsake","")!="foley" or not t.current().get("heard",false): return false
+	elif not t.clues.has("asked:foley") or unread(s,"foley"): return false
+	t.clues["trial:foley"]=s.day.day
+	s.day.record("试着拉了一下卷闸门。哐当！还真像渡船放跳板。")
+	return true
 var theatre=preload("res://shop/theatre.gd").new()
 var casebook=preload("res://shop/casebook.gd").new()
 var spread:Dictionary={}
@@ -27,7 +96,6 @@ func dump()->Dictionary:
 		"stock_day":stock_day.duplicate(),"flags":flags.duplicate()}
 
 func restore(data:Dictionary,s)->bool:
-	if data.is_empty(): return true
 	if not data.has_all(dump().keys()): return false
 	for k in ["open_day","visit_day","catch_day","father_day"]:
 		var n=data[k]
@@ -111,18 +179,64 @@ func is_taken(s,job:String)->bool:
 		"case": return casebook.active or casebook.finished
 	return false
 
-func accept(s,job:String)->void:
-	if is_taken(s,job): return
+func has_invitation(s)->bool:
+	return not visible_jobs(s,false).is_empty()
+
+# 只按已读的邀约和已接的委托开放页面。
+func visible_jobs(s,include_stock:=true)->Array:
+	var tabs:=[]
+	for job in JOBS:
+		if job=="foley" and not tried(s): continue
+		if not unread(s,job) and (is_taken(s,job) or s.trade.clues.has("asked:"+job)):
+			tabs.append(job)
+	if theatre.uid!="" or s.foley.delivered: tabs.append("theatre")
+	if "vitrine" in tabs and can_use(s,"vitrine"): tabs.append("street")
+	if casebook.plate and not unread(s,"case") and (is_taken(s,"case") or s.trade.clues.has("asked:case")): tabs.append("case")
+	if include_stock and (tabs or stock_day or Growth.allows(s,"coast")): tabs.append("stock")
+	return tabs
+
+func can_use(s,job:String)->bool:
+	return is_taken(s,job)
+
+func can_accept(s,job:String)->bool:
+	if is_taken(s,job) or s.away() or s.flow.stage!="trading": return false
+	if job=="foley" and not tried(s): return false
+	if job=="case" and not casebook.ready(s): return false
+	if s.day.shop=="open":
+		return s.trade.serving and s.trade.current().get("keepsake","")==job
+	if unread(s,job): return false
+	if job=="case": return s.trade.clues.get("asked:case",0)>=casebook.plate.date
+	return job in JOBS and s.trade.clues.has("asked:"+job)
+
+func accept(s,job:String)->bool:
+	if not can_accept(s,job): return false
 	match job:
 		"foley": s.foley.accepted=true
 		"parcel": s.parcel.accepted=true
 		"vitrine": s.display.accepted=true
 		"case": casebook.active=true
-		_: return
-	s.day.record("柜台 · 街坊委托　"+("玻璃上的倒影" if job=="case" else JOBS[job][6]))
+		_: return false
+	s.day.record("答应了%s，帮忙办《%s》。"%[sender(job),subject(job)])
+	return true
 
 func father_ready(s)->bool:
-	return s.foley.delivered>0 and s.day.day>=s.foley.delivered+3
+	return s.foley.delivered>0 and s.day.day>=s.foley.delivered+3 and (father_day>0 or s.market.flags.get("reunion",false))
+
+func table(s)->String:
+	if father_ready(s): return "listening"
+	if not s.flow.modern or not s.harbor.driver_found or s.market.flags.get("reunion",false): return ""
+	if not s.market.flags.get("sent",false): return "message"
+	if s.harbor.registered and s.day.day>s.trade.clues.get("family_message",0): return "supper"
+	return ""
+
+func family_news(s)->String:
+	if father_day: return "老梁在轮渡餐厅听过这卷带子了。"
+	if father_ready(s): return "小满捎来口信。今晚来轮渡餐厅，听听靠窗那桌。"
+	if s.market.flags.get("reunion",false): return "小满在找一副耳机，好让爹坐下来慢慢听。"
+	if not s.harbor.driver_found: return "小满把带子收在饭盒旁边。爹跟车去了南堤，一直没回食堂。"
+	if not s.market.flags.get("sent",false): return "在南堤见到了老梁。去轮渡餐厅给小满捎个平安信。"
+	if not s.harbor.registered: return "小满放了心。南堤安置点的名单还少一个人。"
+	return "小满留好了碗筷。下回去轮渡餐厅，陪他们吃顿饭。"
 
 func morning(s)->void:
 	if s.day.day<=2: return
@@ -134,8 +248,8 @@ func morning(s)->void:
 			spread[k]-=1
 			if spread[k]<=0: spread.erase(k)
 	flags.clear()
-	if s.foley.delivered>0 and s.day.day==s.foley.delivered+3:
-		s.day.record("小满托人捎话。今晚来轮渡餐厅，听听靠窗那桌。")
+	if father_ready(s) and s.day.day==s.foley.delivered+3:
+		s.day.record(family_news(s))
 	_visits(s)
 	var changes:=rates()
 	if changes.is_empty(): return
@@ -155,22 +269,55 @@ func morning(s)->void:
 		guest.more="摆在窗里的那套，隔壁几家都在学。"
 		askable.clear()
 
+func _next_job(s)->String:
+	if casebook.ready(s) and s.trade.clues.get("asked:case",0)<casebook.plate.date: return "case"
+	if not Growth.allows(s,"neighbours"): return ""
+	for job in JOBS:
+		if is_taken(s,job) or s.trade.clues.has("asked:"+job): continue
+		# 要有自己的相遇，不能靠替另一个人办过事跳过。刚来过的街坊给零客让一天。
+		if s.trade.clues.get("met:"+job,s.day.day)>=s.day.day: continue
+		if visit_day>0 and s.day.day<=visit_day+1 and not (job=="parcel" and s.foley.delivered): continue
+		return job
+	return ""
+
 func _visits(s)->void:
-	var candidates:=[]
-	for k in JOBS:
-		if s.day.day>=JOBS[k][0] and not is_taken(s,k) and not s.trade.clues.has("asked:"+k):
-			candidates.append(k)
-	# A declined invitation is still in the neighbourhood book. Another
-	# visit requires new evidence, not just sleeping through another night.
-	var new_case:bool=casebook.ready(s) and s.trade.clues.get("asked:case",0)<casebook.plate.date
-	if candidates.is_empty() and not new_case: return
-	# 只替换随机普通客，不额外增加人数或挤占回访。
-	for n in range(s.trade.queue.size()-1,-1,-1):
-		var slot:Dictionary=s.trade.queue[n]
-		if slot.get("priority",6)!=6 or slot.seller or slot.story or slot.has("concert") or slot.has("purpose"): continue
-		var job:String="case" if new_case else candidates.front()
-		var info:Array=casebook.dialogue(s) if job=="case" else JOBS[job]
-		s.trade.queue[n]={"id":info[1],"name":info[2],"line":info[3],"more":info[4],"kind":"cup",
-			"story":true,"seller":false,"offers":[],"budget":0,"priority":4,"keepsake":job,"ask":info[5]}
-		visit_day=s.day.day
-		break
+	if visit_day==s.day.day: return
+	var job:=_next_job(s)
+	if job=="": return
+	var pool:=WalkIns.stock(s)
+	if pool.is_empty(): return
+	var queue:Array=s.trade.queue
+	var free:=[]
+	var has_buyer:=false
+	var fixed:={}
+	for i in queue.size():
+		var row:Dictionary=queue[i]
+		var reserved:bool=row.story or row.seller or row.has("concert") or row.has("purpose")\
+			or row.has("pickup") or row.has("bench_return") or row.has("followup") or row.id in s.trade._holds.values()
+		var ordinary:bool=not reserved and row.get("priority",6)==6
+		var random_regular:bool=not reserved and row.get("priority",6)==5 and row.get("regular",false) and row.get("qty",1)==1 and s.trade.level<=2
+		var valid:bool=not ordinary and not row.get("both",false) and WalkIns._take(s,pool.duplicate(),row)
+		if ordinary or (random_regular and not valid):
+			# 轮到的熟客没找到中意的货，先把他的名额让给来托事的街坊。
+			if random_regular: free.append(i)
+			else: free.push_front(i)
+		else:
+			fixed[row.id]=true
+			if valid: has_buyer=true
+	if free.is_empty(): return
+	# 没有确定能买的客人时，须给随后按现货匹配的零客留出一位。
+	if not has_buyer:
+		if free.size()<2: return
+		fixed[JOBS[job].id if job in JOBS else "broker"]=true
+		if WalkIns._match(s,pool,fixed).is_empty(): return
+	var info:Dictionary=JOBS.get(job,{})
+	if job=="case":
+		var clues:Array=casebook.dialogue(s)
+		info={"id":clues[1],"name":clues[2],"line":clues[3],"more":clues[4],"ask":clues[5]}
+	var guest:=info.duplicate()
+	for key in ["hello","question","answer","offer"]: guest.erase(key)
+	if job=="parcel" and s.trade.clues.has("bought:parcel"):
+		guest.line="上回在你这儿买的东西，儿子伸手就找着了。可这回包行李，一瞧见全家福，我就下不去手。"
+	guest.merge({"kind":"cup","story":true,"seller":false,"offers":[],"budget":0,"priority":4,"keepsake":job})
+	queue[free.back()]=guest
+	visit_day=s.day.day

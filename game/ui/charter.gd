@@ -1,4 +1,5 @@
 extends Control
+const Relative=preload("res://core/relative_time.gd")
 ## Assemble an unpaid manifest in the little return hold. Picking up a lot
 ## never mutates the draft, so dropping it outside or Esc is reversible.
 const C=preload("res://shop/charter.gd")
@@ -39,7 +40,7 @@ func setup(p) -> void:
 	clip_contents=true
 	arrival=int(p.s.day.day)-int(p.s.day.day)%3+3
 	quality=C.grade(p.s,arrival)
-	L.label(p,"第 %d 日到南堤　·　夜里取货" % arrival,295,26,425,49,22,T.SOFT)
+	L.label(p,"预计%s到南堤，夜里取货"%Relative.when(arrival,p.s.day.day),295,26,425,49,22,T.SOFT)
 	L.right(p,"余额 %d G" % p.s.day.cash,745,26,227,49,22,T.GOLD)
 	p._line(628)
 	L.button(p,"返回","market/freight",41,658,141)

@@ -1,6 +1,7 @@
 extends RefCounted
 ## 盘号只指向库存中的实物。转交他人时，回条保管同一件物品直到取回。
 const Beat=preload("res://raid/record_beats.gd")
+const Relative=preload("res://core/relative_time.gd")
 const PRICE:={"turntable":56,"disc_night":85,"disc_boat":95,"flashlight":18}
 const CLAIM:={"receipt":"带红印的旧回条","witness":"小满的证言","contest":"双方签名的节目单","gift":"报幕人手书的证词","voices":"老梁的口供","invite":"三人的试听约定","seal":"封存授权书"}
 const FLAGS:=["date","seal","heard","lost","bar","license","rack","turned","replay","private","request","filled","asked","trim","challenged","hearing","invited","joined"]
@@ -32,7 +33,6 @@ func dump() -> Dictionary:
 		"editor":editor,"collection":collection,"booked_for":booked_for}.duplicate(true)
 
 func restore(data:Dictionary,s=null) -> bool:
-	if data.is_empty(): return true
 	var state:=dump()
 	state.erase("counter")
 	for key in state:
@@ -67,7 +67,7 @@ func restore(data:Dictionary,s=null) -> bool:
 		if state.custody=="lost" and (s.inv.field.state("disc_seat")!="lost" or s.inv.field.originals.disc_seat.id!=state.serial): return false
 		for unit in s.inv.items.values():
 			if unit.kind=="disc_seat" and unit.id!=state.serial: return false
-	if not data.get("counter",{}) is Dictionary or not counter.restore(data.get("counter",{}),s): return false
+	if not data.get("counter") is Dictionary or not counter.restore(data.counter,s): return false
 	for key in state: set(key,state[key])
 	return true
 
@@ -135,16 +135,56 @@ func finish(s,success:bool) -> void:
 	var seat:Dictionary=s.inv.items.get(serial,{})
 	if success and custody=="desk" and seat.get("kind")=="disc_seat" and s.inv.is_owned_location(seat.loc) and seat.home=="":
 		custody="shop"
-		s.day.record("《空座》带回了店。酒吧老板正找这个版。")
+		s.day.record("《空座》带回了店。二楼唱机工坊有人能代听，酒吧老板也在找这个版。")
 	changed(s)
 
 func near(s,area:String) -> bool:
 	return area in ["depot","ferry"] and s.away() and s.harbor.area==area and s.level==2 and absf(s.feet.x-(662 if area=="ferry" else 562))<125
 
+func journal_place(s) -> String:
+	if serial=="": return "depot" if flags.has("date") or flags.has("seal") else ""
+	if custody=="desk": return "" if s.inv.items.get(serial,{}).get("loc")=="bag" else "depot"
+	if flags.has("invited") and not flags.has("joined"): return ""
+	if flags.has("request") and not flags.has("filled"): return ""
+	return "depot" if custody=="lost" or flags.has("heard") else ""
+
+func journal_note(s) -> String:
+	var depot:="从粮仓外沿进南堤仓库，二楼旧磅房的餐桌上有个唱片匣。"
+	if serial=="":
+		if flags.has("date"): return "轮渡值班簿被人刮过。那晚有七个人。\n\n"+depot
+		if flags.has("seal"): return "旧磅房的票下还压着东西。\n\n"+depot
+		if not collection.is_empty(): return "旧唱片可以在店里二楼的唱机工坊试听。少了唱机，可以找港口旧货商。"
+		return ""
+	if custody=="desk":
+		var it:Dictionary=s.inv.items.get(serial,{})
+		if it.get("loc")=="bag": return "《空座》在背包里。得带回店才算拿到，撤回会退还原处。"
+		return "还没带回《空座》。\n\n"+depot
+	var note:String={
+		"lost":"《空座》被清走了。旧磅房的餐票还在。",
+		"shop":"《空座》由我保管。",
+		"loan":"《空座》是从酒吧借回来的，归还得去店里二楼。",
+		"bar":"《空座》在酒吧。到店里二楼的唱机工坊约试听、借回，或花 260 G 买回。",
+		"announcer":"《空座》已经交给报幕人。"
+	}[custody]
+	if route!="":
+		note+="\n\n收到"+CLAIM[route]+"。"
+		if booked_for!="": note+="下次先把场地留给"+("食堂" if booked_for=="rack" else "酒吧")+"。"
+	elif flags.has("heard"): note+="\n\n餐票上少了一个座号。再去旧磅房找报幕人。"
+	elif custody in ["shop","loan"]: note+="\n\n店里二楼有唱机工坊，能请退休工程师听听背面。"
+	if flags.has("invited") and not flags.has("joined"):
+		note+="\n\n店里二楼的唱机工坊，约好一起听完背面。"
+	if flags.has("request") and not flags.has("filled"):
+		note+="\n\n食堂还想要两份品质至少 60 的餐食，共 110 G。"
+		if contract<0: note+="可以回店上二楼商量。"
+		elif contract>s.day.day: note+=Relative.when(contract,s.day.day)+"起，在店里二楼交货。"
+		else: note+="现在能去店里二楼交货了。"
+	if journal_place(s)=="depot": note+="\n\n"+depot
+	return note
+
 func wipe(s) -> String:
 	if near(s,"ferry"):
 		flags.date=true
-		return "值班簿上刮掉的日期，背面还留着压痕。那晚船上有七个人。"
+		return "背面留了七个名字。簿角盖着南堤仓库旧磅房的章。"
 	if not near(s,"depot"): return "要靠近旧磅房里的餐票。"
 	flags.seal=true
 	if custody=="lost":
@@ -165,7 +205,7 @@ func take(s,id:String) -> String:
 	var error:String=s.inv.move(id,"bag")
 	if error!="": return error
 	s.changed()
-	return "已放进背包。带回店才能留下。"
+	return "%s已放进背包。带回店才能留下，撤回会退回原处。"%s.inv.info(s.inv.items[id].kind).name
 
 func buy(s,kind:String) -> String:
 	if s.away() or s.day.shop=="open" or not PRICE.has(kind): return "等回到店里再谈。"
@@ -175,7 +215,7 @@ func buy(s,kind:String) -> String:
 	s.day.post(-PRICE[kind],"采购",s.inv.info(kind).name,kind,1)
 	s.changed()
 	changed(s)
-	return "商人把它裹在旧报纸里。"
+	return "%s已放进背包　−%d G。"%[s.inv.info(kind).name,PRICE[kind]]
 
 func transfer(s,action:String) -> String:
 	if s.away() or s.day.shop=="open": return "歇业回店后交割。"
@@ -190,16 +230,20 @@ func transfer(s,action:String) -> String:
 			s.day.post(240,"零售","酒吧收购《空座》","disc_seat",1,0,240)
 		s.changed()
 		changed(s)
-		return "吧台那头响起了 A 面。老板说，想听背面可以再约。"
+		var result:="卖出《空座》　+240 G。原件由酒吧保管，可借回或花 260 G 回购。" if action=="sell" else "《空座》已还给酒吧。想听背面，还能再约。"
+		s.day.record(result)
+		return result
 	if action not in ["borrow","redeem"] or custody!="bar" or deposit.is_empty(): return "酒吧没有可取的原件。"
-	if action=="redeem" and s.day.cash<260: return "回购要 260 G。"
+	if action=="redeem" and s.day.cash<260: return "还差 %d G。想听可以先借。"%(260-s.day.cash)
 	if not s.inv.reclaim(deposit): return "先腾出一张唱片的位置。"
 	deposit.clear()
 	custody="loan" if action=="borrow" else "shop"
 	if action=="redeem": s.day.post(-260,"采购","回购《空座》","disc_seat",1)
 	s.changed()
 	changed(s)
-	return "原号 %s，收好了。"%serial
+	var result:="原版《空座》已买回　−260 G。" if action=="redeem" else "原版《空座》已借回，所有权仍归酒吧。"
+	s.day.record(result)
+	return result
 
 func listen(s,key:String,side:String,via:="deck") -> String:
 	if s.away() or not Beat.TITLE.has(key) or side not in ["A","B"]: return "先回店。"
@@ -217,20 +261,29 @@ func listen(s,key:String,side:String,via:="deck") -> String:
 	if not flags.has("heard"):
 		heard_on=trip
 		flags.heard=true
-		s.day.record("老梁数到了六。接着有人问，司机那份呢？")
-	return "老梁数着，一、二……六。有人问「司机那份呢？」"+("小满摸着平安信。「这回轮到我给他留饭。」" if s.market.flags.get("sent",false) else "小满攥紧了筷子。「你见过他吗？」")
+		s.day.record("《空座》背面。数到六，有人问「司机那份呢？」得回旧磅房问问报幕人。")
+	var voice:="是老梁的声音。" if s.harbor.driver_found else "唱片里有人在数饭盒。"
+	return voice+"「一、二……六。」椅子挪了一下，又有人问「司机那份呢？」"
 
 func intro(s) -> String:
-	if near(s,"ferry"): return "值班簿边上钉过两次。新墨没盖住旧字。"
+	if near(s,"ferry"):
+		return "七个名字，南堤仓库的章。去粮仓外沿，仓库二楼就是旧磅房。" if flags.has("date") else "值班簿边上钉过两次。新墨没盖住旧字。"
 	if not flags.has("heard"):
+		if custody=="lost": return "那张唱片已经找不回来了。好在餐票上还有笔迹。"
+		if custody=="bar": return "唱片在酒吧。回店上二楼，请老板放一下背面。"
+		if custody in ["shop","loan"]: return "纸套上有个 B。回店上二楼，请工程师听听背面。"
+		if serial!="" and s.inv.items.get(serial,{}).get("loc")=="bag": return "《空座》在包里了。回去上二楼找个懂唱片的听听。"
 		if flags.has("seal"): return "红印跟酒吧的火柴盒上一模一样。要留出片套的位置，还得背得动。"
-		if s.market.flags.get("reunion",false): return "老梁把小满的饭盒往里推了推。「桌底还压着几张空票。」"
-		if s.harbor.registered: return "「七个人都登过记。饭盒怎么才六个？」"
-		if s.harbor.driver_found: return "老梁认出了你。「又来搬货？别压了那叠票。」"
+		if s.market.flags.get("reunion",false): return "桌上多摆了一双筷子。底下压着几张空票。"
+		if s.harbor.registered: return "七个人都登过记。桌上怎么才六只饭盒？"
+		if s.harbor.driver_found: return "饭盒上写着老梁的名字。底下那叠餐票还没拆。"
 		return "六只饭盒。那叠餐票下面垫着什么。"
+	if route=="" and trip<=heard_on: return "把票收好，下一趟再来找报幕人。"
 	if route=="": return "报幕人拿指头敲了六下。「第七个声音，我认得。%s」"%("酒吧有原件，咱们只谈授权。" if custody in ["bar","loan"] else "你拿什么证明？")
 	if trip<=settled_on: return "收好%s。下回再来，看看他们怎么安排。"%CLAIM[route]
 	if booked_for!="": return "说好了，今晚先让%s用场地。"%("酒吧" if booked_for=="bar" else "食堂")
+	if not flags.has("license") and not s.market.flags.get("canteen",false):
+		return "报幕人收起节目单。「说好了，不公开播。轮渡食堂倒是想在这儿摆张饭桌。」"
 	return "你带着%s回来。今晚这地方只能排一场。"%CLAIM[route]
 
 func can_claim(s) -> bool:
@@ -273,16 +326,18 @@ func announce(s) -> String:
 	for actor in s.run.patrols:
 		if actor.floor!=2 or actor.gone: continue
 		actor.named=true
-		return "在楼道里和他对证。也可以回桌边找小满作证。"
+		return "在楼道里和他对证。"+("也可以回桌边找小满作证。" if s.market.flags.get("sent",false) else "想换个办法，回桌边谈。")
 	flags.hearing=true
-	return "报幕人把唱片翻过去。「这句是我说的。要播，得让我也签名。」"
+	return "报幕人指着餐票。「这句是我说的。要播，得让我也签名。」"
 
 func invite(s) -> String:
 	if s.away() or not flags.has("invited") or flags.has("joined"): return "约定已经兑现。"
 	flags.joined=true
 	flags.trim=true
-	s.day.record("店里留了三把椅子。第七份餐票由报幕人亲手签上了名字。")
-	return "老梁按住唱针。「等等。」小满把饭递给他。报幕人把名字签在了第七格。"
+	var line:="老梁按住唱针。「等等。」小满把饭递给他。" if s.market.flags.get("reunion",false) else "食堂的小满给父亲留了个空位。录音刚数到六，她就抬手叫了停。"
+	line+="报幕人把名字签在了第七格。"
+	s.day.record(line)
+	return line
 
 func service(s,place:String) -> String:
 	if not near(s,"depot") or route=="" or trip<=settled_on or booked==trip: return "今晚没有空档。"
@@ -303,7 +358,9 @@ func service(s,place:String) -> String:
 	booked=trip
 	booked_for=""
 	flags.trim=true
-	return "小满把碗一只只摆上架。「下个船日，能再送两份吗？」" if place=="rack" else "旧节目从岸边响起。散场时有人来问首版的价钱。"
+	if place=="bar": return "旧节目从岸边响起。散场时有人来问首版的价钱。"
+	var who:="小满" if s.trade.clues.has("met:foley") or s.market.flags.get("sent",false) else "轮渡食堂的小满"
+	return who+"把碗一只只摆上架。「下个船日，能再送两份吗？两份算 110 G。」"
 
 func _meals(s,bag_only:bool) -> Array:
 	var ids:=[]
@@ -318,8 +375,8 @@ func contract_step(s) -> String:
 	if contract<0:
 		contract=s.day.day+1
 		while not s.harbor.boat(contract): contract+=1
-		return "小满签下两份餐食，第 %d 日交货。"%contract
-	if s.day.day<contract: return "第 %d 日交货。"%contract
+		return "小满订了两份餐食，%s起交货。"%Relative.when(contract,s.day.day)
+	if s.day.day<contract: return Relative.when(contract,s.day.day)+"就能交货了。"
 	var meals:=_meals(s,false)
 	if meals.size()<2: return "还缺两份品质至少 60 的餐食。"
 	for id in meals: s.inv.remove(id)
@@ -333,7 +390,7 @@ func pass_by(s) -> String:
 		for actor in s.run.patrols:
 			if actor.floor==2 and actor.gone:
 				flags.hearing=true
-				return "报幕人翻过唱片。「这句是我说的。咱们回桌边谈授权。」"
+				return "报幕人点点头。「这句是我说的。咱们回桌边谈授权。」"
 	if not flags.has("rack") or flags.has("turned") or not flags.has("heard"): return ""
 	if not s.away() or s.harbor.area!="depot" or s.level!=2: return ""
 	if absf(s.feet.x-704)>31: return ""

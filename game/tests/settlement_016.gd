@@ -66,7 +66,10 @@ func coffee(path:String) -> void:
 		s.level=0
 		for i in 3:
 			var offer:Dictionary=s.records.counter.quotes(s)[0]
-			check(offer.kind=="coffee" and offer.amount==-100 and s.records.counter.deal(s,offer.id,offer.amount).begins_with("咖啡已入包"),"replace")
+			var prior:int=s.inv.count_kind("coffee")
+			check(offer.kind=="coffee" and offer.amount==-100,"替换咖啡报价")
+			s.records.counter.deal(s,offer.id,offer.amount)
+			check(s.inv.count_kind("coffee")==prior+1 and s.records.counter.coffee_left(s)==2-i,"replace")
 			s=reload_game(s)
 		s.finish(true)
 		check(s.day.cash==840 and s.inv.count_kind("coffee")==3,"300 replenishment")

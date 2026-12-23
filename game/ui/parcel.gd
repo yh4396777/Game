@@ -1,4 +1,5 @@
 extends Control
+const Relative=preload("res://core/relative_time.gd")
 ## 鼠标和键盘共用一次落格事务。试拆只移动影像，寄件时再复核整单和库存。
 const Q=preload("res://shop/parcel.gd")
 const Stock=preload("res://core/stock_text.gd")
@@ -62,7 +63,7 @@ func _cell(point:Vector2) -> Vector2i:
 	return Vector2i(((point-ORIGIN)/100.).floor())
 
 func _active() -> bool:
-	return order.accepted and order.due==0 and not order.unread
+	return order.accepted and order.due==0 and not order.unread and not order.offered
 
 func _pick(id:String,cell:=Vector2i(-1,-1)) -> void:
 	if not _active() or step>=0: return
@@ -77,7 +78,7 @@ func _pick(id:String,cell:=Vector2i(-1,-1)) -> void:
 	uid=""
 	if Q.GOODS[id][2]!="":
 		if choices.is_empty():
-			message="缺少可用%s，需自备一件。"%Q.GOODS[id][0]
+			message="还差一件%s，得自己带。"%Q.GOODS[id][0]
 			picked=""
 			_cue("warn")
 			return
@@ -117,7 +118,7 @@ func _put() -> void:
 	_save()
 
 func _lift(id:String) -> void:
-	if id=="": return
+	if not order.layout.has(id): return
 	order.take_out(id)
 	_cancel()
 	_cue("paper")
@@ -140,6 +141,9 @@ func _proceed() -> void:
 	if not order.accepted or order.due:
 		p.command.emit("back")
 		return
+	if order.offered:
+		if order.start_next(): _save()
+		return
 	if order.unread:
 		order.read_reply()
 		job=order.current()
@@ -149,7 +153,11 @@ func _proceed() -> void:
 	if picked!="":
 		_put()
 		return
-	if flying!="": return
+	if flying!="":
+		flying=""
+		set_process(false)
+		queue_redraw()
+		return
 	if step==job.order.size():
 		message=order.post(s)
 		step=-1
@@ -200,8 +208,8 @@ func _mouse(event:InputEventMouseButton) -> void:
 			else: _back()
 		MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP: _rotate()
 		MOUSE_BUTTON_LEFT:
-			if BACK.has_point(cursor): p.command.emit("back")
-			elif NEXT.has_point(cursor): _proceed()
+			if BACK.has_point(cursor) and step<0 and picked=="": _back()
+			elif NEXT.has_point(cursor) and order.accepted and not order.due: _proceed()
 			elif not _active(): return
 			elif RESET.has_point(cursor) and (step>=0 or picked!=""): _cancel()
 			elif step>=0: return
@@ -288,7 +296,7 @@ func _tray() -> void:
 		T.carbon(self,Rect2(76,755,708,82),.92)
 		T.tool(self,TURN,"旋转","R",false,TURN.has_point(cursor))
 		T.tool(self,FLIP,"翻面","F",false,FLIP.has_point(cursor))
-		T.tool(self,LIFT,"取回","Del",false,LIFT.has_point(cursor))
+		if order.layout.has(picked): T.tool(self,LIFT,"取回","Del",false,LIFT.has_point(cursor))
 		if choices.size()>1: T.tool(self,STOCK,"换货","Tab",false,STOCK.has_point(cursor))
 
 func _contents() -> void:
@@ -327,16 +335,18 @@ func _contents() -> void:
 		ink=T.SOFT
 		if picked!="":
 			line=order.check(picked,anchor,rot)
-			if line=="": line="方向键移动，回车放下。" if T.hints else "点选位置放下。"
+			if line!="": ink=T.RUST
+			elif T.hints: line="方向键移动"
 		elif step==job.order.size():
-			line=Q.GOODS[job.order.back()][3]+"\n寄出后不可撤回。隔两夜收款。"
+			line="封口后不可撤回，预计两夜后签收付款。"
 			for id in job.order:
-				if Q.GOODS[id][2]!="": line=Q.GOODS[job.order.back()][3]+"\n扣除%s一件，不可撤回。"%Q.GOODS[id][0]
+				if Q.GOODS[id][2]!="": line="扣除%s一件。"%Q.GOODS[id][0]+line
+			ink=T.RUST
 		elif step>0: line=Q.GOODS[job.order[step-1]][3]
 		elif step==0: line="打开包口，只看得见%s。"%Q.GOODS[job.order[0]][0]
 		else:
 			line="从金色包口取出，每次只露一件。"
-			if T.hints: line+="\n按数字选件，R 旋转。"
+			if T.hints and not order.layout: line+="\n数字键选件。"
 	_caption(line,662,ink,19)
 	if step>=0 or picked!="": T.tool(self,RESET,"取消" if picked!="" else "重排","Esc",false,RESET.has_point(cursor))
 
@@ -347,25 +357,30 @@ func _draw() -> void:
 	T.carbon(self,SLIP,.961)
 	var sender:String=job.from
 	T.text(self,sender,862,112,T.px(18),T.SOFT)
-	T.tool(self,BACK,"返回","",false,BACK.has_point(cursor))
+	if step<0 and picked=="": T.tool(self,BACK,"返回","Esc",false,BACK.has_point(cursor))
 	draw_string(T.story(),Vector2(860,169),job.title,HORIZONTAL_ALIGNMENT_LEFT,414,T.px(32),T.PAPER)
-	T.text(self,"%d G"%job.price,1270,167,T.px(24),T.GOLD,200,HORIZONTAL_ALIGNMENT_RIGHT)
+	if not order.unread: T.text(self,"%d G"%job.price,1270,167,T.px(24),T.GOLD,200,HORIZONTAL_ALIGNMENT_RIGHT)
 	var action:="试拆"
 	if not order.accepted:
 		_caption("还没有人来托寄。",251)
-		action="返回"
+		return
 	elif order.due:
-		_caption("包裹已寄出，预计第 %d 天签收。"%order.due,251)
-		action="返回"
+		_caption("包裹已寄出，预计%s送到。"%Relative.when(order.due,s.day.day),251)
+		return
 	elif order.unread:
 		_caption("已签收     +%d G"%job.price,246,T.GOLD)
 		_caption("“"+job.letter+"”",354,T.PAPER,25)
 		T.stamp(self,"beacon",Vector2(1378,586),T.GOLD,54)
-		action="下一单"
+		action="收好回信"
+	elif order.offered:
+		_caption(order.introduction(),237,T.PAPER,21)
+		_caption(job.brief,421,T.SOFT,20)
+		_caption(order.materials(s)+"\n寄出两夜后签收付款。",584,T.GOLD,19)
+		action="接下试包"
 	else:
 		_contents()
 		if picked!="": action="放下"
 		elif step==job.order.size(): action="封口寄出"
 		elif step>=0: action="取出"+Q.GOODS[job.order[step]][0]
 	draw_rect(NEXT,Color(T.GOLD,.06))
-	T.tool(self,NEXT,action,"Enter",true,NEXT.has_point(cursor))
+	T.tool(self,NEXT,"跳过" if flying!="" else action,"Enter",true,NEXT.has_point(cursor))

@@ -192,6 +192,8 @@ func integrated()->void:
 	s.feet=Vector2(530,615)
 	s.market.morning(s)
 	s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders)
+	s.trade.clues["asked:vitrine"]=s.day.day
+	s.trade.clues["read:vitrine"]=s.day.day
 	g._sync(true)
 	g.show_page("counter_stock")
 	g.command("neighbours")

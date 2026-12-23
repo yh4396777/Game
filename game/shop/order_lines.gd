@@ -9,7 +9,14 @@ static func target(line:Dictionary) -> int:
 	return int(line.get("ml",line.qty))
 
 static func unit(line:Dictionary) -> String:
-	return " mL" if line.has("ml") else " 件"
+	if line.has("ml"): return " mL"
+	match line.kind:
+		"water","distilled","wine","beer","juice","milk","soda","spirits": return " 瓶"
+		"coffee": return " 袋"
+		"sealed_container","cup","flask": return " 只"
+		"meal","soup","dinner": return " 份"
+		"apple": return " 个"
+	return " 件"
 
 static func valid(inv,order:Dictionary) -> bool:
 	if order.has("lines") and (not order.lines is Array or order.lines.is_empty()): return false
@@ -55,6 +62,39 @@ static func stock(inv,line:Dictionary,omit:=[]) -> int:
 		if item.id not in omit: n+=amount(inv,line,item)
 	return n
 
+# 同一件货不能同时填两张单。先保原件和高规格，再按交期安排。
+# 不写标签或移货。相同优先级沿用调用方的柜子顺序，出货前后可以逐行对照。
+static func allocation(inv,orders:Dictionary,stock_items:Array,omit:={},auto:=false)->Array:
+	var lines:=[]
+	for id in orders:
+		var order:Dictionary=orders[id]
+		for row in rows(order):
+			lines.append({"order":id,"due":order.get("due",0),"line":row,"left":target(row),"ids":[],"index":lines.size()})
+	lines.sort_custom(func(a,b):
+		var x:Dictionary=a.line
+		var y:Dictionary=b.line
+		if x.get("original","")!=y.get("original",""): return x.get("original","")>y.get("original","")
+		if x.min_q!=y.min_q: return x.min_q>y.min_q
+		if x.get("fresh",false)!=y.get("fresh",false): return x.get("fresh",false)
+		if a.due!=b.due: return a.due<b.due
+		if a.order!=b.order: return a.order<b.order
+		return a.index<b.index)
+	var used:=omit.duplicate()
+	for entry in lines:
+		for tagged in [true,false]:
+			if entry.left==0: break
+			for it in stock_items:
+				if used.has(it.id) or has_tag(it,entry.order)!=tagged: continue
+				if auto and not tagged and (it.get("order_tags",[]) or it.get("order","")!=""): continue
+				var qty:=amount(inv,entry.line,it)
+				if qty<=0: continue
+				entry.ids.append(it.id)
+				used[it.id]=true
+				entry.left=maxi(0,entry.left-qty)
+				if entry.left==0: break
+	lines.sort_custom(func(a,b):return a.index<b.index)
+	return lines
+
 static func tag_matches(inv,order:Dictionary,item:Dictionary) -> bool:
 	if not owned(inv,item): return false
 	for line in rows(order):
@@ -75,9 +115,9 @@ static func stamp(item:Dictionary) -> Array:
 
 static func choose(inv,order:Dictionary,selection:Dictionary,index:int,id:String) -> String:
 	var lines:=rows(order)
-	if index<0 or index>=lines.size(): return "订单行已变更。"
+	if index<0 or index>=lines.size(): return "单子上找不到这一项了。"
 	if selection.has(id):
-		if selection[id].line!=index: return "同一件货不能重复交付。"
+		if selection[id].line!=index: return "这件已经算在别处了。"
 		selection.erase(id)
 		return ""
 	var item:Dictionary=inv.items.get(id,{})
@@ -106,7 +146,7 @@ static func check(inv,order:Dictionary,selection:Dictionary) -> Dictionary:
 		verified.append(item)
 	var error:=""
 	if not stale.is_empty():
-		error="所选货物已变，请重新选择。"
+		error="挑出的货跟刚才对不上了，得再挑一次。"
 	else:
 		for i in lines.size():
 			var line:Dictionary=lines[i]

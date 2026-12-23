@@ -1,0 +1,123 @@
+extends "res://tests/field_ui.gd"
+## Inspect the same inventory ID through the real pack and return path.
+const Device=preload("res://shop/device.gd")
+const View=preload("res://ui/item_view.gd")
+
+func mouse(at:Vector2,button:int,down:=true) -> void:
+	var e:=InputEventMouseButton.new()
+	e.position=at
+	e.global_position=at
+	e.button_index=button
+	e.pressed=down
+	root.push_input(e,true)
+
+func move(at:Vector2) -> void:
+	var e:=InputEventMouseMotion.new()
+	e.position=at
+	e.global_position=at
+	e.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(e,true)
+
+func snap(label:String) -> void:
+	if not shots: return
+	for i in 3: await process_frame
+	await RenderingServer.frame_post_draw
+	check(root.get_texture().get_image().save_png("user://inspect-"+label+".png")==OK,label)
+
+func run() -> void:
+	shots=DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args()
+	game=Main.new()
+	game.sandbox=true
+	root.add_child(game)
+	game.set_process(false)
+	var s=game.Session.new()
+	s.start(2)
+	game.s=s
+	game.panel.s=s
+	game.world.s=s
+	game.hud.s=s
+	game._sync(true)
+	game.step(.2)
+	var inventory=s.inv
+	var p=game.panel
+	for kind in ["receiver","turntable","port_box","desk_fan","scrap_radio","water","beef","wire","ledger"]:
+		var large:bool=kind in ["turntable","desk_fan","water"]
+		game._apply_access({"large":large,"ink":large,"quiet_motion":true})
+		var id:String=inventory.add(kind,"bag",47,"码头")
+		check(id!="","add "+kind)
+		if not id: continue
+		if kind in ["receiver","desk_fan"]:
+			inventory.items[id].device=Device.make(inventory.items[id])
+		var before:Dictionary=inventory.items[id].duplicate(true)
+		game.show_page("pack","bag")
+		p.pack._selected=id
+		key(KEY_V)
+		check(p.page=="inspect","inspect "+kind)
+		var detail=p.get_child(0)
+		var view:View=detail._model_view
+		await process_frame
+		if kind in ["wire","ledger"]:
+			check(view==null,"art or paper retained")
+			key(KEY_ESCAPE)
+		elif not view:
+			check(false,"missing model "+kind)
+			key(KEY_ESCAPE)
+		else:
+			check(view.scene.own_world_3d and view.scene.transparent_bg,"isolated viewport")
+			check(view.parts.size()>1 and view.notes.size()>=view.parts.size(),"parts "+kind)
+			var start:=view.angle
+			var at:=view.get_rect().get_center()
+			await snap(kind)
+			if shots and kind in ["receiver","water","turntable"]:
+				check(detail._detail_limit==0,"short description fits "+kind)
+			if Device.MODELS.has(kind):
+				check(not view.parts.has("插头"),"no shortcut through the cover")
+				var knob:Vector2=view.camera.unproject_position(view.parts["旋钮"].global_position)
+				check(view.pick(knob)=="旋钮","visible knob is picked on "+kind)
+				click(knob+view.position)
+				check(view.selected=="旋钮" and p.page=="inspect","ray click "+kind)
+				if kind=="receiver": await snap("knob")
+			else:
+				click(at)
+				check(view.selected!="" and view.notes.has(view.selected),"physical body "+kind)
+				if kind=="water":
+					check("基价" not in detail.accessibility_description,"unknown water value")
+					check("水质以检测结果为准" not in detail.accessibility_description,"one water quality status")
+					await snap("water-part")
+			var selected:=view.selected
+			mouse(at,MOUSE_BUTTON_LEFT)
+			move(at+Vector2(242,43))
+			mouse(at+Vector2(242,43),MOUSE_BUTTON_LEFT,false)
+			check(view.angle!=start and not view.dragging and view.selected==selected,"drag rotates without picking")
+			mouse(at,MOUSE_BUTTON_WHEEL_UP)
+			check(view.zoom>1.,"wheel zoom")
+			key(KEY_MINUS)
+			check(is_equal_approx(view.zoom,1.),"keyboard zoom")
+			key(KEY_HOME)
+			check(view.angle==start and view.selected=="","reset")
+			key(KEY_A)
+			check(view.angle.x!=start.x,"key rotation")
+			key(KEY_TAB)
+			check(view.selected!="","keyboard part")
+			if Device.MODELS.has(kind):
+				for i in view.parts.size():
+					if view.selected=="背盖": break
+					key(KEY_TAB)
+				check(view.selected=="背盖" and is_equal_approx(view.angle.x,PI),"reverse view")
+				var rear:Vector2=view.camera.unproject_position(view.parts["背盖"].global_position)
+				check(view.pick(rear)=="背盖","backmost part selected from rear")
+				if kind=="receiver": await snap("rear")
+			mouse(at,MOUSE_BUTTON_LEFT)
+			detail._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+			check(not view.dragging,"focus interruption")
+			mouse(at,MOUSE_BUTTON_LEFT,false)
+			if large: mouse(at,MOUSE_BUTTON_RIGHT)
+			else: key(KEY_ESCAPE)
+		check(p.page=="pack" and p.pack._selected==id,"restore "+kind)
+		check(inventory.items[id]==before,"read-only unit "+kind)
+		inventory.remove(id)
+		await process_frame
+	game.queue_free()
+	await process_frame
+	print("Item view · %d checks · %d failures"%[count,failed])
+	quit(1 if failed else 0)

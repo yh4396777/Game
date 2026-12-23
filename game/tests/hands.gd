@@ -214,7 +214,7 @@ func radio() -> void:
 	var legacy:Dictionary=fresh().dump()
 	legacy.erase("bench")
 	legacy.erase("stitch")
-	check(Save.new()._valid(legacy),"无手作字段的旧档")
+	check(not Save.new()._valid(legacy),"缺少手作记录时拒绝读档")
 	var a:=Audio.render("choir")
 	var c:=Audio.render("solo")
 	check(a.data.slice(0,72000)==c.data.slice(0,72000) and a.data!=c.data,"实播波形同前半段，不同后半段")
@@ -266,9 +266,11 @@ func surface() -> void:
 	game.interact("build")
 	if not check(game.panel.page=="build","走到二楼工坊"): return
 	game.command("desk/mail")
+	check(_text_present("2 天后取件") and not _text_present("周五"),"未收件只显示客人希望的取件时间")
 	await shot("01-mail")
 	game.command("desk_do/accept")
 	var id:String=s.bench.rack.keys()[0]
+	check(_text_present("2 天后到期"),"寄修期限从今天算")
 	await shot("02-rack")
 	game.command("hands/"+id)
 	if not check(game.panel.page=="hands","三维入口"): return
@@ -461,6 +463,73 @@ func fit(slot:String) -> void:
 	mouse(h.stage.project(slot),"up")
 	check(h.d.parts.has(slot),"压入 "+slot)
 
+func _press_desk(cmd:String,keyboard:=false) -> void:
+	for button in game.panel._choices:
+		if button.get_meta("intent","")!=cmd or button.disabled or not button.is_visible_in_tree(): continue
+		if keyboard:
+			button.grab_focus()
+			key(KEY_ENTER)
+		else: click(button.get_global_rect().get_center())
+		return
+	check(false,"手作台缺少 "+cmd+"，所在页 "+game.panel.arg)
+
+func _text_present(word:String) -> bool:
+	return game.panel.find_children("*","Label",true,false).any(func(label): return word in label.text)
+
+func modern_routes() -> bool:
+	game.command("new")
+	game.panel.clear()
+	var s=game.s
+	s.flow.stage="trading"
+	s.flow.rank=3
+	s.market.flags.shop_rank=3
+	s.day.day=8
+	s.day.cash=500
+	s.level=2
+	s.feet=Vector2(656,465)
+	game._sync(true)
+	game.step(.3)
+	game.command("desk/rack")
+	_press_desk("desk/stock")
+	check(_text_present("放上工位") and _text_present("测试笔"),"旧收音机的去向和诊断")
+	await shot("13-radio-buy")
+	_press_desk("desk_do/buy:radio",true)
+	if not check(s.bench.rack.size()==1 and s.day.cash==489,"旧货行付款，整机上工位"): return false
+	var id:String=s.bench.rack.keys()[0]
+	check(game.panel._choices.all(func(button):return button.get_meta("intent","")!="desk_do/display:"+id),"没调到港务台不让坏机播音")
+	_press_desk("hands/"+id)
+	if not check(game.panel.page=="hands","从实物开灯"): return false
+	h=game.panel.get_child(0)
+	key(KEY_4)
+	check("修理包" in h.status and "18 G" in h.status,"未动焊前告知缺料与售价")
+	await shot("14-no-kit")
+	key(KEY_ESCAPE)
+	_press_desk("desk/stock")
+	_press_desk("desk/stock:1")
+	_press_desk("desk/stock:1:kit")
+	_press_desk("desk_do/buy:kit")
+	check(s.inv.count_kind("kit")==1 and "修理包" in game.notice.text and "陈列柜" in game.notice.text,"买到修理包，知道放在哪")
+	_press_desk("desk/stock:0:fan_a")
+	_press_desk("desk_do/buy:fan_a",true)
+	if not check(s.bench.rack.size()==2 and s.day.cash==455,"台扇上工位"): return false
+	var fan:String=s.bench.rack.keys().back()
+	check(_text_present("高档") and not _text_present("掌柜"),"自己试台扇，不出现未接的单")
+	_press_desk("desk/rack:0:"+fan+":strip")
+	check(_text_present("装不回去") and _text_present("线圈、螺丝") and _text_present("冷藏柜"),"核实不可逆、散料和用途")
+	await shot("15-strip")
+	_press_desk("desk/rack:0:"+fan,true)
+	check(s.bench.rack.has(fan),"键盘返回，原件仍在")
+	_press_desk("desk/rack:0:"+fan+":strip")
+	_press_desk("desk_do/strip:"+fan)
+	check(not s.bench.rack.has(fan) and "线圈、螺丝" in game.notice.text and "陈列柜" in game.notice.text,"拆料后实际落柜")
+	await shot("16-received")
+	_press_desk("desk/rack:0:"+id)
+	_press_desk("desk_do/pack:"+id)
+	check(s.inv.items.has(id) and s.bench.rack.is_empty() and "收音机" in game.notice.text,"收回坏收音机")
+	var loaded=resume(s)
+	check(loaded.inv.items.has(id) and not loaded.bench.rack.has(fan),"存档只保留未拆的机器")
+	return true
+
 func _run() -> void:
 	capture=DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args()
 	for i in [1,2,3]:
@@ -471,6 +540,7 @@ func _run() -> void:
 	music_box()
 	radio()
 	await surface()
+	check(await modern_routes()==true,"新店旧货行流程")
 	if game: game.queue_free()
 	await process_frame
 	await create_timer(.5).timeout

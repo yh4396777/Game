@@ -1,6 +1,10 @@
 extends RefCounted
 ## 只有货品离开店铺才推进合作。柜台、订单和歇业送样走同一条规则。
 const Coast=preload("res://shop/coastal.gd")
+const Inventory=preload("res://pack/inventory.gd")
+const STITCH_FEE:=36
+const COAT_GRADE:=75
+const COAT_PARTS:=["oilskin","cord"]
 const BONDS:={
 	"L":{"name":"旧港广播室","partner":"engineer","gift":"scrap_radio","needs":[["cup","cell","wire"],["bulb","electronic","coil"],["lamp","lantern","receiver"],["receiver"]]},
 	"R":{"name":"雨巷邮局","partner":"clerk","gift":"umbrella","needs":[["beef","grain","cloth"],["patch","oilskin","cord"],["raincoat","satchel","travel_set"],["raincoat"]]},
@@ -17,7 +21,6 @@ func dump()->Dictionary:
 		"recovered":recovered.duplicate(),"posted":posted,"today":today}
 
 func restore(data:Dictionary,s)->bool:
-	if data.is_empty(): return true
 	if not data.has_all(dump().keys()) or not Coast.whole(data.today,0,s.day.day) or not Coast.whole(data.posted,0,2): return false
 	for key in ["progress","dates","claimed","recovered"]:
 		if not data[key] is Dictionary: return false
@@ -49,13 +52,46 @@ func notice(s,item:Dictionary)->void:
 		if progress[k]==1: text+="留了样料，收市后看街坊生意。"
 		elif progress[k]==2:
 			s.market.introduce(s,buyer.partner,s.inv.info(item.kind).name)
-			text+="明天起可谈批购。"
+			text+="留下了收货地址。"
 		elif progress[k]==3: text+="还想订一件工坊样品。"
 		else: text+="认下这门手艺，会替你向外港作保。"
-		s.day.record(text)
+		if k=="R" and progress[k]==1: text+="带油布和棉绳到理货台，邮局能请裁缝代做雨衣。"
+		if progress[k]!=2: s.day.record(text)
 
 func remaining(s)->int:
 	return 1+int(s.facilities.expansions.has("ground"))-(posted if today==s.day.day else 0)
+
+func tailor_here(s)->bool:
+	return progress.has("R") and s.coast.available(s) and s.harbor._close(s,preload("res://world/locations.gd").SHOP.till[0])
+
+func tailoring(s)->Dictionary:
+	if not progress.has("R"): return {}
+	var ids:=[]
+	var need:=COAT_PARTS.duplicate()
+	for item in s.inv.owned():
+		if item.kind not in need or not Coast.free_stock(s,item) or Coast.Advice.warning(s,item)!="" or item.get("lock",false): continue
+		need.erase(item.kind)
+		ids.append(item.id)
+	var cost:int=s.facilities.input_basis(s.inv,ids)
+	return {"day":s.day.day,"ids":ids,"need":need,"materials":cost,"fee":STITCH_FEE}
+
+func tailor(s,shown:Dictionary)->String:
+	if not tailor_here(s): return "带着料到一楼理货台碰面。"
+	var quote:=tailoring(s)
+	if quote!=shown or quote.need or quote.materials<0: return "用料变了，再核对一次。"
+	if s.day.cash<STITCH_FEE: return "工钱还差 %d G。"%(STITCH_FEE-s.day.cash)
+	var trial:=Inventory.new()
+	if not trial.restore(s.inv.dump()): return "先把货理好。材料和工钱都没动。"
+	for id in quote.ids: trial.remove(id)
+	var uid:=trial.add("raincoat","bag",COAT_GRADE,"雨巷邮局 · 裁缝代做")
+	if uid=="": return "包里放不下雨衣，先腾个位置。"
+	trial.items[uid].cost=quote.materials+STITCH_FEE
+	trial.items[uid].material="油布、棉绳"
+	if not s.inv.restore(trial.dump()): return "先把货理好。材料和工钱都没动。"
+	s.day.post(-STITCH_FEE,"采购","雨巷邮局 · 雨衣工钱","raincoat",1)
+	s.day.record("交给裁缝油布和棉绳，另付 %d G。雨衣收进背包。"%STITCH_FEE)
+	s.changed()
+	return ""
 
 func gift(s,k:String)->String:
 	if not s.coast.available(s) or not progress.has(k) or claimed.has(k): return "这份样料已领过。"
@@ -96,7 +132,11 @@ func quote(s,k:String,item:Dictionary)->int:
 	var extra:=0
 	if item.get("device",{}).get("fixed",false): extra+=36
 	if item.get("sewn",{}).get("crest",false): extra+=25
-	return maxi(1,roundi(base*(1.15+rate/100.)))+[12,28,65,145][stage(k)]+extra
+	var trial:int=[12,28,65,145][stage(k)]
+	if progress.get(k,0)>=4:
+		trial=18
+		if k=="T" and Coast.Device.state(item.device).swing: trial+=44
+	return maxi(1,roundi(base*(1.15+rate/100.)))+trial+extra
 
 func handover(s,k:String,uid:String,day:int,amount:int)->String:
 	if not s.coast.available(s) or remaining(s)<=0 or day!=s.day.day: return "今天的跑腿已经出发了。"
@@ -147,8 +187,8 @@ func available_for_food(s)->bool:
 const Supply=preload("res://shop/supplies.gd")
 const MATERIALS:={
 	"L":[["cup"],["bulb"],["bulb","wire","electronic"],["scrap_radio"]],
-	"R":[["cloth"],["cord"],["cloth","cloth","cord"],["oilskin","cord"]],
-	"T":[["wood"],["lens"],["wood","cord","lens"],[]]}
+	"R":[["cloth"],["cord"],["raincoat"],["oilskin","cord"]],
+	"T":[["wood"],["lens"],[],[]]}
 
 func shopping(s,key:String,basket:Array)->Array:
 	if s.flow.rank<2 or not key in MATERIALS or dates.get(key,0)==s.day.day: return []

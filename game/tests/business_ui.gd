@@ -124,6 +124,11 @@ func stock_review(s)->void:
 func shared_orders(s)->void:
 	var saved:Dictionary=s.market.orders
 	var modern:bool=s.flow.modern
+	var stage:String=s.flow.stage
+	var rank:int=s.flow.rank
+	s.flow.stage="trading"
+	s.flow.rank=3
+	var sample:String=s.inv.add("distilled","bag",60,"蒸馏样品")
 	var was_large:bool=game.panel.large_type
 	s.flow.modern=true
 	s.market.orders={}
@@ -177,6 +182,9 @@ func shared_orders(s)->void:
 		check(game.panel.arg=="tags:clinic:1:0","second line selected")
 	s.day.day=date
 	s.inv.remove(water)
+	s.inv.remove(sample)
+	s.flow.rank=rank
+	s.flow.stage=stage
 	s.market.orders=saved
 	s.flow.modern=modern
 	game.panel.large_type=was_large

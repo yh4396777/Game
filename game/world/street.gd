@@ -46,9 +46,10 @@ var _rain := Node2D.new()
 var _front := Node2D.new()
 var _light: GradientTexture2D
 var _wet := Rect2()
+var trail_stage := preload("res://world/trail_stage.gd").new()
 
 func _init() -> void:
-	for node in [_ship,_haze,_building,_road,_pier,_rail,_front,_rain]: add_child(node)
+	for node in [_ship,_haze,_building,_road,_pier,_rail,_front,trail_stage,_rain]: add_child(node)
 
 func setup(s,air: Weather) -> void:
 	_air=air
@@ -88,7 +89,10 @@ func setup(s,air: Weather) -> void:
 	_grade()
 	_boat = s.harbor.boat(s.day.day)
 	_empty = s.inv.list_at("shore").is_empty()
-	_ship.visible = _boat
+	_ship.visible = _boat and not s.harbor.roaming
+	for part in [_haze,_building,_road,_pier,_rail,_front]: part.visible=not s.harbor.roaming
+	trail_stage.visible = s.harbor.roaming
+	if trail_stage.visible: trail_stage.bind(self,s)
 	_wet = Rect2()
 	if _tide=="west": _wet = Rect2(450,598,160,28)
 	if _tide=="east": _wet = Rect2(950,598,190,28)
@@ -129,6 +133,7 @@ func _process(delta: float) -> void:
 	_reflection_time += delta*_storm
 	var frame := get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
 	var pan := frame.get_center().x-800.0
+	if trail_stage.visible: trail_stage.frame(pan,_age)
 	_building.position.x = 0.
 	_ship.position = Vector2(557+pan*0.064,425+sin(_age*1.7)*1.35)
 	_haze.position.x = 155.*sin(_air.drift*.22)+pan*.056
@@ -476,6 +481,10 @@ func _flood(c: Node2D) -> void:
 func _weather() -> void:
 	var c := _rain
 	var area := get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
+	if trail_stage.visible:
+		if not trail_stage.inside:
+			_air.showers(c,area,Rect2(-360,-300,2348,1320),1180)
+		return
 	# Reflections break up with swell. The house lights go out, while repaired
 	# return lights and beacons remain visible even at the end of a trip.
 	for i in 3:

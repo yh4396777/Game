@@ -1,4 +1,0 @@
-interface:
-  display_name: "横版搜打撤界面设计"
-  short_description: "设计探索 HUD、满包取舍、撤离结算、交易与长文本场景的一致界面体系"
-  default_prompt: "用 $raid-interface 检查本轮界面信息层级、状态变化、焦点与空间遮挡，给出评审稿。"

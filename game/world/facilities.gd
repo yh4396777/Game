@@ -26,7 +26,7 @@ func _ready() -> void:
 func sync(map) -> void:
 	_s=map.s
 	var f=_s.facilities
-	var modern:bool=_s.flow.modern and not _s.flow.legacy
+	var modern:bool=_s.flow.modern
 	var tick:=floori(map.phase*8.)
 	var displays:={}
 	for id in f.chillers(): displays[id]=f.cold_display(_s,id)
@@ -44,7 +44,7 @@ func sync(map) -> void:
 		queue_redraw()
 
 func _shutters() -> void:
-	if not _s or _s.away() or not _s.flow.modern or _s.flow.legacy: return
+	if not _s or _s.away() or not _s.flow.modern: return
 	for floor_id in [0,3]:
 		if _s.facilities.expansions.has("third" if floor_id else "base"): continue
 		var rect:=Rect2(220,615-150*floor_id,1090,150)
@@ -73,7 +73,7 @@ func _draw() -> void:
 	if not _s or _s.away(): return
 	var f=_s.facilities
 	var daylight:=Color("a3aebd") if _s.day.hour>=18 else Color("c9cac0")
-	if _s.flow.modern and not _s.flow.legacy: _lodging(daylight)
+	if _s.flow.modern: _lodging(daylight)
 	if f.expansions.has("roof"):
 		draw_texture_rect_region(Shell,Rect2(1264,316,39,145),Rect2(1179,294,29,142),daylight)
 		for x in [1270,1297]:
@@ -281,6 +281,23 @@ static func _planter(c:Node2D,u:Dictionary,r:Rect2,dim:Color,lit:Color,tick:int)
 		c.draw_circle(Vector2(x,tray+10.),1.35,lit)
 
 static func paint(canvas:CanvasItem,u:Dictionary,r:Rect2,dim:Color,tick:int=0) -> void:
+	_body(canvas,u,r,dim,tick)
+	if not u.get("auto_active",false): return
+	# 机脚加装一块双灯铜牌。左灯表示已接柜，右灯表示机器仍在运作。
+	var center:=Vector2(r.get_center().x,r.end.y-4.)
+	var lamp:=Color("9ae1b8")
+	var working:bool=u.batch and u.batch.left>0 and not u.batch.paused
+	canvas.draw_rect(Rect2(center-Vector2(9,4),Vector2(18,8)),Color("261d14"))
+	canvas.draw_rect(Rect2(center-Vector2(8,3),Vector2(16,6)),Color("96744c")*dim)
+	for side in [-1,1]:
+		var here:=center+Vector2(4*side,0)
+		var glow:=lamp if side<0 else Color("655749")
+		if side>0 and u.get("auto_waiting",false): glow=Color("e89d53")
+		elif side>0 and working: glow=lamp.lightened(.15+.13*sin(tick*.62))
+		canvas.draw_circle(here,3.,Color("251b15"))
+		canvas.draw_circle(here,1.95,glow)
+
+static func _body(canvas:CanvasItem,u:Dictionary,r:Rect2,dim:Color,tick:int) -> void:
 	var face:float=u.dir*(-1. if u.mirror else 1.)
 	if Catalog.decor(u.plan):
 		_furniture(canvas,u.plan,r,dim,int(face))

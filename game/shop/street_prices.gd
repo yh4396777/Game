@@ -1,0 +1,238 @@
+extends RefCounted
+## 库存限制了销量。只把亲口询过但没货的需求、柜台实际售出的货带到接下来三天。
+const DAYS:=3
+const COUNTS:=["miss","sold"]
+const Growth=preload("res://shop/growth.gd")
+
+const ERRANDS:={
+	"porter":["meal","bread","water","gloves","screw","wood","wire","cell","flashlight","cup","cracker","soda","beef","kit","soup","tin","coil"],
+	"keeper":["cup","soap","meal","milk","water","tin","wood","cloth","apple","bottle","beef","soup","dinner","juice","packaging","bread","clock","lamp"],
+	"clerk":["bread","meal","soda","milk","water","umbrella","oilskin","raincoat","cup","cloth","screw","cracker","paste","packaging","cord","cell","gloves"],
+	"baker":["apple","grain","milk","water","cup","grape","wood","cloth","packaging","vegetable","bottle"],
+	"tailor":["cloth","patch","cord","metal","screw","umbrella","cup","water","spring","lens","gloves"],
+	"family":["water","cup"]
+}
+
+static func available(s)->bool:
+	return s.flow.modern and s.flow.stage=="trading" and Growth.sale_days(s)>0 and s.flow.acknowledged>=2
+
+static func pricing(s)->bool:
+	return available(s) and Growth.sale_days(s)>=2 and not s.away() and s.day.shop in ["fresh","closed"] and s.flow.report.is_empty()
+
+static func _row(s)->Dictionary:
+	var f:Dictionary=s.flow.flags
+	if not f.has("turnover"): f.turnover=[]
+	if not f.turnover or f.turnover[0].date!=s.day.day:
+		f.turnover.push_front({"date":s.day.day,"miss":{},"sold":{}})
+		if f.turnover.size()>DAYS: f.turnover.pop_back()
+	return f.turnover[0]
+
+static func valid(s,flags:Dictionary)->bool:
+	var list=flags.get("turnover",[])
+	if not list is Array or list.size()>DAYS: return false
+	var last:int=s.day.day+1
+	for row in list:
+		if not row is Dictionary or not row.has_all(COUNTS+["date"]): return false
+		if not s.flow.whole(row.date): return false
+		row.date=int(row.date)
+		if row.date<1 or row.date>=last: return false
+		last=row.date
+		for k in COUNTS:
+			if not row[k] is Dictionary: return false
+			for kind in row[k]:
+				var n=row[k][kind]
+				if not kind is String or s.inv.info(kind).is_empty() or not s.flow.whole(n) or n<=0 or n>10000: return false
+				row[k][kind]=int(n)
+	if flags.has("placard"):
+		var ad=flags.placard
+		if not ad is Dictionary or not ad.get("kind") is String or s.inv.info(ad.kind).is_empty(): return false
+		if ad.get("mode") not in ["sale","select","feature"] or not s.flow.whole(ad.get("day")): return false
+		if ad.mode=="feature" and (not ad.get("uid") is String or not s.inv.issued(ad.uid)): return false
+		ad.day=int(ad.day)
+		if ad.day<s.day.day or ad.day>s.day.day+1: return false
+	return true
+
+static func _add(table:Dictionary,kind:String)->void:
+	table[kind]=int(table.get(kind,0))+1
+
+static func regular(g:Dictionary)->bool:
+	if g.get("important",false) or g.seller or g.story or g.id.begins_with("coast_"): return false
+	for key in ["pickup","purpose","lead_return","followup","intro_job","concert","keepsake","bench_return"]:
+		if g.has(key): return false
+	return true
+
+# 主柜有专门陈列，散客愿意多付。故事指定价、约单和包内的货仍按原报价。
+static func display_rate(level:int)->int:
+	return [0,0,4,14,21,29,38,48][clampi(level,0,7)]
+
+static func lot_pay(g:Dictionary)->int:
+	return 28 if g.get("lot")==3 else (12 if g.get("lot")==2 else 0)
+
+static func observe(s,g:Dictionary)->void:
+	if not s.flow.modern or not regular(g): return
+	# 自己的牌子招来的顾客遇到售罄，不能再靠同一块牌子抬价。
+	if g.get("advert",false): return
+	# 泛问吃喝和套装不等于点名要其中某一件。
+	if g.get("both",false) or g.get("food",false) or g.get("food_or_drink",false): return
+	for item in s.inv.owned():
+		if s.trade.price_for(s.inv,item.id,g)>0.: return
+	_add(_row(s).miss,g.kind)
+
+static func sold(s,goods:Array)->void:
+	if not s.flow.modern: return
+	var row:=_row(s)
+	for item in goods:
+		var liquid:String=s.inv.liquid(item)
+		_add(row.sold,liquid if liquid!="" else item.kind)
+
+static func gate_note(s)->String:
+	if not pricing(s) or s.day.shop!="fresh": return ""
+	var ad:=active(s,s.day.day)
+	if ad:
+		var mode:String={"sale":"九折","select":"精选加价 15%","feature":"新货原价"}[ad.mode]
+		return "主柜挂了%s牌 · %s"%[mode,s.inv.info(ad.kind).name]
+	if s.flow.flags.has("tried_feature"): return ""
+	for item in s.inv.list_at("shelf"):
+		if feature(s,item,s.day.day):
+			return "主柜的%s是昨夜新货，右键能挂牌。"%s.inv.info(kind_of(s.inv,item)).name
+	for item in s.inv.list_at("bag"):
+		if s.flow.counter_book.new_stock(item,s.day.day) and _eligible(s,item):
+			return "昨夜的%s还在包里，摆上主柜能挂新货牌。"%s.inv.info(kind_of(s.inv,item)).name
+	return ""
+
+static func closing_note(s,date:int)->String:
+	var news:=""
+	if s.flow.flags.get("last_sale",0)==date:
+		match Growth.sale_days(s):
+			1: news="街坊来收样了，手机「店铺」里有报价。"
+			2: news="夜里带回的货，次日放上主柜能挂新货牌。"
+	var rows:Array=s.flow.flags.get("turnover",[])
+	if not rows or rows[0].date!=date: return news
+	var missing:Dictionary=rows[0].miss
+	var wanted:=""
+	for k in missing:
+		if int(missing[k])>int(missing.get(wanted,0)): wanted=k
+	if wanted=="": return news
+	var name:String=s.inv.info(wanted).name
+	var miss:="%d 位客人问过%s，没找到合适的货。"%[missing[wanted],name]
+	return miss if news=="" else miss+"\n"+news
+
+static func demand(s,day:int)->Dictionary:
+	var scores:={}
+	for row in s.flow.flags.get("turnover",[]):
+		var age:int=day-row.date
+		if age<1 or age>DAYS: continue
+		for kind in row.miss.keys()+row.sold.keys().filter(func(k):return not row.miss.has(k)):
+			var gap:=mini(2,row.miss.get(kind,0))
+			var surplus:=clampi(int(row.sold.get(kind,0))-1,0,3)
+			scores[kind]=int(scores.get(kind,0))+(DAYS+1-age)*(2*gap-surplus)
+	for k in scores.keys():
+		scores[k]=clampi(scores[k],-10,15)
+		if scores[k]==0: scores.erase(k)
+	return scores
+
+static func next_day(s)->int:
+	return s.day.day+int(s.day.shop=="closed")
+
+static func posted(s,day:int)->Dictionary:
+	var ad:Dictionary=s.flow.flags.get("placard",{})
+	return ad if ad.get("day",0)==day else {}
+
+static func kind_of(inv,item:Dictionary)->String:
+	var liquid:String=inv.liquid(item)
+	return liquid if liquid!="" else item.kind
+
+static func can_tag(s,item:Dictionary)->bool:
+	return item.get("loc","")=="shelf" and _eligible(s,item)
+
+static func _eligible(s,item:Dictionary)->bool:
+	if not s.inv.sellable(item) or not s.inv.stockable(item): return false
+	if s.trade.held_for(item.id)!="" or item.get("order_tags",[]) or item.get("marked",false): return false
+	var kind:=kind_of(s.inv,item)
+	if kind=="water" and s.inv.proof_floor(item)<60: return false
+	return ERRANDS.values().any(func(goods):return kind in goods)
+
+static func grade(inv,item:Dictionary)->bool:
+	return inv.proof_floor(item)>=75 if inv.liquid(item)=="water" else item.q>=60
+
+static func feature(s,item:Dictionary,day:int)->bool:
+	return can_tag(s,item) and s.flow.counter_book.new_stock(item,day)
+
+static func sign(s,mode:String,id:String,day:int)->String:
+	if not pricing(s) or next_day(s)!=day: return "打烊后再换价牌。"
+	var item:Dictionary=s.inv.items.get(id,{})
+	if item.get("loc","")!="shelf": return "先把要卖的货摆上主陈列柜。"
+	var kind:=kind_of(s.inv,item)
+	if mode=="plain" and posted(s,day).get("kind","")==kind:
+		s.flow.flags.erase("placard")
+		return ""
+	if mode not in ["sale","select","feature"] or not can_tag(s,item): return "选一件没留给别人的现货。"
+	if mode=="feature" and not feature(s,item,day): return "这张牌只挂刚带回的那件货。"
+	if mode=="select" and not grade(s.inv,item): return "精选水要验到 75。" if kind=="water" else "精选货要品质 60 以上。"
+	s.flow.flags.placard={"day":day,"mode":mode,"kind":kind}
+	if mode=="feature":
+		s.flow.flags.placard.uid=id
+		s.flow.flags.tried_feature=true
+	return ""
+
+# 搬走、留货、变质都可能发生在挂牌之后。开门时核验，之后照牌成交。
+static func active(s,day:int)->Dictionary:
+	var ad:=posted(s,day)
+	if not ad: return {}
+	if ad.mode=="feature":
+		var piece:Dictionary=s.inv.items.get(ad.uid,{})
+		return ad if feature(s,piece,day) and kind_of(s.inv,piece)==ad.kind else {}
+	for item in s.inv.list_at("shelf"):
+		if kind_of(s.inv,item)==ad.kind and can_tag(s,item) and (ad.mode=="sale" or grade(s.inv,item)): return ad
+	return {}
+
+static func open(s)->void:
+	if not available(s): return
+	var prices:=demand(s,s.day.day)
+	var ad:=active(s,s.day.day)
+	for g in s.trade.queue:
+		if not regular(g): continue
+		if prices: g.market_delta=prices.duplicate()
+		if ad: g.placard=ad.duplicate()
+
+static func _marked(inv,item:Dictionary,kind:String,g:Dictionary)->String:
+	var ad:Dictionary=g.get("placard",{})
+	if ad.get("kind","")!=kind: return ""
+	if ad.mode=="feature" and ad.get("uid")!=item.id: return ""
+	if ad.mode=="select" and not grade(inv,item): return ""
+	return ad.mode
+
+static func multiplier(inv,item:Dictionary,kind:String,g:Dictionary)->float:
+	var value:=1.+.01*float(g.get("market_delta",{}).get(kind,0))
+	match _marked(inv,item,kind,g):
+		"sale": return value*.9
+		"select": return value*1.15
+	return value
+
+static func quote_note(inv,item:Dictionary,g:Dictionary)->String:
+	var kind:=kind_of(inv,item)
+	match _marked(inv,item,kind,g):
+		"sale": return "街坊价 · 已打九折"
+		"select": return "精选货 · 加价 15%"
+		"feature": return "新到货 · 原价招客"
+	var delta:=int(g.get("market_delta",{}).get(kind,0))
+	if delta>0: return "前几天缺货，客人肯多出些钱。"
+	if delta<0: return "前几天卖得多，出价低了些。"
+	return ""
+
+static func valid_quote(g:Dictionary,catalog:Dictionary)->bool:
+	if not g.get("advert",false) is bool or not g.get("market_delta",{}) is Dictionary: return false
+	for kind in g.get("market_delta",{}):
+		var val=g.market_delta[kind]
+		if not catalog.has(kind) or not (val is float or val is int) or val!=int(val) or val< -10 or val>15: return false
+	for flag in ["shop_visit","repeat_buy"]:
+		if not g.get(flag,false) is bool: return false
+	if g.has("lot"):
+		if not (g.lot is int or g.lot is float) or (g.lot!=2 and g.lot!=3): return false
+		if not g.get("repeat_buy",false) or g.get("kind") not in ERRANDS.get(g.get("id"),[]): return false
+	if g.get("repeat_buy",false)!=g.has("lot"): return false
+	if g.has("placard"):
+		var ad=g.placard
+		if not ad is Dictionary or ad.get("mode") not in ["sale","select","feature"] or not catalog.has(ad.get("kind")): return false
+		if ad.mode=="feature" and not ad.get("uid") is String: return false
+	return true

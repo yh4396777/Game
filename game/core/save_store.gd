@@ -2,10 +2,12 @@ extends RefCounted
 ## Files use a checksummed envelope. A file can be readable JSON with a valid
 ## checksum and still describe an impossible transaction or a broken grid.
 const Session = preload("res://core/session.gd")
-const SCHEMA := 2
-const CONTENT := 8
-const RULES := 4
-const DESIGN := "0.19.0"
+const SCHEMA := 7
+const CONTENT := 12
+const RULES := 8
+const DESIGN := "0.22.0"
+const FORMAT := {"schema":SCHEMA,"content":CONTENT,"rules":RULES,"design":DESIGN}
+const WRONG_VERSION := "存档版本不兼容"
 const RETRY := "进度尚未保存 · 重试"
 var terminal := {}
 var prefix: String
@@ -16,6 +18,7 @@ var _loaded := false
 var _branch := ""
 var _issue := ""
 var _damaged:={}
+var incompatible:=false
 
 func _init(slot := "harbor") -> void:
 	prefix = "user://" + slot
@@ -37,7 +40,7 @@ func _direction(value: Variant) -> bool:
 
 func _typed(record: Dictionary, sample: Dictionary) -> bool:
 	for key in sample:
-		if not record.has(key): continue
+		if not record.has(key): return false
 		if key=="seed" and record[key] is int: continue
 		if sample[key] is int:
 			if not _integer(record[key],-9007199254740991): return false
@@ -52,10 +55,11 @@ func _valid(state: Dictionary) -> bool:
 		if not state.get(key) is Dictionary: return false
 	var trial := Session.new()
 	var sample: Dictionary = trial.dump()
+	if not state.has_all(sample.keys()): return false
 	for key in sample:
-		if sample[key] is Dictionary and state.has(key):
+		if sample[key] is Dictionary:
 			if not state[key] is Dictionary or not _typed(state[key],sample[key]): return false
-	if state.has("flow") and not state.flow.has_all(sample.flow.keys()): return false
+	if prefix=="user://harbor" and not state.flow.modern: return false
 	var d: Dictionary = state.day
 	if not d.has_all(["day","hour","cash","pressure","rep","shop","raid","sign","waterworks","made","temperature","log"]): return false
 	if d.day<1 or d.cash<0 or d.hour<7 or d.hour>22 or d.pressure<0 or d.pressure>5: return false
@@ -174,6 +178,11 @@ func _diagnose(state:Dictionary)->void:
 		_issue="无法确认原件「%s」的归属"%str(code).left(24)
 		return
 
+func _matches(data:Dictionary)->bool:
+	for key in FORMAT:
+		if data.get(key)!=FORMAT[key]: return false
+	return true
+
 func _read(path: String) -> Dictionary:
 	_issue = "存档损坏或内容不完整"
 	if not FileAccess.file_exists(path): return {}
@@ -185,39 +194,15 @@ func _read(path: String) -> Dictionary:
 	if serialized.sha256_text()!=wrap.get("digest") or json.parse(serialized)!=OK: return {}
 	var data = json.data
 	if not data is Dictionary or not data.get("state") is Dictionary or not _integer(data.get("sequence"),1): return {}
-	if data.get("design",DESIGN)!=DESIGN:
-		_issue="设计版本不兼容"
+	if not _matches(data):
+		_issue=WRONG_VERSION
 		return {}
+	if not data.get("branch") is String or not data.get("identity") is String: return {}
 	var state: Dictionary = data.state
 	if not state.get("world") is Dictionary: return {}
-	# v1 had no regional history, industrial queues or contract book. Add their
-	# empty initial state on the parsed copy only. Do not recreate stock.
-	match data.get("schema"):
-		1,1.0:
-			state.merge({"industry":{},"market":{},"harbor":{}})
-			if not _integer(state.world.get("seed"),-9007199254740991): return {}
-			state.world.seed = int(state.world.seed)
-		2,2.0:
-			# Keep the serialized queue and stock. New rules only generate the next day.
-			var previous: bool = data.get("content")==4 and data.get("rules")==1
-			previous = previous or (data.get("content")==7 and data.get("rules")==3)
-			previous = previous or (_integer(data.get("content"),5,6) and data.get("rules")==2)
-			if not previous and data.get("content")==CONTENT and not state.has_all(["flow","body","run_id","power","ending"]): return {}
-			if not previous and (data.get("content")!=CONTENT or data.get("rules")!=RULES):
-				_issue = "需要内容版本 %s、生成规则 %s" % [data.get("content","?"),data.get("rules","?")]
-				return {}
-			if not data.get("branch") is String or not data.get("identity") is String: return {}
-			var seed = state.world.get("seed")
-			if not seed is String or not seed.is_valid_int() or str(int(seed))!=seed: return {}
-			state.world.seed = int(seed)
-		_:
-			if _integer(data.get("schema"),1):
-				_issue = "需要存档格式 v%d" % data.schema
-			return {}
-	# 正式进度只接受当前规则创建的局。旧试玩槽在新局首次成功保存后自然轮换。
-	if prefix=="user://harbor" and (data.get("content")!=CONTENT or data.get("rules")!=RULES):
-		_issue="旧试玩进度"
-		return {}
+	var seed = state.world.get("seed")
+	if not seed is String or not seed.is_valid_int() or str(int(seed))!=seed: return {}
+	state.world.seed = int(seed)
 	if not _valid(state): return {}
 	return data
 
@@ -226,11 +211,16 @@ func _caption(state: Dictionary) -> String:
 
 # 先落盘不可逆的终局意图。中断发生在重命名之前时，启动仍优先读取它。
 func _read_end(path:String) -> Dictionary:
+	_issue="终局记录不完整"
 	if not FileAccess.file_exists(path): return {}
 	var parser:=JSON.new()
 	if parser.parse(FileAccess.get_file_as_string(path))!=OK: return {}
 	var data=parser.data
-	return data if data is Dictionary and _valid_end(data) else {}
+	if not data is Dictionary: return {}
+	if not _matches(data):
+		_issue=WRONG_VERSION
+		return {}
+	return data if _valid_end(data) else {}
 
 func _valid_end(data:Dictionary) -> bool:
 	if not data.has_all(["run_id","day","cash","rank","causes","sequence"]): return false
@@ -265,6 +255,7 @@ func seal(result:Dictionary) -> bool:
 			warning="自动档已变化，请重新载入"
 			return false
 	var record:=result.duplicate(true)
+	record.merge(FORMAT,true)
 	record.sequence=sequence+1
 	if not _valid_end(record): return false
 	var temp:=prefix+".ending.pending"
@@ -287,6 +278,7 @@ func load_latest() -> Dictionary:
 	warning = ""
 	_blocked = ""
 	_damaged.clear()
+	incompatible=false
 	var best := {}
 	terminal={}
 	var winning_end:=""
@@ -296,7 +288,8 @@ func load_latest() -> Dictionary:
 		var end:=_read_end(path)
 		if end.is_empty():
 			_damaged[path]=FileAccess.get_sha256(path)
-			_blocked="终局记录不完整，已禁止回退"
+			incompatible=_issue==WRONG_VERSION
+			_blocked=_issue+"，已禁止回退"
 			warning=_blocked
 			return {}
 		if end.sequence>sequence:
@@ -308,7 +301,7 @@ func load_latest() -> Dictionary:
 		if not FileAccess.file_exists(path): continue
 		var data := _read(path)
 		if data.is_empty():
-			if _issue=="旧试玩进度": continue
+			incompatible=incompatible or _issue==WRONG_VERSION
 			_damaged[path]=FileAccess.get_sha256(path)
 			_blocked = _issue+"，原档已保留"
 		elif int(data.sequence)>sequence:
@@ -343,7 +336,7 @@ func recover(run_id:String,restart:=false)->bool:
 	if restart and paths.any(func(path): return path.ends_with(".ending") or path.ends_with(".pending")):
 		# Keep the incomplete ending in place until every living record is safe.
 		paths=[prefix+"0.json",prefix+"1.json",prefix+".ending",prefix+".ending.pending"]
-	var stamp:=".damaged-%d-%d"%[Time.get_unix_time_from_system(),Time.get_ticks_usec()]
+	var stamp:=(".incompatible-%d-%d" if incompatible else ".damaged-%d-%d")%[Time.get_unix_time_from_system(),Time.get_ticks_usec()]
 	for path in paths:
 		if not FileAccess.file_exists(path): continue
 		if FileAccess.file_exists(path+stamp) or DirAccess.rename_absolute(path,path+stamp)!=OK:
@@ -360,9 +353,11 @@ func slot_info(index: int) -> String:
 	var path := _manual_path(index)
 	var data := _read(path)
 	if not data.is_empty(): return _caption(data.state)
+	var mismatch:=_issue==WRONG_VERSION
 	var backup := _read(path+".bak")
 	if not backup.is_empty(): return "备份 · "+_caption(backup.state)
-	return "损坏或版本不兼容" if FileAccess.file_exists(path) else "空档"
+	if mismatch or _issue==WRONG_VERSION: return WRONG_VERSION
+	return "存档损坏" if FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak") else "空档"
 
 func manual_load(index: int) -> Dictionary:
 	if prefix=="user://harbor" or index not in [1,2,3]: return {}
@@ -371,9 +366,10 @@ func manual_load(index: int) -> Dictionary:
 	var data := _read(path)
 	warning = _blocked
 	if data.is_empty():
+		var mismatch:=_issue==WRONG_VERSION
 		data = _read(path+".bak")
 		if data.is_empty():
-			warning = "该槽没有可用存档"
+			warning = WRONG_VERSION if mismatch or _issue==WRONG_VERSION else "该槽没有可用存档"
 			return {}
 		warning = "手动档不可用，已读备份 · "+_caption(data.state)
 	_branch = "manual-%d-%d" % [index,data.sequence]
@@ -402,12 +398,12 @@ func save(state: Dictionary) -> bool:
 	var path := prefix+str(revision%2)+".json"
 	var active:=prefix+str(sequence%2)+".json"
 	var latest:=_read(active)
-	if (not latest.is_empty() and latest.sequence>sequence) or (latest.is_empty() and FileAccess.file_exists(active) and _issue!="旧试玩进度"):
+	if (not latest.is_empty() and latest.sequence>sequence) or (latest.is_empty() and FileAccess.file_exists(active)):
 		_blocked="自动档已变化，请重新载入"
 		warning=_blocked
 		return false
 	var previous := _read(path)
-	if (previous.is_empty() and FileAccess.file_exists(path) and _issue!="旧试玩进度") or (not previous.is_empty() and int(previous.sequence)>=sequence):
+	if (previous.is_empty() and FileAccess.file_exists(path)) or (not previous.is_empty() and int(previous.sequence)>=sequence):
 		_blocked = "自动档已变化，请重新载入"
 		warning = _blocked
 		return false
@@ -421,9 +417,10 @@ func _publish(path: String, state: Dictionary, revision: int, manual: bool, old:
 	if not state.get("world") is Dictionary or not state.world.get("seed") is int: return false
 	var snap := state.duplicate(true)
 	snap.world.seed = str(state.world.seed)
-	var header := {"state":snap,"schema":SCHEMA,"design":DESIGN,"content":CONTENT,"rules":RULES,
+	var header := {"state":snap,
 		"identity":(prefix+"/"+snap.world.seed).sha256_text(),"sequence":revision,
 		"branch":"main" if _branch.is_empty() else _branch}
+	header.merge(FORMAT)
 	var payload := JSON.stringify(header,"",true,true)
 	var temp := path+".tmp"
 	var file := FileAccess.open(temp,FileAccess.WRITE)
@@ -436,14 +433,11 @@ func _publish(path: String, state: Dictionary, revision: int, manual: bool, old:
 		if code==OK and _issue!="存档损坏或内容不完整": warning=_issue+"，未覆盖最近完整进度"
 		DirAccess.remove_absolute(temp)
 		return false
-	# Archive the source, not its converted in-memory representation.
-	var migrate:bool=not old.is_empty() and (old.schema!=SCHEMA or old.get("content")!=CONTENT or old.get("rules")!=RULES)
-	if not old.is_empty() and (manual or migrate):
-		var archive := path+(".bak" if manual else (".v1" if old.schema==1 else ".v2-c%d-r%d"%[old.content,old.rules]))
-		if manual or not FileAccess.file_exists(archive):
-			if DirAccess.copy_absolute(path,archive+".tmp")!=OK or DirAccess.rename_absolute(archive+".tmp",archive)!=OK:
-				DirAccess.remove_absolute(temp)
-				return false
+	if manual and not old.is_empty():
+		var archive:=path+".bak"
+		if DirAccess.copy_absolute(path,archive+".tmp")!=OK or DirAccess.rename_absolute(archive+".tmp",archive)!=OK:
+			DirAccess.remove_absolute(temp)
+			return false
 	if DirAccess.rename_absolute(temp,path)!=OK:
 		DirAccess.remove_absolute(temp)
 		return false

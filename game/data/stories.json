@@ -1,0 +1,235 @@
+{
+  "stories": [
+    {
+      "id": "dock_badge",
+      "title": "夜班的工牌",
+      "group": "人物",
+      "art": "dock_badge",
+      "talk": {
+        "speaker": "porter",
+        "wear": "dock_badge",
+        "prefix": "咦，你那块工牌上也刻着铃铛。\n",
+        "ask": "工牌上这铃铛什么意思？",
+        "reply": "这铃铛是夜班的记号。有阵子码头没电，白班退下来，照着工牌上的铃铛给我们让道。"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "那枚小铃铛，原来是给夜班的人认路用的。"
+        }
+      ]
+    },
+    {
+      "id": "old_lcd",
+      "title": "六格腕表",
+      "group": "人物",
+      "art": "old_lcd",
+      "talk": {
+        "speaker": "collector",
+        "wear": "old_lcd",
+        "prefix": "你戴的那块旧港表，星期栏只有六格，少见。\n",
+        "ask": "这表怎么少算了一天？",
+        "reply": "旧港排班，干五天休一天。腕表只给你算班次。礼拜天？厂里可不认。"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "少的那一天不在表上。那会儿旧港按六天排一轮班。"
+        }
+      ]
+    },
+    {
+      "id": "pocket_radio",
+      "title": "整点的广播",
+      "group": "人物",
+      "art": "pocket_radio",
+      "talk": {
+        "speaker": "engineer",
+        "wear": "pocket_radio",
+        "prefix": "你那台小收音机，往左拧一格试试。\n",
+        "ask": "这档还能收到什么？",
+        "reply": "嘘。听见了吗？「旧城围墙外通道开放。」拆迁队拿旧频段喊话，整点播一次。",
+        "event": "demolition"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "工程师把指针往左拨了点。拆迁队在旧电台的频段上报路况，旧城墙外可以走了。"
+        }
+      ]
+    },
+    {
+      "id": "company_pin",
+      "title": "收回的别针",
+      "group": "人物",
+      "art": "company_pin",
+      "talk": {
+        "speaker": "office",
+        "wear": "company_pin",
+        "ask": "认得这枚别针？",
+        "reply": "认得。我们这批别针都交上去了。您那儿也要收回去吗？",
+        "prefix": "你这别针……抱歉，刚才没认出来。您好。\n"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "企业职员一见别针就改了称呼。他说他们那一批已经收走了。"
+        }
+      ]
+    },
+    {
+      "id": "memory_ring",
+      "title": "酒吧的铜勺",
+      "group": "支线",
+      "art": "memory_ring",
+      "talk": {
+        "speaker": "bar",
+        "wear": "memory_ring",
+        "prefix": "等会儿，你手上那戒指，怎么像我酒吧的小铜勺？\n",
+        "ask": "拿铜勺打的戒指？",
+        "reply": "开张那天，老约翰拿打弯的勺子做了一对戒指。我那枚还挂在酒柜上。这枚你得问他。"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "一对戒指，一枚在酒柜上。老约翰知道另一枚是给谁的。"
+        }
+      ]
+    },
+    {
+      "id": "ring_answer",
+      "title": "两位合伙人",
+      "group": "支线",
+      "art": "memory_ring",
+      "talk": {
+        "speaker": "john",
+        "wear": "memory_ring",
+        "prefix": "你手上那枚戒指，我可有年头没见了。\n",
+        "ask": "你当年给谁打的戒指？",
+        "reply": "哈哈，给我自己打的。那时候合伙开酒馆，买不起招牌。我俩伸出手，客人就知道哪儿有酒。"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "另一枚是老约翰给自己打的。那会儿他俩抬抬手，就算挂上了招牌。"
+        }
+      ],
+      "when": {
+        "clue": "memory_ring"
+      },
+      "replaces": "memory_ring"
+    },
+    {
+      "id": "city_water",
+      "title": "冒泡的管道",
+      "group": "城市",
+      "when": {
+        "clue": "water"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "第 {day} 日\n\n有人说水管里全是白沫，街口几栋楼都在排队接水。"
+        }
+      ]
+    },
+    {
+      "id": "city_meeting",
+      "title": "工棚里的议论",
+      "group": "城市",
+      "when": {
+        "clue": "meeting"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "第 {day} 日\n\n听码头工人说，有人提议停工，还没定。"
+        }
+      ]
+    },
+    {
+      "id": "city_strike",
+      "title": "停下的吊车",
+      "group": "城市",
+      "when": {
+        "clue": "strike"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "第 {day} 日\n\n码头工人告诉我，装卸班罢工了。"
+        }
+      ]
+    },
+    {
+      "id": "driver_found",
+      "title": "食堂的口信",
+      "group": "支线",
+      "art": "ledger",
+      "scope": "field",
+      "place": "depot",
+      "when": {
+        "fact": "driver_found"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "老梁还在南堤。食堂在等他的口信。"
+        }
+      ]
+    },
+    {
+      "id": "registered",
+      "title": "安置点",
+      "group": "支线",
+      "art": "ledger",
+      "scope": "field",
+      "place": "depot",
+      "when": {
+        "fact": "registered"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "老梁和车队六名工人都登记了。"
+        }
+      ],
+      "replaces": "driver_found"
+    },
+    {
+      "id": "ledger_read",
+      "title": "星期四的代班",
+      "group": "支线",
+      "art": "ledger",
+      "scope": "field",
+      "place": "depot",
+      "when": {
+        "fact": "ledger_read"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "值班簿上，周四代班的是梁。改班车去了南堤。"
+        }
+      ],
+      "where": "南堤"
+    },
+    {
+      "id": "manifest_read",
+      "title": "六只饭盒",
+      "group": "支线",
+      "art": "clue",
+      "scope": "field",
+      "place": "depot",
+      "when": {
+        "fact": "manifest_read"
+      },
+      "views": [
+        {
+          "pov": "vic",
+          "text": "出发簿只记了一人。回条指向楼上安置点。"
+        }
+      ]
+    }
+  ]
+}

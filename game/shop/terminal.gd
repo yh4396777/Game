@@ -4,7 +4,7 @@ static var _directory := {}
 
 static func contacts() -> Dictionary:
 	if _directory.is_empty():
-		_directory=JSON.parse_string(FileAccess.get_file_as_string("res://data/contacts.json"))
+		_directory=preload("res://core/content.gd").table("contacts")
 	return _directory
 
 static func quote(s,number: String,kind: String) -> Dictionary:
@@ -23,7 +23,7 @@ static func quote(s,number: String,kind: String) -> Dictionary:
 
 static func purchase(s,number: String,kind: String,date: int) -> String:
 	var offer:=quote(s,number,kind)
-	if date!=s.day.day or offer.is_empty(): return "请重新询价"
+	if date!=s.day.day or offer.is_empty(): return "上回的价钱不作数了，得再问问。"
 	if offer.reason!="": return offer.reason
 	var id: String=s.inv.add(kind,"bag",offer.q,offer.source)
 	if id=="": return "背包放不下"

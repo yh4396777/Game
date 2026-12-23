@@ -19,7 +19,6 @@ var heard:=""
 var ringing:=""
 var until:=0.
 var swaying:=false
-var last_hint:=""
 var struck_at:=-1.
 var struck_site:=""
 var direction:=1
@@ -81,7 +80,7 @@ func _cargo(s,site:String,power:=INF) -> String:
 	return best
 
 func pool(harbor,site:String) -> Array:
-	for row in harbor.SUPPLIES[site]:
+	for row in harbor.SUPPLIES.get(site, []):
 		if row[0]==SITES[site].room: return row.slice(1)
 	return []
 
@@ -120,60 +119,40 @@ func progress(s,site:String) -> float:
 	if cargo(s,site).is_empty(): return 0.
 	return smoothstep(0.,DROP,s.run.elapsed_trip-float(lowered[site].start))
 
-func sign(s,site:String) -> String:
-	if collected.has(site): return "吊篮已收"
-	var item:=cargo(s,site)
-	if not item.is_empty():
-		var label:String=s.inv.info(item.kind).name
-		return ("取下%s · %.2f kg"%[label,s.inv.grams_of(item)*.001]) if progress(s,site)>=1. else "放绳中…"
-	return "应铃   "+Chords.words(tune(site))
+func _chime(g,notes:String,volume:=0.) -> void:
+	g.audio.chord(notes,volume)
+	if g.panel.captions and not g.notice.visible: g.toast(Chords.words(notes))
 
-func _answer(g,site:String,explicit:bool) -> String:
+func _answer(g,site:String,explicit:bool) -> void:
 	var s=g.s
 	var pair:=Chords.strike(s.inv,g.world.facing)
 	var notes:String=pair.get("notes","")
 	var target:=tune(site)
 	if notes=="":
-		if explicit: g.audio.chord(target)
-		return "绳上响的是%s。把两件硬货横着挨在一起。"%Chords.words(target)
+		if explicit: _chime(g,target)
+		return
 	var maximum:=limit(s,pair.power)
-	g.audio.chord(notes,-5. if maximum==1500 else (-2.5 if maximum==4000 else 0.))
-	if notes!=target:
-		return "声儿反了。转个身试试。" if notes.reverse()==target else "绳上%s，包里%s。"%[Chords.words(target),Chords.words(notes)]
+	_chime(g,notes,-5. if maximum==1500 else (-2.5 if maximum==4000 else 0.))
+	if notes!=target: return
 	var id:=_cargo(s,site,pair.power)
-	if id=="":
-		if not s.harbor.visited.has(site) and site!="apartment":
-			return "得先进一回%s，认认送货的人。"%s.harbor.ROUTES[site].name
-		if limit(s)==1500: return "暴雨，绳上只敢吊一公斤半。没合适的货。"
-		if maximum<8000 and _cargo(s,site)!="": return "只剩大件了。换两件重的碰一碰。"
-		return "那头回了两声。架子上没货了。"
-	if g.notice.visible and g.notice.text==last_hint: g.notice.hide()
+	if id=="": return
 	lowered[site]={"id":id,"start":s.run.elapsed_trip,"maximum":maximum}
 	g.audio.cue("ratchet")
-	g.world._label_time=2.4
-	return ""
 
 func interact(g,site:String) -> void:
 	var s=g.s
 	if not bells.has(site) or near(s)!=site or g.world.stair: return
-	if collected.has(site):
-		g.toast("这班已经捎过一件了。")
-		return
+	if collected.has(site): return
 	var item:=cargo(s,site)
 	if item.is_empty():
 		ringing=""
-		last_hint=_answer(g,site,true)
-		g.toast(last_hint)
+		_answer(g,site,true)
 	elif progress(s,site)>=1.:
-		var why:String=s.inv.move(item.id,"bag")
-		if why!="":
-			g.toast(why)
-			return
+		if s.inv.move(item.id,"bag")!="": return
 		collected[site]=item.id
 		lowered.erase(site)
 		s.changed()
 		g.audio.cue("insert")
-		g.toast("%s入包。带回店，下次他们会照着补。"%s.inv.info(item.kind).name)
 	g.checkpoint()
 
 func listen(g,step:bool) -> void:
@@ -193,21 +172,20 @@ func listen(g,step:bool) -> void:
 		struck_site=site
 		struck_at=s.run.elapsed_trip
 		until=s.run.elapsed_trip+.56
-		g.audio.chord(tune(site))
+		_chime(g,tune(site))
 		return
 	if step: swaying=not g.world.quiet
 	if not swaying or g.world.quiet or ringing!=site or s.run.elapsed_trip<until: return
 	# 每次走近只应一次。信号在同一动作声道中排在檐铃之后。
 	ringing=""
-	last_hint=_answer(g,site,false)
-	if last_hint!="" and g.panel.captions and not g.notice.visible: g.toast(last_hint)
+	_answer(g,site,false)
 
 func finish(s,success:bool) -> void:
 	for site in collected:
 		var item:Dictionary=s.inv.items.get(collected[site],{})
 		if success and item.get("loc")=="bag" and item.home==SITES[site].room and item.kind in pool(s.harbor,site):
 			requested[SITES[site].room]=item.kind
-			s.day.record("%s捎回%s。下回箱子换货时优先补它。"%[SITES[site].name,s.inv.info(item.kind).name])
+			s.day.record("%s捎回了%s，下回优先补这件。"%[SITES[site].name,s.inv.info(item.kind).name])
 	lowered.clear()
 	collected.clear()
 	heard=""
@@ -218,32 +196,34 @@ func dump() -> Dictionary:
 	return {"bells":bells.duplicate(true),"lowered":lowered.duplicate(true),
 		"collected":collected.duplicate(),"requested":requested.duplicate()}
 
-func restore(data:Variant,harbor) -> void:
-	# 旧档或坏的可选标记不影响实物归属。
+func restore(data:Variant,harbor) -> bool:
+	if data!=null:
+		if not data is Dictionary: return false
+		for field in ["bells","lowered","collected","requested"]:
+			if not data.get(field) is Dictionary: return false
 	bells.clear()
 	lowered.clear()
 	collected.clear()
 	requested.clear()
 	ringing=""
 	heard=""
-	last_hint=""
 	swaying=false
 	until=0.
 	struck_site=""
 	direction=1
-	if not data is Dictionary: return
+	if data==null: return false
 	for site in SITES:
 		var room:String=SITES[site].room
-		if data.get("requested") is Dictionary and data.requested.get(room) in pool(harbor,site):
+		if data.requested.get(room) in pool(harbor,site):
 			requested[room]=data.requested[room]
-		if not data.get("bells") is Dictionary: continue
 		var b=data.bells.get(site)
 		if not b is Dictionary or b.get("site")!=site or not b.get("kind") in HANG: continue
 		if not b.get("serial") is String or not b.get("buyer") is String: continue
 		bells[site]=b.duplicate()
-		if data.get("collected") is Dictionary and data.collected.get(site) is String:
+		if data.collected.get(site) is String:
 			collected[site]=data.collected[site]
-		elif data.get("lowered") is Dictionary:
+		else:
 			var hook=data.lowered.get(site)
 			if hook is Dictionary and hook.get("id") is String and typeof(hook.get("start")) in [TYPE_INT,TYPE_FLOAT]:
 				lowered[site]=hook.duplicate()
+	return true

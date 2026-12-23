@@ -1,4 +1,6 @@
 extends Control
+const ItemText=preload("res://ui/item_text.gd")
+const ItemView=preload("res://ui/item_view.gd")
 ## Close-up controls use the same 1600 x 900 frame as the lens.
 const T = preload("res://ui/theme.gd")
 const RADIO = preload("res://art/radio.png")
@@ -52,6 +54,9 @@ var _zoom := false
 var _transcript := false
 var _options := {}
 var _show_keys := true
+var _detail_offset:=0
+var _detail_limit:=0
+var _model_view:ItemView
 
 func setup(p) -> void:
 	host = p
@@ -65,11 +70,17 @@ func setup(p) -> void:
 		_inner = p.arg in host.s.CASES
 		keyed = not _inner and host.s.key_in_bag()
 	if kind=="inspect":
-		kind = host.s.inv.items[p.arg].kind
+		var item:Dictionary=host.s.inv.items[p.arg]
+		kind = item.kind
+		if kind not in ["clue","ledger"] and ItemView.supports(item):
+			_model_view=ItemView.new()
+			add_child(_model_view)
+			_model_view.setup(item,Rect2(32,46,720 if host.large_type else 768,660),host.s.tuning)
 	queue_redraw()
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		if _model_view: _model_view.dragging=false
 		_clear_grip()
 		_snap = false
 		_return_arc = false
@@ -242,7 +253,7 @@ func _option(rect: Rect2, id: String, label: String, selected := false, availabl
 	if available: _options[id]=rect
 	var mark := selected or (available and rect.has_point(_mouse))
 	var face := T.FOCUS if mark else (T.PAPER if available else T.DISABLED)
-	var px := T.px(T.BODY)
+	var px := ItemText.title_size(label,T.FONT,T.px(T.BODY),rect.size.x-5)
 	T.text(self,label,rect.position.x,rect.get_center().y+.34*px,px,face,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	if mark:
 		var start := Vector2(rect.get_center().x,rect.end.y-4)
@@ -260,6 +271,8 @@ func _choose(id: String) -> void:
 		"zoom","sheet": _zoom=not _zoom
 		"text": _transcript=not _transcript
 		"hold": host.command.emit("hold")
+		"reset": _model_view.reset()
+		"next": _model_view._step(1)
 		"use": _use()
 		"back": host.command.emit("back")
 	host.sound.cue("dial")
@@ -524,12 +537,32 @@ func _can_hold() -> bool:
 	if item.is_empty() or not host.s.inv.is_owned_location(item.loc) or item.home!="": return false
 	var t=host.s.trade
 	if t.held_for(host.arg)!="": return true
-	return item.get("order","")=="" and t.regulars().keys().any(func(key): return t.can_hold(item,key))
+	return item.get("order","")=="" and t.regulars(host.s.flow.modern).keys().any(func(key): return t.can_hold(item,key))
 
 func _carry_reason(item: Dictionary) -> String:
 	if kind not in ["flashlight","echo"]: return ""
 	if item.get("order","")!="": return "已预留"
 	return "" if item.get("loc")=="bag" else "先放入包"
+
+func _view_actions() -> void:
+	var view:=_model_view
+	var span:=view.size.x-24.
+	var x:=view.position.x+12
+	var key_mode:=view.keyboard and _show_keys
+	var title:=view.selected
+	var guide:="WASD 旋转　± 缩放" if key_mode else "拖动旋转　滚轮缩放"
+	var px:=T.px(18)
+	if title!="":
+		var note:String=view.notes.get(title,"")
+		var lines:=ItemText.wrap_fields([title,note],T.FONT,px,span-32)
+		T.shade(self,Rect2(x-36,669,span+72,146),Vector2(.5,.5),.94)
+		for n in lines.size():
+			T.text(self,lines[n],x,748+(n-(lines.size()-1)*.5)*(px+8),px,T.GOLD,span,HORIZONTAL_ALIGNMENT_CENTER)
+		accessibility_description=title+"　"+note+"。"+accessibility_description
+	T.shade(self,Rect2(x-44,743,span+88,150),Vector2(.5,.5),.96)
+	T.text(self,guide,x+14,819+px*.35,px,T.SOFT,span-336)
+	_option(Rect2(x+span-349,789,178,60),"next",("Tab " if key_mode else "")+("切换" if title else "看部件"))
+	_option(Rect2(x+span-171,789,171,60),"reset",("Home " if key_mode else "")+"复位")
 
 func _details() -> void:
 	var item: Dictionary = host.s.inv.items[host.arg]
@@ -549,41 +582,58 @@ func _details() -> void:
 	draw_set_transform(center+Vector2(14,207),-.035,Vector2(1.0,.15))
 	for n in 6: draw_circle(Vector2.ZERO,213-n*21,Color(T.DEEP,.16),true,-1,true)
 	draw_set_transform(Vector2.ZERO)
-	preload("res://ui/icons.gd").draw_item(self,item.kind,plate)
-	T.carbon(self,area,.92)
+	if not _model_view: preload("res://ui/icons.gd").draw_item(self,item.kind,plate)
+	var inv=host.s.inv
+	var facts:=ItemText.facts(inv,item)
+	facts.push_front(ItemText.weight(inv.grams_of(item)))
+	if kind=="echo": facts.append("余量 %d / 5" % item.get("loops",5))
+	var prices:=ItemText.prices(inv,item)
+	var notes:=ItemText.order_notes(host.s,item)
+	var held_by:String=host.s.trade.held_for(item.id)
+	if held_by!="": notes.append("留给"+held_by)
+	if item.home!="": notes.append("待撤离")
+	if item.get("personal",false): notes.append("自留")
+	if host.s.trade.serving:
+		var amount:float=host.s.trade.offer_amount(inv,item.id)
+		if amount>0: prices.push_front("出价 "+ItemText.price(amount))
+	var source:=ItemText.source(item.get("origin",""))
+	var context:=[]
+	if not _model_view: context.append(" · ".join(info.get("tags",[])))
+	if source!="" and source!=info.name: context.append(source)
+	var description:=ItemText.detail(info,item)
+	if description=="水质以检测结果为准。": description=""
+	if kind=="receiver": description="%.1f MHz"%(host.s.tuning*.1)
+	elif item.has("device") and item.device.tests.is_empty(): description=info.description
+	var rows:Array[String]=[]
+	var tones:Array[Color]=[]
+	for group in [[facts,T.PAPER],[notes,T.RUST],[prices,T.GOLD],[context,T.SOFT],[[description],T.PAPER]]:
+		for line in ItemText.wrap_fields(group[0],T.FONT,px,width):
+			rows.append(line)
+			tones.append(group[1])
+	accessibility_name=info.name
+	accessibility_description="，".join(rows)
+	if _model_view: _view_actions()
+	# Keep every short row above the fixed actions. Only overflow from
+	# genuinely long descriptions or outstanding orders needs a scroll bar.
+	var inset:=maxf(0.,floorf((area.size.y-214-leading*rows.size())*.5))
+	area=area.grow_individual(0,-inset,0,-inset)
+	y=area.position.y+62
+	T.carbon(self,area,.8 if host.deep_ink else .68)
 	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(28),T.PAPER)
-	y+=leading+14
-	var data := preload("res://ui/item_text.gd")
-	T.text(self,data.properties(info,item),x,y,px,T.SOFT,width)
-	y+=leading
-	# Pricing belongs to a live customer. Keep a prior commitment legible
-	# even when an item is currently unavailable to the buyer.
-	var note: String=host.s.trade.held_for(item.id)
-	if note!="": note="留给"+note
-	if item.get("order","")!="":
-		var order: Dictionary=host.s.market.orders.get(item.order,{})
-		note="已预留" if order.is_empty() else "%s　第 %d 日交" % [order.name,order.due]
-	elif item.home!="": note="待撤离"
-	if note!="":
-		T.text(self,note,x,y,px,T.PAPER,width)
-		y+=leading
-	elif host.s.trade.serving:
-		T.text(self,"基价　%d G"%info.price,x,y,px,T.SOFT,width)
-		var amount: int=host.s.trade.quote(host.s.inv,item.id)
-		if amount>0:
-			T.text(self,"出价 %d G"%amount,x,y,T.px(26),T.GOLD,width,HORIZONTAL_ALIGNMENT_RIGHT)
-		y+=leading
-	elif kind=="echo":
-		T.text(self,"余量　%d / 5" % item.get("loops",5),x,y,px,T.SOFT,width)
-		y+=leading
-	var detail:String=data.detail(info,item)
-	var source:String=data.source(item.get("origin",""))
-	if source!="" and source!=info.name:
-		T.text(self,source,x,y,T.px(20),T.SOFT,width)
-		y+=leading
-	draw_multiline_string(T.story(),Vector2(x,y+19),detail,0,width,px,-1,T.PAPER)
-	var action: String = {"receiver":"调频","flashlight":"关灯" if host.s.lit() else "开灯","echo":"检视"}.get(kind,"")
+	y+=leading+12
 	var footer:=area.end.y-103
+	var count:=1+floori((footer-24-y)/leading)
+	_detail_limit=maxi(0,rows.size()-count)
+	_detail_offset=mini(_detail_limit,_detail_offset)
+	if _detail_limit:
+		var bar:=Rect2(area.end.x-22,y-px,3,leading*count)
+		draw_rect(bar,T.RULE)
+		var unit:=bar.size.y/rows.size()
+		draw_rect(Rect2(bar.position+Vector2(0,unit*_detail_offset),Vector2(3,unit*count)),T.SOFT)
+	for n in range(_detail_offset,mini(rows.size(),_detail_offset+count)):
+		T.text(self,rows[n],x,y,px,tones[n],width)
+		y+=leading
+	var action: String = {"receiver":"调频","flashlight":"关灯" if host.s.lit() else "开灯","echo":"检视"}.get(kind,"")
 	if action!="":
 		var reason:=_carry_reason(item)
 		if reason.is_empty(): _option(Rect2(x,footer,187,68),"use",("E　" if _show_keys else "")+action)
@@ -681,7 +731,16 @@ func _use() -> void:
 
 func _input(ev: InputEvent) -> void:
 	if not is_visible_in_tree() or not ev is InputEventKey: return
+	if _model_view and _model_view.key(ev):
+		get_viewport().set_input_as_handled()
+		queue_redraw()
+		return
 	var key: int = ev.keycode
+	if _detail_limit and ev.pressed and key in [KEY_UP,KEY_DOWN,KEY_PAGEUP,KEY_PAGEDOWN]:
+		_detail_offset=clampi(_detail_offset+(-1 if key in [KEY_UP,KEY_PAGEUP] else 1),0,_detail_limit)
+		get_viewport().set_input_as_handled()
+		queue_redraw()
+		return
 	if ev.pressed and not ev.echo:
 		if key==KEY_R and _can_hold():
 			get_viewport().set_input_as_handled()
@@ -725,6 +784,11 @@ func _input(ev: InputEvent) -> void:
 func _gui_input(ev: InputEvent) -> void:
 	if not ev is InputEventMouse or _finished: return
 	_mouse = ev.position
+	if _model_view and _model_view.pointer(ev):
+		mouse_default_cursor_shape=CURSOR_DRAG if _model_view.dragging else CURSOR_MOVE
+		accept_event()
+		queue_redraw()
+		return
 	_hot = _hit(_mouse)
 	var option := ""
 	if not held and not _snap:
@@ -736,6 +800,10 @@ func _gui_input(ev: InputEvent) -> void:
 	mouse_default_cursor_shape = CURSOR_DRAG if drag else (CURSOR_POINTING_HAND if _hot else CURSOR_ARROW)
 	queue_redraw()
 	if ev is InputEventMouseButton:
+		if _detail_limit and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_detail_offset=clampi(_detail_offset+(-1 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 1),0,_detail_limit)
+			accept_event()
+			return
 		if ev.pressed and _reading() and ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_zoom=ev.button_index==MOUSE_BUTTON_WHEEL_UP
 			return
@@ -748,7 +816,7 @@ func _gui_input(ev: InputEvent) -> void:
 			elif option!="": _choose(option)
 			elif not _actionable():
 				if _reading(): _choose("back")
-				elif kind not in ["flashlight","echo","receiver"]: _use()
+				elif not _model_view and kind not in ["flashlight","echo","receiver"]: _use()
 			elif _hot and not held:
 				_miss=0.0
 				drag = true

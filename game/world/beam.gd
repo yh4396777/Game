@@ -1,11 +1,7 @@
 extends Control
-const T = preload("res://ui/theme.gd")
 var refresh:=BackBufferCopy.new()
 var field := ColorRect.new()
 var material_light := ShaderMaterial.new()
-var left := 0
-var life := 0.0
-var spent := false
 var pitch := .09
 var previous := Vector2.ZERO
 
@@ -51,29 +47,3 @@ func sync(m,delta: float,hidden: bool) -> void:
 		material_light.set_shader_parameter("unit",z)
 		material_light.set_shader_parameter("air",float(m.street.visible or m.pier.visible))
 		material_light.set_shader_parameter("power",power*weight)
-	if life>0:
-		life = maxf(0.0,life-delta) if not hidden else 0.0
-		queue_redraw()
-
-func check(n: int,used := false) -> void:
-	left=n
-	life=1.65
-	spent=used
-	queue_redraw()
-
-func _draw() -> void:
-	if life<=0: return
-	var a := smoothstep(0,.36,life)
-	var p := Vector2(800,208-13*maxf(0,life-1.4))
-	draw_set_transform(p,0)
-	draw_circle(Vector2.ZERO,78,Color("040604",.82*a))
-	for radius in [75,71,56]:
-		draw_arc(Vector2.ZERO,radius,-PI,PI,88,Color("b1a182",.58*a),1.4,true)
-	for n in 5:
-		var r := -PI*.5 + n*TAU/5.0
-		draw_arc(Vector2.ZERO,63,r+.058,r+TAU/5.0-.058,32,Color("f5cf84" if n<left else "463f36",a),7,true)
-	for n in 33:
-		var x := n*2.6-41.6
-		var h := (3+20*pow(absf(sin(n*.79+life*4)*sin(n*.19)),2))*(1.25 if spent else .62)
-		draw_line(Vector2(x,-h),Vector2(x,h),Color("9cc9bb",a),1.5)
-	draw_string(T.story(),Vector2(-80,111),"%d / 5"%left,HORIZONTAL_ALIGNMENT_CENTER,160,25,Color(T.PAPER,a))

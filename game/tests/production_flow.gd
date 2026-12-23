@@ -1,0 +1,335 @@
+extends SceneTree
+## 自动补货从手动首批、按柜投料到跨夜交接。不写用户存档。
+const Session=preload("res://core/session.gd")
+const Catalog=preload("res://shop/facility_catalog.gd")
+const Goods=preload("res://pack/consumables.gd")
+var checks:=0
+var failed:=0
+
+func check(ok:bool,description:String)->void:
+	checks+=1
+	if not ok:
+		failed+=1
+		printerr("FAIL ",description)
+
+func success(err:String)->void:
+	check(err.is_empty(),err)
+
+func new_shop()->Session:
+	var s:=Session.new()
+	s.new_game(732)
+	s.flow.stage="trading"
+	s.flow.rank=3
+	s.market.flags.shop_rank=3
+	s.day.day=9
+	s.day.cash=5000
+	s.inv.opening_kit=false
+	s.level=1
+	s.feet=Vector2(1164,615)
+	for n in 4: success(s.inv.upgrade_bag())
+	s.market.morning(s)
+	s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders,s)
+	return s
+
+func stand(s:Session,id:String)->void:
+	var u:Dictionary=s.facilities.units[id]
+	s.level=u.level
+	s.feet=Vector2(s.facilities.approach(u),765-150*s.level)
+
+func supply(s:Session,kind:String,bin_id:="kitchen",cost:=0)->String:
+	var uid:=s.inv.add(kind,bin_id,60,"试产")
+	check(uid!="","放入 "+kind)
+	if uid!="": s.inv.items[uid].cost=cost
+	return uid
+
+func materials(s:Session,need:Dictionary)->Array:
+	var ids:=[]
+	for k in need:
+		for n in need[k]: ids.append(supply(s,k,"bag"))
+	return ids
+
+func install(s:Session,plan:String,x:int,level:=1)->String:
+	var f=s.facilities
+	if not f.known.has(plan): success(f.buy(s,plan))
+	success(f.place(s,plan,materials(s,Catalog.PLANS[plan][3]),x,level,1,false))
+	var id:="unit_%d"%f.serial
+	stand(s,id)
+	return id
+
+func advance(s:Session)->void:
+	s.day.day+=1
+	s.facilities.next_day(s,"晴天")
+
+func teach(s:Session,id:String,line:String)->void:
+	stand(s,id)
+	var f=s.facilities
+	check(f.auto_info(s,id,line).is_empty(),"第一次操作前不出现开关")
+	check(f.auto_set(s,id,line,1)!="","不可跳过首批")
+	var spec:=Catalog.recipe(line,1)
+	success(f.start(s,id,line,materials(s,spec.need)))
+	for n in spec.days: advance(s)
+	check(f.auto_info(s,id,line).is_empty(),"做完还没收")
+	success(f.claim(s,id))
+	check(f.auto_info(s,id).get("line","")==line,"手领后学会")
+	for it in s.inv.list_at("bag"): s.inv.remove(it.id)
+
+func chain()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var stove:=install(s,"stove",860)
+	var grow:=install(s,"grow",740,2)
+	var water:=install(s,"purifier",870,2)
+	teach(s,stove,"meal")
+	teach(s,grow,"grain")
+	teach(s,water,"clean")
+	var bottles:=[]
+	for n in 6: bottles.append(supply(s,"raw","kitchen",5))
+	supply(s,"grain_seed","kitchen",12)
+	s.power.energy=8
+	# 先授权最下游。净水交接后，无论装机顺序，培养机都能在同一晨取料。
+	for row in [[stove,"meal",3],[grow,"grain",1],[water,"clean",2]]:
+		stand(s,row[0])
+		success(f.auto_set(s,row[0],row[1],row[2]))
+		check(f.auto_set(s,row[0],row[1],row[2])!="","重复授权")
+	check(s.power.energy==7 and f.units[water].batch.basis==10,"首批只开净水")
+	advance(s)
+	check(f.units[grow].batch.left==3 and f.units[grow].batch.basis==17,"接力不偷跑一晚，原料价传递")
+	check(f.auto_receipt(s).contains("瓶装水") and s.inv.count_kind("water")==1,"真实入柜记录")
+	for it in s.inv.list_at("kitchen"):
+		if it.kind=="water": check(it.id in bottles and it.proof==0,"回用原瓶且仍需验水")
+	var snapshot:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
+	var copy:=Session.new()
+	if not copy.restore(snapshot):
+		check(false,"同版存读 "+copy.restore_issue)
+		return false
+	var before:=JSON.stringify(copy.dump())
+	copy.facilities.next_day(copy,"晴天")
+	check(JSON.stringify(copy.dump())==before,"跨日重复调用不二次转料")
+	for n in 6:
+		advance(s)
+		advance(copy)
+	check(s.inv.count_kind("meal")==6 and s.inv.count_kind("water")==2,"三机连续做满三批，留下备用水")
+	var total:=0
+	for it in s.inv.list_at("kitchen"):
+		if it.kind=="meal": total+=it.cost
+	check(total==32 and s.power.energy==1,"进价 32，7 次开工")
+	check(JSON.stringify(copy.facilities.dump())==JSON.stringify(f.dump()) and copy.inv.count_kind("meal")==6 and copy.power.energy==1,"读档后同结果")
+	check(f.auto_receipt(s).contains("口粮"),"成品入柜")
+	check(f.auto_info(s,stove).stock==6 and f.auto_info(s,stove).status.contains("已备足"),"达量等待")
+	advance(s)
+	check(f.auto_receipt(s)=="" and s.power.energy==1,"次日不重报")
+	for key in ["production","learned","links","date","received","bin","limit","line","refuel","auto"]:
+		var bad:=snapshot.duplicate(true)
+		if key=="production": bad.facilities.erase(key)
+		elif key=="auto": bad.facilities.units[grow].batch.erase(key)
+		elif key in ["learned","links","date","received"]: bad.facilities.production.erase(key)
+		else: bad.facilities.production.links[water].erase(key)
+		check(not Session.new().restore(bad),"缺少必需状态 "+key)
+	for pair in [["bin","bag"],["limit",0],["limit",4],["refuel",1],["line","grain"]]:
+		var bad:=snapshot.duplicate(true)
+		bad.facilities.production.links[water][pair[0]]=pair[1]
+		check(not Session.new().restore(bad),"无效授权 "+str(pair))
+	return true
+
+func blocked()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var stove:=install(s,"stove",860)
+	var box:=install(s,"cabinet",722)
+	teach(s,stove,"meal")
+	var grain:=supply(s,"grain",box)
+	var spare:=supply(s,"water",box)
+	var token:=supply(s,"energy",box)
+	s.inv.items[token].marked=true
+	check(f.auto_set(s,stove,"meal",1,"bag")!="" and f.auto_set(s,stove,"soup",1)!="","只取指定柜与已学会配方")
+	success(f.auto_set(s,stove,"meal",2,box,true))
+	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("饮水"),"保留一瓶饮水")
+	supply(s,"water","bag")
+	advance(s)
+	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("能源券"),"无电不扣料，不动标记券")
+	s.inv.items[token].marked=false
+	for flag in ["personal","marked","order_tags","lock"]:
+		s.inv.items[grain][flag]=["x"] if flag=="order_tags" else true
+		advance(s)
+		check(s.inv.items.has(grain) and s.inv.items.has(spare) and s.inv.items.has(token),"不能取 "+flag)
+		s.inv.items[grain].erase(flag)
+	s.market.orders["test"]={"id":"test","kind":"grain","qty":1,"min_q":50}
+	advance(s)
+	check(not f.units[stove].batch,"手边唯一能交订单的物品")
+	s.market.orders.clear()
+	advance(s)
+	check(f.units[stove].batch and not s.inv.items.has(token) and s.power.energy==4,"够料后自动兑券1张并扣1储能")
+	check(f.start(s,stove,"meal",[])!="","自动期间不手工开机")
+	stand(s,box)
+	check(f.stow(s,box)!="" and f.dismantle(s,box,true)!="","在用柜不可移走")
+	var filler:=[]
+	while s.inv.room_for("screw",box)=="": filler.append(supply(s,"screw",box))
+	advance(s)
+	check(f.units[stove].batch.left==0 and s.inv.count_kind("meal")==0 and f.auto_receipt(s)=="","空间不足整批在托盘")
+	for uid in filler: s.inv.remove(uid)
+	advance(s)
+	check(not f.units[stove].batch and s.inv.list_at(box).size()==2,"下晨整批入指定柜")
+	stand(s,stove)
+	success(f.auto_stop(s,stove))
+	check(f.auto_stop(s,stove)!="","不可重复停机")
+	stand(s,box)
+	for it in s.inv.list_at(box): s.inv.remove(it.id)
+	success(f.stow(s,box))
+	return true
+
+func pause()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var stove:=install(s,"stove",860)
+	teach(s,stove,"bread")
+	var ticket:=supply(s,"energy","bag")
+	success(f.charge(s,stove,ticket))
+	for n in 4: supply(s,"grain")
+	success(f.auto_set(s,stove,"bread",2))
+	success(f.auto_stop(s,stove))
+	check(s.inv.count_kind("grain")==2 and s.power.energy==4 and not f.units[stove].batch.has("auto"),"停机不撤回已扣料")
+	advance(s)
+	check(s.inv.count_kind("bread")==0 and f.units[stove].batch.left==0,"停机后手领")
+	success(f.claim(s,stove))
+	check(s.inv.count_kind("bread")==2 and s.inv.count_kind("grain")==2,"只领一次")
+	check(f.claim(s,stove)!="","防重复领取")
+	success(f.dismantle(s,stove,true))
+	check(not f.production.learned.has(stove),"拆除撤销本机经验")
+	return true
+
+func powered()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var plant:=install(s,"power",860)
+	var stove:=install(s,"stove",1160)
+	teach(s,plant,"power")
+	teach(s,stove,"bread")
+	supply(s,"cell")
+	for n in 4: supply(s,"grain")
+	s.power.energy=1
+	stand(s,plant)
+	success(f.auto_set(s,plant,"power",1))
+	stand(s,stove)
+	success(f.auto_set(s,stove,"bread",1,"kitchen",true))
+	check(s.power.energy==0 and not f.units[stove].batch,"没有能源券不能凭空充电")
+	for n in 2:
+		s.day.shop="closed"
+		s.flow.acknowledged=s.day.day
+		s.body.consume(100,1500)
+		success(s.close_day())
+		if n==0:
+			check(f.auto_receipt(s).contains("能源券"),"日结时先入柜")
+			check(s.power.energy==4 and s.inv.count_kind("energy")==0 and f.units[stove].batch.left==1,"同晨用供能机成品补电")
+			var copy:=Session.new()
+			if not copy.restore(JSON.parse_string(JSON.stringify(s.dump()))):
+				check(false,"正式结算后同版读档 "+copy.restore_issue)
+				return false
+			s=copy
+			f=s.facilities
+	check(f.auto_receipt(s).contains("面包") and s.inv.count_kind("bread")==2,"次晨自动入柜")
+	check(s.inv.count_kind("grain")==2 and s.power.energy==4,"已有足量不重复扣费")
+	return true
+
+func parallel()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var left:=install(s,"stove",860)
+	var right:=install(s,"stove",1160)
+	teach(s,left,"bread")
+	teach(s,right,"bread")
+	for n in 4: supply(s,"grain")
+	s.power.energy=3
+	for id in [left,right]:
+		stand(s,id)
+		success(f.auto_set(s,id,"bread",1))
+	check(f.units[left].batch and not f.units[right].batch,"同一柜在制品不重复补货")
+	advance(s)
+	check(s.inv.count_kind("bread")==2 and s.power.energy==2,"整批入柜即停")
+	var sold:=s.inv.list_at("kitchen").filter(func(it):return it.kind=="bread")
+	s.inv.remove(sold[0].id)
+	advance(s)
+	check(s.inv.count_kind("bread")==1 and s.power.energy==2,"只缺半批时不会超量")
+	s.inv.remove(sold[1].id)
+	advance(s)
+	check(f.units[left].batch and not f.units[right].batch and s.power.energy==1,"缺整批再开工")
+	return true
+
+func spoiled()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var stove:=install(s,"stove",860)
+	teach(s,stove,"soup")
+	s.power.energy=3
+	var old:=supply(s,"meat")
+	s.inv.items[old].age=Goods.LIFE
+	var drinking:=supply(s,"water")
+	s.inv.items[drinking].proof=1
+	var pure:=supply(s,"distilled")
+	success(f.auto_set(s,stove,"soup",1))
+	check(not f.units[stove].batch and s.inv.items.has(pure),"过期原料不投")
+	supply(s,"meat")
+	advance(s)
+	check(s.inv.items.has(drinking) and not s.inv.items.has(pure),"先保留验过的水，蒸馏水可供汤锅")
+	var filler:=[]
+	while s.inv.room_for("screw","kitchen")=="": filler.append(supply(s,"screw"))
+	for n in 3: advance(s)
+	for uid in filler: s.inv.remove(uid)
+	advance(s)
+	check(f.tray(s,stove).spoiled and s.inv.count_kind("soup")==0,"滞留托盘变质不自动入柜")
+	success(f.discard(s,stove,f.units[stove].batch.finished))
+	check(f.auto_info(s,stove).active and not f.units[stove].batch,"清坏货后可继续等料")
+	return true
+
+func restock_after_sale()->bool:
+	# 两个相同的早晨，保留一整批与卖空一整批。走真实生成的来客、开店、打烊与次日补货。
+	var s:=new_shop()
+	var stove:=install(s,"stove",860)
+	teach(s,stove,"bread")
+	s.flow.flags.sale_days=3
+	s.flow.flags.last_sale=s.day.day
+	s.flow.acknowledged=s.day.day
+	s.day.shop="closed"
+	for n in 4: supply(s,"grain","kitchen",5)
+	s.power.energy=5
+	success(s.facilities.auto_set(s,stove,"bread",1))
+	success(s.close_day())
+	var stock:=s.inv.list_at("kitchen").filter(func(i):return i.kind=="bread")
+	check(stock.size()==2 and s.inv.count_kind("grain")==2,"补满一批，下一批仍留作原料")
+	var start:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
+	for sell in [false,true]:
+		var play:=Session.new()
+		if not play.restore(start.duplicate(true)): return false
+		var trade=play.trade
+		play.prepare_counter()
+		success(trade.open(play.day,play.market.orders))
+		play.market.opened(play)
+		var price:=0
+		var before:int=play.day.cash
+		for i in trade.queue.size():
+			var g:Dictionary=trade.current()
+			success(trade.start_service())
+			trade.greet(play)
+			if g.get("important",false):
+				if g.id=="rain": success(trade.answer_rain(play.day,0))
+				success(trade.conclude(play.day))
+				continue
+			var ids:=stock.map(func(unit):return unit.id)
+			if sell and not price and trade.selection(play.inv,ids).error=="":
+				price=trade.selection(play.inv,ids).price
+				success(trade.sell_group(play,ids))
+				check(play.day.receipts.back().basis==10,"自动生产的成本跟货到柜台")
+			else: success(trade.dismiss(play.day))
+		play.flow.close(play)
+		check((price>0)==sell and play.day.cash==before+price,"亲自成交才入账")
+		check(play.flow.report.rows["商品销售"]==price and play.flow.ack(play),"结清当日销售")
+		var energy:int=play.power.energy
+		success(play.close_day())
+		check(play.facilities.units[stove].batch.is_empty()!=sell,"卖空后自动开下一锅，惜售则不投料")
+		check(play.inv.count_kind("grain")==int(not sell)*2 and play.power.energy==energy-int(sell),"用料耗电与实际缺口一致")
+		print("Restock sold=",sell," receipt=",price," G, energy used=",energy-play.power.energy)
+	return true
+
+func _initialize()->void:
+	for scenario in [chain,blocked,pause,powered,parallel,spoiled,restock_after_sale]: check(scenario.call()==true,"演练未完成 "+scenario.get_method())
+	print("Production flow ",checks," checks, ",failed," failed")
+	quit(int(failed>0 or checks<250))

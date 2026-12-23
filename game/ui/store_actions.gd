@@ -2,6 +2,8 @@ extends RefCounted
 const Store=preload("res://ui/storefront.gd")
 const Handset=preload("res://ui/handset.gd")
 const Stock=preload("res://shop/supplies.gd")
+const Growth=preload("res://shop/growth.gd")
+const Plan=preload("res://shop/order_planning.gd")
 
 static func _objective(g)->String:
 	var f=g.s.flow
@@ -25,21 +27,33 @@ static func interact(g,id:String) -> bool:
 			return true
 		match id:
 			"listening":
-				if s.harbor.area=="ferry" and s.neighbours.father_ready(s):
+				if s.harbor.area!="ferry" or not s.harbor._close(s,794): return true
+				var event:String=s.neighbours.table(s)
+				if event=="listening":
 					if not s.neighbours.father_day:
 						s.neighbours.father_day=d.day
 						s.day.record("靠窗那桌，老梁拿铅笔在磁带盒上画了条回家的航线。")
 					g.show_page("listening")
 					g.checkpoint()
+				elif event!="": g.show_page("listening",event)
 			"exit":
 				if s.harbor.area!="street": return true
+				if s.harbor.roaming:
+					var trail = s.harbor.trail
+					if not trail.road.is_empty() or trail.at!=trail.HOME or not s.harbor._close(s,trail.HOME_X): return true
 				if f.stage=="walk":
 					var msg:String=f.return_home(s)
 					if msg!="": g.toast(msg)
-					else: done(g,_objective(g),true)
+					else: done(g,"阿莫斯发来的图纸，正好够装一台收银机、一个薄柜。",true)
 				else:
 					g.world.quiet=false
-					done(g,s.finish(true),true)
+					var reply:String=s.finish(true)
+					if reply=="" and not f.flags.has("hand_hint") and not f.counter_book.arrivals.is_empty():
+						reply=preload("res://shop/handcraft.gd").hint(s)
+						if reply!="":
+							f.flags.hand_hint=true
+							d.record(reply)
+					done(g,reply,true)
 				return true
 			"well","stall":
 				var response:String=f.do_step(s,id)
@@ -47,7 +61,10 @@ static func interact(g,id:String) -> bool:
 				done(g,response)
 				return true
 			"opening_box": g.show_page("pack",id)
+			"broker":
+				if s.records.counter.near(s): g.record_desk.open()
 			"shades":
+				if s.harbor.area!="subway" or not s.harbor._close(s,653) or s.inv.field.state("shades")!="market": return true
 				if not f.flags.has("seen_glasses"):
 					f.flags.seen_glasses=true
 					d.record("黑市那副墨镜，镜腿上有我的铜缝。开价 3,000 G。")
@@ -65,12 +82,10 @@ static func interact(g,id:String) -> bool:
 				var error:String=f.can_leave(s)
 				if error!="": g.toast(error)
 				elif f.stage=="intro": g.command("depart/street")
-		"closet_home":
-			if f.stage=="intro":
-				f.flags.cabinet=true
-				g.show_page("pack","kitchen")
-			else: g.command("bag")
 		"sign":
+			if g.world.at_shutter_trial():
+				preload("res://ui/neighbourhood.gd").sound_trial(g,false)
+				return true
 			if f.stage=="setup": done(g,f.do_step(s,"sign"))
 			elif f.stage!="trading": g.toast(_objective(g))
 			elif d.shop=="fresh": g.show_page("gate")
@@ -84,6 +99,7 @@ static func interact(g,id:String) -> bool:
 				if f.flags.has("prints"): g.show_page("tutorial_build",id)
 				else: g.toast(_objective(g))
 			elif id=="till" and d.shop!="open":
+				if preload("res://ui/coastal.gd").at_till(g): return true
 				if f.stage=="trading": g.show_page("counter_stock")
 				else: g.toast(_objective(g))
 			else: return false
@@ -94,7 +110,7 @@ static func interact(g,id:String) -> bool:
 		"clock": g.command("clock")
 		"board": g.show_page("market","counter")
 		"counter_phone":
-			if f.stage=="trading": g.show_page("phone")
+			if Growth.allows(s,"phone"): g.show_page("phone")
 		"delivery": g.show_page("delivery")
 		"records": g.command("records")
 		"build":
@@ -109,12 +125,19 @@ static func interact(g,id:String) -> bool:
 
 static func back(g) -> bool:
 	var page:String=g.panel.page
-	if page in ["night","routes"] and g.s.away() and g.panel.get_meta("map_phone",false):
+	var order:String=g.panel.get_meta("sourcing_order","")
+	if order!="" and page in ["supply","supply_log","cart"] and g.s.market.orders.has(order):
+		if page=="cart" and g.panel.get_meta("sourcing_catalog",false):
+			g.show_page("supply",str(g.panel.get_meta("catalog_page",0)))
+		else: g.show_page("market","counter:"+order)
+		return true
+	if page in ["night","routes"] and g.panel.get_meta("map_phone",false):
 		g.panel.set_meta("map_phone",false)
 		g.show_page("mobile")
 		return true
 	if page=="report": return true
 	if page=="coast": return preload("res://ui/coastal.gd").back(g)
+	if preload("res://ui/coastal.gd").resume(g): return true
 	if preload("res://ui/neighbourhood.gd").back(g): return true
 	if g.panel.get_meta("from_manager",false) and page in ["industry","skills","desk","build"] and (page!="industry" or g.panel.arg in ["staff","queue"]):
 		g.panel.set_meta("from_manager",false)
@@ -129,16 +152,14 @@ static func back(g) -> bool:
 			return true
 	if page=="market" and g.panel.arg.begins_with("pickup:"):
 		g.panel.set_meta("order_items",{})
-		g.show_page("dialog")
-		return true
+		return g.panel.return_to_speaker(g.show_page)
 	if page=="market" and g.panel.arg.begins_with("tags:"):
 		g.show_page("market","counter")
 		return true
 	if page=="retail":
 		g.panel.sale_ids.clear()
 		g.panel.set_meta("sale_versions",{})
-		g.show_page("dialog")
-		return true
+		return g.panel.return_to_speaker(g.show_page)
 	if page=="phone" and g.panel.arg!="":
 		g.show_page("phone")
 		return true
@@ -146,15 +167,37 @@ static func back(g) -> bool:
 		g.panel.clear()
 		return true
 	if page=="shutter" and g.s.trade.serving:
-		g.show_page("dialog")
-		return true
-	if page=="mail" and g.panel.arg=="notices":
+		return g.panel.return_to_speaker(g.show_page)
+	if page=="mail" and (g.panel.arg=="notices" or (g.panel.arg=="opening" and g.s.flow.stage=="trading")):
 		g.show_page("mail")
 		return true
-	if page=="supply" or page=="supply_log" and g.s.flow.stage=="trading":
+	if page=="mail" and g.panel.arg.begins_with("letter:"):
+		if g.panel.get_meta("letter_inbox",false): g.show_page("mail","inbox")
+		else: g.show_page("mobile")
+		return true
+	if page=="mail" and g.panel.arg=="" and g.s.neighbours.letters(g.s):
+		g.show_page("mail","inbox")
+		return true
+	if page=="local_stock":
+		if order!="" and g.s.market.orders.has(order):
+			g.show_page("market","counter:"+order)
+			return true
+		var source:String=g.panel.arg.get_slice(":",0)
+		g.show_page(source if source!="" else "mobile",g.panel.arg.get_slice(":",1))
+		return true
+	if page in ["cart","supply_log"] and not g.panel.has_meta("facility_cart_back"):
+		var via:Array=g.panel.get_meta("supply_origin",[])
+		if via:
+			g.show_page(via[0],via[1])
+			return true
+	if page=="supply" or page=="supply_log" and g.s.flow.stage=="trading" and g.s.flow.rank>=2:
 		g.show_page("suppliers")
 		return true
 	if page=="cart":
+		var origin:String=g.panel.get_meta("facility_cart_back","")
+		if origin!="":
+			g.show_page("facilities",origin)
+			return true
 		g.show_page("supply",str(g.panel.get_meta("catalog_page",0)))
 		return true
 	if page=="bulletin" and g.panel.get_meta("journal_phone",false):
@@ -187,22 +230,21 @@ static func command(g,op:String,param:String) -> bool:
 	match op:
 		"industry","skills","desk","build":
 			if page=="management":
+				if not Growth.allows(s,"management") or op=="desk" and not Growth.allows(s,"workshop"): return true
 				if s.away() or d.shop=="open": g.toast("歇业时可管理。"); return true
 				p.set_meta("from_manager",true)
 			return false
 		"follow_task":
-			if page!="mobile" or f.stage=="trading": return true
+			if page!="mobile" or f.stage not in ["setup","ready"]: return true
 			p.clear()
-			if f.stage=="intro" and f.flags.has("cabinet") and not f.flags.has("bag"):
-				g.command("bag")
-			else:
-				var goal:String=g.world.guide()
-				if goal!="" and g.world.places.has(goal):
-					if goal==g.world.nearby(): g.interact(goal)
-					elif s.away(): g.toast(_objective(g))
-					else: g.world.request(goal)
+			var goal:String=g.world.guide()
+			if goal!="" and g.world.places.has(goal):
+				if goal==g.world.nearby(): g.interact(goal)
+				else: g.world.request(goal)
 			return true
 		"phone_close":
+			if p.has_meta("sourcing_order"): p.remove_meta("sourcing_order")
+			if p.has_meta("facility_cart_back"): p.remove_meta("facility_cart_back")
 			if page in preload("res://ui/handset.gd").PAGES: p.clear(); g.checkpoint()
 			return true
 		"trade_pack":
@@ -217,10 +259,11 @@ static func command(g,op:String,param:String) -> bool:
 			return true
 		"sell_group":
 			if page!="retail" or not s.trade.serving: return true
-			var first_bell:bool=s.trade.current().get("id","")=="first" and not s.harbor.lines.bells.has("apartment")
+			var buyer:Dictionary=s.trade.current()
+			var first_bell:bool=buyer.get("id","")=="first" and not s.harbor.lines.bells.has("apartment")
 			var versions:Dictionary=p.get_meta("sale_versions",{})
 			if p.sale_ids.any(func(id):return not versions.has(id)):
-				g.toast("请重新选择货物。")
+				g.toast("这件货没法交给客人，再挑一件吧。")
 				return true
 			error=s.trade.sell_group(s,p.sale_ids,versions)
 			if error=="":
@@ -231,6 +274,8 @@ static func command(g,op:String,param:String) -> bool:
 				var quote:=""
 				if first_bell and s.harbor.lines.bells.has("apartment") and f.report.is_empty():
 					quote="街坊　「空罐我挂雨巷口。听见两声，照着回，我给你放篮子。」"
+				elif f.report.is_empty():
+					quote=preload("res://shop/visitor_dialogue.gd").thanks(buyer)
 				done(g,quote)
 				return true
 		"goods","offer_water":
@@ -240,20 +285,61 @@ static func command(g,op:String,param:String) -> bool:
 			g.show_page("retail")
 			return true
 		"mobile","bulletin":
+			if not f.pocket("mobile") or op=="bulletin" and f.stage=="intro": return true
 			if op=="bulletin": p.set_meta("journal_phone",false)
 			if not g.paused: g.show_page(op)
 			return true
+		"phone":
+			return param=="06" or not Growth.allows(s,"phone")
+		"letter":
+			if f.stage!="trading" or not (page=="mobile" or (page=="mail" and arg=="inbox")) or param not in s.neighbours.letters(s): return true
+			p.set_meta("letter_inbox",page=="mail")
+			var first:bool=s.neighbours.unread(s,param)
+			if first: s.trade.clues["read:"+param]=d.day
+			g.show_page("mail","letter:"+param)
+			if first: g.checkpoint()
+			return true
 		"page":
 			to=param.get_slice(":",0)
+			if not f.pocket("mobile"): return true
+			if param=="mail:opening":
+				if page!=("mail" if f.stage=="trading" else "mobile"): return true
+				var first_read:bool=f.stage=="intro" and not f.flags.has("read_tip")
+				if first_read:
+					f.flags.read_tip=true
+					g._sync()
+				g.show_page("mail","opening")
+				if first_read: g.checkpoint()
+				return true
+			if f.stage=="intro" and to!="mobile": return true
+			if f.stage=="trading" and param in ["mail","mail:amos"]:
+				if param=="mail" and s.neighbours.letters(s):
+					g.show_page("mail","inbox")
+					return true
+				if param=="mail:amos" and (page!="mail" or arg!="inbox"): return true
+				var unread:bool=f.amos_unread(s)
+				if unread: f.flags.read_shop_sms=true
+				g.show_page("mail")
+				if unread: g.checkpoint()
+				return true
+			if to=="mail" and param!="mail:notices": return true
+			if to=="local_stock":
+				if not Stock.local_open(s) or page not in ["mobile","mail","phone","suppliers","gate","cart"]: return true
+				p.set_meta("local_item","")
+				g.show_page(to,page+":"+arg)
+				return true
 			if to=="bulletin" and page=="mobile": p.set_meta("journal_phone",true)
 			if page=="supply" and to=="cart": p.set_meta("catalog_page",int(arg))
-			if to in ["supply","suppliers","cart"] and (s.away() or f.rank<2): return true
+			if to in ["supply","suppliers","cart"] and (not Stock.local_open(s) or f.rank<2): return true
 			if to in ["mail","shop_rank","management"] and f.stage!="trading": return true
-			if to=="supply_log" and (s.away() or f.stage not in ["setup","trading"]): return true
+			if to=="shop_rank" and (not Stock.local_open(s) or not Growth.allows(s,"upgrade")): return true
+			if to=="management" and (not Growth.allows(s,"management") or s.away() or d.shop=="open"): return true
+			if to=="supply_log" and not Handset.has_catalog(s): return true
 			if to in Store.PAGES: g.show_page(to,param.get_slice(":",1) if ":" in param else "")
 			return true
 		"shop":
-			if page in ["supply","supply_log","mobile","shop_rank","management","build"] and f.stage=="trading" and not s.away():
+			if not Growth.allows(s,"facilities") or (param=="expand" and f.rank<2): return true
+			if page in ["supply","supply_log","mobile","shop_rank","management","build"] and f.stage=="trading" and not s.away() and d.shop!="open":
 				p.set_meta("facility_from",page)
 				g.show_page("facilities",param)
 			else: g.toast("歇业时可施工。")
@@ -296,6 +382,22 @@ static func command(g,op:String,param:String) -> bool:
 			if s.market.orders.has(current.pickup):
 				p.set_meta("order_items",{})
 				g.show_page("market","pickup:"+str(current.pickup)+":0:0")
+			return true
+		"order_source":
+			var order_id:=param.trim_suffix(":alt")
+			if page!="market" or arg.get_slice(":",0)!="counter" or not s.market.orders.has(order_id) or p.get_meta("order_row","")!=order_id: return true
+			var link:=preload("res://ui/order_board.gd").source(p,s.market.orders[order_id],param.ends_with(":alt"))
+			if not link.has("page"): return true
+			p.set_meta("sourcing_order",order_id)
+			p.set_meta("sourcing_catalog",link.page=="supply")
+			p.set_meta("sourcing_kind",link.kind)
+			if link.page=="supply":
+				p.set_meta("supplier_index",-1)
+				var rows:=Stock.STOCK.keys().filter(func(k):return Stock.allowed(s,k))
+				g.show_page("supply",str(floori(rows.find(link.kind)/5.)))
+			else:
+				if link.page=="local_stock": p.set_meta("local_item","")
+				g.show_page(link.page)
 			return true
 		"order_item","order_submit","order_decline":
 			error=preload("res://ui/order_board.gd").act(g,op,param)
@@ -341,7 +443,7 @@ static func command(g,op:String,param:String) -> bool:
 		"redeem":
 			if page!="shades": return true
 			error=s.buy_back()
-			if error=="": done(g,"世界总算暗回了原来的样子。"); return true
+			if error=="": done(g,s.records.counter.shades_receipt(s)); return true
 		"sms":
 			if page!="mail" or arg!="" or d.day<2 or f.flags.has("reply") or param not in ["0","1","2"]: return true
 			f.flags.reply=int(param)
@@ -358,21 +460,45 @@ static func command(g,op:String,param:String) -> bool:
 			to="phone"
 			arg=param
 		"supplier":
-			if page not in ["suppliers","phone"] or f.rank<2 or s.away(): return true
+			if page not in ["suppliers","phone"] or f.rank<2 or not Stock.local_open(s): return true
+			if param!="all" and not param.is_valid_int(): return true
 			var index:=-1 if param=="all" else int(param)
-			if index < -1 or index>=preload("res://ui/handset.gd").SOURCES.size(): return true
+			if index>=Handset.SOURCES.size() or (index<0 and param!="all"): return true
+			if index>=0 and not Stock.allowed(s,Handset.SOURCES.values()[index].front()): return true
 			p.set_meta("supplier_index",index)
 			g.show_page("supply")
 			return true
+		"go_stock":
+			if not Stock.local_open(s): return true
+			if param=="delivery":
+				if page!="supply_log" or not f.deliveries.any(func(row):return row.eta<=s.day.day): return true
+			elif param=="till":
+				var blocked:String=p.get_meta("no_space_kind","")
+				if page!="local_stock" or blocked=="" or not Stock.private_bins(s) or Stock.stock_bin(s,blocked)!="": return true
+			else: return true
+			p.clear()
+			g.world._sync()
+			if not g.world.places.has(param): g.toast("到一楼右侧配送箱取货。" if param=="delivery" else "到一楼理货台整理副柜。")
+			elif param==g.world.nearby(): g.interact(param)
+			else: g.world.request(param)
+			return true
+		"local_buy":
+			if page!="local_stock" or param.get_slice_count(":")!=3: return true
+			var kind:=param.get_slice(":",0)
+			error=Plan.buy_error(p,kind,true)
+			if error=="": error=Stock.local_buy(s,kind,int(param.get_slice(":",1)),int(param.get_slice(":",2)))
+			if error=="": p.set_meta("local_item",kind)
 		"add_cart","remove_cart":
 			if not Stock.STOCK.has(param): return true
 			var basket:Array=p.get_meta("cart",[])
 			if op=="add_cart" and f.rank>=2 and (page=="supply" or page=="cart" and param in basket):
-				if basket.size()+f.deliveries.size()>=Stock.LIMIT:
-					g.toast("配送箱上限 %d 件。"%Stock.LIMIT)
+				var why:String=Stock.add_error(s,basket,param)
+				if why=="": why=Plan.buy_error(p,param,false)
+				if why!="":
+					g.toast(why)
 					return true
 				basket.append(param)
-			elif op=="remove_cart" and page=="cart": basket.erase(param)
+			elif op=="remove_cart" and page=="cart" and param in basket: basket.remove_at(basket.rfind(param))
 			else: return true
 			p.set_meta("cart",basket)
 			if page=="cart":
@@ -387,13 +513,14 @@ static func command(g,op:String,param:String) -> bool:
 			if error=="":
 				p.set_meta("cart",[])
 				to="supply_log"
-				arg=""
+				arg="paid:"+str(int(param)+1)
 		"receive","receive_stock":
 			if page!="delivery": return true
 			var window=p.get_node_or_null("DeliveryBox")
 			if window: window.collect(g,param,op=="receive_stock")
 			return true
 		"upgrade_shop","upgrade_pack":
+			if not Growth.allows(s,"upgrade"): return true
 			if page!="shop_rank" or s.away():
 				g.toast("回店后升级。")
 				return true
@@ -413,6 +540,9 @@ static func command(g,op:String,param:String) -> bool:
 		s.changed()
 		g._sync()
 		g.show_page(to,arg)
+		if op=="upgrade_shop":
+			if f.rank==2: g.toast("供应商送来了货单。用手机订货，在一楼配送箱取货。")
+			elif f.rank==3: g.toast("船行开通了沿海货运。手机「店铺」里可以选港装货。")
 		g.audio.cue("paper" if op in ["sms","ask_port","register_port"] else "coin")
 		g.checkpoint()
 	return true

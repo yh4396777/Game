@@ -121,7 +121,7 @@ func _scene()->void:
 	mix.reset_session()
 	mix.scene(false,false)
 	_tick(s,.2)
-	s.flow.flags={"cabinet":true,"bag":true}
+	s.flow.flags={"cabinet":true,"bag":true,"mobile":true,"read_tip":true}
 	check(s.enter()=="","intro walk")
 	mix.scene(true,false)
 	_tick(s,.6)
@@ -202,7 +202,7 @@ func _record()->void:
 	await _wait(s,2.)
 	mix.page_turn(-1)
 	await _wait(s,.8,"pack")
-	s.flow.flags={"cabinet":true,"bag":true}
+	s.flow.flags={"cabinet":true,"bag":true,"mobile":true,"read_tip":true}
 	s.enter()
 	mix.scene(true,false)
 	for i in 9:

@@ -99,8 +99,10 @@ func dispatch(s,o:Dictionary) -> bool:
 
 func long_run() -> bool:
 	var s=state(2)
+	s.inv.add("cup","shelf",55,"旧街")
 	s.trade.teach()
 	var invites:={}
+	var meetings:={}
 	var orders_seen:={}
 	var topics:={}
 	var returning:={}
@@ -108,6 +110,7 @@ func long_run() -> bool:
 		check(s.day.day==date and s.day.shop=="fresh","one day at a time")
 		var t=s.trade
 		check(t.total<=10 and t.total==t.queue.size(),"slots")
+		if date==18: s.inv.add("distilled","bag",50,"蒸馏样品")
 		var pending:Dictionary=s.market.offer(s)
 		if date in [14,15,18,22] or (date>=25 and (date-25)%3==0):
 			check(not pending.is_empty() and Lines.valid(s.inv,pending),"valid contract "+str(date))
@@ -121,7 +124,11 @@ func long_run() -> bool:
 			if t.start_service()!="": return false
 			t.greet(s)
 			var g:Dictionary=t.current()
+			if g.has("intro_job"):
+				check(not g.has("keepsake") and not g.has("purpose") and t.clues.get("met:"+g.intro_job,0)==0,"ordinary first visit "+g.intro_job)
+				meetings[g.intro_job]=date
 			if g.has("keepsake"):
+				check(meetings.get(g.keepsake,date)<date and t.clues.get("met:"+g.keepsake)==meetings.get(g.keepsake),"personally met before request "+g.keepsake)
 				check(not invites.has(g.keepsake),"a passed invitation stays in the book")
 				invites[g.keepsake]=true
 			if g.has("followup"): returning[g.followup]=int(returning.get(g.followup,0))+1
@@ -177,6 +184,8 @@ func booking() -> bool:
 	var s=state(12)
 	var t=s.trade
 	var guest:Dictionary=t._regular("engineer",RandomNumberGenerator.new(),false)
+	check(s.market.offer_booking(s,guest).is_empty(),"first-time visitors don't book")
+	t.memories.engineer={"date":11,"visits":1,"last":"sold","kind":"cell"}
 	t.queue=[guest]
 	t.open(s.day)
 	t.start_service()
@@ -297,7 +306,7 @@ func calendar() -> bool:
 	check(s.market.execute(s,"accept:coffee")=="" and s.trade.queue==day_draw,"D16 signing cannot replace any guest")
 	s=state(30)
 	var t=s.trade
-	var g:Dictionary=t._ordinary(t.WALK_INS[1],RandomNumberGenerator.new(),30,false)
+	var g:Dictionary=t._ordinary(t.Cast.person("dealer"),RandomNumberGenerator.new(),30,false)
 	t.queue=[g]
 	t._price_visits(62,30,7,{})
 	t.open(s.day)

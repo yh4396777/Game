@@ -1,5 +1,5 @@
 {
-  "packaging": {"name":"包装材料","price":12,"grams":120,"shape":"1","tags":["材料","包装"],"sources":[],"description":"摊平扎好的牛皮纸盒。"},
+  "packaging": {"name":"包装材料","price":12,"grams":120,"shape":"1","tags":["材料","包装"],"sources":["workshop"],"description":"衬料和扎绳叠成一份。手作台能扎一份，木工台能成批做。"},
   "synthetic": {"name":"合成食品原料","price":22,"grams":300,"shape":"1","tags":["原料","加工"],"sources":[],"description":"密封粉料袋，需加工后食用。"},
   "water_small": {"name":"瓶装水","price":26,"grams":360,"shape":"1","tags":["饮水","瓶装"],"sources":[],"description":"小巧的旅行瓶。"},
   "water_large": {"name":"瓶装水","price":120,"grams":1550,"shape":"1/1","tags":["饮水","瓶装"],"sources":[],"description":"厚实的大瓶，提带结实。"},
@@ -15,7 +15,7 @@
   "dinner": {"name":"精制套餐","price":75,"grams":670,"shape":"11","tags":["食品","即食"],"sources":[],"description":"今天有一块像样的肉。"},
   "paste": {"name":"营养膏","price":23,"grams":120,"shape":"1","tags":["食品","即食"],"sources":[],"description":"味道很省成本。"},
   "meat": {"name":"鲜肉","price":40,"grams":500,"shape":"11","tags":["食品","肉类","原料"],"sources":[],"description":"还要下锅，最好冷藏。"},
-  "fish": {"name":"鲜鱼","price":36,"grams":410,"shape":"11","tags":["食品","水产","原料"],"sources":[],"description":"要么今天下锅，要么找个冰柜。"},
+  "fish": {"name":"鲜鱼","price":36,"grams":410,"shape":"11","tags":["食品","水产","原料"],"sources":[],"description":"常温放不过夜。配一瓶水，用蒸煮锅熬两份浓汤。"},
   "vegetable": {"name":"蔬菜","price":18,"grams":260,"shape":"1","tags":["农产品","原料"],"sources":[],"description":"根上带着泥。"},
   "juice": {"name":"鲜榨果汁","price":25,"grams":430,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"果肉沉在瓶底。"},
   "milk": {"name":"鲜奶","price":25,"grams":430,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"请放在冷柜里。"},
@@ -25,6 +25,7 @@
   "tester": {"name":"普通便携检测器","price":90,"grams":160,"shape":"1","tags":["工具","检测"],"sources":[],"description":"可辨别水质等级，需要装入检测电池。"},
   "tester_pro": {"name":"专业便携检测器","price":220,"grams":240,"shape":"11","tags":["工具","检测"],"sources":[],"description":"精度到小数点后一位，需要装入检测电池。"},
   "test_cell": {"name":"检测电池","price":12,"grams":30,"shape":"1","tags":["能源","检测"],"sources":[],"description":"可装入便携水质检测器。"},
+  "fire_axe": {"name":"短柄消防斧","price":146,"grams":1360,"shape":"11/10/10","tags":["工具","武器","装备"],"sources":[],"description":"消防箱里的旧斧。刃口新磨过，木柄上还刻着班次。"},
   "slug_pistol": {"name":"旧式气枪","price":500,"grams":1200,"shape":"111/100","tags":["武器","装备"],"sources":[],"description":"枪身上有一道旧划痕。"},
   "pellet": {"name":"气枪弹","price":5,"grams":10,"shape":"1","tags":["弹药"],"sources":[],"description":"一小颗，留给旧式气枪。"},
   "card": {"name":"普通通行卡","price":20,"grams":10,"shape":"1","tags":["卡片","通行凭证"],"sources":[],"description":"一次性的门卡。"},
@@ -66,7 +67,7 @@
   "screw": {
     "name": "螺丝", "price": 2, "grams": 150, "shape": "1",
     "tags": ["施工", "零件"], "sources": ["tools", "vendor"],
-    "description": "施工用的小零件。两份就够动一次工。"
+    "description": "装柜子要用。配上铜线和布料，能在手作台做修理包。"
   },
   "metal": {
     "name": "金属板", "price": 5, "grams": 8000, "shape": "11/11",
@@ -76,7 +77,7 @@
   "cloth": {
     "name": "布料", "price": 6, "grams": 450, "shape": "11/01",
     "tags": ["日用品", "织物"], "sources": ["closet", "vendor"],
-    "description": "折好的蓝布，适合留在货架上等客人。"
+    "description": "折好的蓝布。手作台上能裁成布贴，配棉绳还能扎包装。"
   },
   "cup": {
     "name": "搪瓷杯", "price": 7, "grams": 250, "shape": "1",
@@ -116,7 +117,7 @@
   "wire": {
     "name": "铜线", "price": 4, "grams": 95, "shape": "1",
     "tags": ["材料", "零件"], "sources": ["tools", "vendor"],
-    "description": "线圈、风铃和灯芯共用的细铜线。"
+    "description": "手电和修理包都用得上。也能留给电子装配台。"
   },
   "lens": {
     "name": "玻璃片", "price": 5, "grams": 100, "shape": "1",
@@ -136,7 +137,7 @@
   "cord": {
     "name": "棉绳", "price": 3, "grams": 105, "shape": "1",
     "tags": ["材料", "零件"], "sources": ["shipment", "vendor"],
-    "description": "捆扎旅行用品或缝制挎包。拆下的伞绳也能用。"
+    "description": "配布贴缝手套，配布料扎包装。木工台做风铃也要一根。"
   },
   "spring": {
     "name": "发条", "price": 5, "grams": 120, "shape": "1",
@@ -201,12 +202,12 @@
   "kit": {
     "name": "修理包", "price": 13, "grams": 390, "shape": "11",
     "tags": ["组装", "配件"], "sources": ["workshop"],
-    "description": "用它翻新坏收音机，可以省下金属板。"
+    "description": "拆下旧机坏件，放到托盘上。每焊好一件要用一包。"
   },
   "patch": {
     "name": "布贴", "price": 10, "grams": 175, "shape": "1",
     "tags": ["组装", "配件"], "sources": ["workshop"],
-    "description": "加固衣角，也能裹住保温壶的杯身。"
+    "description": "配棉绳缝一双手套，也能裹住保温壶的杯身。"
   },
   "lamp": {
     "name": "台灯", "price": 28, "grams": 435, "shape": "10/11",
@@ -276,32 +277,32 @@
   "grain_seed": {
     "name": "谷种", "price": 24, "grams": 80, "shape": "1",
     "tags": ["农资", "种源"], "sources": ["vendor", "dock"],
-    "description": "灌溉一晚，收获三份谷物。粮铺的谷物还要加工，不能直接抵餐。"
+    "description": "在培养设备里种三晚。收下的谷物还得下锅才能吃。"
   },
   "leaf_seed": {
     "name": "雾叶种", "price": 28, "grams": 60, "shape": "1",
     "tags": ["农资", "种源"], "sources": ["vendor", "dock"],
-    "description": "灌溉两晚，收获三份雾叶。缺水暂停生长。"
+    "description": "种雾叶要四晚。培养设备升级后，同样的种子还能种蔬菜。"
   },
   "grape_seed": {
     "name": "葡萄种", "price": 48, "grams": 70, "shape": "1",
     "tags": ["农资", "种源"], "sources": ["vendor", "dock"],
-    "description": "灌溉三晚，收获三份葡萄。好水能让葡萄达到精选等级。"
+    "description": "在培养设备里种五晚。多晒太阳，葡萄的品质会好些。"
   },
   "grain": {
     "name": "谷物", "price": 24, "grams": 800, "shape": "11",
     "tags": ["作物", "酒坊"], "sources": ["farm", "vendor"],
-    "description": "可委托酒坊做啤酒或烈酒。不能直接当作口粮。"
+    "description": "蒸煮锅能做口粮、烤面包。留两份加一瓶水，也能酿啤酒。"
   },
   "leaf": {
     "name": "雾叶", "price": 28, "grams": 200, "shape": "1",
     "tags": ["作物", "原料"], "sources": ["farm", "vendor"],
-    "description": "港区的烟草商品原料，委托烟草台即时交付。"
+    "description": "提取精制台制药用的叶子。升级后也能配包装材料做烟草。"
   },
   "grape": {
     "name": "葡萄", "price": 48, "grams": 500, "shape": "11",
     "tags": ["作物", "酒坊"], "sources": ["farm", "vendor"],
-    "description": "酒坊的葡萄酒订单要占用工位两晚。"
+    "description": "能吃，也能榨汁。两份加一瓶水，发酵罐酿五晚出两瓶酒。"
   },
   "chem": {
     "name": "医疗物资卡", "price": 36, "grams": 40, "shape": "1",
@@ -316,12 +317,12 @@
   "design": {
     "name": "定制卡", "price": 80, "grams": 40, "shape": "1",
     "tags": ["卡片", "原料", "收藏"], "sources": ["vendor", "dock"],
-    "description": "凭此卡预约港城纪念品。第八天恢复接单。"
+    "description": "凭这张卡，等工坊复工就能预约港城纪念品。"
   },
   "beer": {
     "name": "啤酒", "price": 24, "grams": 700, "shape": "1/1",
     "tags": ["加工", "酒坊"], "sources": ["workshop"],
-    "description": "货单只过了一夜，纸封上印着酒坊的潮汐纹。"
+    "description": "谷物酿上三晚才出酒，纸封上印着潮汐纹。"
   },
   "spirits": {
     "name": "烈酒", "price": 38, "grams": 800, "shape": "1/1",
@@ -394,5 +395,5 @@
   "fitting": {"name":"金属零件","price":35,"grams":250,"shape":"1","tags":["零件","建造"],"sources":[],"description":"这对角码刚好能把薄柜钉在墙上。"},
   "cap": {"name":"灯塔值夜帽","price":35,"grams":130,"shape":"1","tags":["衣物","帽子"],"sources":[],"description":"帽沿被海风吹得发软。"},
   "boots": {"name":"码头雨靴","price":52,"grams":670,"shape":"11","tags":["衣物","靴子"],"sources":[],"description":"脚跟还沾着一星蓝漆。"},
-  "gloves": {"name":"旧线手套","price":22,"grams":90,"shape":"1","tags":["衣物","手套"],"sources":[],"description":"左手虎口补了两层。"}
+  "gloves": {"name":"线手套","price":22,"grams":90,"shape":"1","tags":["衣物","手套"],"sources":["workshop"],"description":"左手虎口补了两层。"}
 }

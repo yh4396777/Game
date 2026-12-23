@@ -29,118 +29,11 @@ static func render(p) -> void:
 	book._bind(p)
 
 func _collect(s) -> void:
-	var h = s.harbor
-	if s.flow.modern: _stories(s)
-	if h.registered:
-		_add("安置点","老梁和车队六名工人都登记了。","depot","ledger")
-	elif h.driver_found:
-		_add("食堂的口信","老梁还在南堤。食堂在等他的口信。","depot","ledger")
-	if h.ledger_read:
-		_add("星期四的代班","值班簿上，周四代班的是梁。改班车去了南堤。","depot","ledger","南堤")
-	if h.manifest_read:
-		_add("六只饭盒","出发簿只记了一人。回条指向楼上安置点。","depot","clue")
-	if h.referral:
-		var news:="转诊簿上夹着家属电话。末班船从一楼栈桥走。"
-		if h.informed: news="家属已经接到电话。"
-		if h.boarded: news="家人替病人提起行李。" if h.informed else "林岚一路将病人送到船上。"
-		_add("末班船",news,"ferry","ledger")
-	if s.lid_read():
-		var kept: bool = s.inv.owned().any(func(i): return i.kind=="clue")
-		var status:String=s.copy["story.kept" if kept else "story.gone"]
-		if h.driver_found: status="饭盒还在手里。" if kept else "原件已经不在手里。"
-		var note: String = s.copy["story.seen"]+"\n\n"+status
-		if s.market.holders.has("clue"): note+="\n原件在%s手里。" % s.market.holders.clue
-		_add("饭盒里的纸条",note,"ferry","clue")
-	if s.market.flags.get("reunion",false):
-		_add("靠窗那一桌","小满再也不用把那份饭收到打烊了。","ferry","meal")
-	if s.tao: _add("第二份饭",s.copy["story.tao"],"","meal")
-	if s.broadcast: _add("港务台",s.copy["story.radio"],"apartment","receiver")
-	if s.market.flags.get("morning_book",false):
-		_add("照常营业","封航前夜，陶叔问明早开不开门。我在门上贴了「照常营业」。")
-	for kind in s.market.holders:
-		if kind=="clue" and s.lid_read(): continue
-		_add(s.inv.info(kind).name,"原件在%s手里。" % s.market.holders[kind],"",kind)
-	if records.is_empty(): _add("开门前",s.copy["shop.dawn"])
-	if s.day.log.is_empty(): return
-	var lines: PackedStringArray = []
-	var date := ""
-	for index in range(s.day.log.size()-1,-1,-1):
-		var line:String=preload("res://core/stock_text.gd").source(s.day.log[index])
-		var split := line.find(" · ")
-		if split!=-1 and line.begins_with("第") and line.left(split).ends_with("日"):
-			if line.left(split)!=date:
-				date = line.left(split)
-				lines.append(("\n" if not lines.is_empty() else "")+date)
-			line = line.substr(split+3)
-		lines.append(line)
-	_add("近日随记" if s.flow.modern else "流水","\n".join(lines),"","","","城市")
-
-func _stories(s) -> void:
-	var f:Dictionary=s.flow.flags
-	var t=s.trade
-	if f.has("lost"):
-		var story:="第一天出门，那副跟了我十几年的墨镜掉进了废井。"
-		var location:="subway"
-		if f.has("glasses_lost"):
-			location=""
-			story+="\n\n这回是真丢了。"
-			story+="拾得人已经替我作了证。" if s.market.flags.get("glasses_witness",false) else "还能去黑市找拾得人作证。"
-		elif f.has("bought_glasses"):
-			location=""
-			story+="\n\n我把它买回来了。镜腿上的铜缝还在。"
-		elif f.has("seen_glasses"): story+="\n\n黑市那副就是我的。牌上写着 3,000 G。"
-		else: story+="\n\n听说黑市有人见过一副差不多的。\n\n当前线索　去地下黑市打听。"
-		if t.clues.has("recognized"): story+="\n\n%s一眼认出了我的墨镜。"%t.clues.recognized
-		_add("丢失的墨镜",story,location,"shades","","主线")
-	if s.flow.stage!="trading":
-		_add("开张之前",s.flow.objective(s),"","","","主线")
-	elif f.has("sign"):
-		_add("临街的小店","门牌是我亲手挂的。第二天，老子成了个正经生意人。","","open_plate","","主线")
-	if t.rain_reply>=0:
-		var reply:String=t.RAIN_REPLIES[t.rain_reply]
-		var story:="穿黑雨衣的家伙认得我。\n\n我说「%s」\n\n他说井边捡走东西的人常去地下黑市。"%reply
-		if t.memories.has("rain_return"): story+="\n\n他又来过一趟，问我有没有搪瓷杯。"
-		_add("黑雨衣",story,"subway","","","人物")
-	if t.worker_heard:
-		var worker:="码头那个失了业的工人说，女儿已经两天没吃东西了。"
-		if s.market.orders.has("worker"): worker+="\n\n我答应第 %d 天给他留份口粮。"%s.market.orders.worker.due
-		elif s.market.flags.get("result:worker")=="broken": worker+="\n\n没能把口粮给他。他说去食堂看看。"
-		elif s.market.flags.get("result:worker")=="kept" or t.memories.get("dockworker",{}).get("last")=="sold":
-			worker+="\n\n他把口粮塞进外套带走了。"
-		if t.memories.has("dockreturn"): worker+="\n\n又见到他了。说是重新上了夜班。"
-		_add("留下的口粮",worker,"","meal","","支线")
-	if f.has("reply"):
-		var words:String="听说我开店，阿莫斯问我会不会跟顾客说话。\n\n我回他「%s」"%s.flow.AMOS[int(f.reply)]
-		if f.get("asked_port",true): words+="\n\n他给了个号码，573-0914。"
-		_add("阿莫斯",words,"","","","人物")
-	if f.has("port"):
-		_add("港口供货人","573-0914。我拨过了。自称是整个港口最有信誉的商人。上个这么说的人，卷走了我两个月的积蓄。","","","","人物")
-	if t.clues.has("number"):
-		_add("小贩的名片","挑担小贩给我看了张名片。我抄下了港口供货人的号码，573-0914。","","","","人物")
-	if t.clues.has("dealer"):
-		_add("旧货买家","他收旧机器，拆开再拼。倒是跟我以前那份活儿有点像。","","","","人物")
-	if s.market.flags.has("bad_drink"):
-		_add("喝坏了肚子","第 %d 天。　那口水下去，肚子就不对劲了。"%s.market.flags.bad_drink,"","","","支线")
-	for key in preload("res://shop/visitor_dialogue.gd").OBJECT_TALKS:
-		if not t.clues.has(key): continue
-		if key=="memory_ring" and t.clues.has("ring_answer"): continue
-		var row:Array=preload("res://shop/visitor_dialogue.gd").OBJECT_TALKS[key]
-		_add(row[3],row[4],"","memory_ring" if key=="ring_answer" else key,"","支线" if key in ["memory_ring","ring_answer"] else "人物")
-	for key in ["water","meeting","strike"]:
-		if t.clues.has(key):
-			var named:Dictionary={"water":["冒泡的管道","有人说水管里全是白沫，街口几栋楼都在排队接水。"],
-				"meeting":["工棚里的议论","听码头工人说，有人提议停工。还没定。"],
-				"strike":["停下的吊车","码头工人告诉我，装卸班罢工了。"]}
-			_add(named[key][0],"第 %d 日\n\n%s"%[t.clues[key],named[key][1]],"","","","城市")
-	var notices:=PackedStringArray()
-	for event in s.market.events(s.day.day).values():
-		var date:="第 %d 日起"%event.start if event.end==0 else "第 %d 至 %d 日"%[event.start,event.end]
-		notices.append(date+"\n"+event.text)
-	if notices: _add("港区消息","\n\n".join(notices),"","","","城市")
-
-func _add(name_id: String, body: String, place := "", art := "", where := "", group:="支线") -> void:
-	if where.is_empty() and Routes.PINS.has(place): where=Routes.Harbor.ROUTES[place].name
-	records.append({"title":name_id,"body":body,"place":place,"art":art,"where":where,"group":group})
+	records = preload("res://story/journal.gd").new().collect(s)
+	for row in records:
+		if row.where.is_empty() and Routes.PINS.has(row.place):
+			row.where = Routes.Harbor.ROUTES[row.place].name
+		row.key = row.get("id", "title:" + row.title)
 
 func _bind(p) -> void:
 	host=p
@@ -149,19 +42,13 @@ func _bind(p) -> void:
 	size=p.card.size
 	mouse_filter=MOUSE_FILTER_IGNORE
 	_collect(p.s)
-	if p.s.flow.modern:
-		var ordered:Array[Dictionary]=[]
-		for group in ["主线","支线","人物","城市"]:
-			for entry in records:
-				if entry.group==group: ordered.append(entry)
-		records=ordered
 	if p.large_type: left=460
 	detail_width=int(size.x)-left-48
 	var mark: Dictionary = p.get_meta("journal_selection",{})
-	if mark.get("session")==p.s.get_instance_id() and mark.get("latest")==records[0].title:
+	if mark.get("session")==p.s.get_instance_id() and mark.get("latest")==records[0].key:
 		scroll_positions=mark.get("positions",{})
 		for i in records.size():
-			if mark.title==records[i].title: selected=i
+			if mark.title==records[i].key: selected=i
 	T.label(self,"第 %d 日" % p.s.day.day,Rect2(261,26,152,56),T.px(20),T.SOFT)
 	add_child(list)
 	list.position=Vector2(42,128)
@@ -234,19 +121,19 @@ func _scroll_to_record(id: String, offset: float) -> void:
 
 func _show_record() -> void:
 	var row: Dictionary = records[selected]
-	host.set_meta("journal_selection",{"session":host.s.get_instance_id(),"title":row.title,
-		"latest":records[0].title,"positions":scroll_positions})
+	host.set_meta("journal_selection",{"session":host.s.get_instance_id(),"title":row.key,
+		"latest":records[0].key,"positions":scroll_positions})
 	for i in rows.size():
 		rows[i].add_theme_color_override("font_color",T.PAPER if i==selected else T.SOFT)
 		rows[i].queue_redraw()
 	entry_art.queue_redraw()
 	text.visible=not on_map
 	sheet.visible=on_map
-	if row.title!=active_title:
+	if row.key!=active_title:
 		active_title=""
 		text.text=row.body
 		text.get_v_scroll_bar().value=0
-		active_title=row.title
+		active_title=row.key
 		_scroll_to_record.call_deferred(active_title,scroll_positions.get(active_title,0.))
 	locate.visible=Routes.PINS.has(row.place)
 	host._choices.erase(locate)

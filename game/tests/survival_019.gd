@@ -71,8 +71,9 @@ func boundaries()->void:
 func tutorial()->void:
 	var s=Session.new()
 	s.new_game(24)
-	s.flow.flags.bag=true
-	s.flow.flags.cabinet=true
+	s.flow.do_step(s,"mobile")
+	s.flow.flags.read_tip=true
+	s.flow.do_step(s,"bag")
 	check(s.enter()=="" and s.flow.stage=="walk","leave for tutorial")
 	s.flow.do_step(s,"well")
 	s.flow.do_step(s,"stall")

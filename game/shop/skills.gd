@@ -49,7 +49,6 @@ func dump() -> Dictionary:
 	return {"progress":progress.duplicate(),"studied":studied.duplicate(),"layers":layers,"installed":installed.duplicate()}
 
 func restore(data: Dictionary) -> bool:
-	if data.is_empty(): return true
 	if not data.get("progress") is Dictionary or not data.get("studied") is Dictionary: return false
 	if not _whole(data.get("layers")) or data.layers > UPGRADES.size(): return false
 	for key in data.progress:
@@ -57,7 +56,7 @@ func restore(data: Dictionary) -> bool:
 	for key in data.studied:
 		if key not in data.progress or not _whole(data.studied[key]): return false
 	if data.layers > 0 and not data.progress.has("warm"): return false
-	var fixed = data.get("installed",{})
+	var fixed = data.get("installed")
 	if not fixed is Dictionary: return false
 	for kind in fixed:
 		if not FITTINGS.has(kind) or not fixed[kind] is String or not data.progress.has("assembly"): return false
@@ -93,7 +92,7 @@ func insulation() -> int:
 
 func _study(s, key: String, first: bool) -> String:
 	if key not in NAMES: return "这页已经撕掉了"
-	if first == knows(key): return "请重新翻开手册"
+	if first == knows(key): return "把手册翻到这页再看一眼。"
 	if rank(key) == 2: return "已经精通"
 	if studied.get(key,0) == s.day.day: return "今天已练过这一项"
 	studied[key] = s.day.day
@@ -138,7 +137,7 @@ func preview(s,key: String,best := false) -> Dictionary:
 	if key=="assembly": key = "receiver"
 	var plan := {"error":"","ids":[],"quality":0,"cost":0,"label":"","missing":{}}
 	if key!="warm" and key not in RECIPES:
-		plan.error = "未知配方"
+		plan.error = "手册里没这张方子。"
 		return plan
 	var skill := "warm" if key=="warm" else "assembly"
 	if not knows(skill): plan.error = "先学习"+NAMES[skill]
@@ -171,7 +170,7 @@ func preview(s,key: String,best := false) -> Dictionary:
 
 func _make(s,key: String) -> String:
 	if key=="assembly": return _work(s,"join:receiver")
-	if key!="warm": return "未知配方"
+	if key!="warm": return "手册里没这张方子。"
 	var plan := preview(s,key)
 	if plan.error!="": return plan.error
 	for id in plan.ids: s.inv.remove(id)
@@ -209,18 +208,18 @@ func _work(s,action: String) -> String:
 	var label := ""
 	match op:
 		"join":
-			if key not in RECIPES: return "未知配方"
+			if key not in RECIPES: return "手册里没这张方子。"
 			var plan := preview(s,key,action.get_slice(":",2)=="best")
 			if plan.error!="": return plan.error
 			var signature := action.get_slice(":",3)
-			if signature!="" and signature!=",".join(plan.ids): return "用料已变动"
+			if signature!="" and signature!=",".join(plan.ids): return "刚才备的料对不上了。"
 			ids = plan.ids
 			goods.append({"kind":output(key),"q":plan.quality,"cost":plan.cost})
 			verb = "翻新" if key=="repair" else "组装"
 			label = "%s  %d 分" % [plan.label,plan.quality]
 		"strip","fit":
 			var item: Dictionary = s.inv.items.get(key,{})
-			if not _free(item): return "物件已移走或预留"
+			if not _free(item): return "这件不在手边，或是已经答应留给别人了。"
 			ids = [key]
 			label = s.inv.info(item.kind).name
 			if op=="strip":
@@ -231,7 +230,7 @@ func _work(s,action: String) -> String:
 				if not FITTINGS.has(item.kind) or installed.has(item.kind): return "不能重复安装"
 				verb = "安装"
 				installed[item.kind] = key
-		_: return "未知工序"
+		_: return "手册里没这道工序。"
 	# Allocate against the freed footprints, committing either every output
 	# or none. Disassembly can require more slots than the original object.
 	var before: Dictionary = s.inv.dump()
@@ -245,7 +244,7 @@ func _work(s,action: String) -> String:
 			if slot!="": break
 		if slot=="":
 			s.inv.restore(before)
-			return "空间不足，已保留原件"
+			return "地方不够，原件还在。"
 		s.inv.items[slot].cost = good.cost
 		s.inv.items[slot].material = refs
 	if op=="join" or (op=="strip" and before.items[key].kind in SALVAGE):

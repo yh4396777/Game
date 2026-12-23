@@ -172,7 +172,7 @@ func _night() -> void:
 	var closed=_read("night")
 	check(closed.flow.report.is_empty() and closed.day.receipts.is_empty() and closed.day.cash==before and not closed.flow.ack(closed),"ack clears detail without replay")
 	g.show_page("night")
-	g.command("depart/walk_apartment")
+	g.command("depart/trail")
 	var outside=_read("night")
 	check(outside.away() and outside.inv.field.departed==16,"departure checkpoint")
 	g.interact("exit")
@@ -308,41 +308,39 @@ func _interrupted_publish() -> void:
 	check(killed.save(next.dump()) and not _store("crash").save(alive) and _read("crash").run_id==next.run_id,"a new reader cannot resurrect a dead run after restart")
 	completed+=1
 
-func _compatibility() -> void:
-	var store=_store("conversion")
+func _version_boundary() -> void:
+	var store=_store("version")
 	var s:=Session.new()
 	s.new_game(911)
 	_morning(s,5)
-	var water:String=s.inv.add("water","bag",67,"早期库存")
+	var water:String=s.inv.add("water","bag",67,"库存")
 	var stash:String=s.inv.add("screw","tools",81,"暂存")
 	s.inv.items[stash].personal=true
-	check(store.save(s.dump()),"source envelope")
-	var path:String=store.prefix+"1.json"
+	check(store.save(s.dump()) and store.save(s.dump()),"two current snapshots")
+	var path:String=store.prefix+"0.json"
 	var payload:Dictionary=JSON.parse_string(JSON.parse_string(FileAccess.get_file_as_string(path)).payload)
 	payload.content=7
 	payload.rules=3
 	payload.erase("design")
-	var state:Dictionary=payload.state
-	state.flow.design="design-v0.18.0"
-	state.flow.settled=4
-	state.erase("body")
-	state.inventory.erase("field")
-	for key in ["ml","liquid","capacity","tare","vessel","vessel_price","quality","proof","revision"]:
-		state.inventory.items[water].erase(key)
+	payload.state.flow.design="design-v0.18.0"
+	payload.state.erase("body")
+	payload.state.inventory.erase("field")
+	payload.state.inventory.items[water].erase("ml")
 	var original:=_envelope(payload)
 	_write(path,original)
-	var live=_read("conversion")
-	check(live.body.last_sleep==4 and live.body.hunger==0 and live.body.thirst==0,"old body starts today without debt")
-	check(live.inv.items.get(water,{}).get("proof")==0 and live.inv.items[water].ml==500,"old water initialized with no assumed proof")
-	check(live.inv.items.has(stash) and live.inv.field.cycles.get("tools",{}).get("due")==8,"preserve old stash and begin three-day cycle")
-	check(FileAccess.get_file_as_string(path)==original,"trial conversion is read-only")
-	var writer=_store("conversion")
-	check(writer.save(live.dump()) and writer.save(live.dump()) and FileAccess.get_file_as_string(path+".v2-c7-r3")==original,"archive raw source before rotating the converted slot")
-	payload.design="0.99.0"
-	var future:=_envelope(payload)
-	_write(path,future)
-	var guarded=_store("conversion")
-	check(not guarded.load_latest().is_empty() and "设计版本" in guarded.warning and not guarded.save(live.dump()) and FileAccess.get_file_as_string(path)==future,"new design never overwritten")
+	var guarded=_store("version")
+	var live:Dictionary=guarded.load_latest()
+	check(guarded.sequence==1 and guarded.incompatible and guarded.auto_blocked(),"only the current sibling may load")
+	check(live.inventory.items[water].ml==500 and live.inventory.items[stash].personal,"current stock is intact")
+	check(not guarded.save(s.dump()) and FileAccess.get_file_as_string(path)==original,"never promote old progress")
+	_write(store.prefix+"1.json",original)
+	await _open_game("version",false)
+	check(not g._has_resume and g.saves.auto_blocked() and g.opening.visible,"no continue for incompatible versions")
+	g._title_action("begin")
+	check(g.panel.page=="reset" and g.panel.card.get_children().any(func(n):return n is Label and "不兼容" in n.text),"explain before starting over")
+	g.command("back")
+	check(g.opening.visible and FileAccess.get_file_as_string(path)==original,"cancel keeps original bytes")
+	await _interrupt()
 	completed+=1
 
 func run() -> void:
@@ -353,7 +351,7 @@ func run() -> void:
 	await _night()
 	_measure()
 	_interrupted_publish()
-	_compatibility()
+	await _version_boundary()
 	check(completed==6,"all persistence paths ran")
 	if is_instance_valid(g): await _interrupt()
 	var dir:=DirAccess.open("user://"+folder)

@@ -4,6 +4,15 @@ extends RefCounted
 const Anatomy=preload("res://world/anatomy.gd")
 const Guests = preload("res://world/guest_tailor.gd")
 static var meshes := {}
+const FieldKit:MeshLibrary=preload("res://art/anatomy/keeper_cut.res")
+static var base_pattern:=OS.get_environment("FOG_KEEPER_BASE")=="1"
+
+static func _detail(m,parent:Node3D,id:String) -> void:
+	var part:=MeshInstance3D.new()
+	part.name=id
+	part.material_override=m.surface
+	part.mesh=FieldKit.get_item_mesh(FieldKit.find_item_by_name(id))
+	parent.add_child(part)
 
 # Monotone interpolation keeps the nose, hem and soles on their authored
 # contours while providing continuous normals across the intermediate loops.
@@ -51,6 +60,11 @@ static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth :=
 		elif torso and light==0.: part.name="Coat"
 	if fabric:
 		part.material_override=m.finish
+		if not guest and not base_pattern:
+			var fitted:=FieldKit.find_item_by_name(String(node.name))
+			if fitted>=0:
+				part.mesh=FieldKit.get_item_mesh(fitted)
+				return
 	if guest and fabric:
 		var pattern: String = "long" if belt and m.role in ["vendor","tao"] else "street"
 		key=pattern+"/"+String(node.name)+"/"+str(node.get_child_count())
@@ -169,7 +183,7 @@ static func dress(m) -> void:
 	m.head.position.y+=3.
 	m.satchel=m.joint(m.hips,"Satchel",222,213,38)
 	sew(m,m.spine,[[96,177,205,18],[103,165,221,36],[111,156,228,48],[119,154,230,53],[137,150,229,53],[153,148,227,50],[164,148,226,48],[184,150,225,45],[201,150,223,45],[220,147,228,48],[230,149,226,47],[237,153,224,46]],1.23)
-	Anatomy.bind(m,m.head,"Skull",Anatomy.KEEPER)
+	Anatomy.bind(m,m.head,"Skull",Anatomy.BASE_HEAD if base_pattern else Anatomy.KEEPER)
 	# Cropped flight jacket above a worn belt. Leave both legs free on stairs.
 	if m.role in ["vendor","tao"]:
 		sew(m,m.hips,[[212,157,218,39],[230,149,225,44],[251,148,230,49],[278,145,232,51],[289,147,234,53]],.94)
@@ -212,8 +226,18 @@ static func dress(m) -> void:
 		if m.role=="tao":
 			Guests.basket(m)
 	else:
-		_shirt(m)
+		if base_pattern: _shirt(m)
+		else: _detail(m,m.spine,"Concert")
 		preload("res://world/keeper_fittings.gd").attach(m)
+		if not base_pattern:
+			var grain=preload("res://art/anatomy/oiled_hide.png")
+			m.complexion.set_shader_parameter("lei_skin",preload("res://art/anatomy/lei_front.png"))
+			m.finish.set_shader_parameter("hide_grain",grain)
+			m.surface.set_shader_parameter("hide_grain",grain)
+			_detail(m,m.head,"Salt")
+			_detail(m,m.head,"Auricle")
+			_detail(m,m.head.get_node("Glasses"),"Copper")
+			_detail(m,m.satchel.get_child(0),"Mend")
 
 static func _shirt(m) -> void:
 	# A separate curved panel follows the front of the spine from throat to

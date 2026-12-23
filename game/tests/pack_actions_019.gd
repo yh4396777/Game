@@ -205,7 +205,7 @@ func _stock() -> void:
 	var old:Dictionary=inv.items[ids.back()].duplicate(true)
 	inv.hold(ids.back())
 	_item(ids.front(),true)
-	check(p._hint.contains("成功放入 9 件，剩余 3 件") and inv.list_at("kitchen").size()==24,"T11 partial "+p._hint)
+	check(p._hint.contains("副柜补了 9 件，还剩 3 件") and inv.list_at("kitchen").size()==24,"T11 partial "+p._hint)
 	check(inv.items[ids.back()]==old and inv.held==ids.back() and inv.list_at("bag").size()==3 and not inv.list_at("shelf"),"T11 retain hand/pose")
 	g.panel.clear()
 	inv.remove(ids.front())
@@ -236,7 +236,7 @@ func _stock() -> void:
 	check("stock" not in _ops(ids.back()),"no market restock")
 	p._clear()
 	_item(ids.back(),true)
-	check(not p._can_restock() and inv.dump()==before and p._hint.contains("非售货区"),"T11 black market blocked")
+	check(not p._can_restock() and inv.dump()==before and p._hint.contains("到店里柜台后面，挑件货补进副柜"),"T11 black market blocked")
 	g.panel.clear()
 
 func _esc() -> void:

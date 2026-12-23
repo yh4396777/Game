@@ -1,7 +1,8 @@
 extends RefCounted
-## 临街门旁的夜航板。选地只看信息，出发与求助共用当晚机会。
+## 连续街道从铺门出发，纸图单独翻阅。旧行程继续使用原来的夜航板。
 const Harbor = preload("res://raid/harbor.gd")
 const T = preload("res://ui/theme.gd")
+const Keys = preload("res://ui/keymap.gd")
 
 const Chart = preload("res://ui/chart.gd")
 const INK := Chart.BLUE
@@ -15,6 +16,9 @@ const PINS := {
 }
 
 static func render(p) -> void:
+	if p.s.flow.modern and p.s.flow.stage=="trading" and (not p.s.away() or p.s.harbor.roaming):
+		preload("res://ui/trail_map.gd").render(p)
+		return
 	if p.s.flow.modern:
 		preload("res://ui/block_map.gd").render(p,_need,_sketch)
 		return
@@ -71,7 +75,7 @@ static func render(p) -> void:
 	var command := "depart/"+id if direct else walk
 	var title := "走近路出发" if direct else "沿街出发"
 	if not s.flow.modern: title="走近路" if direct else "沿街步行"
-	var primary := _button(p,("E　" if p.show_keys else "")+title,command,Rect2(638,436,354,74),INK)
+	var primary := _button(p,Keys.hint(KEY_E,title,p.show_keys),command,Rect2(638,436,354,74),INK)
 	primary.add_theme_font_size_override("font_size",T.px(26))
 	p.shortcuts[KEY_E] = command
 	var aid:bool=s.can_seek_aid()
@@ -135,7 +139,12 @@ static func _need(s, id: String) -> String:
 			if s.lid_read() and not s.harbor.ledger_read:
 				if s.inv.field.state("ledger")=="lost": return "2F　唱片匣 · 残留压痕"
 				return "2F　办公室 · 值班簿"
-			if s.harbor.visited.has("ferry") and not s.inv.list_at("cold").is_empty(): return "冷藏室　·　餐水"
+			if s.harbor.visited.has("ferry"):
+				var cold:Array=s.inv.list_at("cold")
+				var food:bool=cold.any(func(item): return item.kind=="meal")
+				var water:bool=cold.any(func(item): return item.kind=="water")
+				if food and water: return "B1　冷藏室 · 口粮和水"
+				if food or water: return "B1　冷藏室 · "+("口粮" if food else "水")
 		"depot":
 			if s.harbor.driver_found and not s.harbor.registered: return "安置点　·　老梁"
 			if not s.inv.list_at("freight").is_empty(): return "托运柜　·　已到港"
@@ -158,7 +167,7 @@ static func _draw(c: Node2D, id: String, p) -> void:
 	var route: Dictionary = Harbor.ROUTES[id]
 	var label := T.FONT
 	c.draw_string(T.story(),Vector2(49,52),"旧城区 · 港湾街",0,-1,T.px(23),INK)
-	c.draw_string(label,Vector2(628,70),"第 %d 日    外出 %d / 1" % [s.day.day,int(s.day.raid=="fresh")],0,-1,T.px(20),SOFT)
+	c.draw_string(label,Vector2(628,70),"第 %d 日　%s" % [s.day.day,s.weather_name()],0,-1,T.px(20),SOFT)
 	# 开口和袋盖只用两道墨线，和左侧地标共用笔触。
 	c.draw_arc(Vector2(935,52),7,PI,TAU,13,INK,2,true)
 	c.draw_rect(Rect2(921,52,28,26),INK,false,2.1)

@@ -66,7 +66,40 @@ func point(box:Cabinet,id:int) -> Vector2:
 	var item:Dictionary=box.rows[id]
 	return box.clip.position+box._origin(item)+(Vector2(box._cells(item)[0])+Vector2(.5,.5))*box.step-Vector2(0,box.top)
 
+func _quote() -> void:
+	var s:=Session.new()
+	s.new_game(72)
+	s.flow.stage="trading"
+	s.flow.rank=2
+	s.day.day=12
+	s.day.cash=5000
+	s.market.flags.city_seed=120
+	var goods:=["tester","tester","tester"]
+	check(Supply.add_error(s,goods,"tester")!="" and Supply.add_error(s,goods,"relic")!="","限供和未取得联系的货物不能加入清单")
+	check(Supply.checkout(s,goods+["tester"],0)!="" and s.day.cash==5000 and s.flow.deliveries.is_empty(),"清单结算重新校验限供")
+	s.day.day=14
+	check(Supply.arrival(s,["water"])==15 and Supply.arrival(s,["tester","water"])==18,"工业件和港口货合箱遇到停工")
+	for day in range(31,361):
+		var event:Dictionary=s.market.events(day).get("strike",{})
+		if event.is_empty(): continue
+		s.day.day=day-1
+		var eta:=Supply.arrival(s,["water_small"])
+		check(eta==event.end+1 and Supply.arrival(s,["metal"])==day,"次月起提前核对停运，只影响港口货")
+		check(Supply.checkout(s,["water_small","meal"],0)=="" and s.day.cash==4930,"两件货只扣一次运费")
+		s.day.day=day
+		Supply.update_transit(s)
+		check(s.flow.deliveries.all(func(row):return row.eta==eta),"首月后付款的预报日与运单一致")
+		break
+	check(s.flow.supply_serial==2,"找到跨月停工日期")
+	var large:=[]
+	for i in 11: large.append_array(["wood","metal"])
+	var first:="明天"
+	check(Supply.checkout(s,large,2)=="" and first in Supply.add_error(s,[],"meal"),"未到货时显示最早可腾空的日期")
+	s.day.day+=1
+	check("先领到货" in Supply.add_error(s,[],"meal"),"已有可领取货物后提示先取货")
+
 func run() -> void:
+	_quote()
 	g=Main.new()
 	g.sandbox=true
 	root.add_child(g)
@@ -96,6 +129,7 @@ func run() -> void:
 	if not box: quit(1); return
 	check(box.orders.has("4") and not box.orders.has("6"),"in transit excluded")
 	check(root.gui_get_focus_owner()==box,"grid initially focused")
+	check(box.buttons.stock.text=="放售货柜" and box.buttons.bag.text=="放随身包" and "330 mL" in box.buttons.stock.accessibility_name,"收货时明确去向和规格")
 	await shot("normal")
 	key(KEY_RIGHT)
 	check(box.cursor==2 and box.hover==2,"keyboard inspects second parcel")
@@ -130,10 +164,14 @@ func run() -> void:
 	var finish:=begin+Vector2(3*box.step-2,box.step-2)
 	drag(begin,finish)
 	check(box.selected==[1,2,3],"box select actual cells")
+	var grams:=0
+	for uid in box.selected: grams+=s.inv.grams_of(box.rows[uid])
+	check(box.weight==preload("res://ui/item_text.gd").weight(grams) and box.buttons.bag.accessibility_description==box.weight,"所选实物合重与朗读一致")
 	await shot("selection")
 	hit(box,"stock")
 	check(f.deliveries.size()==5 and s.inv.list_at("kitchen").size()==24,"first item fits")
 	check("已放入 1 件" in g.notice.text and "剩余 2 件" in g.notice.text,"partial receipt counts")
+	check("改装随身包" in g.notice.text,"柜满时指出可用的随身包")
 	await shot("partial")
 	check(s.inv.list_at("shelf").is_empty() and s.inv.list_at("bag").is_empty(),"no display or bag auto-fill")
 	check(f.deliveries[0]==initial and box.selected==[2,3],"remaining items keep cells and selection")
@@ -202,6 +240,10 @@ func run() -> void:
 	check(not box.bag_visible,"independent close")
 	key(KEY_TAB)
 	check(box.bag_visible,"independent reopen")
+	for item in s.inv.list_at("bag"): s.inv.remove(item.id)
+	while s.inv.add("cup","bag",50,"试装")!="": pass
+	key(KEY_ENTER)
+	check("改放售货柜" in g.notice.text and box.rows.size()==2,"包满时指出空闲售货柜，不擅自转移")
 	for item in s.inv.list_at("bag"): s.inv.remove(item.id)
 	var cell:=box.bag_grid.position+Vector2(3.5,2.5)*box.bag_step
 	drag(point(box,9),cell)

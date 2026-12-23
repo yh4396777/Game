@@ -1,4 +1,5 @@
 extends Control
+const Relative=preload("res://core/relative_time.gd")
 ## 在纸样原点与伞面坐标之间换算。键盘与鼠标共用剪口和线迹。
 signal leave
 const S = preload("res://shop/stitch.gd")
@@ -258,8 +259,9 @@ func _staff_edit(n: int) -> void:
 
 func _submit() -> void:
 	if not desk.orders.is_empty():
-		if desk.orders[0].day>=s.day.day: message="明早取衣"; return
+		if desk.orders[0].day>=s.day.day: return
 		message=desk.dawn(s)
+	elif _plan.error!="": return
 	else: message=desk.commission(s,S.LIMITS[_min],S.COSTS[_max],_plan)
 	if message=="": _exit()
 
@@ -288,10 +290,11 @@ func _key(event: InputEventKey) -> void:
 	if code==KEY_ESCAPE: _escape(); return
 	match _phase():
 		"staff":
-			if code in [KEY_TAB,KEY_UP,KEY_DOWN]: row=1-row
-			elif code==KEY_N: _staff_toggle()
-			elif dir.x!=0: _staff_edit(int(dir.x))
+			if code==KEY_N: _staff_toggle()
 			elif ok: _submit()
+			elif desk.orders.is_empty():
+				if code in [KEY_TAB,KEY_UP,KEY_DOWN]: row=1-row
+				elif dir.x!=0: _staff_edit(int(dir.x))
 		"layout":
 			if ok or code==KEY_C: _arm()
 			elif code==KEY_N: _staff_toggle()
@@ -341,7 +344,7 @@ func _down() -> void:
 		"staff":
 			if TOOL.has_point(mouse): _submit()
 			elif BACK.has_point(mouse): _staff_toggle()
-			else:
+			elif desk.orders.is_empty():
 				for n in 2:
 					if Rect2(1200,206+n*58,350,58).has_point(mouse):
 						row=n
@@ -766,13 +769,18 @@ func _info(value: String,y: float,tone:=T.SOFT) -> void:
 	_text(line,1196,y,20,tone,358.)
 
 func _staff_info() -> void:
+	if not desk.orders.is_empty():
+		var due:int=desk.orders[0].day+1
+		var pickup:="可以取衣" if due<=s.day.day else Relative.when(due,s.day.day)+"取衣"
+		_info("雨衣 × %d"%desk.orders.size(),242,T.PAPER)
+		_info(pickup,300)
+		if due<=s.day.day: _button(TOOL,"取衣    E",true)
+		_button(BACK,"回裁桌    N")
+		return
 	_info("油布、布贴、棉绳",183)
 	_info("‹    最低品质      %d 分    ›"%S.LIMITS[_min],242,T.PAPER if row==0 else T.SOFT)
 	_info("‹    单件成本      %d G    ›"%S.COSTS[_max],300,T.PAPER if row==1 else T.SOFT)
-	if not desk.orders.is_empty():
-		_info("第 %d 日收衣     × %d"%[desk.orders[0].day+1,desk.orders.size()],387)
-		_button(TOOL,"取衣    E",true)
-	elif _plan.error!="": _info(_plan.error,387,T.RUST)
+	if _plan.error!="": _info(_plan.error,387,T.RUST)
 	else:
 		_info("%s    ·    明早取衣"%_plan.maker,366,T.MINT)
 		var total:=0
@@ -780,7 +788,7 @@ func _staff_info() -> void:
 			var result: Dictionary=_plan.rows[i]
 			total+=int(result.cost)
 			var y:int=411+i*43
-			_text("雨衣  %d 分"%result.q,1196,y,20,T.PAPER)
+			_text("雨衣  × 1",1196,y,20,T.PAPER)
 			_text("%d G"%result.cost,1390,y,20,T.SOFT,144,HORIZONTAL_ALIGNMENT_RIGHT)
 		_line(Vector2(1196,520),Vector2(1534,520),T.RULE)
 		_text("用料合计",1196,556,20,T.PAPER)
@@ -825,20 +833,22 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 								var location:String={"bag":"背包","kitchen":"后厨","store":"仓库","shelf":"货架"}.get(place,"")
 								_text("%s   %d / %d"%[location,selected[kind]+1,stock[kind].size()],1276,y+27,16,T.SOFT,252)
 				_line(Vector2(1210,418),Vector2(1535,418),T.RULE)
-				if _inputs().size()<basis.size():
-					_info("雨巷公寓的衣柜里有旧料" if mode==0 else "从组装台备料",468)
-				elif not S.fits(at,turn): _info("纸样超出布边",468,T.RUST)
-				else:
+				var inputs:=_inputs()
+				var complete:=inputs.size()==basis.size()
+				var fits:=S.fits(at,turn)
+				if not fits: _info("纸样超出布边",468,T.RUST)
+				elif complete:
 					_info("布边   %d mm"%sheet.margin,465,T.RUST if sheet.margin<24 else T.MINT)
-					if s.day.hour<18:
-						_info("开裁即耗用全部选料",522)
+					var blocked:String=S.Workshop._check_time(s.day)
+					if blocked=="":
+						_info("开裁耗用全部选料　%d G"%S._cost(inputs),522)
 						var when:=preload("res://ui/bench.gd").work_time(s.day)
 						if s.day.misses_opening(): when+=" 错过营业"
 						_info(when,561,T.RUST if s.day.misses_opening() else BRASS)
-					else: _info("明早再开裁",533,T.RUST)
+					else: _info(blocked,533,T.RUST)
 				if armed: _button(BACK,"重排纸样    Esc")
 				else:
-					_button(TOOL,"拿剪刀    C",true)
+					if complete and fits and S.Workshop._check_time(s.day)=="": _button(TOOL,"拿剪刀    C",true)
 					if not desk.sample.is_empty(): _button(BACK,"定制台夜班    N")
 			else:
 				_shears(Vector2(1374,277),-.37,1.45)

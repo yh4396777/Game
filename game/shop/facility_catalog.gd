@@ -6,14 +6,14 @@ const PLANS := {
 	"strain":["雨水过滤器",1,180,{"pipe":1,"filter":1,"seal":1},["strain"]],
 	"purifier":["工业净水设备",3,800,{"metal":4,"pipe":3,"electronic":2,"seal":1},["distill","clean"]],
 	"grow":["自动植物培养设备",2,450,{"wood":2,"pipe":1,"electronic":1},["grain","grape","leaf"]],
-	"stove":["蒸煮锅",1,240,{"metal":2,"seal":1},["meal","soup","bread"]],
+	"stove":["蒸煮锅",1,240,{"metal":2,"seal":1},["meal","soup","bread","fish_soup"]],
 	"vat":["发酵罐",2,480,{"metal":2,"pipe":1,"seal":1},["beer","wine"]],
-	"mill":["木工台",2,320,{"wood":2,"screw":2},["boat","chime"]],
+	"mill":["木工台",2,320,{"wood":2,"screw":2},["boat","chime","wraps"]],
 	"press":["金属压床",2,460,{"metal":3,"screw":2},["plate","tin"]],
 	"still":["提取精制台",3,650,{"metal":2,"pipe":2,"filter":1},["refine","extract"]],
 	"bench":["电子装配台",3,690,{"metal":2,"wire":1,"electronic":1},["lamp","lantern","parts"]],
 	"power":["供能机",2,340,{"metal":1,"wire":2,"coil":1},["power"]],
-	"reclaim":["拆解分拣台",1,210,{"wood":2,"screw":1},["radio","umbrella","recycle"]],
+	"reclaim":["拆解分拣台",1,210,{"wood":2,"screw":1},["radio","umbrella","recycle","kits"]],
 	"test_station":["固定水质检测台",2,480,{"metal":2,"wire":2,"electronic":2},[]],
 	"chiller":["冷藏柜",2,360,{"metal":2,"pipe":1,"coil":1},[]],
 	"cabinet":["普通储物柜",1,160,{"metal":2,"screw":2},[]],
@@ -36,6 +36,9 @@ const LINES := {
 	"leaf":[{"water":1,"leaf_seed":1},{"leaf":3},4],
 	"herbs":[{"water":1,"leaf_seed":1},{"vegetable":3},3],
 	"soup":[{"meat":1,"water":1},{"soup":2},1],
+	"fish_soup":[{"fish":1,"water":1},{"soup":2},1],
+	"wraps":[{"wood":1,"cloth":1,"cord":1},{"packaging":3},1],
+	"kits":[{"screw":2,"wire":1,"cloth":1},{"kit":2},1],
 	"bread":[{"grain":2},{"bread":2},1],
 	"meal":[{"grain":1,"water":1},{"meal":2},1],
 	"beer":[{"grain":2,"water":1},{"beer":2},3],
@@ -62,7 +65,7 @@ const LINES := {
 	"recycle":[{"empty_bottle":3},{"seal":1},1],
 	"radio":[{"scrap_radio":1},{"wire":1,"coil":1},1],
 	"umbrella":[{"umbrella":1},{"cloth":1,"spring":1},1],
-	"pack":[{"packaging":1,"synthetic":1},{"paste":1},0],
+	"pack":[{"packaging":1,"synthetic":1},{"paste":4},0],
 	"dinner":[{"meal":1,"vegetable":1,"packaging":1},{"dinner":1},1],
 	"juice":[{"water":1,"grape":1,"empty_bottle":1},{"juice":1},1],
 	"airgun":[{"industrial_part":2,"electronic":1,"energy":1},{"slug_pistol":1},5],
@@ -88,6 +91,7 @@ const EXTRA := {
 const INITIAL := [[1,683,762],[1,823,892],[1,1122,1206],[2,465,607],[2,686,943]]
 const ROOMS := {"sale":"售货区","a":"房间 A","b":"房间 B","yard":"后院","c":"房间 C","d":"房间 D","third":"三楼","base":"地下室","roof":"屋顶"}
 const WATER_LINES := ["distill","clean","strain"]
+const BOOST_COST:=2
 const FIXED := {"till":"收银台","shelf":"主陈列柜"}
 # 成品是一次性实物，绝不能用蓝图通道无料重建。
 const PRODUCTS := {
@@ -210,9 +214,13 @@ static func recipe(line:String, tier:int) -> Dictionary:
 	if tier>=2 and line=="power": out.energy=tier
 	return {"need":req,"out":out,"days":duration,"quality":55+15*(tier-1),"weather":data.size()>3}
 
+static func material_name(inv,kind:String) -> String:
+	# 配方和投料处要区分处理工序，不能全沿用背包里未检测水的通用瓶名。
+	return {"rainwater":"雨水","raw":"原水","distilled":"蒸馏水"}.get(kind,inv.info(kind).get("name",kind))
+
 static func list_text(inv, need:Dictionary) -> String:
 	var parts:=PackedStringArray()
-	for kind in need: parts.append("%s ×%d"%[inv.info(kind).get("name",kind),need[kind]])
+	for kind in need: parts.append("%s ×%d"%[material_name(inv,kind),need[kind]])
 	return "　".join(parts)
 
 static func spans(expansions:Dictionary,plan:="") -> Array:

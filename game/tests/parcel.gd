@@ -119,6 +119,10 @@ func parcels() -> void:
 		q.read_reply()
 		q.read_reply()
 		check(q.count==index+1 and q.layout.is_empty(),"next letter")
+		s=reload_game(s)
+		q=s.parcel
+		check(q.offered and q.introduction()!="" and q.place(s,q.current().order[0],Vector2i.ZERO,0)!="","看完回信没有代接下一单")
+		check(q.start_next() and not q.start_next(),"选了试包才开始")
 		if extra!="": s.inv.remove(extra)
 
 func key(code:Key) -> void:
@@ -202,6 +206,13 @@ func page() -> void:
 	key(KEY_ENTER)
 	check(s.parcel.due==8,"posted")
 	await shot("sent")
+	s.day.day=s.parcel.due
+	s.parcel.morning(s)
+	click_next()
+	check(s.parcel.offered and not ui._active(),"寄件人介绍和用料先于试包")
+	await shot("referral")
+	key(KEY_ENTER)
+	check(ui._active(),"玩家自己接下新包裹")
 	game.panel.large_type=false
 	key(KEY_ESCAPE)
 	check(game.panel.page!="parcel","return")

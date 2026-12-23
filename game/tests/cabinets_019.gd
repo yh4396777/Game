@@ -69,6 +69,10 @@ func _address() -> bool:
 	var bad:=saved.duplicate(true)
 	bad.bin_order[1]="kitchen"
 	check(not trial.restore(bad) and trial.items[water].ml==400,"duplicate order rejected")
+	for key in ["plan","tier","name"]:
+		bad=saved.duplicate(true)
+		bad.cabinets.unit_2.erase(key)
+		check(not trial.restore(bad) and trial.items[water].ml==400,"missing cabinet field "+key)
 	bad=saved.duplicate(true)
 	bad.cabinets.unit_2.level=-1
 	check(not trial.restore(bad),"stowed stock rejected")
@@ -186,7 +190,8 @@ func _build() -> bool:
 	s.feet.x=1174
 	check(f.place(s,"unit_1",[],720,1,1,false)=="" and inv.sale_locations()[2]=="unit_1","move back and preserve priority")
 	s.flow.supply_serial=2
-	s.flow.deliveries=[{"uid":1,"kind":"water","eta":9,"cost":14},{"uid":2,"kind":"milk","eta":8,"cost":18}]
+	s.flow.deliveries=[{"uid":1,"order":1,"kind":"water","eta":9,"cost":14,"x":0,"y":0,"rot":0},
+		{"uid":2,"order":2,"kind":"milk","eta":8,"cost":18,"x":0,"y":0,"rot":0}]
 	check(Supply.collect(s,1,true)!="","cannot receive from a distance")
 	s.feet.x=preload("res://shop/supplies.gd").DELIVERY_X
 	check(Supply.collect(s,1,true)=="" and Supply.collect(s,1,true)!="" and inv.list_at("unit_1").size()==2,"one delivery into prioritized cabinet")
@@ -266,9 +271,12 @@ func _parcels() -> bool:
 	broken=saved.duplicate(true)
 	broken.flow.deliveries[1].x=Supply.COLUMNS
 	check(not Session.new().restore(broken),"outside box rejected")
-	for row in saved.flow.deliveries:
-		for key in ["x","y","rot","mirror","order"]: row.erase(key)
-	check(restored.restore(saved) and restored.flow.deliveries==f.deliveries,"old same-day manifests migrate once")
+	check(restored.restore(saved) and restored.flow.deliveries==f.deliveries,"preserve every slot in a full parcel")
+	for missing in [["order"],["x","y","rot","mirror"],["x","y","rot","mirror","order"]]:
+		broken=saved.duplicate(true)
+		for row in broken.flow.deliveries:
+			for key in missing: row.erase(key)
+		check(not Session.new().restore(broken),"do not rebuild a partial manifest "+str(missing))
 	s.day.day=17
 	result=Supply.collect_many(s,[5,7,9,11,13,15,17,19,21,23,25,27,6],false)
 	check(result.moved>0 and result.remaining>0 and result.moved+result.remaining==13 and result.reason!="" and f.deliveries.size()==24-result.moved,"partial bulk pickup retains unfitted goods")

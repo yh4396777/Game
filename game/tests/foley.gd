@@ -64,6 +64,9 @@ func run() -> void:
 	s.flow.acknowledged=4
 	s.level=1
 	var f=s.foley
+	s.trade.clues["asked:foley"]=4
+	s.trade.clues["read:foley"]=4
+	check(s.neighbours.try_sound(s),"试过卷闸门")
 	game.show_page("counter_stock")
 	game.command("neighbours")
 	game.command("agree/foley")
@@ -172,7 +175,9 @@ func run() -> void:
 	s.day.day=6
 	check(not s.neighbours.father_ready(s),"no early performance")
 	s.day.day=7
-	check(s.neighbours.father_ready(s),"restaurant unlocks on the third morning")
+	check(not s.neighbours.father_ready(s),"a recording cannot bring a missing driver home")
+	s.market.flags.reunion=true
+	check(s.neighbours.father_ready(s),"restaurant unlocks after reunion and three nights")
 	game.show_page("listening")
 	var first=f._listener.get_ref()
 	game.command("replay")

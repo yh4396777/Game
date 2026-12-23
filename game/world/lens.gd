@@ -5,6 +5,8 @@ var room
 var _still := 0.0
 var _last := Vector2.ZERO
 var _aim := 0.0
+var _look_down := 0.0
+var _street_mix := -1.
 var _velocity := Vector2.ZERO
 var _focus_x := INF
 var _protected := []
@@ -19,6 +21,7 @@ var _planes := ShaderMaterial.new()
 
 func reset() -> void:
 	_last = Vector2.ZERO
+	_street_mix = -1.
 	_still = 0.
 
 # 同一楼层两人对话时给双方留出空间，远处的路人与巡逻不会把镜头拖走。
@@ -41,6 +44,33 @@ func _subjects(m, feet: Vector2) -> void:
 			_protected.append(point)
 			if is_inf(_focus_x): _focus_x=lerpf(feet.x,point.x,.38)
 
+func shift(m,dx:float) -> void:
+	_last.x-=dx
+	m._tracked.x-=dx
+
+# 纵向通路取两端的世界支点。绕梯时演员会绕轴往返，构图只从入口走向出口。
+const Routes = preload("res://raid/vertical_routes.gd")
+
+func _landing(m,feet:Vector2) -> Vector2:
+	var span:float=Routes.SPAN[m.vertical_kind]
+	var u:float=m.vertical_progress if m.stair>0 else 1.-m.vertical_progress
+	var anchor:float=m.vertical_x+m.stair*span*(1.-2.*smoothstep(0.,1.,u))
+	var lead:=float(m.stair)*minf(span*.45,30.)*(1.-u)
+	# 下行时先让出底部，落地前平滑收回。直管和货梯不做水平探头。
+	var preview:float=(-43. if m.stair>0 else 85.)*(1.-u)
+	return Vector2(anchor-feet.x-lead,preview)
+
+func _drop_hint(m,feet:Vector2,accepts:bool) -> float:
+	if not accepts or m.closeup.visible or m.stair or not m.s.harbor.roaming: return 0.
+	# 下层入口贴边时也留出落脚空间，普通通道只在近处轻微下探。
+	if not m.s.harbor.trail.road.is_empty():
+		var step:Array=m.places.get("road_steps",[])
+		if not step or m.s.harbor.TrailRun.Decks.change(m.s)!=-1: return 0.
+		return 56.*(1.-smoothstep(34.,135.,absf(feet.x-step[0])))
+	var path:=Routes.point(m.s,-1,"drop")
+	if not path: return 0.
+	return 74.*(1.-smoothstep(26.,118.,absf(feet.x-path.entry)))
+
 func _track_feet(m, delta: float, accepts: bool) -> void:
 	var feet: Vector2 = m.player.position
 	var reset := _last==Vector2.ZERO or _last.distance_to(feet)>300.
@@ -51,8 +81,13 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	_subjects(m,feet)
 	var together: bool = not is_inf(_focus_x) and (not walking or m.goal!="")
 	var lead := _aim
+	var on_path:bool=m.stair!=0 and m.vertical_kind in Routes.SPAN
+	var framing:=_landing(m,feet) if on_path else Vector2(0.,_drop_hint(m,feet,accepts))
+	_look_down=framing.y if reset or on_path else lerpf(_look_down,framing.y,1.-exp(-delta*9.))
 	if together:
 		lead = _focus_x-feet.x
+	elif on_path:
+		lead=framing.x
 	elif m.stair:
 		lead = -m.stair*25.
 	elif walking:
@@ -68,7 +103,12 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	var headroom := 76. if not m.s.away() else 82.
 	if m.s.harbor.city.preview!="": headroom=56.
 	elif together: headroom=68.
-	var target := Vector2(clampf(feet.x+_aim,398.,1340.),feet.y-headroom)
+	# 在旋梯中段抵消围绕立柱的摆动，避免横向速度被当成连续折返。
+	var cx:=feet.x+_aim
+	if on_path and m.vertical_kind=="spiral":
+		cx=lerpf(cx,feet.x+lead,sin(m.vertical_progress*PI))
+	var target := Vector2(clampf(cx,398.,1340.),feet.y-headroom+_look_down)
+	if m.s.harbor.roaming and not m.s.harbor.trail.road.is_empty(): target.x=cx
 	if reset:
 		m._tracked = target
 		return
@@ -81,6 +121,26 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	var change := (_velocity+error*rate)*delta
 	m._tracked += (error+change)*decay-error
 	_velocity = (_velocity-change*rate)*decay
+
+func _street_shot(m, delta:float, feet:Vector2) -> float:
+	if not m.auto_zoom or not m.follow or not m.s.harbor.roaming or m.s.harbor.area!="street":
+		_street_mix=-1.
+		return m.FOLLOW_SCALE
+	# 普通步行靠近，沿斜梯、跳台和交火区先留出视野。角色与环境共用同一倍率。
+	var near:=1.
+	if m.stair or m.destination>=0 and m.destination!=m.s.level:
+		near=0.
+	else:
+		for id in ["level_up","level_down","level_drop","road_steps"]:
+			var spot:Array=m.places.get(id,[])
+			if spot: near=minf(near,smoothstep(94.,280.,absf(feet.x-spot[0])))
+		for enemy in m.s.run.patrols:
+			if not enemy.gone and enemy.floor==m.s.level:
+				near=minf(near,smoothstep(260.,465.,absf(feet.x-enemy.x)))
+	# 不因视野边缘进出短促抽动，拉远比推近快。
+	if _street_mix<0.: _street_mix=near
+	else: _street_mix=lerpf(_street_mix,near,1.-exp(-delta*(8. if near<_street_mix else 3.2)))
+	return lerpf(m.FOLLOW_SCALE,m.STREET_SCALE,_street_mix)
 
 func track(m, delta: float, accepts_input: bool) -> void:
 	if not _front:
@@ -105,7 +165,7 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		m._fade = 0.24
 		in_room = chamber
 	room.visible = chamber
-	var shot: float = m.zoom * (m.FOLLOW_SCALE if m.follow else 1.0)
+	var shot: float = m.zoom * (_street_shot(m,delta,feet) if m.follow else 1.0)
 	if m.s.flow.modern and m.follow and m.auto_zoom and m.s.away() and m.house.visible:
 		# Hold the same lens across adjacent landings. Manual zoom remains available.
 		shot*=1.34

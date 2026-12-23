@@ -3,6 +3,8 @@ render_mode unshaded, cull_disabled;
 #include "res://world/face_motion.gdshaderinc"
 #include "res://world/anatomy.gdshaderinc"
 uniform sampler2D canvas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D hide_grain : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D lei_skin : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D uncovered_eye : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool bare_eyes=false;
 uniform vec3 skylight=vec3(.83,.9,1.);
@@ -56,6 +58,12 @@ void fragment() {
 	vec3 cloth;
 	if (UV.x>3.5) {
 		cloth=pigment(local,UV);
+		if(abs(UV.x-4.)<.1 && UV2.y>0.) {
+			vec3 dye=texture(lei_skin,UV2).rgb;
+			// The portrait chart ends below the jaw and behind the ears.
+			vec3 throat=vec3(.32,.157,.102)*(.94+.06*rain);
+			cloth=mix(throat,dye*1.16,COLOR.a);
+		}
 	} else if (UV.x>1.99 && pattern.z>0.) {
 		vec2 flat_uv=UV-vec2(2.,0.);
 		float swatch=pattern.y*3.+pattern.x;
@@ -90,10 +98,25 @@ void fragment() {
 		cloth=texture(canvas,portrait.xy+UV*portrait.zw).rgb * COLOR.rgb;
 	}
 	// Machined fittings use vertex colours, with brushed wear in joint space.
-	bool alloy=UV.x<0.;
-	if (alloy) {
+	float finish_id=floor(UV2.x+.5);
+	bool alloy=UV.x<0. && (finish_id==0. || finish_id==5.);
+	if (UV.x<0.) {
 		float scuff=.5+.5*sin(local.y*1.68+local.x*.39);
 		cloth=COLOR.rgb*(.78+.16*scuff);
+	}
+	// The second UV carries material and baked cavity. Grain moves with
+	// the part, filtered at street distances. Never sample a screen decal.
+	float leather=float(finish_id==1.);
+	float twill=float(finish_id==2. || finish_id==3. || finish_id==7.);
+	float polish=0.;
+	if(leather+twill>0.){
+		vec2 sample_at=vec2(local.x*.72+local.z,local.y+.16*local.z)/84.;
+		vec3 swatch=texture(hide_grain,sample_at).rgb;
+		float wear=clamp(UV2.y,0.,1.);
+		float relief_grain=mix(swatch.b-.5,swatch.r-.27,leather);
+		cloth*=.74+.44*wear+.21*relief_grain+.19*(swatch.g-.5);
+		cloth+=leather*vec3(.09,.046,.024)*smoothstep(.52,.94,wear);
+		polish=leather*(.45+.62*wear+.31*relief_grain);
 	}
 	// Low chroma in shadow. Source pigment remains visible on lit folds.
 	float luma=dot(cloth,vec3(.24,.67,.09));
@@ -124,6 +147,8 @@ void fragment() {
 	base+=window_light.rgb*edge*(cloth*.88+(.10+.21*moisture)*rim);
 	float spec=pow(max(0.,dot(n,normalize(VIEW+key))),mix(11.,19.,moisture));
 	float sky_spec=pow(max(0.,dot(n,normalize(VIEW+vec3(.02,.91,-.26)))),9.);
+	base+=(lamp*falloff+skylight*.32)*(.065*polish+.165*float(alloy))*spec*spec;
+	base+=twill*.043*rim*skylight+float(finish_id==6.)*.054*skylight*sky_spec;
 	base+=(skylight*.28+lamp*falloff)*(.01+.15*moisture)*spec*(.74+.26*rain);
 	base+=skylight*sky_spec*moisture*(.033+.115*shoulder+.085*puddle);
 	base+=vec3(.23,.27,.29)*torch*max(0.,dot(n,normalize(vec3(.54,-.64,.7))))*COLOR.a;
