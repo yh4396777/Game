@@ -254,6 +254,11 @@ func upgrade(s) -> String:
 	if not Growth.allows(s,"upgrade"): return "先开张做成一笔买卖。"
 	if not s.day.post(-COST[rank+1],"升级","店铺"): return "金币不足"
 	rank+=1
+	# 晨间扩店赶得上当天陈列。已经开门的报价和约好的人不重新抽取。
+	if s.day.shop=="fresh":
+		s.market.flags.shop_rank=rank
+		s.trade.level=rank
+		s.prepare_counter()
 	return ""
 
 func dump() -> Dictionary:

@@ -286,8 +286,26 @@ func expansion()->bool:
 		check(distinct.size()==rank+1,"扩店到 %d 级，可成交品类 %d"%[rank,distinct.size()])
 	return true
 
+func upgrade_before_open()->bool:
+	context="开门前扩店"
+	var s:=shop(2)
+	s.day.cash=s.flow.COST[3]
+	var uid:=s.inv.add("cloth","shelf",70,"布料")
+	var buyer:=Walk._buyer(s,"tailor","cloth")
+	s.flow.counter_book.customers={"tailor":{"cloth":{"days":2,"date":14}}}
+	Walk._repeat(s,buyer)
+	check(buyer.lot==2 and s.trade.display_bonus(s.inv,s.inv.items[uid],buyer)==4,"扩店前报价")
+	set_queue(s,[buyer])
+	success(s.flow.upgrade(s))
+	check(s.trade.level==3 and s.day.cash==0,"开门前扩店只扣一次钱")
+	check(s.trade.queue.any(func(g):return g.id=="tailor" and g.get("lot")==3),"未开门的熟客按新店级凑单")
+	check(s.trade.display_bonus(s.inv,s.inv.items[uid],buyer)==14,"当天陈列已按新店级加价")
+	stable(s)
+	restore(s)
+	return true
+
 func _initialize()->void:
-	for scenario in [fresh_arrival,stale_arrival,repeat_sales,ranks,expansion]:
+	for scenario in [fresh_arrival,stale_arrival,repeat_sales,ranks,expansion,upgrade_before_open]:
 		check(scenario.call()==true,"完整演练 "+scenario.get_method())
 	print("Retail growth ",checks," checks, ",failures," failed")
 	quit(int(failures>0 or checks<300))

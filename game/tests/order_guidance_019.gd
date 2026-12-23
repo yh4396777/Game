@@ -165,7 +165,7 @@ func _strike() -> void:
 func _clinic() -> void:
 	_board()
 	hit("market/offer")
-	check(on_screen("整瓶蒸馏水 ≥ 90") and on_screen("逐瓶验水") and on_screen("还差 8 瓶") and not on_screen("验质合格 0") and on_screen("空密封容器"),"clinic evidence and intact packaging")
+	check(on_screen("整瓶蒸馏水 水质≥90") and on_screen("逐瓶验水") and on_screen("还差 8 瓶") and not on_screen("验质合格 0") and on_screen("空密封容器"),"clinic evidence and intact packaging")
 	check(on_screen("交货收款") and _labels().count("2400 G")==1 and not on_screen("定金"),"one amount due on delivery")
 	check(on_screen("1 瓶待验") and on_screen("原水和能源券") and on_screen("蒸馏设备") and on_screen("工业净水设备") and on_screen("230 G") and on_screen("还差 5 G"),"一瓶样品不能代替生产线，容器缺钱单列")
 	await shot("clinic"+suffix)
@@ -221,7 +221,7 @@ func _lab() -> void:
 	_board()
 	check(on_screen("验质合格 4000 mL　还差 1000 mL"),"D23 preview counts only qualifying evidence")
 	hit("market/offer")
-	check(on_screen("水 ≥ 85") and on_screen("5000 mL") and on_screen("验质合格 4000 mL　还差 1000 mL") and not on_screen("88.0") and not on_screen("赶不上"),"D23 confirmed stock and gap, no hidden quality")
+	check(on_screen("饮用水 水质≥85") and on_screen("5000 mL") and on_screen("验质合格 4000 mL　还差 1000 mL") and not on_screen("88.0") and not on_screen("赶不上"),"D23 confirmed stock and gap, no hidden quality")
 	await shot("d23offer"+suffix)
 	hit("deal/accept:lab")
 	check(s.market.orders.has("lab") and s.day.cash==725 and on_screen("4000 / 5000 mL"),"deposit only after signing with shortage")

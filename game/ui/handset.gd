@@ -631,7 +631,7 @@ func _local_stock() -> void:
 		var title:String="饮用水 500 mL" if kind=="water" else name
 		_text(title,78,y,211,45,body_px)
 		var availability:="今日余 %d"%left
-		if kind=="water": availability+=" 已检≥60"
+		if kind=="water": availability+=" 水质≥60"
 		if left>0: _text(availability,78,y+43,211,34,detail_px,SEA)
 		var shortfall:int=spec.cost-s.day.cash
 		var caption:="进一件 "+T.money(-spec.cost)

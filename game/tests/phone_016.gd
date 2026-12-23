@@ -215,7 +215,7 @@ func _local_stock() -> void:
 	check(g.panel.page=="mobile" and s.flow.flags.reply==1,"回复页机身主页键保留回复")
 	hit("page/mail")
 	hit("page/local_stock")
-	check(on_screen("售货区") and on_screen("今日余 4") and on_screen("500 mL"),"看清送货区域、数量和规格")
+	check(on_screen("售货区") and on_screen("今日余 4 水质≥60") and on_screen("500 mL"),"看清送货区域、数量和规格")
 	check(on_screen("阿莫斯打过招呼"),"开张初次接洽旧街摊")
 	await shot("street-goods")
 	click(Vector2(1042,240),MOUSE_BUTTON_RIGHT)

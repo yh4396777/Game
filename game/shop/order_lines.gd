@@ -163,5 +163,8 @@ static func description(inv,line:Dictionary) -> String:
 	if line.kind=="sealed_container": label="空密封容器"
 	if line.get("allow_untested",false): label="机器用水（免检）"
 	if line.get("fresh",false): label+="（新鲜）"
-	if int(line.min_q)>1: label+=" ≥ %d"%line.min_q
+	if int(line.min_q)>1:
+		if line.has("ml") and line.min_q>=60: label="饮用水"
+		var metric:="水质" if line.kind in ["water","distilled"] else "品质"
+		label+=" %s≥%d"%[metric,line.min_q]
 	return label

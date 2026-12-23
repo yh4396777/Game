@@ -166,10 +166,12 @@ static func _advertise(s)->void:
 ## 回头客实际买过同款，才会开口捎一批。水和散装饮料仍按体积结算。
 static func _repeat(s,g:Dictionary)->void:
 	var times:int=s.flow.counter_book.familiar(g.id,g.kind)
-	if not times or g.kind in ["water","milk","juice","soda"] or g.get("repeat_buy",false): return
+	if not times or g.kind in ["water","milk","juice","soda"]: return
 	if g.get("advert",false) and g.placard.mode!="feature": return
+	var lot:=3 if times>=2 and s.trade.level>=3 else 2
+	if g.get("lot",0)==lot: return
 	g.repeat_buy=true
-	g.lot=3 if times>=2 and s.trade.level>=3 else 2
+	g.lot=lot
 	g.budget=maxi(g.budget,130+40*s.trade.level)
 	g.line=("看见新货牌了。" if g.get("advert",false) else "上回那批用得上。")+"%s还有吗？凑齐 %d 件多付 %d G，单件也收。"%[s.inv.info(g.kind).name,g.lot,Prices.lot_pay(g)]
 	g.more="我替街坊一起带，凑齐了省得再跑一趟。"
