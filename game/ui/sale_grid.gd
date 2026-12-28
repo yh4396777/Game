@@ -627,7 +627,7 @@ func _can_pack() -> bool:
 func _summary(items:Array) -> String:
 	var counts:={}
 	for item in items:
-		var title:String=s.inv.info(item.kind).name
+		var title:=preload("res://shop/landed_goods.gd").title(item,s.inv.info(item.kind).name)
 		if s.inv.liquid(item)!="": title+=" %d mL"%item.ml
 		counts[title]=counts.get(title,0)+1
 	var parts:=PackedStringArray()
@@ -651,7 +651,8 @@ func _draw_bill() -> void:
 	var px:=T.px(22)
 	var lines:=Reading.rows(body,850,px,T.story())
 	if selected and lines.size()>1:
-		lines.assign(["%s等 %d 件"%[s.inv.info(_quote.items.front().kind).name,_quote.items.size()]])
+		var first:Dictionary=_quote.items.front()
+		lines.assign(["%s等 %d 件"%[preload("res://shop/landed_goods.gd").title(first,s.inv.info(first.kind).name),_quote.items.size()]])
 	var caption:="确认出售"
 	if not selected and _guest.get("id")=="first":
 		caption="点选或框选" if _prices.values().any(func(n):return n>0) else "柜上没货了"
@@ -668,6 +669,10 @@ func _draw_bill() -> void:
 	if selected:
 		var summary:="预算 "+T.money(budget)
 		if left>=0: summary+="　余 "+T.money(left)
+		if _quote.has("premiums"):
+			var extra:=0
+			for value in _quote.premiums.values(): extra+=int(value)
+			summary="预算 %d G　含夜货加价 %d G"%[budget,extra]
 		_text(self,Vector2(661,753),summary,18,T.SOFT,482)
 		_text(self,Vector2(1138,753),"%d 件"%_quote.items.size(),19,T.PAPER,135,HORIZONTAL_ALIGNMENT_RIGHT)
 		_text(self,Vector2(1280,753),T.money(_quote.price),30,T.RUST if left<0 else T.GOLD,236,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -755,7 +760,7 @@ func _draw_stock() -> void:
 		var shape:String=s.inv.info(item.kind).shape
 		var mask:=_mask(item)
 		var active:=selected>0 or focus
-		StockGrid.footprint(_clip,origin,mask,step,active)
+		StockGrid.footprint(_clip,origin,mask,step,active,item)
 		var light:=StockGrid.light(active,_hover!="" or _cursor!="")
 		Icons.draw_pack(_clip,item.kind,origin,shape,Grid.orientation(item),step,Color(light,light,light,alpha))
 		var mark:=origin+Vector2(mask[0])*step
@@ -789,9 +794,11 @@ func _draw_overlay() -> void:
 		if _eligible(_hover):
 			offer="出价 "+ItemText.price(_prices[_hover])
 			var adjustment:=preload("res://shop/street_prices.gd").quote_note(s.inv,item,_guest)
-			if adjustment!="": fields.append(adjustment)
+			var night:int=s.trade.night_bonus(item,_guest)
+			if adjustment!="" and not (night and _guest.get("placard",{}).get("mode")=="feature"): fields.append(adjustment)
 			var bonus:int=s.trade.display_bonus(s.inv,item,_guest)
 			if bonus>0: fields.append("主柜陈列 · 出价已加 %d%%"%bonus)
+			if night: fields.append("昨夜取料 · 出价已加 %d G"%night)
 		else: offer="不收这件"
 	var flags:=ItemText.order_notes(s,item)
 	if item.get("personal",false): flags.append("自留")
@@ -803,7 +810,7 @@ func _draw_overlay() -> void:
 	if _read_only:
 		costs.push_front(ItemText.weight(s.inv.grams_of(item)*amount))
 		if item.has("device") or item.has("sewn"): costs.append(ItemText.detail(info,item))
-	var title:String=info.name+(" × %d"%amount if amount>1 else "")
+	var title:=preload("res://shop/landed_goods.gd").title(item,info.name)+(" × %d"%amount if amount>1 else "")
 	if _cursor==item.id: accessibility_description="　".join([title,offer]+fields+flags+costs)
 	var width:=524.
 	var px:=T.px(19)

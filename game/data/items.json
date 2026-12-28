@@ -376,7 +376,7 @@
   "pipe": {"name": "塑料管", "price": 18, "grams": 175, "shape": "11", "tags": ["零件", "建造"], "sources": ["tank", "terminal"], "description": "截面用铅笔写着楼号。接雨水和装过滤器各用一根。"},
   "seal": {"name": "密封材料", "price": 16, "grams": 120, "shape": "1", "tags": ["化工商品", "建造"], "sources": ["tank", "terminal"], "description": "边缘粘着一小圈细砂，能封住水管接头。"},
   "filter": {"name": "过滤组件", "price": 38, "grams": 320, "shape": "11", "tags": ["零件", "净水"], "sources": ["tank", "terminal"], "description": "水箱里的过滤组件。可留给净水设备，也能配布料改成夜探用的备用滤芯。"},
-  "spare_filter": {"name": "备用滤芯", "price": 46, "grams": 390, "shape": "1", "tags": ["工具", "夜探"], "sources": [], "description": "手作台改过的滤芯。放在背包里，出门用一只，夜探多 90 秒。自留的不用。"},
+  "spare_filter": {"name": "备用滤芯", "price": 46, "grams": 390, "shape": "1", "tags": ["工具", "夜探"], "sources": [], "description": "手作台改过的滤芯。放在背包里，出门用一只，滤罐多 60 秒。自留的不用。"},
   "energy": {"name": "能源券", "price": 10, "grams": 10, "shape": "1", "tags": ["文件","能源"], "sources": [], "description": "背面盖着电站的蓝印。"},
   "distilled": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},
   "rainwater": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},
@@ -396,5 +396,8 @@
   "fitting": {"name":"金属零件","price":35,"grams":250,"shape":"1","tags":["零件","建造"],"sources":[],"description":"这对角码刚好能把薄柜钉在墙上。"},
   "cap": {"name":"灯塔值夜帽","price":35,"grams":130,"shape":"1","tags":["衣物","帽子"],"sources":[],"description":"帽沿被海风吹得发软。"},
   "boots": {"name":"码头雨靴","price":52,"grams":670,"shape":"11","tags":["衣物","靴子"],"sources":[],"description":"脚跟还沾着一星蓝漆。"},
-  "gloves": {"name":"线手套","price":22,"grams":90,"shape":"1","tags":["衣物","手套"],"sources":["workshop"],"description":"左手虎口补了两层。"}
+  "gloves": {"name":"线手套","price":22,"grams":90,"shape":"1","tags":["衣物","手套"],"sources":["workshop"],"description":"左手虎口补了两层。"},
+  "tide_chronometer": {"name":"回潮航海钟","price":220,"grams":2340,"shape":"11/11","tags":["收藏","旧物"],"sources":[],"description":"船长室的红木钟。铜摆还在走，盘上刻着一道满潮线。"},
+  "pilot_lantern": {"name":"赤铜引航灯","price":180,"grams":1720,"shape":"1/1","tags":["收藏","旧物"],"sources":[],"description":"赤铜护笼里嵌着一圈厚玻璃。灯光扫过来，能看见镜片上的细纹。"},
+  "harbor_compass": {"name":"北汐罗盘","price":200,"grams":710,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"海蓝色的刻度在暗处泛着微光。红针摆了几下，又指向北方。"}
 }

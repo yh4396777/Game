@@ -41,6 +41,10 @@ func search_room(room:String,keyboard:bool) -> void:
 	key(KEY_ESCAPE)
 	check(not g.panel.visible and inv.items[uid]==initial,room+" 中断不拿物")
 	approach(loc)
+	for n in 300:
+		if not inv.field.concealed(uid): break
+		g.step(.1)
+	check(not inv.field.concealed(uid),room+" 翻找完才看清装备")
 	if room=="salon_secret":
 		for frame in 95: g.panel.pack._process(1./60.)
 		check(g.panel.pack._crate.phase==1. and inv.items[uid].loc==loc,"柜门已开，武器仍留原格")

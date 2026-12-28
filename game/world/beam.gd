@@ -18,6 +18,11 @@ func _ready() -> void:
 	add_child(field)
 	field.hide()
 
+func fit(frame: Rect2) -> void:
+	field.position=frame.position
+	field.size=frame.size
+	material_light.set_shader_parameter("frame",Vector4(frame.position.x,frame.position.y,frame.size.x,frame.size.y))
+
 func sync(m,delta: float,hidden: bool) -> void:
 	var lamp: Node3D=m.building.keeper.emitter()
 	field.visible=m.s.lit() and lamp.visible and not m.closeup.visible and m.follow and not m.stair
@@ -27,7 +32,7 @@ func sync(m,delta: float,hidden: bool) -> void:
 		var z: float = m.stage.scale.x*(1.55 if m.lens.in_room else 1.0)
 		var beam_tip: Vector3=m.building.keeper.emitter_tip()
 		var pixel: Vector2=m.building.camera.unproject_position(beam_tip)
-		var source: Vector2=pixel*(900.0/m.building.view.size.y)
+		var source: Vector2=m.building.screen_point(beam_tip)
 		var foot_delta: float=(f.y-source.y)/z
 		material_light.set_shader_parameter("floor_plane",foot_delta)
 		var cursor := get_local_mouse_position()

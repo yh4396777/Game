@@ -29,11 +29,9 @@ const Edge = preload("res://world/trail_edges.gd")
 const Marks=preload("res://world/waymarks.gd")
 const DOCK = preload("res://art/pier.png")
 const HULL = preload("res://art/below_deck.png")
-const MILL = preload("res://art/mill.png")
-const LOFT = preload("res://art/cutaways.png")
+const Frontage=preload("res://world/street_frontage.gd")
 const FAR = preload("res://art/far.png")
 const BITS = preload("res://art/apron.png")
-const PAPER = preload("res://art/wardrobe.png")
 const ECHO = preload("res://art/echo.png")
 const WARM := Color("ffcc80")
 const COLD := Color("9cd9e0")
@@ -49,10 +47,12 @@ var _access: Dictionary
 var _edges: Array[RefCounted]=[]
 var _age := 0.
 var _far := Node2D.new()
+var _blocks:=[Frontage.new(),Frontage.new(),Frontage.new()]
 var avenue:=preload("res://world/avenue.gd").new()
 var _scene := Node2D.new()
 var folk:=preload("res://world/road_folk.gd").new()
 var life:=preload("res://world/street_life.gd").new()
+var _cat_lane:=Node2D.new()
 var device:=preload("res://world/watch_device.gd").new()
 var _spill := Node2D.new()
 var _close := Node2D.new()
@@ -60,7 +60,8 @@ var inside := false
 var lights: Array[Dictionary] = []
 
 func _init() -> void:
-	for node in [_far,avenue,_scene,_transit,device,life,folk,_spill,_handrail,_close]: add_child(node)
+	for node in [_far,avenue]+_blocks+[_scene,_transit,device,_cat_lane,folk,_spill,_handrail,_close]: add_child(node)
+	_cat_lane.add_child(life)
 	_transit.draw.connect(_connections.bind(false))
 	_handrail.z_index=1
 	_handrail.draw.connect(_connections.bind(true))
@@ -79,11 +80,13 @@ func bind(street,s) -> void:
 	blackout=false
 	_tracks.clear()
 	_edges.clear()
+	for block in _blocks: block.hide()
 	_transit.queue_redraw()
 	_handrail.queue_redraw()
 	var trail=s.harbor.trail
 	folk.sync(s,scheme)
-	life.bind(s)
+	_cat_lane.position=Vector2.ZERO
+	if trail.road or trail.current().has("wing"): life.bind(s)
 	device.bind(s)
 	avenue.visible=not trail.road.is_empty()
 	_far.visible=not avenue.visible
@@ -150,6 +153,8 @@ func bind(street,s) -> void:
 		for node in get_children(): node.queue_redraw()
 		return
 	_edges=Edge.section(_row,_gates,_access)
+	_frontages(trail)
+	if _cat_lane.position.x==0.: life.bind(s)
 	for edge in _edges:
 		if edge.passage!=Edge.Passage.END:
 			_add(edge.lamp_x(),edge.foot.y,edge.lantern,156,.8)
@@ -172,6 +177,34 @@ func bind(street,s) -> void:
 		elif inside: _add(point.x-94,level_y,scheme.lamp,206,.65,true)
 	if _profile.top>_profile.base: _add(_profile.stair-103,_floor-150,COLD,176,.56,true)
 	for node in get_children(): node.queue_redraw()
+
+func _frontages(trail) -> void:
+	var span:=Vector2(-1540.,3200.)
+	for gate in _gates.values():
+		if not gate.axis or not gate.open or gate.hidden: continue
+		var dest:Dictionary=trail.SEGMENTS[gate.dest]
+		if dest.has("wing") or Roads.between(trail.at,gate.dest)>=0: continue
+		if _access.get("trail_"+gate.dest,{}).get("state","open")=="": continue
+		# 两端各留半个进门步幅。标签、鼠标热区和楼层判定都不随预览扩展。
+		var cut:float=gate.x-gate.axis*trail.INSET*.5
+		var dx:float=gate.x-gate.arrival
+		# 穿过街口时猫可能还在身后。等它离开画面再切到下一处歇脚点。
+		if life.visible and life._s==_s and life._day==_s.day.day and life._place==gate.dest:
+			_cat_lane.position.x=dx
+		if gate.axis>0:
+			_blocks[2].bind(dest,Vector2(cut,span.y),dx,_s)
+			span.y=cut
+		else:
+			_blocks[0].bind(dest,Vector2(span.x,cut),dx,_s)
+			span.x=cut
+		var other:Dictionary=Layout.sections[gate.dest]
+		var level:=Layout.floor_at(trail.at,gate)
+		for edge in _edges:
+			if edge.side!=gate.axis: continue
+			edge.joined=true
+			edge.above=maxi(_profile.top,other.top)>level
+			edge.below=mini(_profile.base,other.base)<level
+	_blocks[1].bind(_row,span,0.,_s)
 
 func _add(x:float,y:float,hue:Color,radius:float,power:float,pole:=false) -> void:
 	if pole:
@@ -198,28 +231,42 @@ func light_at(foot:Vector2) -> PropLight.Light:
 	var wet:float=0. if inside else weather.wetness
 	return PropLight.sample(scheme.ambient.darkened(.29 if blackout else 0.),key,direction,rain,strongest,wet)
 
+func life_frame(m,dt:float) -> void:
+	if _cat_lane.position.x!=0. and dt>0.:
+		var screen:=preload("res://world/night_frame.gd").rect(m)
+		if not screen.grow(50.*m.stage.scale.x).has_point(life.global_position):
+			_cat_lane.position=Vector2.ZERO
+			life.bind(_s)
+	life.frame(dt,m.player.position-_cat_lane.position,m.quiet)
+
 func _fixtures() -> void:
 	for source in lights:
 		if not source.pole: continue
-		var foot:=Vector2(source.x,source.y)
-		var mount:=foot+Vector2(25,-134)
-		var c:=_scene
-		var base:=Vector2(mount.x,foot.y)
-		light_at(base).shade(c,base,13,134,"metal")
-		c.draw_line(base,mount,Color("11191f"),5,true)
-		c.draw_line(base-Vector2(2,0),mount-Vector2(2,0),Color("6e6b5e"),.9,true)
-		c.draw_line(mount+Vector2(0,27),mount-Vector2(24,0),Color("262d2c"),2,true)
-		c.draw_line(mount,mount-Vector2(33,0),Color("1a242a"),4,true)
-		for dy in [0,7,87,114]:
-			c.draw_rect(Rect2(base.x-4,base.y-dy-4,8,4),Color("303430"))
-			c.draw_line(base-Vector2(4,dy+4),base+Vector2(3,-dy-4),Color("938870"),.8)
-		_picture(preload("res://art/harbor_furniture.png"),Rect2(560,342,418,335),foot.x,foot.y-106,37,29,source.tint)
+		pole(_scene,Vector2(source.x,source.y),source.tint)
+
+func pole(c:Node2D,foot:Vector2,tint:Color) -> void:
+	var mount:=foot+Vector2(25,-134)
+	var base:=Vector2(mount.x,foot.y)
+	light_at(base).shade(c,base,13,134,"metal")
+	c.draw_line(base,mount,Color("11191f"),5,true)
+	c.draw_line(base-Vector2(2,0),mount-Vector2(2,0),Color("6e6b5e"),.9,true)
+	c.draw_line(mount+Vector2(0,27),mount-Vector2(24,0),Color("262d2c"),2,true)
+	c.draw_line(mount,mount-Vector2(33,0),Color("1a242a"),4,true)
+	for dy in [0,7,87,114]:
+		c.draw_rect(Rect2(base.x-4,base.y-dy-4,8,4),Color("303430"))
+		c.draw_line(base-Vector2(4,dy+4),base+Vector2(3,-dy-4),Color("938870"),.8)
+	c.draw_texture_rect_region(preload("res://art/harbor_furniture.png"),Rect2(foot.x-18.5,foot.y-135,37,29),Rect2(560,342,418,335),tint)
 
 func frame(pan:float,age:float) -> void:
 	if avenue.visible:
 		avenue.weather(_street._air)
 		avenue.frame(pan,age)
-	_far.position.x=pan*.23
+	if _far.visible and _row:
+		# 相邻街区的地平线共用整条街的横坐标，过门不重置吊机与远山。
+		var t=_s.harbor.trail
+		var length:float=t.RIGHT-t.LEFT-t.INSET
+		var origin:float=0. if _row.has("wing") else _row.map[0]*length
+		_far.position.x=wrapf(pan*.23-origin*.77,-2584.,2584.)
 	_close.position.x=-pan*.155
 	_age=age
 	_spill.queue_redraw()
@@ -267,7 +314,8 @@ func _backdrop() -> void:
 	if not _current(): return
 	var art:Texture2D=FAR if _profile.scene=="roof" else _street.PORT
 	var tint:=Color("607d96").lerp(_tint,.12)
-	_far.draw_texture_rect(art,Rect2(-430,_floor-759,2584,1190),false,tint)
+	for i in range(-2,3):
+		_far.draw_texture_rect(art,Rect2(-430+2584*i,_floor-759,2584 if i%2==0 else -2584,1190),false,tint)
 	_street._glow(_far,Vector2(932,_floor-173),1120,537,Color(_tint,.21))
 
 func _picture(art:Texture2D,source:Rect2,x:float,y:float,w:float,h:float,tint:=Color.WHITE) -> void:
@@ -307,60 +355,8 @@ func _stage() -> void:
 		WingArt.room(self)
 		preload("res://world/wing_passages.gd").draw(self)
 		return
-	var hue:=Color("a9bdcb").lerp(_tint,.14)
-	var two:bool=_profile.top>_profile.base
-	match _profile.scene:
-		"works":
-			_picture(MILL,Rect2(0,0,1672,713),823,y+7,1780,504,hue)
-			_picture(Signs.FITTINGS,Rect2(3,339,474,343),411,y,218,138,Color("7b8993"))
-		"loft":
-			_picture(LOFT,Rect2(0,0,1536,249),828,y-149,1870,303,Color("738698"))
-			_picture(LOFT,Rect2(0,513,1536,247),828,y+2,1870,154,Color("82786c"))
-		"tunnel","canal":
-			_picture(HULL,Rect2(0,0,1536,1010),828,y+2,1810,508 if inside else 287,hue)
-			_picture(Signs.FITTINGS,Rect2(508,345,534,319),1254,y,165,103,Color("8a978d"))
-		"roof":
-			for x in [105,1475]:
-				_picture(_street.STREET,Rect2(1192,142,479,600),x,y,243,206,Color("63717a"))
-			_guard(120,1532,y)
-		"tenement":
-			# 墙体的旧门洞对齐楼下唯一的公寓入口，门房的承重点在水渠两边。
-			_picture(_street.STREET,Rect2(0,0,532,441),_row.door-12,y,604,411,hue)
-			_picture(_street.STREET,Rect2(1189,0,483,741),1290,y,456,548,hue.darkened(.29))
-			_picture(LOFT,Rect2(688,47,431,191),948,y,251,136,Color("6d8587"))
-			for x in [835,1071]: Marks._bar(c,Vector2(x,y),Vector2(x,y-141),9.)
-		"market":
-			Marks.market(c,key,y)
-		"quay":
-			if key=="shop":
-				_picture(_street.STREET,Rect2(0,0,532,420),288,y-253,350,323,hue)
-				Marks.porch(c,Vector2(t.HOME_X,y))
-				_guard(455,736,y)
-				_picture(LOFT,Rect2(3,772,1524,229),910,y,382,196,hue.darkened(.18))
-				_picture(Marks.Shop,Rect2(921,219,739,82),910,y-169,421,37,hue)
-				for x in [722,1098]: Marks._bar(c,Vector2(x,y),Vector2(x,y-177),10.)
-				_guard(1096,1406,y)
-			else:
-				# 仓门只在实际可穿行处出现。用码头窗和系船桩框出作业面。
-				Marks.quay(c,key,y)
-	_landmark(y,key)
-	if inside:
-		_picture(MILL,Rect2(74,718,1503,215),817,y+180,1842,180,Color("666e7a"))
-	elif _profile.scene=="roof":
-		_picture(_street.CATWALK,Rect2(7,301,1520,87),817,y+19,1842,28,hue)
-		for xx in [-22,390,802,1214]:
-			_picture(_street.STREET,Rect2(0,11,532,236),xx+206,y+185,413,167,Color("485463"))
-	else:
-		_picture(_street.STREET,Rect2(0,742,1672,199),817,y+181,1842,181,Color("728294"))
-	c.draw_rect(Rect2(-95,y+180,1900,460),Color("090f13"))
-	if two:
-		var crown:=y-150.
-		for xx in [-42,395,832,1269]:
-			_balcony(xx,xx+438,crown)
 	for edge in _edges:
 		if key!=t.HOME or edge.side>0: edge.draw(c)
-	if _row.site!="":
-		preload("res://world/street_portals.gd").site(c,Vector2(_row.door,y),_row.site,_s.harbor.open_site(_s,_row.site),false)
 	if key=="laundry" and not t.platform.is_empty(): _station(Vector2(Roads.BOARD,y),Roads.name_of(t.platform))
 	if key=="shop":
 		c.draw_line(Vector2(t.HOME_X-32,y),Vector2(t.HOME_X+32,y),WARM,2)
@@ -368,7 +364,7 @@ func _stage() -> void:
 		_picture(ECHO,Rect2(180,150,1242,568),1024,y-53,58,29)
 		_picture(BITS,Rect2(5,25,481,476),1018,y,77,73)
 		if _s.harbor.tide(_s.day.day)=="low":
-			_picture(_street.FRONT,Rect2(901,737,323,327),_s.harbor.FORESHORE,y,64,62,hue)
+			_picture(_street.FRONT,Rect2(901,737,323,327),_s.harbor.FORESHORE,y,64,62,Color("a9bdcb").lerp(_tint,.14))
 	for gate in _gates.values():
 		if gate.axis or gate.hidden: continue
 		var at_y:=765.-150.*Layout.floor_at(key,gate)
@@ -391,7 +387,7 @@ func _stage() -> void:
 		var full:bool=not _s.inv.list_at(_row.bin).is_empty()
 		var box:=Vector2(_row.box,765-150*_profile.box)
 		Props.draw(c,_row.bin,box,full,light_at(box))
-	for obj in _props.values(): _relic(obj)
+	for id in _props: relic(c,id,_props[id],key)
 
 func _station(foot:Vector2,station:String) -> void:
 	var c:=_scene
@@ -410,47 +406,6 @@ func _station(foot:Vector2,station:String) -> void:
 	c.draw_circle(head-Vector2(0,27),4,WARM)
 	_street._glow(c,head-Vector2(0,27),76,76,Color(WARM,.56))
 
-func _landmark(y:float,key:String) -> void:
-	var c:=_scene
-	var x:float=514+posmod(key.hash(),637)
-	var top:=y-(150 if _profile.top>_profile.base else 0)
-	if Marks.paint(c,key,y,top): return
-	var ink:=Color("172027")
-	match _row.landmark:
-		"mast","crane":
-			c.draw_line(Vector2(x,top-325),Vector2(x,y),ink,9)
-			c.draw_line(Vector2(x-282,top-42),Vector2(x,top-305),ink,2,true)
-			c.draw_line(Vector2(x,top-302),Vector2(x+317,top-55),ink,2,true)
-			for j in 4:
-				var at:=Vector2(x,top-202-j*25)
-				c.draw_line(at-Vector2(53,0),at+Vector2(53,0),ink,3)
-			if _row.landmark=="crane":
-				_picture(Signs.FITTINGS,Rect2(1051,345,479,346),x+89,top-50,237,172)
-			elif key=="relay":
-				for dy in [32,49,66]:
-					Marks._glow(c,Vector2(x,top-dy),Vector2(29,20),Color("ffa37979"))
-					c.draw_circle(Vector2(x,top-dy),4.,Color("ffcc98"))
-		"awning":
-			if key in ["shop","laundry","fish","loom"]: return
-			var cord:=PackedVector2Array()
-			for i in 49: cord.append(Vector2(x-319+i*13,top-177+66*sin(i*PI/48.)))
-			c.draw_polyline(cord,ink,2,true)
-			for j in 6:
-				var point:=cord[7+j*6]
-				var length:=41.+sin(j*9.7)*14.
-				_picture(PAPER,Rect2(26,703,516,480),point.x,point.y+length,32,length,Color("768ba1") if j%2 else Color("c4b3a5"))
-		"tank":
-			_picture(HULL,Rect2(322,252,856,304),x,top,288,146,Color("9cb3b8"))
-			for xx in [x-141,x+141]:
-				c.draw_line(Vector2(xx,top-153),Vector2(xx,top),ink,9)
-				c.draw_line(Vector2(xx+3,top-153),Vector2(xx+3,top),Color("646f73"),1)
-		"rail":
-			_picture(BITS,Rect2(1010,506,522,517),x,top,144,144)
-		"sign":
-			_picture(Signs.FITTINGS,Rect2(1050,713,476,289),x,top-105,132,71,Color("cbaba0"))
-
-func _guard(a:float,b:float,y:float) -> void:
-	_picture(_street.CATWALK,Rect2(12,106,1510,236),(a+b)*.5,y+1,b-a,51,Color("9babb7"))
 
 # 门楣的单、双铜扣在两侧配对。朝向直街的一面有暖灯，支巷保留各自的冷暖标记。
 func _spur_door(foot:Vector2,east:bool,back:bool) -> void:
@@ -497,39 +452,23 @@ func _door(x:float,y:float,opened:bool,usable:bool) -> void:
 	_scene.draw_line(Vector2(x-15,y-109),Vector2(x+15,y-109),COLD if opened else Color("de744f"),1.6)
 
 func _balcony(left:float,right:float,y:float) -> void:
-	# 脚下的窄栈道保持连通，向玩家一侧的护栏给楼梯和下落口留出通道。
-	var rails:=[Vector2(left,right)]
-	for way in _tracks:
-		var jump:bool=way.kind=="drop"
-		var exit:float=way.foot.x+(8 if jump else -Vertical.SPAN[way.kind])
-		var radius:=41 if jump else 34
-		var open:=[]
-		for part in rails:
-			if part.x<exit-radius: open.append(Vector2(part.x,minf(part.y,exit-radius)))
-			if part.y>exit+radius: open.append(Vector2(maxf(part.x,exit+radius),part.y))
-		rails=open
-	for part in rails:
-		if part.y-part.x>8.: _guard(part.x,part.y,y)
-	_picture(_street.CATWALK,Rect2(14,299,1501,79),(left+right)*.5,y+15,right-left+1,22,Color("97a8ac"))
-	_scene.draw_rect(Rect2(left,y+13,right-left,7),Color("080f14b5"))
-	_scene.draw_line(Vector2(left,y),Vector2(right,y),Color("8e9c99"),1.2)
+	Frontage.balcony(_scene,_tracks,left,right,y)
 
-func _relic(obj:Dictionary) -> void:
+func relic(c:Node2D,id:String,obj:Dictionary,key:String) -> void:
 	var x:float=obj.x
 	var y:float=765.-150.*obj.level
-	var c:=_scene
-	if is_same(obj,_props.get("story_coat")):
+	if id=="story_coat":
 		Marks.linen(c,Vector2(x,y),obj.paper,obj.done)
-		_picture(preload("res://art/harbor_furniture.png"),Rect2(560,342,418,335),x+30,y-107,33,28)
+		c.draw_texture_rect_region(preload("res://art/harbor_furniture.png"),Rect2(x+13.5,y-135,33,28),Rect2(560,342,418,335))
 		return
-	if is_same(obj,_props.get("story_gauge")):
+	if id=="story_gauge":
 		Marks.pressure(c,Vector2(x,y))
 		return
 	var foot:=Vector2(x-8,y)
 	var light:=light_at(foot)
 	light.shade(c,foot,58,55)
 	var ink:=light.tint(Color("9ba5a1") if obj.done else Color("dfc592"),"paper")
-	_picture(BITS,Rect2(5,25,481,476),x-8,y,78,70,light.tint(Color("bcbab4")))
+	c.draw_texture_rect_region(BITS,Rect2(x-47,y-70,78,70),Rect2(5,25,481,476),light.tint(Color("bcbab4")))
 	var p:=Vector2(x,y-64)
 	match obj.kind:
 		"letter","photo":
@@ -538,12 +477,12 @@ func _relic(obj:Dictionary) -> void:
 			if obj.kind=="photo": c.draw_texture_rect(FAR,Rect2(-7,0,20,12),false,light.tint(Color("b1b2a5"),"paper"))
 			else: c.draw_polyline(PackedVector2Array([Vector2(-9,-2),Vector2(3,8),Vector2(15,-2)]),Color("726048"),1)
 			c.draw_set_transform(Vector2.ZERO,0)
-		"radio": _picture(ECHO,Rect2(205,169,1235,574),x,y-43,44,24,ink)
-		"lamp": _picture(Signs.DOORS,Rect2(938,430,322,385),x,y-45,33,43,ink)
+		"radio": c.draw_texture_rect_region(ECHO,Rect2(x-22,y-67,44,24),Rect2(205,169,1235,574),ink)
+		"lamp": c.draw_texture_rect_region(Signs.DOORS,Rect2(x-16.5,y-88,33,43),Rect2(938,430,322,385),ink)
 		"wheel":
-			_picture(Signs.FITTINGS,Rect2(236,481,127,132),x,y-44,39,40,light.tint(Color("c7b397"),"metal"))
+			c.draw_texture_rect_region(Signs.FITTINGS,Rect2(x-19.5,y-84,39,40),Rect2(236,481,127,132),light.tint(Color("c7b397"),"metal"))
 			c.draw_arc(p,16,2.5,5.6,18,Color(ink,.56),1.2,true)
-		"bell": preload("res://world/street_life.gd").bell(c,p,_s.harbor.trail.at!="shop" or obj.done)
+		"bell": preload("res://world/street_life.gd").bell(c,p,key!="shop" or obj.done)
 	light.paint(c,foot,58,48)
 	if obj.get("paper",false):
 		c.draw_set_transform(p+Vector2(20,12),.23)

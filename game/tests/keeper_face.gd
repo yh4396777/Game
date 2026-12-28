@@ -1,6 +1,7 @@
 extends SceneTree
 ## 用实际导入的头部复查两个眼球和下颌。带 -- --shots 时还对比材质和雨夜光照。
 const Keeper = preload("res://world/keeper_3d.gd")
+const Field=preload("res://world/keeper_model.gd")
 var errors := 0
 
 func _initialize() -> void:
@@ -13,32 +14,72 @@ func check(ok:bool, label:String) -> void:
 
 func inspect(m) -> void:
 	var skull:MeshInstance3D=m.head.get_node("Skull")
-	var skin:Texture2D=m.complexion.get_shader_parameter("lei_skin")
-	check(skin!=null and skin.get_width()>1000 and skull.material_override==m.complexion,"脸部贴图与材质")
+	var skin:Texture2D=m.complexion.get_shader_parameter("keeper_atlas")
+	check(skin!=null and skin.get_size()==Vector2(2048,2048) and skull.material_override==m.complexion,"脸部贴图与材质")
+	check(m.finish.get_shader_parameter("keeper_atlas")==skin and m.surface.get_shader_parameter("keeper_atlas")==skin,"整套角色共用底色图集")
 	check(m.head.get_node("Auricle").material_override==m.complexion,"耳廓与脸部光照一致")
 	var data:=skull.mesh.surface_get_arrays(0)
 	var xyz:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
-	var slots:PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+	var slots:PackedFloat32Array=data[Mesh.ARRAY_CUSTOM0]
 	var atlas:PackedVector2Array=data[Mesh.ARRAY_TEX_UV2]
 	var colors:PackedColorArray=data[Mesh.ARRAY_COLOR]
 	var eyes:=[Rect2(.5,.5,0,0),Rect2(.5,.5,0,0)]
 	var cheek:=[0,0]
 	var valid:=true
+	var mirrored:={}
+	var beard:=0
 	for i in xyz.size():
 		var p:=xyz[i]
 		var uv:=atlas[i]
 		var side:=int(p.z>0)
-		if slots[i].x==5:
+		if slots[i*4]==8:
+			beard+=1
+			continue
+		mirrored[p]=true
+		if slots[i*4]==5:
 			eyes[side]=eyes[side].expand(uv)
-		elif slots[i].x==4 and absf(p.z)>16 and p.y>21 and p.y<36 and colors[i].a>.4:
+		elif slots[i*4]==4 and absf(p.z)>16 and p.y>21 and p.y<36 and colors[i].a>.4:
 			cheek[side]+=1
 			valid=valid and absf(uv.x-.5)<.27
+	var asymmetric:=0
+	for point:Vector3 in mirrored:
+		if not mirrored.has(point*Vector3(1,1,-1)): asymmetric+=1
+	check(asymmetric==0 and mirrored.size()>9000,"面部中线与左右顶点")
+	check(beard>1000,"上唇与下颌须束保留几何")
+	print("Face ",mirrored.size()," mirror points, ",asymmetric," unmatched, ",beard," beard vertices")
 	for i in 2:
 		check(cheek[i]>50 and valid,"鬓角不取原画里的耳朵")
-		check(eyes[i].get_center().is_equal_approx(Vector2(.5,.5)) and eyes[i].size.distance_to(Vector2(.9,.9))<.001,"眼球各自展开")
+		check(eyes[i].get_center().distance_to(Vector2(.5,.5))<.01 and eyes[i].size.distance_to(Vector2(.9,.9))<.02,"眼球各自展开")
 	for worn in [false,true,false]:
 		m.wear_glasses(worn)
 		check(m.head.get_node("Glasses").visible==worn and skull.material_override==m.complexion,"摘戴眼镜不换肤")
+
+func inspect_model() -> void:
+	var triangles:=0
+	check(Field.PIECES.get_item_list().size()==31,"角色部件齐全")
+	for id in Field.PIECES.get_item_list():
+		var path:=Field.PIECES.get_item_name(id)
+		var a:=Field.PIECES.get_item_mesh(id).surface_get_arrays(0)
+		var p:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
+		var n:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
+		var uv:PackedVector2Array=a[Mesh.ARRAY_TEX_UV]
+		var tag:PackedFloat32Array=a[Mesh.ARRAY_CUSTOM0]
+		var idx:PackedInt32Array=a[Mesh.ARRAY_INDEX]
+		triangles+=idx.size()/3
+		var valid:=idx.size()%3==0 and n.size()==p.size() and uv.size()==p.size() and tag.size()==4*p.size()
+		for i in p.size():
+			if not valid: break
+			valid=p[i].is_finite() and n[i].is_normalized() and tag[i*4+2]==2. and uv[i].is_finite() and uv[i]==uv[i].clamp(Vector2.ZERO,Vector2.ONE)
+		check(valid,path+" 法线与贴图边界")
+		for j in range(0,idx.size(),3):
+			var b:=idx[j]
+			var c:=idx[j+1]
+			var d:=idx[j+2]
+			if (p[c]-p[b]).cross(p[d]-p[b]).length_squared()==0. or (uv[c]-uv[b]).cross(uv[d]-uv[b])==0.:
+				check(false,path+" 退化的几何或 UV 三角面")
+				break
+	print("Keeper geometry ",triangles," triangles")
+	check(triangles>=100000 and triangles<=225000,"角色精度和面数预算")
 
 func shot(folder:String, name_tag:String) -> Image:
 	for i in 3: await process_frame
@@ -90,6 +131,7 @@ func run() -> void:
 	var actor:=Keeper.new()
 	root.add_child(actor)
 	actor.set_process(false)
+	inspect_model()
 	inspect(actor)
 	if "--shots" in OS.get_cmdline_user_args(): await render(actor)
 	print("Keeper face failures ",errors)

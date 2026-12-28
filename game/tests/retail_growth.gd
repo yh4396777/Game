@@ -3,6 +3,7 @@ extends "res://tests/first_week.gd"
 const Prices=preload("res://shop/street_prices.gd")
 const Walk=preload("res://shop/walk_ins.gd")
 const Goods=preload("res://pack/consumables.gd")
+const Grade=preload("res://raid/find_grade.gd")
 var checks:=0
 
 func check(ok:bool,label:String)->void:
@@ -304,8 +305,132 @@ func upgrade_before_open()->bool:
 	restore(s)
 	return true
 
+# 箱里的品种和成色固定，过门、摆柜、询价到交割都走正式路径。
+const COLLECTIBLES:={"tide_chronometer":220,"pilot_lantern":180,"harbor_compass":200}
+
+func find_piece(s:Session,kind:String)->String:
+	s.day.shop="closed"
+	s.flow.acknowledged=s.day.day
+	s.day.hour=18
+	success(s.enter("trail"))
+	var uid:=s.inv.add(kind,"trail_box_pump",90,"老泵房 · 工具箱")
+	check(uid!="","箱里放得下 "+kind)
+	if uid=="": return ""
+	success(s.inv.move(uid,"bag"))
+	check(not s.inv.sellable(s.inv.items[uid]),"途中不计柜台销售")
+	s.finish(true)
+	sleep(s)
+	date=s.day.day
+	return uid
+
+func find_sales()->bool:
+	context="首夜藏品"
+	var early:=shop(1,7,2)
+	early.flow.flags.sale_days=1
+	var first:=find_piece(early,"tide_chronometer")
+	if first=="": return false
+	success(early.inv.move(first,"shelf"))
+	early.prepare_counter()
+	var collectors:Array=early.trade.queue.filter(func(g):return g.id=="collector")
+	check(collectors.size()==1 and not collectors.front().regular and collectors.front().no_booking,"主柜只招来一次现货买卖，不提前带出熟客剧情")
+	for kind in COLLECTIBLES:
+		context="主柜藏品 "+kind
+		var s:=shop()
+		var uid:=find_piece(s,kind)
+		if uid=="": return false
+		var price:int=COLLECTIBLES[kind]
+		var mode:String={"tide_chronometer":"","pilot_lantern":"sale","harbor_compass":"feature"}[kind]
+		var piece:Dictionary=s.inv.items[uid]
+		check(Grade.rank_of(piece)==5 and s.inv.base_value(piece)==price,"藏品按图鉴原价")
+		check(not Walk._match(s,[piece],{}),"背包内不招客")
+		success(s.inv.move(uid,"shelf"))
+		for mark in ["marked","personal","order_tags"]:
+			piece[mark]=["reserved"] if mark=="order_tags" else true
+			check(not Prices.can_tag(s,piece) and not Walk._match(s,[piece],{}),"留用的藏品不招客 "+mark)
+			piece.erase(mark)
+		check(not Walk._match(s,[piece],{"collector":true}),"当天已有来意，收藏家不重复出现")
+		if mode!="": success(Prices.sign(s,mode,uid,date))
+		set_queue(s,[])
+		Walk.prepare(s)
+		if s.trade.queue.size()!=1: return false
+		stable(s)
+		s=restore(s)
+		var unit:Dictionary=s.inv.items[uid]
+		check(unit.loc=="shelf" and Grade.rank_of(unit)==5 and s.inv.base_value(unit)==price,"主柜待售续玩保持藏品估价")
+		open_shop(s)
+		s=restore(s)
+		var buyer:=s.trade.current()
+		check(buyer.id=="collector" and buyer.kind==kind and buyer.regular and buyer.no_booking and not buyer.has("lot"),"收藏家看中单件现货")
+		var offer:=s.trade.selection(s.inv,[uid])
+		var expected:=roundi(price*2.*1.14*1.6*(.9 if mode=="sale" else 1.))
+		check(offer.error=="" and offer.price==expected and offer.price<=buyer.budget,"品相、陈列、客人和折扣各算一次")
+		var versions:={uid:s.trade.snapshot(s.inv,uid)}
+		var cash:int=s.day.cash
+		s.inv.items[uid].q=30
+		check(Grade.rank_of(s.inv.items[uid])==5 and s.trade.unit_offer(s.inv,uid)<expected,"同种不同成色仍是同档")
+		check(s.trade.sell_group(s,[uid],versions)!="" and s.day.cash==cash and s.inv.items.has(uid),"过时报价不可收款")
+		s.inv.items[uid].q=90
+		success(s.trade.sell_group(s,[uid,uid],versions))
+		check(not s.inv.items.has(uid) and s.day.cash==cash+expected,"只交出选中实物并实收报价")
+		check(s.trade.sell_group(s,[uid])!="" and s.day.cash==cash+expected,"重复收款无效")
+		s.flow.close(s)
+		check(s.flow.report.rows["商品销售"]==expected and s.flow.counter_book.night_sales==0,"打烊不叠加原料加价")
+		check(s.flow.ack(s),"确认打烊单")
+		s=restore(s)
+		check(not s.inv.items.has(uid) and s.day.cash==cash+expected,"售后续玩没有货款或实物回滚")
+	return true
+
+func find_buyback()->bool:
+	for kind in ["cloth","tide_chronometer","pilot_lantern","harbor_compass"]:
+		context="废线夜市回购 "+kind
+		var s:=shop()
+		var uid:=find_piece(s,kind)
+		if uid=="": return false
+		s.day.shop="closed"
+		s.flow.acknowledged=s.day.day
+		s.day.hour=18
+		success(s.enter("trail"))
+		s.harbor.trail.arrive("tunnel")
+		s.level=s.harbor.TrailRun.Layout.base("tunnel")
+		s.feet=Vector2(s.harbor.trail.current().door,765-150*s.level)
+		s.harbor.TrailRun._land(s)
+		success(s.harbor.cross(s,"path_site"))
+		s.level=0
+		s.feet=Vector2(760,765)
+		var counter=s.records.counter
+		check(counter.near(s) and counter._takes(s.inv.items[uid]),"面对旧货商能询价")
+		for refused in ["industrial_part","disc_seat","star_tide","patch","compass"]:
+			check(not counter._takes({"kind":refused}),"档次不扩大旧有收购范围 "+refused)
+		var amount:int=counter._pay(s,s.inv.items[uid])
+		var cash:int=s.day.cash
+		counter.deal(s,uid,amount+1)
+		check(s.inv.items.has(uid) and s.day.cash==cash,"错价不收货")
+		for i in 2: counter.deal(s,uid,amount)
+		check(not s.inv.items.has(uid) and s.day.cash==cash+amount and counter.lots.has(uid),"夜市一次收款留下回条")
+		if not counter.lots.has(uid): return false
+		for key in ["find_source","find_grade"]:
+			var bad:Dictionary=counter.dump()
+			bad.lots[uid].unit[key]=5 if key=="find_grade" else "trail_box_pump"
+			check(not counter.get_script().new().restore(bad,s),"回条含废弃字段拒读 "+key)
+		s=restore(s)
+		counter=s.records.counter
+		if not counter.lots.has(uid): return false
+		var cost:int=counter.buyback(s,counter.lots[uid].unit)
+		check(cost>amount,"赎回多付手续费")
+		for i in 2: counter.deal(s,uid,-cost)
+		if not s.inv.items.has(uid): return false
+		var piece:Dictionary=s.inv.items[uid]
+		check(not counter.lots.has(uid) and piece.kind==kind and piece.cost==cost and s.day.cash==cash+amount-cost,"赎回原号和品种，不重复扣款")
+		check(not s.flow.counter_book.sources.has(uid),"赎回后不再是免费原料")
+		s=restore(s)
+		if not s.inv.items.has(uid): return false
+		check(s.records.counter._pay(s,s.inv.items[uid])==amount,"赎回再卖没有套利")
+		s.records.counter.deal(s,uid,amount)
+		check(not s.inv.items.has(uid) and s.day.cash==cash+2*amount-cost and s.day.cash<cash+amount,"重复买卖正常收取手续费")
+	return true
+
 func _initialize()->void:
-	for scenario in [fresh_arrival,stale_arrival,repeat_sales,ranks,expansion,upgrade_before_open]:
+	for scenario in [fresh_arrival,stale_arrival,repeat_sales,ranks,expansion,upgrade_before_open,find_sales,find_buyback]:
 		check(scenario.call()==true,"完整演练 "+scenario.get_method())
 	print("Retail growth ",checks," checks, ",failures," failed")
 	quit(int(failures>0 or checks<300))

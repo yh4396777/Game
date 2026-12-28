@@ -1,6 +1,6 @@
 # 老雷的 Blender 与 Godot 角色制作流程
 
-**只看现有模型**时，按下文准备环境，直接从“导出当前角色与拍摄”开始。**修改头部或服装**时，先重做裁片并回导，再拍同一帧比较。最终以[人物评审卡](character-art.md)和游戏镜头为准。
+**只看现有模型**时，直接用下文的 Godot 实机检查与拍摄命令。**修改头部或服装**时，按需重做源裁片，再重建游戏网格与图集。最终以[人物评审卡](character-art.md)和游戏镜头为准。
 
 ## 从书中方法到老雷
 
@@ -52,7 +52,7 @@ if ($LASTEXITCODE) { throw '角色资源回导失败' }
 
 [裁片脚本](../tools/keeper_cut.py)调用[头部脚本](../tools/keeper_portrait.py)，从原来的头部和关节局部网格生成 `cut.bin`。[回导脚本](../tools/import_keeper_cut.gd)把 `Skull` 单存为 `lei.res`，另将 16 件网格写入衣物库。若看到 `Incomplete wardrobe`，先查本次裁片输出，头部文件可能已经写入。`FOG_KEEPER_BASE=1` 仅用于取基础版型，避免在成品上重复细分。
 
-## 导出当前角色与拍摄
+## 导出源裁片与离线拍摄
 
 ```powershell
 $env:FOG_KEEPER_BASE = '0'
@@ -64,9 +64,36 @@ py -3.11 tools/keeper_cycles.py --input "$work/release" --out "$work/clay" --bar
 py -3.11 tools/keeper_cycles.py --input "$work/release" --out "$work/walk" --movie --size 720 --samples 12
 ```
 
-- [Godot 导出](../tools/export_keeper_motion.gd)挂上旅行背包，先预热一圈，再按 30 fps 采当前 28 帧步态。`standing.json` 的 `actors[0].nodes` 记录父子关系，`frames` 保存逐帧局部矩阵。`standing.bin`、`colors.bin` 和 `uv2.bin` 必须来自同一批。若只需单帧站姿，另选输出目录，在导出命令末尾追加 `-- --idle`。
+- [Godot 导出](../tools/export_keeper_motion.gd)挂上旅行背包，先预热一圈，再按 30 fps 采当前 45 帧步态。`standing.json` 的 `actors[0].nodes` 记录父子关系，`frames` 保存逐帧局部矩阵。`standing.bin`、`colors.bin` 和 `uv2.bin` 必须来自同一批。若只需单帧站姿，另选输出目录，在导出命令末尾追加 `-- --idle`。
 - [Cycles 脚本](../tools/keeper_cycles.py)每次在输出目录写入带贴图的可编辑 `keeper.blend`。用不同目录保留各版。`--still` 输出全身 `keeper.png`，`--portrait` 输出 `portrait.png`。`--frame` 从 1 开始，`--angle 0` 正脸，`90` 侧脸。`--bare` 隐藏墨镜和修补铜丝，`--clay` 用灰泥与侧上方条形光看真实起伏。
-- `--movie` 用 CPU 渲染一圈 `frames/walk-*.png`。有多帧且 PATH 中有 FFmpeg 时，另合成循环三遍的 `walk.mp4`。做材质前后对比时固定帧、角度、尺寸和采样数。
+- `--movie` 用 CPU 渲染一圈 `frames/walk-*.png`。有多帧且 PATH 中有 FFmpeg 时，另合成循环两遍的 `walk.mp4`。做材质前后对比时固定帧、角度、尺寸和采样数。
+
+## 重建游戏网格与图集
+
+游戏默认加载 `lei_field.res` 和 `lei_2k.png`。源裁片仍用于离线建模和角色库原件测试。使用独立的 Python 3.13 环境，避免与上方 Blender 的依赖混用。保留本次生成目录，以便同时更新网格和底色。
+
+```powershell
+$env:FOG_KEEPER_BASE='0'
+$env:FOG_KEEPER_OUT="$work/dense"
+$env:PYTHONPATH="$work/mesh-lib"
+# py -3.13 -m pip install --target "$work/mesh-lib" numpy scipy trimesh fast_simplification xatlas Pillow
+& $godot --headless --path game --script ../tools/export_keeper_motion.gd -- --dense
+if ($LASTEXITCODE) { throw '裁片导出失败' }
+py -3.13 tools/keeper_lowpoly.py "$work/dense" "$work/hd" --detail
+if ($LASTEXITCODE) { throw '网格生成失败' }
+& $godot --path game --audio-driver Dummy --script ../tools/bake_keeper_atlas.gd -- "$work/dense" "$work/hd"
+if ($LASTEXITCODE) { throw '图集烘焙失败' }
+py -3.13 tools/keeper_glb.py "$work/dense" "$work/hd"
+if ($LASTEXITCODE) { throw 'GLB 导出失败' }
+Copy-Item -LiteralPath "$work/hd/lei_field.res","$work/hd/lei_2k.png" -Destination game/art/anatomy/
+& $godot --headless --path game --import
+& $godot --headless --path game --script res://tests/keeper_face.gd
+& $godot --headless --path game --script res://tests/walk_cycle.gd -- --intersections
+```
+
+实机的 UV 是统一图集坐标，原裁片标记存在 CUSTOM0.xy，第四个分量保留下摆的跟随权重。单独的眼球、面部和须束分别使用 5、4、8 号标记。烘焙读取 `tools/art/lei_paint.png` 的底色，虹膜只画在眼球上。高精度版以三角形面片塑出头发、鬓角、口髭和颌须的轮廓。省去 `--detail` 可生成独立的小网格对照样本，不能用它替换高精度实机资产。
+
+走路一圈 1.5 秒，分为两组镜像的八拍。以身高 108 像素的机位计算，平地一圈 76.5 像素，支点由鞋底轮廓决定。CMU 02_01 的根节点先扣掉匀速前进量，再保留前后移动、左右承重、骨盆侧倾和胸廓俯仰。脚底目标点先在世界坐标下确定，再转入倾斜后的髋关节空间。手臂采用 CMU 02_01 与 02_03 的步行、跑步轨迹重定时。楼梯按实际踏板位置驱动脚步，缩小步行动捕的摆臂幅度。跑步允许腾空。键盘按住 Shift 用原跑速，按住 Alt 加速，夜探轻按 Ctrl 开关静步。
 
 ## 贴图、几何和实机边界
 

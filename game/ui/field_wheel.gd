@@ -189,7 +189,7 @@ func _holster(pos:Vector2) -> void:
 	_rivet(pos+Vector2(0,-10))
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("05101259"))
+	draw_rect(preload("res://world/night_frame.gd").backdrop(self),Color("05101259"))
 	draw_circle(CENTER+Vector2(0,7),225.,Color("060b0d85"),true,-1,true)
 	draw_circle(CENTER,221.,Color("0a1315ed"),true,-1,true)
 	draw_arc(CENTER,220.,0,TAU,150,COPPER.darkened(.18),1.8,true)

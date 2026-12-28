@@ -8,6 +8,8 @@ const Journal=preload("res://ui/journal.gd")
 const Dialogue=preload("res://shop/visitor_dialogue.gd")
 const Loot=preload("res://raid/loot_cycles.gd")
 const Inventory=preload("res://pack/inventory.gd")
+const WalkIns=preload("res://shop/walk_ins.gd")
+const Cast=preload("res://core/cast.gd")
 var checks:=0
 var failed:=0
 
@@ -21,7 +23,7 @@ func check(ok:bool,msg:String) -> void:
 	push_error("Story 019 "+msg)
 
 func run() -> void:
-	for test in [long_run,callbacks,booking,profile,partners,identity,calendar,originals]:
+	for test in [long_run,callbacks,missed_visits,neighbour_visits,booking,profile,partners,identity,calendar,originals]:
 		if test.call()!=true: check(false,"incomplete "+test.get_method())
 	if await ui()!=true: check(false,"counter and journal")
 	print("Story 019 · %d checks, %d failed"%[checks,failed])
@@ -176,8 +178,74 @@ func callbacks() -> bool:
 		check(("煮上了" in candidate.line)==kept and ("只喝了开水" in candidate.line)!=kept,"story follows actual delivery")
 		t.queue=[candidate]
 		t.open(s.day)
+		var skipped=reload_state(s)
+		check(skipped.trade.early_close(skipped.day)=="" and skipped.trade.callbacks.has("coffee"),"unserved callback survives early close")
 		t.start_service()
 		check(t.early_close(s.day)=="" and t.callbacks.is_empty(),"served callback consumed on early close")
+	return true
+
+func missed_visits() -> bool:
+	var s=state(17)
+	var t=s.trade
+	t.queue=[t._vendor(17,s.draw_seed)]
+	t.open(s.day)
+	check(t.early_close(s.day)=="" and not t.memories.has("vendor") and t.served==0,"no vendor visit from closing the door")
+	s=state(17)
+	t=s.trade
+	t.memories.tailor={"date":16,"visits":1,"last":"sold","kind":"cloth"}
+	var previous:Dictionary=t.memories.duplicate(true)
+	t.queue=[WalkIns._inquiry(s,WalkIns.INQUIRIES[0],false)]
+	t.open(s.day)
+	var clone=reload_state(s)
+	var lines:int=s.day.log.size()
+	check(t.dismiss(s.day)=="" and t.served==0 and t.requested.is_empty(),"unplayed inquiry is not a sale opportunity")
+	check(s.day.log.size()==lines and t.memories==previous and not t.clues.has("last_inquiry"),"unplayed inquiry preserves last sale and journal")
+	t=clone.trade
+	t.start_service()
+	t.greet(clone)
+	t.dismiss(clone.day)
+	check(t.memories.tailor.get("wanted")=="cloth" and not t.memories.tailor.asked,"greeting records the request without the hint")
+	check("说好了" not in WalkIns._inquiry(clone,WalkIns.INQUIRIES[0],true).line,"no unspoken price agreement")
+	return true
+
+func neighbour_visits() -> bool:
+	var s=state(11)
+	var id:String=s.inv.add("cup","shelf",68,"柜台")
+	var first:Dictionary=WalkIns._introduction(s,[s.inv.items[id]],{})
+	check(first.intro_job=="foley" and "开张那天" not in first.line,"a late first visit does not invent opening-day contact")
+	s.trade.clues["met:foley"]=8
+	s.trade.clues["asked:foley"]=9
+	var mother:Dictionary=WalkIns._introduction(s,[s.inv.items[id]],{})
+	check(mother.intro_job=="parcel" and mother.id!="clerk" and Cast.face_for(mother)=="family","mother has her own identity and portrait")
+	s.trade.queue=[mother]
+	s.trade.open(s.day)
+	s=reload_state(s)
+	var t=s.trade
+	check(t.current().id==mother.id and Cast.face_for(t.current())=="family","mother keeps her portrait after reload")
+	t.start_service()
+	t.greet(s)
+	check(t.sell_group(s,[id])=="" and t.clues.get("bought:parcel")==11,"mother takes her own purchase home")
+	check(s.flow.counter_book.familiar("clerk","cup")==0 and s.flow.counter_book.familiar("family","cup")==0,"no courier or other regular gets credit")
+	check(s.neighbours._next_job(s)=="","first sale does not trigger a same-day favour")
+	s.day.day+=1
+	s.day.shop="fresh"
+	s.day.hour=7
+	s.inv.add("cup","shelf",68,"柜台")
+	t.generate(s.day,75,s.market.flags)
+	t.queue=[WalkIns._buyer(s,"tailor","cloth"),WalkIns._buyer(s,"clerk","screw")]
+	s.neighbours._visits(s)
+	var visits:Array=t.queue.filter(func(g):return g.get("keepsake")=="parcel")
+	if visits.size()!=1: return false
+	t.queue=visits
+	t.open(s.day)
+	s=reload_state(s)
+	t=s.trade
+	check(t.current().id==mother.id and Cast.face_for(t.current())=="family" and "上回在你这儿买的" in t.current().line,"parcel request follows actual purchase")
+	t.start_service()
+	t.greet(s)
+	check(not s.neighbours.can_accept(s,"parcel"),"first line is not a complete parcel request")
+	t.hear(s.day)
+	check(s.neighbours.accept(s,"parcel") and not s.neighbours.accept(s,"parcel"),"hear the terms before accepting once")
 	return true
 
 func booking() -> bool:

@@ -225,6 +225,8 @@ func _night_batch() -> void:
 	s.industry.levels.customs=2
 	s.industry.crew.worker={"id":"worker","name":"秦春","role":"farmer","traits":["细心"],"pay":7,"rank":1,"start":5}
 	_check(s.industry.execute(s,"shift:worker")=="" and s.day.cash==53,"paid shift")
+	var reserved:String=s.inv.add("oilskin","bag",59,Ui.Landed.PRINT_SOURCE)
+	s.inv.items[reserved].landed_from=Ui.Landed.PRINT_BIN
 	for i in 2:
 		for kind in Desk.MODES[1]:
 			var id: String=s.inv.add(kind,"bag",71,"平料")
@@ -238,7 +240,7 @@ func _night_batch() -> void:
 	due=s.stitch.batch(s,40,10)
 	_check(due.rows.is_empty(),"cost cap")
 	_key(KEY_ENTER)
-	_check(s.stitch.orders.size()==2 and s.industry.busy(s,"customs")!="" and s.inv.count_kind("oilskin")==0,"staff lock table")
+	_check(s.stitch.orders.size()==2 and s.industry.busy(s,"customs")!="" and s.inv.count_kind("oilskin")==1 and s.inv.items.has(reserved),"夜班只取普通油布，蓝印原件还在")
 	if not _resume(): return
 	_key(KEY_N)
 	await _shot("collection-pending")
@@ -251,6 +253,26 @@ func _night_batch() -> void:
 	_check(s.close_day()=="" and s.stitch.orders.is_empty() and s.inv.count_kind("raincoat")==3,"next day staff delivery")
 	s.stitch.dawn(s)
 	_check(s.inv.count_kind("raincoat")==3,"no duplicate staff deliveries")
+
+func _print_cloth() -> void:
+	_fresh()
+	var uid:String=s.inv.add("oilskin","bag",64,Ui.Landed.PRINT_SOURCE)
+	s.inv.items[uid].landed_from=Ui.Landed.PRINT_BIN
+	for kind in ["patch","cord"]: s.inv.add(kind,"bag",60,"衣柜")
+	_window()
+	_key(KEY_C)
+	_check(not ui.armed and s.inv.items.has(uid),"蓝印油布不自动上裁桌")
+	await _shot("printed-wait")
+	_key(KEY_TAB)
+	_key(KEY_BRACKETRIGHT)
+	_key(KEY_C)
+	_check(ui.armed and ui._inputs()[0].id==uid and s.inv.items.has(uid),"亲手选中才拿剪刀")
+	await _shot("printed-chosen")
+	_key(KEY_ESCAPE)
+	_check(not ui.armed and s.inv.items.has(uid),"落剪前可退")
+	_key(KEY_C)
+	_key(KEY_SPACE)
+	_check(not s.inv.items.has(uid) and s.stitch.job.inputs[0].id==uid,"手选后落剪才能用掉原件")
 
 func _in_game() -> void:
 	var game=load("res://main.gd").new()
@@ -314,6 +336,7 @@ func _in_game() -> void:
 	game.free()
 
 func _run() -> void:
+	await _print_cloth()
 	_constraints()
 	await _keys()
 	await _mouse()

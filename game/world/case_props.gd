@@ -1,6 +1,7 @@
 extends RefCounted
 ## 机关状态直接反映在投影、考勤卡、皮带、浮标、杯位和波形上。
 const Cases=preload("res://raid/wing_cases.gd")
+const Mark=preload("res://world/waymarks.gd")
 const ThemeArt=preload("res://ui/theme.gd")
 const Tools=preload("res://art/harbor_props.png")
 const Work=preload("res://art/harbor_fittings.png")
@@ -96,8 +97,9 @@ static func _projection(c:Node2D,h:Dictionary,v:int) -> void:
 		_bar(c,Vector2(x,-75),Vector2(x,-11),4.)
 	_bar(c,Vector2(810,-34),Vector2(810,0),8.)
 	_plate(c,Rect2(726,-122,168,96),Color("c9a27e"))
-	c.draw_rect(Rect2(731,-117,158,86),Color("e9c187"))
-	c.draw_texture_rect_region(Page,Rect2(733,-115,154,82),Rect2(1103,212,208,443),Color("ffeabb"))
+	c.draw_rect(Rect2(731,-117,158,86),Color("c39666"))
+	c.draw_texture_rect_region(Page,Rect2(733,-115,154,82),Rect2(1103,212,208,443),Color("ceb991"))
+	Mark._glow(c,screen,Vector2(158,91),Color("ffe5b267"))
 	var emblems:=[
 		PackedVector2Array([Vector2(-35,13),Vector2(-4,13),Vector2(-4,8),Vector2(-28,8),Vector2(-2,-29),Vector2(-2,-19),Vector2(22,8),Vector2(2,8),Vector2(2,13),Vector2(33,13),Vector2(23,22),Vector2(-24,22)]),
 		PackedVector2Array([Vector2(-37,-19),Vector2(-12,-12),Vector2(-1,-5),Vector2(2,-13),Vector2(11,-10),Vector2(6,-7),Vector2(23,-17),Vector2(37,-18),Vector2(26,-7),Vector2(9,2),Vector2(3,11),Vector2(9,27),Vector2(-2,17),Vector2(-15,25),Vector2(-8,9),Vector2(-14,1),Vector2(-28,-6)]),
@@ -107,12 +109,16 @@ static func _projection(c:Node2D,h:Dictionary,v:int) -> void:
 		var origin:=screen+Vector2(sign_x*off,0)
 		var shape:=PackedVector2Array()
 		for point in emblems[slide]: shape.append(origin+point)
-		c.draw_colored_polygon(shape,Color("281e1ac8") if off==0 else (Color("094156a5") if sign_x<0 else Color("821a1c95")))
+		var ink:=Color("281e1ac8") if off==0 else (Color("094156a5") if sign_x<0 else Color("821a1c95"))
+		c.draw_colored_polygon(shape,ink)
+		shape.append(shape[0])
+		c.draw_polyline(shape,Color(ink,.27),1.8,true)
 	for x in [h.slide,h.focus]:
 		var dir:=1 if x==h.slide else -1
 		var nose:=Vector2(x+dir*49,-73)
 		var edge:=Vector2(810-dir*78,-73)
-		c.draw_colored_polygon(PackedVector2Array([nose+Vector2(0,-5),edge+Vector2(0,-42),edge+Vector2(0,42),nose+Vector2(0,5)]),Color("ffda7442"))
+		Mark.shaft(c,nose,edge+Vector2(dir*13.,0.),10.,60.,Color("ffe4a24d"))
+		Mark._glow(c,nose,Vector2(31,32),Color("ffde974b"))
 		_bar(c,nose,Vector2(x,-73),16.)
 		_plate(c,Rect2(x-34,-94,68,44),Color("c19574"))
 		if dir>0:
@@ -145,7 +151,8 @@ static func _payroll(c:Node2D,h:Dictionary,v:int) -> void:
 		_plate(c,Rect2(x-36,-111,72,64),Color("92b3ad"))
 		c.draw_circle(dial,31.,Dark,true,-1.,true)
 		c.draw_circle(dial,28.,Brass,true,-1.,true)
-		c.draw_circle(dial,25.,Color("d5bd90"),true,-1.,true)
+		c.draw_circle(dial,25.,Color("ac9874"),true,-1.,true)
+		Mark._glow(c,dial-Vector2(5,5),Vector2(42,39),Color("ffe3af62"))
 		c.draw_arc(dial,27.,-2.9,-.57,23,Ivory,1.7,true)
 		for i in 60:
 			var d:=Vector2.UP.rotated(i*TAU/60.)
@@ -161,7 +168,7 @@ static func _payroll(c:Node2D,h:Dictionary,v:int) -> void:
 		_bar(c,Vector2(x-24,-51),Vector2(x+24,-51),5.)
 	_plate(c,Rect2(643,-110,101,104),Color("baa59c"))
 	var card:=Rect2(656,-115+v*6,75,68)
-	c.draw_texture_rect_region(Page,card,Rect2(1095,202,241,480),Color("fff7c9"))
+	c.draw_texture_rect_region(Page,card,Rect2(1095,202,241,480),Color("d6c69c"))
 	for row in 5: c.draw_line(card.position+Vector2(6,9+row*10),card.position+Vector2(69,9+row*10),Color("76533494"),1.)
 	for i in 3:
 		var hole:=card.position+Vector2(16+i*21,34)
@@ -185,7 +192,7 @@ static func _drive(c:Node2D,h:Dictionary,v:int) -> void:
 		var bulb:=Vector2(x+(23 if side==0 else -23),-89)
 		c.draw_circle(bulb,6.,Iron,true,-1.,true)
 		c.draw_circle(bulb,4.,Color("ffac52") if live else Dark,true,-1.,true)
-		if live: c.draw_circle(bulb,12.,Color("ffab4c38"),true,-1.,true)
+		if live: Mark._glow(c,bulb,Vector2(32,33),Color("ffab4c80"))
 		var shaft:=Vector2(h.belt,-83 if v&4 else -38)
 		for up in [-1,1]:
 			var dy:=Vector2(0,up*20)
@@ -221,7 +228,7 @@ static func _lock(c:Node2D,h:Dictionary,v:int) -> void:
 		var water:=Rect2(x-42,-20-fill,84,fill+5)
 		c.draw_texture_rect_region(Hull,water,Rect2(920,312,125,fill+6),Color("4ab7a9"))
 		c.draw_polygon(PackedVector2Array([water.position,water.position+Vector2(84,0),water.end,water.end-Vector2(84,0)]),
-			PackedColorArray([Color("64b4a9cf"),Color("6cbbb9cf"),Color("0d303994"),Color("0d303994")]))
+			PackedColorArray([Color("618e8cbd"),Color("5e9393b8"),Color("0d303994"),Color("0d303994")]))
 		c.draw_rect(Rect2(x-37,-111,10,96),Color("aedec92f"))
 		c.draw_rect(Rect2(x+30,-111,4,96),Color("aedec920"))
 		for i in 4:
@@ -243,12 +250,12 @@ static func _service(c:Node2D,h:Dictionary,v:int) -> void:
 		var x:=585+i*222
 		c.draw_texture_rect_region(Tools,Rect2(x-44,-68,88,47),Rect2(431,973,364,169),Color("c48461"))
 	for x in h.values():
-		_bar(c,Vector2(x-49,-46),Vector2(x+49,-46),4.,Color("cebb9d"))
+		_bar(c,Vector2(x-49,-46),Vector2(x+49,-46),4.,Color("b8976b"))
 		c.draw_texture_rect_region(Lock,Rect2(x-14,-60,28,28),Rect2(354,299,399,398),Color("b7c3ba"))
 		for sign_x in [1,-1]:
 			var end:=Vector2(x+sign_x*48,-46)
-			c.draw_line(end,end+Vector2(-8*sign_x,-6),Ivory,1.7,true)
-			c.draw_line(end,end+Vector2(-8*sign_x,6),Ivory,1.7,true)
+			c.draw_line(end,end+Vector2(-8*sign_x,-6),Color("c5a777"),1.7,true)
+			c.draw_line(end,end+Vector2(-8*sign_x,6),Color("c5a777"),1.7,true)
 	for i in 3:
 		var x:=585+i*222
 		var cup:=int(str(v)[i])
@@ -256,8 +263,8 @@ static func _service(c:Node2D,h:Dictionary,v:int) -> void:
 		_bar(c,Vector2(x-8,-80),Vector2(x+8,-80),1.,Ivory)
 		c.draw_line(Vector2(x,-80),Vector2(x,-91),Color("eedfbd"),1.7,true)
 		var bowl:=Vector2(x,-101)
-		c.draw_arc(bowl,11.,-.4,PI+.4,32,Color("f8dfcb"),1.15,true)
-		c.draw_line(bowl-Vector2(10,4),bowl+Vector2(10,-4),Color("f4e6ca"),1.1,true)
+		c.draw_arc(bowl,11.,-.4,PI+.4,32,Color("cfb9a9"),1.15,true)
+		c.draw_line(bowl-Vector2(10,4),bowl+Vector2(10,-4),Color("c5bba7"),1.1,true)
 		var drink:=Color("eb993c") if cup==2 else Color("ac2842")
 		var wine:=PackedVector2Array()
 		for j in 21: wine.append(bowl+Vector2.from_angle(.13+j*(PI-.26)/20.)*10.)
@@ -324,4 +331,6 @@ static func ambient(t,time:float) -> void:
 				var trace:=PackedVector2Array()
 				var cycles:=10 if i==0 else v
 				for dx in 110: trace.append(Vector2(699+dx*2,y-76+sin(dx*(.1+cycles*.011)-time*1.6)*15.))
-				c.draw_polyline(trace,Ivory if i==0 else Mint,1.7,true)
+				var phosphor:=Ivory if i==0 else Mint
+				c.draw_polyline(trace,Color(phosphor,.15),3.8,true)
+				c.draw_polyline(trace,Color(phosphor,.83),1.6,true)

@@ -45,7 +45,7 @@ static func linen(c:CanvasItem,at:Vector2,paper:bool,done:bool) -> void:
 	for j in [3,7,17,21]:
 		var p:=cord[j]
 		var length:=61.+8.*sin(j)
-		var tint:Color=Color(.67,1.07,1.44) if j in [3,17] else Color(1.71,1.27,1.05)
+		var tint:Color=Color(.68,.94,1.16) if j in [3,17] else Color(1.26,1.15,1.04)
 		for dx in [-13,0]:
 			var x:float=p.x+dx
 			_panel(c,Cloth,FABRIC,[x,p.y,x+14,p.y,x+11,p.y+length,x+1,p.y+length-2],tint)
@@ -78,7 +78,8 @@ static func pressure(c:CanvasItem,at:Vector2) -> void:
 	_bar(c,Vector2(0,-39),Vector2(0,-69),10.,RIM)
 	var p:=Vector2(0,-76)
 	c.draw_circle(p,24.,DARK,true,-1,true)
-	c.draw_circle(p,19.,Color("b7ad8c"),true,-1,true)
+	c.draw_circle(p,19.,Color("948d77"),true,-1,true)
+	_glow(c,p-Vector2(5,4),Vector2(30,25),Color("ebd5a33a"))
 	for i in 17:
 		var angle:=PI*.72+i*PI*.097
 		var tick:=Vector2.from_angle(angle)
@@ -86,11 +87,16 @@ static func pressure(c:CanvasItem,at:Vector2) -> void:
 	c.draw_arc(p,22.,PI*.9,PI*2.,25,Color("e4c184"),2.,true)
 	c.draw_set_transform(Vector2.ZERO)
 
-static func quay(c:CanvasItem,id:String,y:float) -> void:
+static func quay(c:CanvasItem,id:String,y:float,edge:float) -> void:
 	var tint:=Color("8faab9")
 	match id:
 		"berth":
-			c.draw_texture_rect_region(Pier,Rect2(-95,y-580,1826,581),Rect2(768,0,904,688),tint)
+			# 码头原画自带远山，接鱼市的天际线前让山色和船尾没进港雾。
+			var source:=Rect2(768,0,904,688)
+			var panel:=Rect2(-95,y-580,1826,581)
+			var u:=(edge-panel.position.x)/panel.size.x
+			feather(c,Pier,Rect2(panel.position,Vector2(panel.size.x*u,panel.size.y)),
+				Rect2(source.position,Vector2(source.size.x*u,source.size.y)),tint,0.,.21,.24)
 		"trestle":
 			for x in range(95,1642,312):
 				_bar(c,Vector2(x,y),Vector2(x,y-270),14.)
@@ -132,9 +138,11 @@ static func market(c:CanvasItem,id:String,y:float) -> void:
 				var a:=x+16+i*50
 				var bottom:=high+70+14*sin(i*2.)
 				_panel(c,Cloth,FABRIC,[a,high,a+43,high,a+40,bottom,a+2,bottom-6],
-					[Color(.82,1.78,2.66),Color(2.,1.,.78),Color(2.,1.8,1.67)][i%3])
+					[Color(.78,1.12,1.39),Color(1.22,.83,.72),Color(1.27,1.24,1.16)][i%3])
 		elif id=="fish":
 			c.draw_texture_rect_region(Front,Rect2(x-4,high-49,344,57),Rect2(1339,4,191,133),Color("6986ac"))
+			c.draw_texture_rect_region(Deck,Rect2(x-8,high-51,11,51),Rect2(957,262,62,210),Color("68778a"))
+			_bar(c,Vector2(x+1,high-4),Vector2(x+17,high-48),3.,Color("5a686d"))
 		elif id=="booth":
 			c.draw_texture_rect_region(Windows,Rect2(x+23,high+32,290,80),Rect2(314,514,160,187),Color("998979"))
 			for j in 9: _bar(c,Vector2(x+28+j*34,high+32),Vector2(x+28+j*34,high+113),4.)
@@ -153,7 +161,7 @@ static func paint(c: CanvasItem, id: String, floor_y: float, top_y: float) -> bo
 		_: return false
 	return true
 
-static func _glow(c: CanvasItem, at: Vector2, extent: Vector2, tint: Color) -> void:
+static func _falloff() -> GradientTexture2D:
 	if not _bloom:
 		_bloom = GradientTexture2D.new()
 		_bloom.gradient = Gradient.new()
@@ -164,7 +172,45 @@ static func _glow(c: CanvasItem, at: Vector2, extent: Vector2, tint: Color) -> v
 		_bloom.fill_to = Vector2(.5,1.)
 		_bloom.width = 128
 		_bloom.height = 128
-	c.draw_texture_rect(_bloom,Rect2(at-extent*.5,extent),false,tint)
+	return _bloom
+
+static func _glow(c: CanvasItem, at: Vector2, extent: Vector2, tint: Color) -> void:
+	c.draw_texture_rect(_falloff(),Rect2(at-extent*.5,extent),false,tint)
+
+# 沿光轴展开软边衰减纹理。远端渐隐，近端留给灯泡本身的高光。
+static func shaft(c:CanvasItem,a:Vector2,b:Vector2,root:float,spread:float,tint:Color) -> void:
+	var side:=(b-a).normalized().orthogonal()
+	for i in 6:
+		var u:=i/6.
+		var v:=(i+1.)/6.
+		var p:=a.lerp(b,u)
+		var q:=a.lerp(b,v)
+		var d:=side*lerpf(root,spread,u)
+		var e:=side*lerpf(root,spread,v)
+		var lu:=.5+.5*u
+		var lv:=.5+.5*v
+		c.draw_polygon([p-d,q-e,q+e,p+d],PackedColorArray([tint]),
+			[Vector2(lu,0),Vector2(lv,0),Vector2(lv,1),Vector2(lu,1)],_falloff())
+
+# 立面与远景共享相机，但只在天空或暗处交叠，门框与走道保留实边。
+static func feather(c:CanvasItem,art:Texture2D,r:Rect2,src:Rect2,tint:Color,left:float,right:float,top:float,bottom:=0.) -> void:
+	var columns:=[0.,left,1.-right,1.]
+	var bands:=[0.,top,1.-bottom,1.]
+	for i in 3:
+		if columns[i]==columns[i+1]: continue
+		for j in 3:
+			var y0:float=bands[j]
+			var y1:float=bands[j+1]
+			if y0==y1: continue
+			var vertices:=PackedVector2Array()
+			var uv:=PackedVector2Array()
+			var colors:=PackedColorArray()
+			for pt in [Vector2(columns[i],y0),Vector2(columns[i+1],y0),Vector2(columns[i+1],y1),Vector2(columns[i],y1)]:
+				vertices.append(r.position+pt*r.size)
+				uv.append((src.position+pt*src.size)/art.get_size())
+				var exposed:bool=(pt.x==0. and left>0.) or (pt.x==1. and right>0.) or (pt.y==0. and top>0.) or (pt.y==1. and bottom>0.)
+				colors.append(Color(tint,0.) if exposed else tint)
+			c.draw_polygon(vertices,colors,uv,art)
 
 static func _panel(c: CanvasItem, art: Texture2D, src: Rect2, hull: Array, tint: Color) -> void:
 	var corners := [src.position,Vector2(src.end.x,src.position.y),src.end,Vector2(src.position.x,src.end.y)]
@@ -190,17 +236,17 @@ static func _kite(c: CanvasItem, y: float, top: float) -> void:
 	var p := Vector2(734,top-79)
 	c.draw_polyline(PackedVector2Array([Vector2(496,y-31),Vector2(674,top-79),p,Vector2(922,top-42),Vector2(1154,top-79)]),DARK,1.7,true)
 	c.draw_set_transform(p,-.33)
-	_panel(c,Cloth,FABRIC,[0,-35,44,-3,0,59,-44,-3],Color(3.7,1.0,.55))
+	_panel(c,Cloth,FABRIC,[0,-35,44,-3,0,59,-44,-3],Color(1.85,.92,.68))
 	for side in [-1,1]:
-		c.draw_polyline(PackedVector2Array([Vector2(0,-35),Vector2(44*side,-3),Vector2(0,59)]),Color("e7a46b"),1.25,true)
+		c.draw_polyline(PackedVector2Array([Vector2(0,-35),Vector2(44*side,-3),Vector2(0,59)]),Color("ab7956"),1.15,true)
 	c.draw_line(Vector2(0,-36),Vector2(0,60),DARK,1.75,true)
 	c.draw_line(Vector2(-44,-3),Vector2(44,-3),DARK,2.,true)
 	c.draw_set_transform(Vector2.ZERO)
 	var thread := p + Vector2(0,59).rotated(-.33)
 	for i in 6:
 		var tip := thread+Vector2(-19+12*sin(i*1.6),22)
-		c.draw_line(thread,tip,Color("dcba8d"),1.2,true)
-		_panel(c,Cloth,FABRIC,[tip.x-9,tip.y-6,tip.x+11,tip.y+2,tip.x+8,tip.y+8,tip.x-12,tip.y],Color(3.8,1.6,1.1))
+		c.draw_line(thread,tip,Color("908069"),1.1,true)
+		_panel(c,Cloth,FABRIC,[tip.x-9,tip.y-6,tip.x+11,tip.y+2,tip.x+8,tip.y+8,tip.x-12,tip.y],Color(1.72,1.03,.81))
 		thread = tip
 
 static func _tank(c: CanvasItem, y: float, top: float) -> void:
@@ -219,7 +265,7 @@ static func _hull(c: CanvasItem, y: float) -> void:
 		_bar(c,Vector2(x-47,y),Vector2(x+45,y),9.)
 	c.draw_texture_rect_region(Deck,Rect2(687,y-231,304,104),Rect2(331,250,695,251),Color("8999a1"))
 	_panel(c,Deck,OXIDE,[454,y-190,1184,y-175,1076,y-49,632,y-49],Color("90b1be"))
-	_panel(c,Deck,PAINT,[520,y-143,1144,y-132,1135,y-120,535,y-127],Color(1.67,.53,.36))
+	_panel(c,Deck,PAINT,[520,y-143,1144,y-132,1135,y-120,535,y-127],Color(1.04,.49,.37))
 	_bar(c,Vector2(449,y-192),Vector2(1185,y-176),8.)
 	_bar(c,Vector2(626,y-50),Vector2(1082,y-50),9.)
 	for x in range(639,1042,45):
@@ -238,8 +284,12 @@ static func _hook(c: CanvasItem, y: float, top: float) -> void:
 	c.draw_texture_rect_region(Salvage,Rect2(605,top-66,394,201),Rect2(1050,344,478,349),Color("bdc0bf"))
 	var at := Vector2(773,top+88)
 	c.draw_set_transform(at,.24)
-	_panel(c,Cloth,FABRIC,[-6,-8,7,-8,9,8,-86,26],Color(4.,1.1,.57))
-	_panel(c,Cloth,FABRIC,[-7,-7,1,-4,-41,32,-60,39],Color(3.,.71,.55))
+	# 旧布条打结后下垂，迎风的一面比背面的褶子略亮。
+	_panel(c,Cloth,FABRIC,[-6,-5,4,-2,-21,35,-33,32],Color(1.29,.63,.54))
+	_panel(c,Cloth,FABRIC,[-33,32,-21,35,-37,49,-42,45],Color(1.46,.76,.62))
+	_panel(c,Cloth,FABRIC,[-54,17,2,-7,5,4,-48,31],Color(1.83,.86,.61))
+	_panel(c,Cloth,FABRIC,[-83,22,-54,17,-48,31,-81,31],Color(1.36,.68,.52))
+	_panel(c,Cloth,FABRIC,[-10,-7,3,-9,7,4,-7,7],Color(1.5,.79,.62))
 	c.draw_set_transform(Vector2.ZERO)
 
 static func _carriage(c: CanvasItem, y: float) -> void:
@@ -264,19 +314,26 @@ static func _carriage(c: CanvasItem, y: float) -> void:
 
 static func _garden(c: CanvasItem, y: float, top: float) -> void:
 	c.draw_texture_rect_region(Garden,Rect2(390,y-318,765,318),Rect2(0,0,1672,694),Color("94a3a1"))
+	for x in [390,1155]:
+		var edge:=Vector2(x,y-318)
+		var offset:=48. if x==390 else -48.
+		_bar(c,edge,Vector2(x,y),10.,Color("656960"))
+		_bar(c,edge+Vector2(0,48),edge+Vector2(offset,0),6.,Color("515754"))
+	_bar(c,Vector2(378,y-318),Vector2(1168,y-318),10.,Color("626765"))
 	for x in [472,527,611,684,848]:
 		var h := 61.+posmod(19*x,34)
 		c.draw_texture_rect_region(Furnish,Rect2(x-h*.56,y-h-46,h*1.12,h),Rect2(1090,328,366,317),Color("a2c29d"))
 	c.draw_texture_rect_region(Garden,Rect2(417,y-62,540,61),Rect2(304,527,981,123),Color("8d9d89"))
 	_bar(c,Vector2(512,top-107),Vector2(1001,top-107),3.)
-	_panel(c,Cloth,FABRIC,[674,top-106,807,top-106,785,top-22,658,top-30],Color(3.05,1.69,1.35))
+	_panel(c,Cloth,FABRIC,[674,top-106,807,top-106,785,top-22,658,top-30],Color(1.35,1.18,1.01))
+	c.draw_line(Vector2(660,top-33),Vector2(785,top-25),Color("886953"),1.4,true)
 	for x in [691,774]: _bar(c,Vector2(x,top-110),Vector2(x-6,top-97),4.)
 	_glow(c,Vector2(551,y-246),Vector2(138,129),Color("f9c97238"))
 
 static func _tower(c: CanvasItem, y: float, top: float) -> void:
 	var light := Vector2(703,top-53)
-	_panel(c,Deck,PAINT,[650,top-12,756,top-12,793,y,613,y],Color(1.55,1.64,1.62))
-	_panel(c,Deck,PAINT,[634,y-94,773,y-94,782,y-54,624,y-54],Color(1.7,.46,.34))
+	_panel(c,Deck,PAINT,[650,top-12,756,top-12,793,y,613,y],Color(.88,.95,.97))
+	_panel(c,Deck,PAINT,[634,y-94,773,y-94,782,y-54,624,y-54],Color(.98,.43,.34))
 	for i in 12:
 		var k := (i+1.)/12.
 		var x := 703+53*k
@@ -289,9 +346,8 @@ static func _tower(c: CanvasItem, y: float, top: float) -> void:
 	_panel(c,Deck,OXIDE,[695,top-106,711,top-106,762,top-75,644,top-75],Color("b59882"))
 	_bar(c,Vector2(703,top-125),Vector2(703,top-105),3.)
 	_bar(c,Vector2(640,top-76),Vector2(766,top-76),5.)
-	var beam := Color("ffe0a85c")
-	c.draw_polygon(PackedVector2Array([light-Vector2(0,8),light+Vector2(602,-90),light+Vector2(602,52),light+Vector2(0,9)]),PackedColorArray([beam,Color(beam,0.),Color(beam,0.),beam]))
-	_glow(c,light,Vector2(186,154),Color("ffcd74b0"))
+	shaft(c,light,light+Vector2(602,-22),29.,145.,Color("ffe0a84a"))
+	_glow(c,light,Vector2(186,154),Color("ffcd7479"))
 	c.draw_circle(light,6.,Color("fff2c4"))
 
 static func _bell(c: CanvasItem, y: float, top: float) -> void:

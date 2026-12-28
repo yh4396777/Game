@@ -2,6 +2,7 @@ extends "res://tests/trail_access.gd"
 const Routes=preload("res://raid/wing_routes.gd")
 const Wear=preload("res://pack/field_gear.gd")
 const Table=preload("res://core/content.gd")
+const Goods=preload("res://shop/landed_goods.gd")
 
 func limits() -> void:
 	var t=g.s.harbor.trail
@@ -125,6 +126,9 @@ func test_route(wing:String) -> void:
 	else:
 		click(g.world.stage.to_global(g.world.pin(id)))
 		settle(90)
+	if wing=="sewer":
+		check(g.panel.page=="sewer_wade" and t.at==pair[1] and Wear.left(s.inv.items[item])==uses,"西潮先核对雨靴磨损")
+		press("sewer_cross")
 	check(t.at==pair[0] and not t.opened.has(slot),wing+" 借道到对侧不代开门闩")
 	if item!="": check(Wear.left(s.inv.items[item])==uses-1,wing+" 只扣一次耐久")
 	if t.at!=pair[0]: return
@@ -133,6 +137,106 @@ func test_route(wing:String) -> void:
 	check(t.at==pair[1] and t.opened.has(slot),wing+" 从背面开栓")
 	s.harbor.cross(s,id)
 	check(t.at==pair[0] and (item=="" or Wear.left(s.inv.items[item])==uses-1),wing+" 解锁后免费通行")
+
+func _wading(name:String) -> bool:
+	if g.panel.page!="sewer_wade" or not button("sewer_cross"): return false
+	for node in g.panel.card.get_children():
+		if node is Label and name in node.text and "耐久" in node.text: return true
+	return false
+
+func _printed_coat(s) -> String:
+	var id:String=s.inv.add("raincoat","bag",60,Goods.PRINT_COAT)
+	if id!="":
+		s.inv.items[id].printed=true
+		s.inv.items[id].cost=0
+		s.inv.items[id].material="蓝印油布、棉绳"
+	return id
+
+func wading() -> void:
+	start(5)
+	var s=g.s
+	var t=s.harbor.trail
+	var id:=position_at("sewer")
+	var gate:Dictionary=t.gates()[id]
+	var coat:=_printed_coat(s)
+	var other:=_printed_coat(s)
+	var plain:String=s.inv.add("raincoat","bag",70,"普通雨衣")
+	check(coat!="" and other!="" and plain!="","备好两件蓝印长雨衣和一件普通雨衣")
+	if not coat or not other or not plain: return
+	check("泄水管" in Wear.detail(s.inv.items[coat]),"整备时能看出长雨衣用途")
+	check(s.inv.equip(plain)=="" and not Routes.available(s,gate),"穿普通雨衣、长雨衣留包里，不能借道")
+	key(KEY_E)
+	check(not g.panel.visible and "雨靴" in g.notice.text and Goods.PRINT_COAT in g.notice.text,"管口说清西潮所需衣物")
+	check(s.inv.equip(coat)=="","穿好蓝印长雨衣")
+	s.inv.items[coat].uses_left=0
+	check(not Routes.available(s,gate),"破损长雨衣不能过管")
+	s.inv.items[coat].uses_left=Wear.LIMIT.raincoat
+	s.day.day=6
+	key(KEY_E)
+	check(not g.panel.visible and "东潮" in g.notice.text and t.at=="sewer_store" and Wear.left(s.inv.items[coat])==Wear.LIMIT.raincoat,"东潮封管不磨损")
+	s.day.day=5
+	g._sync(true)
+	settle(24)
+	check(Routes.available(s,gate) and g.world.places[id][2]==gate.name,"穿好后认得管口")
+	s.harbor.cross(s,id)
+	check(t.cross(id,s)<0 and t.at=="sewer_store" and Wear.left(s.inv.items[coat])==Wear.LIMIT.raincoat,"不经复核不能扣衣服过管")
+	for mode in ["normal","large","ink"]:
+		g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true})
+		key(KEY_E)
+		check(_wading(Goods.PRINT_COAT) and button("back").has_focus(),"先核对这件长雨衣的磨损 "+mode)
+		if not _wading(Goods.PRINT_COAT): return
+		await shot("sewer-west-"+mode)
+		if mode=="normal": key(KEY_ENTER)
+		elif mode=="large": press("back")
+		else: key(KEY_ESCAPE)
+		g.command("sewer_cross")
+		check(not g.panel.visible and t.at=="sewer_store" and Wear.left(s.inv.items[coat])==Wear.LIMIT.raincoat,"取消、重复输入均不消耗 "+mode)
+	s.inv.items[coat].uses_left=2
+	key(KEY_E)
+	g._background(true)
+	g.command("sewer_cross")
+	g._background(false)
+	if g.paused: key(KEY_ESCAPE)
+	check(not g.panel.visible and t.at=="sewer_store" and Wear.left(s.inv.items[coat])==2,"失焦不会替老雷确认")
+	key(KEY_E)
+	var old:=Routes.wade_offer(s)
+	check(s.inv.equip(other)=="","更换同款长雨衣")
+	s.inv.items[other].uses_left=2
+	press("sewer_cross")
+	check(t.cross(id,s,old.action)<0 and t.at=="sewer_store" and Wear.left(s.inv.items[other])==2,"旧复核不能磨损另一件同耐久的长雨衣")
+	var boots:String=s.inv.add("boots","bag",60,"仓库")
+	check(s.inv.equip(boots)=="","同时穿好雨靴")
+	key(KEY_E)
+	check(_wading("雨靴"),"两件齐全优先磨雨靴")
+	await shot("sewer-boots")
+	s.inv.items[boots].uses_left=0
+	press("sewer_cross")
+	check(t.at=="sewer_store" and Wear.left(s.inv.items[other])==2,"雨靴失效不自动改扣长雨衣")
+	key(KEY_E)
+	check(_wading(Goods.PRINT_COAT),"再次看管口能改用长雨衣")
+	s.day.day=7
+	press("sewer_cross")
+	check(t.at=="sewer_store" and Wear.left(s.inv.items[other])==2,"潮位已变不执行旧确认")
+	s.day.day=5
+	key(KEY_E)
+	key(KEY_RIGHT)
+	key(KEY_ENTER)
+	g.command("sewer_cross")
+	check(t.at=="sewer_link" and Wear.left(s.inv.items[other])==1 and not t.opened.has("sewer_inside"),"键盘确认后只扣一件一次，门闩留在背面")
+	var copy:=Session.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and copy.harbor.trail.at=="sewer_link" and Wear.left(copy.inv.items[other])==1,"蹚水后续玩保留原衣耐久")
+	if t.at!="sewer_link": return
+	s.harbor.cross(s,"trail_sewer_store")
+	check(t.at=="sewer_store" and t.opened.has("sewer_inside"),"从废线侧井开闩")
+	s.harbor.cross(s,id)
+	check(t.at=="sewer_link" and Wear.left(s.inv.items[other])==1,"开闩后过门不磨衣")
+	start(4)
+	s=g.s
+	id=position_at("sewer")
+	coat=_printed_coat(s)
+	check(s.inv.equip(coat)=="","低潮穿长雨衣")
+	key(KEY_E)
+	check(s.harbor.trail.at=="sewer_link" and not g.panel.visible and Wear.left(s.inv.items[coat])==Wear.LIMIT.raincoat,"低潮直接走，不扣装备")
 
 func run() -> void:
 	g=Main.new()
@@ -151,6 +255,7 @@ func run() -> void:
 	var id:=position_at("sewer")
 	g.s.harbor.cross(g.s,id)
 	check(g.s.harbor.trail.at=="sewer_link","低潮空手过泄水管")
+	await wading()
 	print("Wing routes ",checks," checks, ",failed," failed")
 	g.queue_free()
 	await process_frame

@@ -5,6 +5,7 @@ signal request(action: String)
 signal footfall
 const T = preload("res://ui/theme.gd")
 const Keeper = preload("res://world/keeper_3d.gd")
+const Locomotion = preload("res://world/locomotion.gd")
 const PLATES := {"garden":preload("res://art/garden.png"),"brew":preload("res://art/brew.png"),"mill":preload("res://art/mill.png"),"roof":preload("res://art/far.png")}
 const Roof = preload("res://world/roof.gd")
 # 灯罩中心，按各室工作平面坐标记录。第三盏空位放在照射范围以外。
@@ -13,7 +14,9 @@ const HEIGHT := {"garden":Vector3(99,99,0),"brew":Vector3(117,117,0),"mill":Vect
 const Props = preload("res://world/hall_props.gd")
 const Work = preload("res://world/station_action.gd")
 const FEET := 724.0
-const CYCLE := 297.
+const CYCLE := Locomotion.CYCLE*(435.*1.7/CAMERA_SIZE)/108.
+const RUN_CYCLE := 297.
+const RUN_SPEED := 318.
 const CAMERA_SIZE := 2.04
 var hall := ""
 var place := 260.0
@@ -151,21 +154,25 @@ func use() -> void:
 		return
 	request.emit(targets[proximity][3])
 
-func tick(dt: float,axis: int,blocked: bool) -> void:
+func tick(dt: float,axis: int,blocked: bool,mode:=Locomotion.RUN) -> void:
 	time+=dt
 	var old:=place
 	var pace:float=get_parent().s.body.pace()
-	var cycle:float=actor.steps.walking_cycle(CYCLE,pace,s.body.thirsty())
+	var nominal:=Locomotion.cycle(mode,false,CYCLE,RUN_CYCLE)
+	var distance:=Locomotion.speed(mode,false,CYCLE,RUN_SPEED)*dt*pace
+	actor.steps.walking=mode==Locomotion.WALK
+	var cycle:float=actor.steps.walking_cycle(nominal,pace,s.body.thirsty())
 	actor.set_stride(cycle,435.*1.7/CAMERA_SIZE)
 	if not blocked:
 		if axis:
 			aim=-1
-			place=clampf(place+axis*dt*318*pace,95,1510)
+			place=clampf(place+axis*distance,95,1510)
 		elif aim>=0:
-			place=move_toward(place,targets[aim][0],dt*318*pace)
-	var walking:=absf(place-old)>.01 and not (aim>=0 and absf(place-targets[aim][0])<1.)
+			place=move_toward(place,targets[aim][0],distance)
+	var walking:=absf(place-old)>.01
 	if walking:
 		facing=1 if place>old else -1
+		if actor.steps.walking and actor.last_phase=="idle": gait=Locomotion.start(facing)
 		var prev:=floori(gait*2)
 		gait+=absf(place-old)/cycle
 		if floori(gait*2)!=prev: footfall.emit()

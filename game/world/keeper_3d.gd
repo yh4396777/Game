@@ -42,6 +42,9 @@ var fatigue := 0.
 var creeping := 0.
 var posture := Vector4.ZERO
 var _frames:MeshInstance3D
+var _hair:MeshInstance3D
+var _neck_y:=0.
+var _follow:=0.
 var rhythm := 1.
 var start_offset := 0.
 var seated:=0.
@@ -171,6 +174,8 @@ func _init(initial_role:="") -> void:
 		return
 	Profile.dress(self)
 	_frames=head.get_node("Glasses")
+	_hair=head.get_node_or_null("Salt")
+	_neck_y=head.position.y
 	complexion.set_shader_parameter("uncovered_eye",preload("res://art/keeper_face.png"))
 	head.scale=Vector3(.99,.961,1.)
 	perform("idle",0,-1,0,false,false)
@@ -210,6 +215,13 @@ func _process(delta: float) -> void:
 
 func _breathe(recoil: float) -> void:
 	var t:=clock*rhythm+start_offset
+	if steps.walk.active:
+		# 原地循环的躯干只跟步相，不能在接缝叠上另一个呼吸周期。
+		spine.rotation.z=bend-hips.rotation.z
+		spine.rotation.y=chest_yaw
+		head.rotation.z=glance
+		head.rotation.x=.009*sin(step_phase*TAU)
+		return
 	var breath:=sin(t*(2.21+fatigue*.92))*(.008+.013*fatigue)
 	var shiver:=chill*smoothstep(.3,.87,sin(t*1.97))*sin(38.*t)
 	spine.rotation.z=bend+breath+.008*shiver
@@ -259,11 +271,16 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	pace=lerpf(pace,float(walking),blend)
 	guard_ready=lerpf(guard_ready,1. if role=="patrol" and phase=="reach" else approaching,blend)
 	if walking: step_phase=stride
-	gait.sample(phase,step_phase,pace,dt,initialized and last_phase=="walk")
 	# 站定时演员已重置步相。只保留骨架最后的摆腿，不让下一次蹬地多走半步。
 	steps.transition(self,phase,stride,dt)
+	var flat_walk:=steps.walk.active
+	var balance:Vector4=gait.balance(step_phase)*pace if flat_walk else Vector4.ZERO
+	var running:=role=="" and phase=="walk" and not flat_walk
+	var flight:=role=="" and phase in ["in","out","up","down"]
+	gait.sample(phase,step_phase,pace,dt,initialized and last_phase=="walk",float(running) if role=="" else -1.)
 	var keys:PackedFloat32Array=gait.frame
 	var capture:float=gait.weight*(1.-.42*creeping)
+	if flat_walk: capture=0.
 	var near_side:=float(-facing)
 	_turn(phase,dt)
 	burden=lerpf(burden,posture.x,slow)
@@ -286,6 +303,8 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	var stomach:=smoothstep(4.,4.67,quiet)*(1.-smoothstep(5.72,6.49,quiet)) if _hungry else 0.
 	var lips:=smoothstep(11.,11.68,quiet)*(1.-smoothstep(12.19,12.94,quiet)) if _dry else 0.
 	var incline:=.034+carriage+.095*stomach+.041*lips+(.12 if role=="tao" else .0)+(.16 if phase=="up" else .035*pace)
+	if flat_walk: incline=.052+1.92*balance.w
+	if flight: incline=.145 if phase=="up" else .077
 	# A moving trunk leads the pelvis slightly even around heel strike.
 	incline+=.135*guard_ready*(1.-lean)+capture*(.009+clampf(keys[1],-.046,.14)*.45)+steps.brake*.018+steps.launch*.039
 	var load:=.125*burden+.065*fatigue+.056*chill+.18*creeping
@@ -297,17 +316,22 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	incline+=impact*.23
 	bend=lerpf(bend,incline+load+(.235 if role=="patrol" else .32)*lean+.53*duck-.21*recoil+.09*study+.08*call+.18*pulse,blend)
 	var eyes:=.015+.054*pace+.09*(stomach+lips) if role=="" else -.014
+	if flat_walk: eyes=.012-1.23*balance.w
 	eyes+=attention*(.084 if role=="" else -.116)
 	glance=lerpf(glance,eyes+(-.16 if role=="patrol" else .23)*lean+.31*study-.26*duck-.07*call+(.18 if phase=="down" else 0.)-.52*load+capture*(keys[4]-.013),blend)
 	shift=lerpf(shift,relaxed*(6.8+sin((clock+start_offset)*.85)*2.)*near_side,blend)
 	hips.position.x=-steps.carry
 	hips.position.z=shift+4.6*lift
+	if flat_walk:
+		hips.position.x-=3.*pace+1.04*balance.x
+		hips.position.z=shift+2.15*balance.y+2.5*lift
 	# The pelvis passes its low point just after contact. Let the
 	# shoulders follow through instead of freezing when input ends.
 	arm_follow=lerpf(arm_follow,pace,1.-exp(-dt*11.))
 	var dip:=13.*swing*swing+3.*pace
 	if stairs: dip=24.*pace
 	dip=lerpf(dip,3.5-keys[0]*.56,capture)+steps.brake*1.6+steps.launch*5.
+	if flat_walk: dip=(238.-steps.walk.height())*pace+steps.launch*3.
 	var height:=238.-6.*guard_ready-dip-duck*32.-recoil*17.-6.*burden-4.*fatigue-26.*creeping
 	if transit=="drop":
 		height-=30.*(1.-smoothstep(0.,.17,elevation))
@@ -315,14 +339,31 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		height-=13.
 	height-=impact*38.
 	hips.rotation.y=lerpf(-.094*swing,-keys[2],capture)
+	hips.rotation.x=0.
+	hips.rotation.z=0.
 	var twist:=lerpf(.15*swing,keys[2]-keys[3],capture)
+	if flat_walk:
+		# 承重侧髋部抬高，腰带向摆腿侧倾斜。胸廓沿相反方向绕脊柱转。
+		hips.rotation.x=-.90*balance.z
+		hips.rotation.z=-.018*pace-.48*balance.w
+		hips.rotation.y=-.137*cos(t-.09)*pace
+		twist=.117*cos(t-.21)*pace-hips.rotation.y
+	elif flight:
+		hips.rotation.y=-.034*swing
+		twist=.057*swing
 	chest_yaw=lerpf(chest_yaw,twist+near_side*((.06 if receiving else .20)*relaxed+.075*pace-.28*lean-.43*pulse)+.14*stride_turn+.27*near_side*guard_ready,blend)
+	if flat_walk: chest_yaw=lerpf(chest_yaw,twist,pace)
 	spine.rotation.x=shoulder_tilt*relaxed+shift*.005-.041*lift-.042*burden
+	if flight: spine.rotation.x=-.012*lift-.042*burden
 	# The upper body counter-rotates on each step. Compress the waist
 	# slightly on the supporting side without moving the head and hands.
 	spine.position.x=-1.-.088*steps.carry-2.3*sin(2.*t-.55)*pace
 	spine.position.y=29.+1.25*cos(2.*t+.4)*pace
+	if flat_walk:
+		spine.rotation.x=.025*lift-hips.rotation.x-.042*burden
+		spine.position.x=-1.-.088*steps.carry+.48*balance.x
 	head.rotation.y=lerpf(head.rotation.y,near_side*((-.17 if receiving else -.35-.18*attention)*relaxed+.15*lean)-swing*.1+.62*stride_turn,blend)
+	if flight: head.rotation.y*=.44
 	# 皮带的滞后随包重改变；人物刹住后包仍有一个幅度很小的回摆。
 	var bag_target:=swing*(.14-.078*burden)+.23*stride_turn+.072*steps.brake-.068*steps.launch
 	var spring:=21.-5.*burden
@@ -338,7 +379,18 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	if rucksack: rucksack.rotation.z=.34*satchel.rotation.z
 	_breathe(recoil)
 	height-=strain.pose(self,lit or tools.lamp or held_tool!="")
+	if role=="":
+		var separation:=22.+4.5*pace if flat_walk else 22.
+		joints.Thigh1.position.z=separation
+		joints["Thigh-1"].position.z=-separation
 	steps.place(self,phase,step_phase,pace,height,burden)
+	if role=="":
+		head.position.y=_neck_y
+		if flat_walk:
+			# 腰和颈分担缓冲，头部与骨盆同相但起伏更小。
+			var rise:float=(hips.position.y-230.+6.*burden+4.*fatigue+26.*creeping)*pace
+			spine.position.y=29.-.24*rise
+			head.position.y-=.16*rise
 	if airborne>0.:
 		for side in [-1,1]:
 			var tag:=str(side)
@@ -366,12 +418,25 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	if role=="" or study_kind=="water" or is_instance_valid(parcel):
 		var kind: String=study_kind if study else ("echo" if call>.06 and playing_echo else held_tool)
 		preload("res://world/hand_props.gd").hold(self,kind,1)
-	finish.set_shader_parameter("step_phase",swing)
+	var follow:=cos(t-.09-TAU*1.5/90.)*pace if flat_walk else swing
+	if role=="":
+		_follow=follow if flat_walk else lerpf(_follow,follow,1.-exp(-dt*23.))
+		if _hair: _hair.rotation.z=.009*_follow
+	finish.set_shader_parameter("step_phase",_follow if role=="" else swing)
 	finish.set_shader_parameter("wet",float(wet))
 	complexion.set_shader_parameter("wet",float(wet)*.45)
 	complexion.set_shader_parameter("torch",float(torch_on))
 	surface.set_shader_parameter("wet",float(wet))
 	surface.set_shader_parameter("torch",float(torch_on))
+	var retarget:=flat_walk or running or flight
+	var arms:=Vector3.ZERO
+	if retarget:
+		var arm_phase:=step_phase
+		# 特殊梯段由 vertical_pose 按实物踏板重新落脚，手臂也要跟同一只脚。
+		if stairs and transit in ["steps","heap","spiral"]:
+			var count:=15 if transit=="spiral" else (12 if transit=="steps" else 6)
+			arm_phase=(elevation*count-.5*transit_dir)*.5
+		arms=gait.arms(arm_phase,running,flight,phase=="down",.34*burden+.2*chill+.36*creeping)
 	for sign_id: int in [-1,1]:
 		var tag:=str(sign_id)
 		var a:=cos(t)*maxf(arm_follow,pace)*sign_id
@@ -381,15 +446,23 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		var equipped:=sign_id==1 and held_tool!=""
 		var hold:=tools.pose(swing) if equipped else Vector3.ZERO
 		joints["Light"+tag].visible=light_hand
-		var arm:=a*(.43-.16*burden-.11*chill)+.055-bend*.67+.073*sign_id*near_side*relaxed
-		var elbow:=-.19-rest_elbow*relaxed*(1. if sign_id<0 else .37)-.24*step-.09*sign_id*near_side*relaxed-.23*burden-.19*creeping
-		var channel:=5 if sign_id==1 else 8
-		var free:float=maxf(capture,arm_follow if phase=="idle" else 0.)*.75*(1.-.36*burden-.28*chill)
-		arm=lerpf(arm,keys[channel]-.4*bend,free)
-		elbow=lerpf(elbow,keys[channel+1]*.86,free)
-		if stairs:
-			arm-=.18
-			elbow-=.45
+		var arm:float
+		var elbow:float
+		if retarget:
+			elbow=arms.y if sign_id==1 else arms.z
+			elbow-=.12*burden+.17*creeping
+			var center:=.42 if running else (.155 if flight else .107)
+			arm=center-spine.rotation.z+arms.x*sign_id
+		else:
+			arm=a*(.43-.16*burden-.11*chill)+.055-bend*.67+.073*sign_id*near_side*relaxed
+			elbow=-.19-rest_elbow*relaxed*(1. if sign_id<0 else .37)-.24*step-.09*sign_id*near_side*relaxed-.23*burden-.19*creeping
+			var channel:=5 if sign_id==1 else 8
+			var free:float=maxf(capture,arm_follow if phase=="idle" else 0.)*.75*(1.-.36*burden-.28*chill)
+			arm=lerpf(arm,keys[channel]-.4*bend,free)
+			elbow=lerpf(elbow,keys[channel+1]*.86,free)
+			if stairs:
+				arm-=.18
+				elbow-=.45
 		if speaking:
 			var serve:=attention*relaxed
 			var gesture:=sin(PI*clampf((greeting-.25)/1.42,0.,1.)) if sign_id<0 else 0.
@@ -448,11 +521,21 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		var shoulder: Node3D=joints["Arm"+tag]
 		var fore: Node3D=joints["Sleeve"+tag]
 		var limb:=1. if pulse or (equipped and phase=="pulse") else (1.-exp(-dt*47.) if walking and phase==last_phase else blend)
-		shoulder.rotation.x=lerpf(shoulder.rotation.x,(-.075-clearance+.25*study+.13*warm)*sign_id,blend)
+		var free_swing:=retarget and not equipped and not light_hand and transit not in ["pipe","drop","heap"] and lean<=0.
+		if free_swing:
+			limb=1.-exp(-dt*(11. if flight else (28. if running else 25.)))
+		# 袖筒绕过胸廓，前臂稍稍收回。摆到挎包附近时多留一点余量。
+		var spread:=.26 if free_swing else .075
+		if free_swing and sign_id==1 and satchel.visible:
+			spread+=.075*smoothstep(-.16,.18,arms.x)
+		if free_swing and flight and phase=="down": spread=.29
+		shoulder.rotation.x=lerpf(shoulder.rotation.x,(-spread-clearance+.25*study+.13*warm)*sign_id,blend)
 		shoulder.rotation.z=lerpf(shoulder.rotation.z,arm,limb)
+		fore.rotation.x=lerpf(fore.rotation.x,(.17 if free_swing else 0.)*sign_id,blend)
 		fore.rotation.z=lerpf(fore.rotation.z,elbow,limb)
 		var hand: Node3D=joints["Hand"+tag]
 		var wrist:=-.12+.39*call if active else .02
+		if free_swing: wrist=-.027-.14*(arm-shoulder.rotation.z)
 		if equipped:
 			wrist=clampf(hold.z-PI*.5-spine.rotation.z-shoulder.rotation.z-fore.rotation.z,-.98,1.05)
 		elif light_hand and lit:
@@ -461,6 +544,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 			wrist=clampf(-PI*.5+torch_pitch*.87-incline_light,-.66,.66)
 		hand.rotation.z=lerpf(hand.rotation.z,wrist,limb if equipped else blend)
 		var curl:=.22+fatigue*.13
+		if free_swing: curl=.64 if running else .41
 		if transit=="pipe": curl=.88
 		if active: curl=lerpf(curl,.04,lean)
 		if light_hand or (sign_id==1 and (grip or role=="tao")): curl=.94
@@ -488,7 +572,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	elif not hand_free or torch_on or tools.lamp or held_tool!="" or phase not in ["walk","idle"]:
 		_gesture_release=0.
 	elif _gesture_release>0.:
-		_gesture_release=move_toward(_gesture_release,0.,dt*5.)
+		_gesture_release=move_toward(_gesture_release,0.,dt*3.6)
 		if _gesture_release>0.: _rest_hand(_hand_target,_gesture_release)
 	if attitude: attitude.pose(self,phase,reach,lit or held_tool!="" or tools.lamp or strain.guard>0. or strain.tired>.1,dt)
 

@@ -198,7 +198,7 @@ func _weather() -> void:
 			c.draw_set_transform(ripple,0,Vector2(1,0.18))
 			c.draw_circle(Vector2.ZERO,2+16*progress,Color("a2bcc4",(1-progress)*0.34*local),false,1.3,true)
 		c.draw_set_transform(Vector2.ZERO,0)
-	var view := get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
+	var view := get_global_transform().affine_inverse()*preload("res://world/night_frame.gd").rect(self)
 	_air.showers(c,view,Rect2(FRAME.position,Vector2(FRAME.size.x,530)),434)
 	# 候船室屋檐的滴水和落点同源，雨停后仍有短暂的余滴。
 	var runoff := .7*_rain+.3*_air.wetness

@@ -83,7 +83,10 @@ func start(seed_value: int) -> void:
 func away() -> bool:
 	return day.raid == "away"
 
-func enter(area := "") -> String:
+func enter(area := "",filter_day:=0) -> String:
+	if filter_day!=0:
+		if area!="trail" or filter_day!=day.day or not Air.offered(self): return "换芯前再看看包里的东西。"
+		if day.cash<Air.FEE: return "换芯还差 %d G。"%(Air.FEE-day.cash)
 	if flow.modern:
 		var why:String=flow.can_leave(self)
 		if why!="": return why
@@ -106,7 +109,7 @@ func enter(area := "") -> String:
 		return error
 	if flow.stage=="intro": flow.walk(self)
 	else:
-		Air.start(self)
+		Air.start(self,filter_day!=0)
 		records.depart(self)
 	day.record("进入"+harbor.title())
 	return ""
@@ -136,6 +139,11 @@ func finish(success: bool) -> String:
 	if exhausted: result="滤罐耗尽，已撤回店里。本趟未用的搜获物已退回。"
 	if flow.modern and not success and run.health<=0: result="伤重撤回 · 本趟未消耗的新物已退回"
 	day.record(result)
+	if success and flow.modern:
+		var landed:String=flow.counter_book.home_note(self)
+		if landed!="":
+			result=landed
+			day.record(landed)
 	# 店门和站台都要等实物入账后才认出可用的手作材料。
 	if success and flow.modern and not flow.flags.has("hand_hint") and not flow.counter_book.arrivals.is_empty():
 		const Craft=preload("res://shop/handcraft.gd")
@@ -349,6 +357,7 @@ func restore(data: Dictionary) -> bool:
 	if not stitch.restore(data.stitch) or not stitch.valid(self): return false
 	if not run.restore(data.run): return false
 	if not flow.restore(data.flow,self): return false
+	trade.counter_book=flow.counter_book
 	if not Air.valid(self):
 		restore_issue="夜探滤罐余量无效"
 		return false

@@ -20,6 +20,12 @@ var side:int
 var passage:=Passage.END
 var lantern:Color
 var west:=""
+var joined:=false
+var above:=false
+var below:=false
+
+func _join() -> Vector2:
+	return foot-Vector2(side*preload("res://raid/trail.gd").INSET*.5,0.)
 
 # 东西两侧沿用同一个实物。直街和它的两个街口也沿用同一组线路构件。
 static func road_end(at:Vector2,axis:int,line:int):
@@ -58,9 +64,33 @@ static func section(row:Dictionary, gates:Dictionary, routes:Dictionary) -> Arra
 	return edges
 
 func lamp_x() -> float:
+	if joined: return _join().x
 	return foot.x+side*41.
 
 func draw(c:Node2D) -> void:
+	if joined:
+		if passage==Passage.END: return
+		# 一座跨街雨棚。无论从哪一端望过去，立柱、灯和门楣的世界位置相同。
+		c.draw_set_transform(_join(),0.,Vector2.ONE)
+		if above: _closed_deck(c,-150.)
+		if below: _closed_deck(c,150.)
+		c.draw_rect(Rect2(-77,-139,154,139),Color("070e16ac"))
+		c.draw_texture_rect_region(Harbor,Rect2(-68,-124,136,124),Rect2(618,355,361,339),Color("889aa8"))
+		c.draw_texture_rect_region(Walk,Rect2(-68,-48,136,48),Rect2(12,106,829,236),Color("536467"))
+		for x in [-74,74]:
+			c.draw_texture_rect_region(Wall,Rect2(x-6,-144,12,145),JAMB,Color("77838b"))
+			Mark._bar(c,Vector2(x,-83),Vector2(x*.35,-127),7.,Color("505b5d"))
+		c.draw_texture_rect_region(Wall,Rect2(-89,-142,178,19),Rect2(359,269,625,54),Color("756958"))
+		c.draw_line(Vector2(-87,-123),Vector2(87,-123),BRASS,2.)
+		c.draw_line(Vector2(0,-122),Vector2(0,-111),DARK,3.)
+		c.draw_rect(Rect2(-7,-113,14,17),DARK)
+		c.draw_rect(Rect2(-5,-112,10,14),lantern)
+		Mark._glow(c,Vector2(0,2),Vector2(170,13),Color(lantern,.33))
+		Mark._glow(c,Vector2(0,-103),Vector2(85,85),Color(lantern,.46))
+		c.draw_set_transform(_join()-Vector2(34,0),0.,Vector2.ONE)
+		_fitting(c)
+		c.draw_set_transform(Vector2.ZERO)
+		return
 	c.draw_set_transform(foot,0.,Vector2(side,1))
 	if passage==Passage.END:
 		# 只封到可走边界以外，不挡住下落口与人。
@@ -80,8 +110,7 @@ func draw(c:Node2D) -> void:
 		c.draw_texture_rect_region(Walk,Rect2(-39,-49,207,49),Rect2(12,106,1194,236),Color("536467"))
 		c.draw_polygon([Vector2(-39,-118),Vector2(67,-118),Vector2(67,0),Vector2(-39,0)],
 			PackedColorArray([DARK,Color(DARK,0),Color(DARK,0),DARK]))
-		c.draw_polygon([Vector2(-36,0),Vector2(69,0),Vector2(101,9),Vector2(-8,9)],
-			PackedColorArray([Color(lantern,.37),Color(lantern,.28),Color(lantern,0),Color(lantern,0)]))
+		Mark._glow(c,Vector2(23.,2.),Vector2(146,16),Color(lantern,.32))
 	c.draw_texture_rect_region(Wall,Rect2(108,-140,110,140),Rect2(1005,272,193,224),Color("39464b"))
 	for x in [-44,38,96]:
 		c.draw_texture_rect_region(Wall,Rect2(x,-127,10,127),JAMB,Color("717579"))
@@ -98,6 +127,15 @@ func draw(c:Node2D) -> void:
 	_fitting(c)
 	c.draw_set_transform(Vector2.ZERO)
 
+func _closed_deck(c:Node2D,y:float) -> void:
+	# 门洞只通一层。封板立在承重柱上，不悬在相邻街的半空。
+	c.draw_texture_rect_region(Wall,Rect2(-69,y-150,138,150),Rect2(1043,272,244,224),Color("596570"))
+	for side in [-1,1]:
+		c.draw_texture_rect_region(Wall,Rect2(side*69-6,y-150,12,159),JAMB,Color("75868b"))
+		Mark._bar(c,Vector2(side*66,y-140),Vector2(-side*66,y-8),9.,Color("687670"))
+	c.draw_texture_rect_region(Wall,Rect2(-78,y-4,156,15),Rect2(359,269,625,54),Color("796b5f"))
+	c.draw_line(Vector2(-78,y),Vector2(78,y),BRASS,1.5)
+
 func _fitting(c:CanvasItem) -> void:
 	match west:
 		"shop":
@@ -106,7 +144,7 @@ func _fitting(c:CanvasItem) -> void:
 			c.draw_line(Vector2(-44,-105),Vector2(43,-105),BRASS,1.)
 			for i in 3:
 				var x:=-34+21*i
-				c.draw_texture_rect_region(Cloth,Rect2(x,-104,16,20+i*7),Mark.FABRIC,[Color(1.4,.78,.62),Color(.74,1.13,1.57),Color(1.59,1.41,1.22)][i])
+				c.draw_texture_rect_region(Cloth,Rect2(x,-104,16,20+i*7),Mark.FABRIC,[Color(1.2,.73,.62),Color(.68,.94,1.16),Color(1.26,1.15,1.04)][i])
 				c.draw_rect(Rect2(x+5,-108,2,8),BRASS)
 		"laundry","sluice":
 			Mark._bar(c,Vector2(-47,-138),Vector2(80,-138),15.,Color("638ba5"))
@@ -121,11 +159,12 @@ func _fitting(c:CanvasItem) -> void:
 		"berth","trestle":
 			c.draw_texture_rect_region(Quay,Rect2(-48,-140,166,45),Rect2(0,0,1536,427),Color("c1b8a7"))
 		"fish","spool":
-			var source:=Rect2(701,387,314,82) if west=="fish" else Rect2(516,342,363,89)
-			c.draw_texture_rect_region(Mark.Pier if west=="fish" else Wall,Rect2(-54,-147,190,39),source)
+			var source:=Rect2(701,387,314,82) if west=="fish" else Rect2(1057,800,308,87)
+			c.draw_texture_rect_region(Mark.Pier if west=="fish" else Wall,Rect2(-54,-147,190,39),source,Color("917f6d"))
+			for y in [-147,-108]: Mark._bar(c,Vector2(-54,y),Vector2(135,y),4.)
 			c.draw_texture_rect_region(Fittings,Rect2(57,-119,72,60),Rect2(1231,387,108,91))
 		"loom","booth":
-			var tone:=Color(.75,1.23,1.91) if west=="loom" else Color(1.72,.78,.64)
+			var tone:=Color(.72,1.05,1.38) if west=="loom" else Color(1.32,.73,.62)
 			Mark._panel(c,Cloth,Mark.FABRIC,[-53,-141,128,-140,126,-109,-54,-119],tone)
 			Mark._panel(c,Cloth,Mark.FABRIC,[66,-117,102,-115,98,-11,72,-22],tone)
 		"turntable":
@@ -149,9 +188,9 @@ func _fitting(c:CanvasItem) -> void:
 				Mark._bar(c,Vector2(81,y),Vector2(117,y),5.)
 				Mark._glow(c,Vector2(84,y-4),Vector2(33,39),Color(lantern,.55))
 				c.draw_circle(Vector2(84,y-5),3.,lantern)
-			c.draw_line(Vector2(-51,-141),Vector2(162,-141),BRASS,5.)
+			Mark._bar(c,Vector2(-51,-141),Vector2(124,-141),5.,BRASS)
 		"kite","photo":
 			var p:=Vector2(88,-79)
-			Mark._panel(c,Cloth,Mark.FABRIC,[88,-114,114,-82,88,-43,62,-82],Color(2.11,.86,.52))
+			Mark._panel(c,Cloth,Mark.FABRIC,[88,-114,114,-82,88,-43,62,-82],Color(1.58,.86,.63))
 			c.draw_line(p-Vector2(0,46),p+Vector2(0,36),DARK,2.)
 			c.draw_line(p-Vector2(26,3),p+Vector2(26,-3),DARK,1.4)

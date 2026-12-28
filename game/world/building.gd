@@ -3,6 +3,7 @@ extends Node2D
 ## 楼梯在后排，扶手在演员和镜头之间，平地行走则从扶手前方经过。
 
 const MID := Vector2(800,450)
+const NightFrame = preload("res://world/night_frame.gd")
 const UNIT := 0.01
 const FOCAL := 1040.0
 const REAR := -96.0
@@ -54,6 +55,7 @@ var _apartment := -1
 var _parts: Array[Transform3D] = []
 var _colors: Array[Color] = []
 var _pixels := Vector2i.ZERO
+var _frame_size := Vector2.ZERO
 var _handover
 var _works:=preload("res://world/yard_machine.gd").new()
 var _vertical:=preload("res://world/vertical_pose.gd").new()
@@ -144,11 +146,11 @@ func _residents_at(m) -> void:
 		resident.position = spec[1]
 		resident.pose(spec[2],false)
 		if ids[i]=="stallholder" and m.lens.speaker=="stall": resident.pose(1,false)
-		if harbor.area=="street" and harbor.roaming:
+		if harbor.area=="street" and harbor.roaming and not m.stair and m.s.level==1:
 			var gap_x:float=m.player.position.x-resident.position.x
 			if absf(gap_x)<172.:
 				resident.pose(1 if gap_x>0 else -1,false)
-				if absf(gap_x)<78.: resident.travel("reach",0)
+				if _addressed(m,ids[i]): resident.travel("reach",0)
 		if ids[i]=="liang" and harbor.area=="ferry":
 			resident.position=Vector2(832,615)
 			resident.pose(-1,false)
@@ -161,6 +163,12 @@ func _residents_at(m) -> void:
 		if ids[i] in ["dealer","steward"] and harbor.city.preview!="":
 			resident.travel("reach",0)
 		resident.update_light(m)
+
+func _addressed(m,id:String) -> bool:
+	var who:String=m.lens.speaker
+	if who=="stall": return id=="stallholder"
+	if not who.begins_with("street_contact_"): return false
+	return m.s.local_trade.BONDS.get(who.trim_prefix("street_contact_"),{}).get("partner","")==id
 
 func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	var actor: Motion = row.actor
@@ -189,7 +197,7 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
 		look="announcer"
 	model.as_guest(actor._character(),actor._guest_id,look)
-	model.speaking=actor._guest_id in ["stallholder","neighbour"] or (actor._guest_id in ["clerk","engineer","keeper"] and m.street.visible and absf(actor.position.x-m.player.position.x)<70.)
+	model.speaking=_addressed(m,actor._guest_id)
 	model.examining=(actor._guest_id=="liang" and m.s.harbor.area=="ferry") or actor._guest_id=="neighbour"
 	model.study_kind="water" if actor._guest_id=="neighbour" else ""
 	var feet := actor.position
@@ -249,11 +257,17 @@ func _ground(actor: Motion, model: Keeper, shadow: Sprite3D, contacts: Array,
 
 func _resize() -> void:
 	var window := get_window().size
-	if window==_pixels: return
+	var frame := NightFrame.rect(self).size
+	if window==_pixels and frame==_frame_size: return
 	_pixels = window
+	_frame_size = frame
 	var density := minf(window.x/1600.0,window.y/900.0)
-	# 只渲染可见的 16:9 区域。拉近镜头时不重新分配显存。
-	view.size = Vector2i(16,9)*maxi(100,ceili(density*107.0))
+	# 保持像素密度，扩展视锥而不拉伸。仅改变镜头远近时不重新分配显存。
+	var samples := maxi(100,ceili(density*107.0))*.01
+	# 拖动窗口压成极窄长条时，避免按 900 像素的短边申请一张数万像素宽的纹理。
+	samples=minf(samples,maxf(1.08*density,3200./maxf(frame.x,frame.y)))
+	var height := maxi(1,roundi(frame.y*samples))
+	view.size = Vector2i(ceili(height*frame.x/frame.y),height)
 
 func _project(stage: Node2D) -> void:
 	_resize()
@@ -263,9 +277,21 @@ func _project(stage: Node2D) -> void:
 	var near := 0.1
 	# 偏轴视锥裁切到屏幕，避免把整栋建筑放大再截取中间一块。
 	camera.position = Vector3(pan.x,pan.y,FOCAL)*UNIT
-	camera.set_frustum(900.0*near/(FOCAL*stage.scale.x),(shift-pan)*near/FOCAL,near,30.0)
+	camera.set_frustum(_frame_size.y*near/(FOCAL*stage.scale.x),(shift-pan)*near/FOCAL,near,30.0)
 	_image.position = center
-	_image.scale = Vector2.ONE*900.0/(view.size.y*stage.scale.x)
+	_image.scale = Vector2.ONE*_frame_size.y/(view.size.y*stage.scale.x)
+
+func screen_point(at: Vector3) -> Vector2:
+	return _image.to_global(camera.unproject_position(at)-Vector2(view.size)*.5)
+
+func reframe(map) -> void:
+	_project(map.stage)
+	# 暂停时没有下一帧行走更新，水面倒影仍须从新纹理的对应位置取样。
+	if _projected.visible and _projected.film>.012:
+		_projected.sync(map,map.player,keeper,map.stair_depth)
+	for row in _actors:
+		if row.ground and row.ground.visible and row.ground.film>.012:
+			row.ground.sync(map,row.actor,row.model,0.)
 
 func sync(map) -> void:
 	var away: bool = map.s.away()
@@ -279,12 +305,11 @@ func sync(map) -> void:
 	_project(map.stage)
 	_works.sync(map)
 	var chamber: bool = map.lens.in_room
-	# 远离柜台的快速移动采用跑姿。缩短支撑期并拉大步幅，脚步声仍跟随落地。
-	var moving:bool=map.player._phase=="walk" and not map.quiet and not map.closeup.visible
-	var body:float=map.lens.room.SCALE if chamber else 1.
-	var base_cycle:=maxf(154. if moving else 0.,Motion.CYCLE_PX*body)
-	var pace:float=map.s.body.pace() if map.s.flow.modern else 1.
-	map.player.cycle_px=keeper.steps.walking_cycle(base_cycle,pace,map.s.body.thirsty())
+	# 站定时镜头仍可切换。移动中的步幅已经在 navigate 里用于推进步相。
+	if map.player._phase=="idle":
+		var body:float=map.lens.room.SCALE if chamber else 1.
+		var pace:float=map.s.body.pace() if map.s.flow.modern else 1.
+		map.player.set_cycle(keeper.steps,Motion.CYCLE_PX*body,pace,map.s.body.thirsty())
 	_structure.visible = not chamber
 	for wall: Sprite3D in _walls: wall.visible = not chamber
 	_keeper(map,chamber)

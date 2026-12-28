@@ -122,7 +122,7 @@ func _depart(day: int) -> bool:
 	if not _check(game.s.day.day==day and game.s.day.hour==18,"结算并进入傍晚"): return false
 	if not _walk("door","night"): return false
 	game.command("depart/street")
-	_tap(KEY_SHIFT)
+	_tap(KEY_CTRL)
 	return _check(game.s.away() and game.world.quiet,"临街门出发")
 
 func _open_detail(mouse: bool) -> bool:

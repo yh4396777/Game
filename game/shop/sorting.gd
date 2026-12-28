@@ -46,6 +46,7 @@ static func quote(s,id:String,use:String) -> Dictionary:
 	match use:
 		"sell":
 			var coins:=maxi(1,floori(s.inv.info(lot.kind).price*(.32+.003*lot.q)))
+			if s.flow.counter_book.premium(lot,s.day.day)>0: coins=maxi(10,coins)
 			plan.coins=coins
 			plan.result="旧货行收料"
 			plan.detail="交货收 %d G"%coins
@@ -58,7 +59,7 @@ static func quote(s,id:String,use:String) -> Dictionary:
 				var extra:Dictionary={}
 				var name:String=s.inv.info(kind).name
 				for part in s.inv.items.values():
-					if Goods.special_cord(part): continue
+					if Goods.special_cord(part) or Goods.special_oilskin(part): continue
 					if part.kind!=kind or not Craft._free(s,part) or Craft._promised(s,part): continue
 					if extra.is_empty() or part.q<extra.q or (part.q==extra.q and part.id<extra.id): extra=part
 				if not extra:
@@ -71,10 +72,14 @@ static func quote(s,id:String,use:String) -> Dictionary:
 			plan.product=job[0]
 			plan.q=maxi(1,floori(float(sum)/plan.parts.size()))
 			plan.cost=cost
+			plan.extra=s.flow.counter_book.craft_pay(s,plan.parts.map(func(i):return i.id))
 			plan.braid=Goods.special_cord(lot)
+			plan.printed=Goods.special_oilskin(lot)
 			plan.result=Goods.BRAID if plan.braid else s.inv.info(plan.product).name
+			if plan.printed: plan.result=Goods.PRINT_COAT
 			plan.detail="另用"+"、".join(names) if names else "裁好后放进背包"
 			if plan.braid: plan.detail+="，掌心能抓牢湿锚链"
+			if plan.printed: plan.detail+="，西潮能过泄水管"
 			if missing and plan.error=="": plan.error="缺"+"、".join(missing)
 			if plan.error=="" and not Advice.gaps(s,plan.parts.map(func(i):return i.id)).is_empty(): plan.error="这批料还要交订单。"
 			if plan.error=="" and cost>2147483647: plan.error="成本太高，换些料。"
@@ -97,7 +102,7 @@ static func commit(s,plan:Dictionary) -> String:
 	if not plan or plan!=quote(s,plan.get("id",""),plan.get("use","")): return "眼前的东西变了，重新选一次。"
 	if plan.error!="": return plan.error
 	var lot:Dictionary=plan.parts[0]
-	var material:String=s.inv.info(lot.kind).name
+	var material:=Goods.title(lot,s.inv.info(lot.kind).name)
 	var text:String
 	match plan.use:
 		"pack":
@@ -105,14 +110,16 @@ static func commit(s,plan:Dictionary) -> String:
 			if not trial.restore(s.inv.dump()): return "先理一理背包。"
 			var names:=PackedStringArray()
 			for part in plan.parts:
-				names.append(s.inv.info(part.kind).name)
+				names.append(Goods.title(part,s.inv.info(part.kind).name))
 				trial.remove(part.id)
-			var made:String=trial.add(plan.product,"bag",plan.q,Goods.BRAID if plan.braid else "手作台")
+			var made:String=trial.add(plan.product,"bag",plan.q,plan.result if plan.braid or plan.printed else "手作台")
 			if made=="": return "背包装不下成品，原料还在。"
 			trial.items[made].cost=plan.cost
 			trial.items[made].material="、".join(names)
 			if plan.braid: trial.items[made].braided=true
+			if plan.printed: trial.items[made].printed=true
 			if not s.inv.restore(trial.dump()): return "背包没理好，原料还在。"
+			s.flow.counter_book.made(s,plan.parts.map(func(i):return i.id),made)
 			s.bench.handmade=true
 			text="把"+"、".join(names)+"做成"+plan.result+"，放进背包。"
 		"upkeep":

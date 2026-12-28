@@ -1,6 +1,7 @@
 extends SceneTree
 ## 跑、停、反向在同一节拍器上采样。实测脚底坐标而非步相开关。
 const Rig=preload("res://world/keeper_3d.gd")
+const Locomotion=preload("res://world/locomotion.gd")
 var failures:=0
 var g
 var stamp:=.0
@@ -33,20 +34,22 @@ func measure(k,rate:float,sign_id:int,fast:bool,load:float) -> void:
 	k.position.x=0.
 	k.posture.x=load
 	var dt:=1./rate
-	var cycle:=154. if fast else 85.
-	var speed:=332. if fast else 138.
-	k.set_stride(85.,108.)
+	var mode:=Locomotion.RUN if fast else Locomotion.WALK
+	k.steps.walking=mode==Locomotion.WALK
+	var cycle:=Locomotion.cycle(mode,false)
+	var speed:=Locomotion.speed(mode,false)
+	k.set_stride(Locomotion.CYCLE,108.)
 	for n in int(rate*.5):
 		stamp+=dt
 		k.perform("idle",.25,sign_id,0.,false,false,stamp)
 	var before:=soles(k)
-	var seed:float=.25
+	var seed:=Locomotion.start(sign_id)
 	var dx:=0.
 	var ref:int=-1
 	for segment in 6:
 		var walk:=segment in [0,1,3]
 		var facing:=-sign_id if segment in [1,2,3,4] else sign_id
-		k.set_stride(cycle if walk else 85.,108.)
+		k.set_stride(cycle if walk else Locomotion.CYCLE,108.)
 		var count:=roundi(rate*(.43 if walk else .58))
 		for i in range(count):
 			stamp+=dt
@@ -54,8 +57,8 @@ func measure(k,rate:float,sign_id:int,fast:bool,load:float) -> void:
 			var dist:float=dt*speed if walk else 0.
 			seed=fposmod(seed+dist/cycle,1.) if walk else .25
 			dx+=dist*facing
-			# 第一帧的步相仍来自上次投影的短步幅，身体位置已经是实跑速度。
-			if fast and segment==0 and i==0: seed=.25+dist/85.
+			# 与 Actor.travel 相同，停稳起步按朝向选支撑脚，运动中转向保留步相。
+			if i==0 and segment in [0,3]: seed=Locomotion.start(facing)+dist/cycle
 			k.position.x=dx*1.7/108.
 			k.perform("walk" if walk else "idle",seed,facing,0.,false,false,stamp)
 			var feet:=soles(k)
@@ -83,8 +86,8 @@ func row(label:String,commands:Array) -> void:
 	var size:=Vector2i(206,337)
 	var montage:=Image.create_empty(size.x*4,size.y*2,false,Image.FORMAT_RGB8)
 	for i in 8:
-		g.step(1./60.,commands[i])
-		g.step(1./60.,commands[i])
+		g.step(1./60.,commands[i],Locomotion.RUN)
+		g.step(1./60.,commands[i],Locomotion.RUN)
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var frame:=root.get_texture().get_image()
@@ -93,7 +96,8 @@ func row(label:String,commands:Array) -> void:
 		var origin:=Vector2i(foot*Vector2(frame.get_size()))-Vector2i(size.x>>1,size.y-26)
 		origin=origin.clamp(Vector2i.ZERO,frame.get_size()-size)
 		montage.blit_rect(frame,Rect2i(origin,size),Vector2i(i%4,i>>2)*size)
-	var path:=ProjectSettings.globalize_path("res://../build/motion-study").simplify_path()
+	var path:=OS.get_environment("FOG_MOTION_SHOTS")
+	if path=="": path=ProjectSettings.globalize_path("res://../build/motion-study").simplify_path()
 	DirAccess.make_dir_recursive_absolute(path)
 	check(montage.save_png(path.path_join(label+".png"))==OK,"frame strip")
 

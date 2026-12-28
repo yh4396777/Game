@@ -95,12 +95,14 @@ func routes() -> void:
 	check(Load.blocked_drain(s)!="","手套不能缩小大件")
 	s.inv.items[gloves].uses_left=1
 	key(KEY_E)
+	settle(192)
 	check(t.at=="pump" and Load.pipe_limit(s)==12000,"戴手套过管后最后一点耐久耗尽")
 	place("pump",555,1)
 	key(KEY_E)
 	check(t.at=="pump" and "金属板" in g.notice.text,"反向过渠同样复核")
 	place("pump",245,1)
 	key(KEY_E)
+	settle(45)
 	check(t.at=="laundry" and t.doors.get("laundry")=="bolt" and s.inv.items[metal].loc=="bag","两条小路都过不去，仍能从门背抽闩")
 	start(9)
 	add_part("wood")
@@ -112,6 +114,7 @@ func routes() -> void:
 	check(g.s.inv.weight()>12000 and Load.blocked_drain(g.s)=="","多件小物超过水管限重仍能钻渠")
 	place("laundry",905,1)
 	key(KEY_E)
+	settle(240)
 	check(g.s.harbor.trail.at=="pump","小物从实机井口通过")
 
 func fixture(id:String) -> void:
@@ -152,7 +155,7 @@ func fixture(id:String) -> void:
 	var kept:=Landed.kept_quality(item)
 	for compact in [true,false]:
 		var body:=_body(p,item,compact)
-		check("品质 %d"%original.q in body and "带回后 %d 分"%kept in body and item.q==original.q,"预览含真实带回成色，查看不先扣分 "+id)
+		check("品相 %d"%original.q in body and "带回后 %d 分"%kept in body and item.q==original.q,"预览含真实带回成色，查看不先扣分 "+id)
 	await shot("load-return-"+id)
 	key(KEY_MENU)
 	key(KEY_ESCAPE)
@@ -197,10 +200,16 @@ func machines(id:String,room:String,kind:String) -> void:
 	var original:Dictionary=item.duplicate(true)
 	check(Load.blocked_drain(s)=="" and s.inv.info(kind).name in Load.blocked_drain(s,item),"试算单件大件 "+kind)
 	check("排水渠" in Load.preview_all(s,stock),"全取前有大件预告 "+kind)
+	# 本项独立验证重量和原格归还。先清掉巡逻，避免打断翻找。
+	for guard in s.run.patrols: guard.gone=true
 	approach(room)
 	var p=g.panel.pack
 	check(p and p._loc==room,"专用箱柜打开 "+kind)
 	if not p: return
+	for n in 300:
+		if not s.inv.field.concealed(item.id): break
+		g.step(.1)
+	check(not s.inv.field.concealed(item.id),"摸清大件后能预览窄口 "+kind)
 	choose(p,item.id)
 	await shot("load-before-"+kind)
 	key(KEY_E)

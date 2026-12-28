@@ -147,7 +147,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	else: _ok.grab_focus()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color(T.DEEP,.72))
+	draw_rect(preload("res://world/night_frame.gd").backdrop(self),Color(T.DEEP,.72))
 	T.carbon(self,_sheet,1.)
 	preload("res://ui/icons.gd").draw_item(self,_sample.kind,Rect2(424,_sheet.position.y+22,62,62))
 	var y:=_sheet.end.y-122
@@ -272,6 +272,9 @@ func _commit() -> void:
 	var reason:=""
 	var note:=""
 	var changed:=true
+	var load_limit:=preload("res://pack/return_load.gd")
+	var limit:=load_limit.bare_limit(_s)
+	var saving:float=_s.Run.water_saving(_s)
 	match _op:
 		"eat":
 			reason=C.eat(inv,_s.body,_sample)
@@ -305,4 +308,7 @@ func _commit() -> void:
 		"cell":
 			reason=C.replace_cell(inv,_sample,target)
 			note="电池装好了，还剩 %d 格电。"%target.charge
+	if reason=="" and _s.day.raid!="returned":
+		if load_limit.bare_limit(_s)>limit: note+="攀管能多背 %d kg。"%(load_limit.MEAL_BONUS/1000)
+		if _s.Run.water_saving(_s)>saving: note+="侧闪省 %d 点体力。"%int(_s.Run.WATER_SAVING)
 	finished.emit(reason,note,changed and reason=="")

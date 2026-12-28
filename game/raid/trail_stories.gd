@@ -77,10 +77,10 @@ func _ready(s, id: String) -> bool:
 	var rule: Dictionary = _book.objects[id].get("when", {})
 	return not rule.has("tide") or s.harbor.tide(s.day.day) == rule.tide
 
-func props(s) -> Dictionary:
+func props(s,segment:="") -> Dictionary:
 	var result := {}
 	if not s.harbor.roaming or s.harbor.area != "street" or not s.harbor.trail.road.is_empty(): return result
-	for id in _book.near.get(s.harbor.trail.at, []):
+	for id in _book.near.get(s.harbor.trail.at if segment=="" else segment, []):
 		var obj: Dictionary = _book.objects[id]
 		var paper: bool = obj.has("paper") and not has_map(obj.paper)
 		result[PREFIX+id] = {"x":obj.x, "level":obj.level, "kind":obj.kind, "label":obj.label,

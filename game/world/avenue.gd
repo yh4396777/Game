@@ -266,8 +266,7 @@ func _window(x: float, y: float, tint: Color, w: float) -> void:
 	var flame := tint.lerp(Color("ffd8a0"),.52)
 	Marks._glow(_blocks,Vector2(x,y),Vector2(w,w*.89),Color(flame,.29))
 	_reflections.append([x,flame])
-	_blocks.draw_polygon(PackedVector2Array([Vector2(x-10,y),Vector2(x+10,y),Vector2(x+w*.53,0),Vector2(x-w*.53,0)]),
-		PackedColorArray([Color(flame,.14),Color(flame,.14),Color(flame,0),Color(flame,0)]))
+	Marks.shaft(_blocks,Vector2(x,y),Vector2(x,0),16.,w*.8,Color(flame,.14))
 
 func _harbor(kind: String, x: int, w: int, tone: Color) -> void:
 	var c := _blocks

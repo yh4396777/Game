@@ -31,6 +31,8 @@ var patience := 0.0
 var serving := false
 var _opening_receipts:=0
 var _draw_day := 0
+# 与会话共用这本实物账，报价和复核都按当前货号、位置和留用状态重算。
+var counter_book
 var _tao_due := 1
 var _tao_bought := false
 var scarce := false
@@ -177,6 +179,7 @@ func prune(inv) -> void:
 
 
 func generate(d, seed_value: int, flags := {}, orders := {}, shop=null) -> void:
+	if shop!=null: counter_book=shop.flow.counter_book
 	if _draw_day == d.day or d.pressure >= 5: return
 	_draw_day = d.day
 	_opening_receipts=0
@@ -441,8 +444,10 @@ func teach() -> void:
 		queue.remove_at(free)
 	elif queue.size()<10: total+=1
 	else: return
-	queue.push_front({"id":"first","name":Cast.name_for("first"),"kind":"beef","budget":105,"line":"老板，有吃的吗？",
-		"more":"工地刚下夜班。给我来份能直接吃的。","story":true,"seller":false,"offers":[],"priority":1})
+	queue.push_front({"id":"first","name":Cast.name_for("first"),"kind":"beef","budget":105,
+		"line":"下夜班从这儿过了三年，头回见这扇门开着。老板，有吃的吗？",
+		"more":"我戴滤罐去晾衣巷。木架上有食堂留的饭和水。雾里回来认门灯。",
+		"story":true,"seller":false,"offers":[],"priority":1})
 	buyers=total-int(vendor)
 
 func _story(id: String,kind: String,budget: int,priority: int) -> Dictionary:
@@ -909,7 +914,12 @@ func price_for(inv,id:String,g:Dictionary,with_display:=true) -> float:
 	if g.has("purpose") and key!=g.kind: preference*=.9
 	elif g.get("food_or_drink",false) and food: preference*=1.1
 	var price:=base*quality*market*rate*preference
-	return price if liquid!="" else maxf(1.,roundf(price))
+	return price if liquid!="" else maxf(1.,roundf(price))+night_bonus(item,g)
+
+func night_bonus(item:Dictionary,g:Dictionary)->int:
+	if not event_driven or not counter_book or item.loc!="shelf" or _holds.has(item.id): return 0
+	if not Prices.regular(g) and not g.get("lead_return",false): return 0
+	return counter_book.premium(item,_draw_day)
 
 func display_bonus(inv,item:Dictionary,g:Dictionary)->int:
 	# 散装饮品沿用按毫升与水质报价的规则。
@@ -949,6 +959,10 @@ func selection(inv,ids:Array,versions:Dictionary={}) -> Dictionary:
 			continue
 		var item:Dictionary=inv.items[id]
 		result.items.append(item)
+		var bonus:=night_bonus(item,guest)
+		if bonus:
+			result.get_or_add("premiums",{})[id]=bonus
+			result.night_sales=result.get("night_sales",0)+int(value)
 		if inv.liquid(item)!="": fluids+=value
 		else: result.price+=int(value)
 		water=water or inv.liquid(item)=="water"
@@ -985,7 +999,10 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 			s.bench.outside[item.id]=item.device
 	var kind:String=deal.items[0].kind
 	s.day.post(deal.price,"零售",g.name,kind,deal.items.size(),basis,deal.price)
-	if s.flow.modern: s.flow.counter_book.credit(s.day.day,display,deal.get("lot_pay",0))
+	if s.flow.modern:
+		s.flow.counter_book.credit(s.day.day,display,deal.get("lot_pay",0))
+		s.flow.counter_book.premiums.merge(deal.get("premiums",{}))
+		s.flow.counter_book.night_sales+=deal.get("night_sales",0)
 	if deal.has("lot_pay"): s.day.record("%s捎走%s × %d，货款里多给了 %d G。"%[g.name,s.inv.info(kind).name,deal.items.size(),deal.lot_pay])
 	received+=int(deal.price)
 	if g.id=="tao" and s.inv.liquid(deal.items[0])=="water": _tao_bought=true
@@ -1071,9 +1088,8 @@ func early_close(d) -> String:
 	if queue[0].get("important",false) or (event_driven and queue[0].id=="first"): return "先接待完这位客人。"
 	# Do not use dismiss/shortage here. Cancelled visits, pending orders and
 	# unplayed story beats remain eligible on their own original terms.
-	if event_driven and not _greeted: start_service()
 	var active:bool=event_driven and queue[0].has("pickup")
-	if event_driven and not active and not queue[0].has("keepsake") and not queue[0].has("intro_job") and not queue[0].has("lead"): _remember(queue[0],d.day)
+	if event_driven and _greeted and not active and not queue[0].has("keepsake") and not queue[0].has("intro_job") and not queue[0].has("lead"): _remember(queue[0],d.day)
 	queue = queue.filter(func(g): return g.get("important",false) or (event_driven and g.has("pickup")))
 	closing = not queue.is_empty()
 	if active: return ""
@@ -1110,13 +1126,13 @@ func dismiss(d, timeout: bool = false) -> String:
 		return "没有可以送走的来客。"
 	if queue[0].get("important",false): return "先听完这位客人的话。"
 	if event_driven and queue[0].has("pickup") and not queue[0].get("resolved",false): return "请先处理取货。"
-	if event_driven and not _greeted: start_service()
 	var guest: Dictionary = queue.pop_front()
 	if guest.has("intro_job") and guest.get("greeted",false):
-		d.record({"foley":"认识了轮渡食堂的小满。开张那箱饭是她送的，还帮忙垫好了卷闸门。","parcel":"有位母亲来挑路上用的东西。她儿子头一回出海。","vitrine":"高架电车的售票员来了。他家孩子喜欢看店里的影子。"}[guest.intro_job])
-	if guest.get("lead",false) and guest.get("outcome")!="sold":
+		d.record({"foley":"轮渡食堂的小满来替值夜的人买东西，还帮我垫好了卷闸门。","parcel":"有位母亲来挑路上用的东西。她儿子头一回出海。","vitrine":"高架电车的售票员来了。他家孩子喜欢看店里的影子。"}[guest.intro_job])
+	if guest.get("lead",false) and guest.get("greeted",false) and guest.get("outcome")!="sold":
 		d.record(guest.name+"在找"+_catalog()[guest.kind].name+"。"+(guest.hint if guest.get("heard",false) else ""))
-	if event_driven: _remember(guest,d.day)
+	if event_driven:
+		if _greeted: _remember(guest,d.day)
 	elif guest.id == "tao":
 		_tao_due = d.day + 3
 	elif guest.id=="dockworker": _worker_met = true

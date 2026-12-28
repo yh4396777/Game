@@ -3,10 +3,10 @@ extends RefCounted
 const T=preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 const HELP=[
-	["场景",[["A  D","走动"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","店内交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
+	["场景",[["A  D","行走"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","店内交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
 	["背包",[["Tab / B","背包与装备"],["右键","物品操作"],["R / 滚轮","拖动时旋转"],["F / Shift + F","拖动时镜像"],["Ctrl + 右键","快捷补货"],["Ctrl + A","全选当前容器"],["P / J","手机 / 日志"],["V","查看物品"],["Esc","放回 / 关闭"]]],
 	["对白",[["E / 左键","补全 / 下一句"],["1 — 4","选择回应"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C","提前打烊"]]],
-	["夜探",[["Shift","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击"]]]
+	["夜探",[["Ctrl","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击"]]]
 ]
 
 static func render(p) -> void:
@@ -144,7 +144,7 @@ static func _help(p) -> void:
 		keys[0][0]=KeyMap.label(KEY_TAB)+" / "+KeyMap.label(KEY_B)
 		keys[6][0]=KeyMap.label(KEY_P)+" / "+KeyMap.label(KEY_J)
 	elif page==3:
-		for pair in [[0,KEY_SHIFT],[2,KEY_R],[3,KEY_Q],[4,KEY_SPACE],[5,KEY_K]]: keys[pair[0]][0]=KeyMap.label(pair[1])
+		for pair in [[0,KEY_CTRL],[2,KEY_R],[3,KEY_Q],[4,KEY_SPACE],[5,KEY_K]]: keys[pair[0]][0]=KeyMap.label(pair[1])
 		keys[1][0]=KeyMap.label(KEY_F)+" / "+KeyMap.label(KEY_L)
 		if trading:
 			var inv=p.s.inv
@@ -165,6 +165,8 @@ static func _help(p) -> void:
 		if intro:
 			keys.remove_at(5)
 			if f.pocket("mobile"): keys.insert(3,[KeyMap.label(KEY_P),"手机"])
+		keys.insert(1,[KeyMap.label(KEY_SHIFT),"按住跑步"])
+		keys.insert(2,[KeyMap.label(KEY_ALT),"按住加速跑"])
 	elif page==1:
 		if not trading:
 			keys.remove_at(7)
@@ -173,7 +175,8 @@ static func _help(p) -> void:
 		if not trading: keys.remove_at(4)
 	var w:=1020 if T.large else 908
 	var top:=180 if sections.size()>1 else 106
-	p._card("操作",w,top+keys.size()*61+38)
+	var line:=54 if keys.size()>10 else 61
+	p._card("操作",w,top+keys.size()*line+38)
 	if sections.size()>1:
 		var step:=float(w-96)/sections.size()
 		for slot in sections.size():
@@ -186,7 +189,7 @@ static func _help(p) -> void:
 					var x:=b.size.x*.5
 					b.draw_line(Vector2(x-20,56),Vector2(x+20,56),T.PAPER,2.))
 	for n in keys.size():
-		var y:=top+n*61
+		var y:=top+n*line
 		p._label(keys[n][0],72,y,412,54,T.px(20),T.SOFT)
 		p._label(keys[n][1],int(w*.52),y,int(w*.46),54,T.px(22))
 

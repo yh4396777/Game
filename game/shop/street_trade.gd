@@ -1,6 +1,7 @@
 extends RefCounted
 ## 只有货品离开店铺才推进合作。柜台、订单和歇业送样走同一条规则。
 const Coast=preload("res://shop/coastal.gd")
+const Landed=preload("res://shop/landed_goods.gd")
 const Inventory=preload("res://pack/inventory.gd")
 const STITCH_FEE:=36
 const COAT_GRADE:=75
@@ -69,6 +70,7 @@ func tailoring(s)->Dictionary:
 	var ids:=[]
 	var need:=COAT_PARTS.duplicate()
 	for item in s.inv.owned():
+		if Landed.special_oilskin(item): continue
 		if item.kind not in need or not Coast.free_stock(s,item) or Coast.Advice.warning(s,item)!="" or item.get("lock",false): continue
 		need.erase(item.kind)
 		ids.append(item.id)
@@ -194,6 +196,7 @@ func shopping(s,key:String,basket:Array)->Array:
 	if s.flow.rank<2 or not key in MATERIALS or dates.get(key,0)==s.day.day: return []
 	var need:Array=MATERIALS[key][stage(key)].duplicate()
 	for item in s.inv.owned():
+		if Landed.special_oilskin(item): continue
 		if item.kind in need and Coast.free_stock(s,item): need.erase(item.kind)
 	for row in s.flow.deliveries: need.erase(row.kind)
 	for kind in basket: need.erase(kind)

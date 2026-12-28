@@ -3,14 +3,15 @@ extends Control
 ## placements and inventory gestures retain their own context-specific bindings.
 const T=preload("res://ui/theme.gd")
 const ACTIONS:={
-	KEY_A:["left","向左"],KEY_D:["right","向右"],KEY_W:["up","上楼"],KEY_S:["down","下楼"],
+	KEY_A:["left","向左"],KEY_D:["right","向右"],KEY_SHIFT:["run","按住跑步"],KEY_ALT:["sprint","按住加速跑"],
+	KEY_W:["up","上楼"],KEY_S:["down","下楼"],
 	KEY_E:["use","就近互动"],KEY_TAB:["bag","背包与装备"],KEY_P:["mobile","手机"],KEY_J:["bulletin","日志"],
 	KEY_C:["camera","切换镜头"],KEY_H:["markers","交互提示"],KEY_T:["clock","目标与就寝"],
-	KEY_SHIFT:["sneak","静步"],KEY_SPACE:["evade","侧闪"],KEY_K:["pulse","近身回应"],
+	KEY_CTRL:["sneak","静步开关"],KEY_SPACE:["evade","侧闪"],KEY_K:["pulse","近身回应"],
 	KEY_Q:["call","回声与喝止"],KEY_R:["echo","回声匣"],KEY_L:["light","手电筒"],KEY_F1:["help","操作说明"],
 	KEY_B:["bag","背包备用键"],KEY_F:["light","照明备用键"],KEY_M:["atlas","翻看旧纸图"],KEY_1:["wheel","按住切换手持"]
 }
-const LABELS:={KEY_TAB:"Tab",KEY_SPACE:"空格",KEY_SHIFT:"Shift",KEY_UP:"↑",KEY_DOWN:"↓",KEY_LEFT:"←",KEY_RIGHT:"→"}
+const LABELS:={KEY_TAB:"Tab",KEY_SPACE:"空格",KEY_SHIFT:"Shift",KEY_ALT:"Alt",KEY_CTRL:"Ctrl",KEY_UP:"↑",KEY_DOWN:"↓",KEY_LEFT:"←",KEY_RIGHT:"→"}
 static var _binding:Dictionary={}
 static var _inverse:Dictionary={}
 var _buttons:Dictionary={}
@@ -37,7 +38,7 @@ static func dump() -> Dictionary:
 	return result
 
 static func _valid(code:int) -> bool:
-	if code in [KEY_ESCAPE,KEY_NONE,KEY_UNKNOWN,KEY_ENTER,KEY_KP_ENTER,KEY_META,KEY_ALT,KEY_CTRL,KEY_PRINT,KEY_CAPSLOCK]: return false
+	if code in [KEY_ESCAPE,KEY_NONE,KEY_UNKNOWN,KEY_ENTER,KEY_KP_ENTER,KEY_META,KEY_PRINT,KEY_CAPSLOCK]: return false
 	return code>0 and code<=KEY_CODE_MASK and not OS.get_keycode_string(code).is_empty()
 
 static func _install(next:Dictionary) -> void:
@@ -88,10 +89,10 @@ func setup(p) -> void:
 	var column:=floori((width-92.)*.5)
 	var i:=0
 	for original in ACTIONS:
-		var x:=44+column*int(i>=11)
-		var y:=97+50*(i%11)
-		p._label(ACTIONS[original][1],x,y,column-205,49,T.px(20))
-		var area:=Rect2(x+column-205,y,172,49)
+		var x:=44+column*int(i>=12)
+		var y:=97+46*(i%12)
+		p._label(ACTIONS[original][1],x,y,column-205,45,T.px(20))
+		var area:=Rect2(x+column-205,y,172,45)
 		var b:=T.button(p.card,label(original),area,_arm.bind(original),false,T.px(19))
 		b.accessibility_name=ACTIONS[original][1]+"　"+label(original)
 		b.focus_entered.connect(p._focus_tick)
@@ -132,7 +133,7 @@ func _input(ev:InputEvent) -> void:
 	if ev.keycode==KEY_ESCAPE:
 		_finish("已取消。")
 		return
-	if ev.alt_pressed or ev.ctrl_pressed or ev.meta_pressed or (ev.shift_pressed and ev.keycode!=KEY_SHIFT):
+	if ev.meta_pressed or (ev.alt_pressed and ev.keycode!=KEY_ALT) or (ev.ctrl_pressed and ev.keycode!=KEY_CTRL) or (ev.shift_pressed and ev.keycode!=KEY_SHIFT):
 		_hint.text="请按单个按键。"
 		return
 	var error:=rebind(_waiting,ev.keycode)

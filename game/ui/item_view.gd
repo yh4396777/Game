@@ -4,6 +4,13 @@ extends SubViewportContainer
 const Device=preload("res://shop/device.gd")
 const Cabinet=preload("res://world/bench_models.gd")
 const Goods=preload("res://world/item_models.gd")
+const T=preload("res://ui/theme.gd")
+const COLLECTION:={
+	"tide_chronometer":preload("res://world/tide_chronometer.gd"),
+	"pilot_lantern":preload("res://world/pilot_lantern.gd"),
+	"harbor_compass":preload("res://world/harbor_compass.gd")
+}
+var elapsed:=0.
 const REST:=Vector2(-.32,.21)
 var scene:=SubViewport.new()
 var camera:=Camera3D.new()
@@ -26,7 +33,7 @@ var _rear:Array[String]=[]
 var _highlight:=StandardMaterial3D.new()
 
 static func supports(item:Dictionary) -> bool:
-	return Device.MODELS.has(item.kind) or Goods.supports(item)
+	return COLLECTION.has(item.kind) or Device.MODELS.has(item.kind) or Goods.supports(item)
 
 func setup(item:Dictionary,area:Rect2,tuning:int) -> void:
 	mouse_filter=MOUSE_FILTER_IGNORE
@@ -57,12 +64,15 @@ func setup(item:Dictionary,area:Rect2,tuning:int) -> void:
 	if Device.MODELS.has(snapshot.kind):
 		_appliance(snapshot,tuning)
 	else:
-		var goods:=Goods.new()
+		var goods:Goods=COLLECTION.get(snapshot.kind,Goods).new()
 		model=goods
 		pivot.add_child(goods)
 		goods.build(snapshot)
 		parts=goods.parts
 		notes=goods.notes
+	var moving:=COLLECTION.has(snapshot.kind)
+	if moving: model.animate(0.,T.reduced)
+	set_process(moving and not T.reduced)
 	# Fit the entire rotation, including asymmetric handles and protrusions.
 	var bounds:=AABB()
 	var groups:={}
@@ -77,6 +87,13 @@ func setup(item:Dictionary,area:Rect2,tuning:int) -> void:
 	model.position-=bounds.get_center()
 	camera.position.z=maxf(.1,bounds.size.length()*.5)/(.95*sin(deg_to_rad(15.)))
 	reset()
+
+func _process(delta:float) -> void:
+	if not is_visible_in_tree() or not model: return
+	elapsed+=delta
+	model.animate(elapsed,T.reduced)
+	scene.render_target_update_mode=SubViewport.UPDATE_ONCE
+	if T.reduced: set_process(false)
 
 func _light(at:Vector3,tint:String,power:float,shadows:bool) -> void:
 	var sun:=DirectionalLight3D.new()

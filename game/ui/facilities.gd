@@ -276,13 +276,17 @@ static func _unit(p,id:String,action:String) -> void:
 	var status:String=f.state(id,p.s)
 	var tray:Dictionary=f.tray(p.s,id)
 	var receipt:Dictionary=p.get_meta("facility_receipt",{})
+	var spring:Dictionary=f.spring_offer(p.s,id) if u.plan=="reclaim" and receipt.get("id")!=id else {}
+	if spring:
+		_button(p,"用发条改装…　修理包 2 → 3","spring:"+id+":"+spring.part.id,261,239,547)
+	elif u.get("return_spring",false) and not u.batch and not running: status+="　·　已装回位簧"
 	if auto and (running and u.batch or not running and not u.batch):
 		_button(p,"自动补货…","auto_open:"+id,40,239,207)
-		if receipt.get("id")!=id and not u.batch:
+		if receipt.get("id")!=id and not u.batch and not spring:
 			p._label("柜里缺货时，机器能照配方再做。",261,239,550,56,T.px(18),T.SOFT)
 		elif running:
 			p._label(auto.status,261,239,550,56,T.px(18),T.SOFT)
-	if running and not u.batch: status="自动补货　·　"+C.list_text(p.s.inv,C.recipe(auto.line,u.tier).out)
+	if running and not u.batch: status="自动补货　·　"+C.list_text(p.s.inv,C.machine_recipe(u,auto.line).out)
 	if receipt.get("id")==id:
 		p.remove_meta("facility_receipt")
 		status="已装入背包　"+C.list_text(p.s.inv,receipt.out)
@@ -368,7 +372,9 @@ static func _unit(p,id:String,action:String) -> void:
 			_button(p,"仍装入背包","claim:"+id,56,582,273)
 			_button(p,"清理托盘…","discard:"+id,530,582,264,true)
 		else:
-			if tray.life>0:
+			if u.batch.line=="kits":
+				p._label("能在背包里修斧头和气枪，也能带去工位补焊零件。",56,438,742,63,T.px(18),T.SOFT)
+			elif tray.life>0:
 				var freshness:="常温再过 %d 夜变质"%tray.life
 				if tray.life==1:
 					freshness="取走后可以放进通电的冷柜。" if Guide.cooling_bin(p.s,tray.out.keys()[0])!="" else "今天就得用掉或卖掉。"
@@ -380,7 +386,7 @@ static func _unit(p,id:String,action:String) -> void:
 		var lines:=C.lines_for(u.plan,u.tier)
 		for i in lines.size():
 			var line:String=lines[i]
-			var spec:=C.recipe(line,u.tier)
+			var spec:=C.machine_recipe(u,line)
 			var result:=Production.product(p.s.inv,line,spec) if line!="catch" else "开始集雨"
 			var duration:="%d 天"%spec.days if spec.days else "即时"
 			if line=="catch": duration="雨天"
@@ -484,7 +490,7 @@ static func _draft(p,id:String,line:String,ids:Array,page:int) -> void:
 		_unit(p,id,"use")
 		return
 	var key:String=(C.PLANS[u.plan][4][0] if not fixed and C.PLANS[u.plan][4] else "power") if upgrade else line
-	var spec:=C.recipe(key,u.tier)
+	var spec:=C.machine_recipe(u,key)
 	var need:Dictionary=C.upgrade_cost(u.plan,u.tier) if upgrade else spec.need
 	p._card(("升级　" if upgrade else "")+u.name,897,753)
 	if not fixed: _model(p,u.plan,u.tier,76,123,1.03)
@@ -799,6 +805,19 @@ static func view(p,value:String) -> void:
 		var label:String=f.units[id].name if stored else C.PLANS[id][0]
 		var cost:String="从收纳里搬出来，不另收费。" if stored else C.list_text(p.s.inv,C.PLANS[id][3])
 		p._choice("安装"+label,"屋顶引水台　·　"+cost,"确认安装","facility/mount:"+id)
+	elif tab=="manage" and value.get_slice(":",2)=="spring":
+		var offer:Dictionary=p.s.facilities.spring_offer(p.s,id)
+		if not offer or offer.part.id!=value.get_slice(":",4):
+			p._card("这根发条不在手边了。",654,226)
+			return
+		var part:Dictionary=offer.part
+		var detail:="发条（%d 分）　%s"%[part.q,part.origin]
+		if p.s.inv.list_at("bag").any(func(it):return it.id!=part.id and it.kind=="spring" and it.q==part.q and it.origin==part.origin):
+			detail+="\n背包第 %d 行第 %d 列。"%[part.y+1,part.x+1]
+		detail+="\n装进分料爪，发条就取不下来了。\n同样的料，每批能做 3 份修理包。"
+		if offer.trained: detail+="\n头一批得自己领，往后能自动补货。"
+		p._choice("给分拣台装回位簧",detail,"装上发条","facility/fit_spring:"+id+":"+part.id,"先不装")
+		p.card.set_meta("spring_offer",offer)
 	elif tab in ["use","manage"]: _unit(p,id,tab)
 	elif tab=="auto":
 		var f=p.s.facilities
@@ -825,6 +844,7 @@ static func view(p,value:String) -> void:
 		var refund:Dictionary=p.s.facilities.salvage(id)
 		var notice:="拆除后不退货款。"
 		if not p.s.facilities.units[id].has("purchase"): notice="图纸会留下，重装得从一级开始。"
+		if p.s.facilities.units[id].get("return_spring",false): notice+="回位簧无法回收。"
 		if refund: notice+="回收　"+C.list_text(p.s.inv,refund)
 		p._choice("拆除"+p.s.facilities.units[id].name,notice,"确认拆除","facility/destroy:"+id)
 	elif tab=="product":
@@ -895,6 +915,11 @@ static func _recover_draft(g,key:String,line:String,need:Dictionary,ids:Array,am
 static func back(g) -> void:
 	var arg:String=g.panel.arg
 	var id:=arg.get_slice(":",1)
+	if arg.begins_with("manage:"+id+":spring:"):
+		g.show_page("facilities",arg.get_slice(":",3)+":"+id)
+		for b in g.panel._choices:
+			if b.get_meta("intent","")=="facility/spring:"+id+":"+arg.get_slice(":",4): b.grab_focus()
+		return
 	match arg.get_slice(":",0):
 		"auto":
 			g.show_page("facilities","use:"+id)
@@ -926,6 +951,17 @@ static func act(g,param:String) -> void:
 	var target:=arg
 	var error:=""
 	match op:
+		"spring","fit_spring":
+			if not Access.offered(g.panel,"facility/"+param): return
+			var uid:=param.get_slice(":",2)
+			if op=="spring":
+				if arg not in ["manage:"+id,"use:"+id]: return
+				target="manage:"+id+":spring:"+arg.get_slice(":",0)+":"+uid
+			else:
+				if not arg.begins_with("manage:"+id+":spring:") or uid!=arg.get_slice(":",4): return
+				error=f.fit_spring(s,id,g.panel.card.get_meta("spring_offer",{}))
+				if error!="": back(g)
+				target="use:"+id
 		"auto_open","auto_set","auto_stop","bin_walk","recipe","bin","target","refuel":
 			if not (f.near(s,id) or f.remote(s,id)) or arg.get_slice(":",1)!=id: return
 			var info:=Production.info_for(s,arg)
@@ -1106,7 +1142,7 @@ static func act(g,param:String) -> void:
 			var amounts:Dictionary=g.panel.get_meta("water_dose",{})
 			var liquid:=line in C.WATER_LINES
 			var page:=int(arg.get_slice(":",4))
-			var req:Dictionary=C.upgrade_cost(u.plan,u.tier) if line=="upgrade" else C.recipe(line,u.tier).need
+			var req:Dictionary=C.upgrade_cost(u.plan,u.tier) if line=="upgrade" else C.machine_recipe(u,line).need
 			if op=="select":
 				if key!=id or ids: return
 				ids=f.available(s,req)
@@ -1159,7 +1195,7 @@ static func act(g,param:String) -> void:
 	if error!="":
 		g.toast(error)
 		return
-	if op in ["order","charge","redeem","test_rain","priority","verify","buy","expand","track","name","stow","destroy","claim","commit","mount","empty","boost","auto_set","auto_stop"]:
+	if op in ["order","charge","redeem","test_rain","priority","verify","buy","expand","track","name","stow","destroy","claim","commit","mount","empty","boost","auto_set","auto_stop","fit_spring"]:
 		g.notice.hide()
 		s.changed()
 		g._sync()
@@ -1167,6 +1203,9 @@ static func act(g,param:String) -> void:
 		g.checkpoint()
 	if target=="": g.panel.clear()
 	else: g.show_page("facilities",target)
+	if op=="fit_spring":
+		for b in g.panel._choices:
+			if b.get_meta("intent","")=="facility/fill:"+id+":kits": b.grab_focus()
 	if op in ["recipe","bin","target","refuel"]:
 		for b in g.panel._choices:
 			if b.get_meta("intent","")=="facility/"+param: b.grab_focus()

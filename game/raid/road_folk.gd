@@ -58,7 +58,7 @@ static func _advice(s,row:Dictionary) -> String:
 	var dial:int=t.settings.get(row.key,Yards.Puzzles.CONFIG.get(row.key,{}).get("initial",0))
 	match row.key:
 		"print":
-			if row.done: return "看，袖口那行名字保住了。检修阶就在布轴边。"
+			if row.done: return "袖口的名字保住了。布轴边能上楼。三号索运的蓝印油布，够裁件长雨衣。"
 			return "工装卷进布轴了。"+_turn(t)+"看蓝布底下。"
 		"sluice":
 			if row.done: return "水退了，明早还有面包出炉。排水轮旁的管子能走。"
@@ -113,10 +113,18 @@ static func _ring(s,row:Dictionary,guard:Dictionary) -> String:
 	if guard.get("sense",{}).get("task","")!="listen": return "他还没回神，先等等。"
 	return "我敲%s铃引开巡街的。"%("东" if east else "西")
 
-static func use(s) -> String:
+static func _near(s) -> bool:
 	var p:=point(s)
-	if not p or s.run.encounter.cycle!="" or s.run.shaken>0. or s.run.slip>0.: return ""
-	if absf(s.feet.x-p[0])>47. or absf(s.feet.y-(765.-150.*s.level))>2.: return ""
+	if not p or not s.harbor.trail.People.can_talk(s): return false
+	return absf(s.feet.x-p[0])<=47. and absf(s.feet.y-(765.-150.*s.level))<=2.
+
+static func baker_here(s) -> bool:
+	if not s.flow.modern or s.flow.stage!="trading" or not _near(s): return false
+	var row:=station(s,s.harbor.trail.road.index)
+	return row.key=="sluice" and row.face=="baker" and row.done
+
+static func use(s) -> String:
+	if not _near(s): return ""
 	var t=s.harbor.trail
 	var row:=station(s,t.road.index)
 	var guard:=_guard(s,row)

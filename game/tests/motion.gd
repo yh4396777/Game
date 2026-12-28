@@ -26,10 +26,12 @@ func _measure(k: Keeper,cycle: float,height: float,facing: int,rise:=0.) -> void
 		stamp+=1./120
 		k.perform(mode,i/96.,facing,0.,false,false,stamp)
 		var boot: Node3D=k.joints["Boot1" if i<48 else "Boot-1"]
-		var p:=k.to_local(boot.to_global(Vector3(-13,-20,0)))*height/1.7
+		# 脚跟着地后前掌才压下。跟部在鞋底完全放平前后都留在落点。
+		var probe:=Vector3(13,-20,0) if k.steps.walk.active else k.steps.SOLE
+		var p:=k.to_local(boot.to_global(probe))*height/1.7
 		var point:=Vector2(p.x+facing*cycle*i/96.,p.y+2.*rise*i/96.)
 		if i%48==0: contact=point
-		elif i%48<96*k.steps.contact-1.: peak=maxf(peak,point.distance_to(contact))
+		elif i%48<(36 if k.steps.walk.active else 96*k.steps.contact-1.): peak=maxf(peak,point.distance_to(contact))
 	_check(peak<1.5,"planted foot moved by %.2fpx at %.0fpx" % [peak,height])
 	print(mode," ",height,"px / ",facing," drift ",snapped(peak,.001))
 

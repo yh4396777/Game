@@ -2,6 +2,7 @@ extends SceneTree
 ## Verify the actual imported surfaces and the side of each palm.
 ## -- --shots also renders both sides of the rotating, shader-driven hands.
 const Keeper=preload("res://world/keeper_3d.gd")
+const Pieces=preload("res://world/keeper_model.gd").PIECES
 const Model=preload("res://world/anatomy.gd")
 const Pose=preload("res://world/station_pose.gd")
 var mistakes:=0
@@ -27,7 +28,7 @@ func heads() -> void:
 			actor.as_guest(role,id,id)
 		var part:MeshInstance3D=actor.head.get_node("Skull")
 		var mesh:Mesh=part.mesh
-		check(mesh==Model.KEEPER if id=="vic" else mesh==Model.CAST[id][0],id+" identity")
+		check(mesh==Pieces.get_item_mesh(Pieces.find_item_by_name("Head/Skull")) if id=="vic" else mesh==Model.CAST[id][0],id+" identity")
 		check(mesh.get_surface_count()==1 and part.material_override==actor.complexion,id+" material")
 		var arrays:=mesh.surface_get_arrays(0)
 		var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
@@ -54,18 +55,18 @@ func palms(actor:Keeper) -> void:
 	for side:int in [-1,1]:
 		var hand:Node3D=actor.joints["Hand"+str(side)]
 		var palm:MeshInstance3D=hand.get_node("Palm")
-		var expected:=Model.LEFT if side>0 else Model.RIGHT
+		var expected:=Pieces.get_item_mesh(Pieces.find_item_by_name("Hand%s/Palm"%side))
 		check(actor.root.to_local(hand.global_position).z*side>0. and palm.mesh==expected,"anatomical side")
 		var a:=palm.mesh.surface_get_arrays(0)
-		var uv:PackedVector2Array=a[Mesh.ARRAY_TEX_UV]
+		var slots:PackedFloat32Array=a[Mesh.ARRAY_CUSTOM0]
 		var xyz:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 		var thumb:=0
 		var inward:=0
 		for i in xyz.size():
-			if uv[i].x!=(6 if side>0 else 7):
+			if slots[4*i]!=(6 if side>0 else 7):
 				check(false,"opposite grip channel")
 				break
-			if uv[i].y>.9 and xyz[i].x< -10. and xyz[i].z*side< -9.: thumb+=1
+			if slots[4*i+1]>.9 and xyz[i].x< -10. and xyz[i].z*side< -9.: thumb+=1
 			if xyz[i].y< -37. and xyz[i].z*side< -4.: inward+=1
 		check(thumb>50 and inward>100,"thumb opposition and inward fingertips")
 	var time:=0.

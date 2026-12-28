@@ -24,11 +24,11 @@ const STREET := {
 	"court":["parcel","table","plain"], "relay":["crate","band","teal"],
 	"beacon":["locker","tall","rust"], "turbine":["crate","band","rust"],
 	"underlight":["crate","slats","blue"],
-	"villa_store":["crate","slats","honey"], "villa_secret":["safe","recess","teal"],
-	"dorm_store":["locker","tall","green"], "dorm_secret":["parcel","flat","honey"],
+	"villa_store":["crate","greenhouse","honey"], "villa_secret":["safe","recess","teal"],
+	"dorm_store":["locker","wardrobe","green"], "dorm_secret":["parcel","flat","honey"],
 	"mill_store":["crate","band","rust"], "mill_secret":["locker","pair","blue"],
-	"sewer_store":["bin","drum","green"], "sewer_secret":["crate","band","teal"],
-	"salon_store":["crate","slats","green"], "salon_secret":["safe","recess","honey"],
+	"sewer_store":["bin","hanging_net","green"], "sewer_secret":["crate","catch_basket","teal"],
+	"salon_store":["crate","drinks","green"], "salon_secret":["safe","recess","honey"],
 	"tower_store":["locker","short","blue"], "tower_secret":["locker","tall","teal"]
 }
 const TINTS := {
@@ -53,6 +53,11 @@ const OLD_NAMES := {
 	"locker":"铁柜", "relief":"救济箱", "trunk":"旧车后备箱", "shore":"潮滩货箱", "shipment":"补给船"
 }
 const LABELS := {"crate":"木箱", "locker":"储物柜", "safe":"保险箱", "parcel":"快递盒", "bin":"垃圾箱","salvage":"旧料"}
+const ROOM_STYLES := {"fridge":"fridge","cold":"cold","galley":"cupboard","closet":"wardrobe"}
+const LOCAL_NAMES := {
+	"greenhouse":"花房养护柜", "wardrobe":"衣柜", "hanging_net":"污渠挂网",
+	"catch_basket":"拦污筐", "drinks":"饮品柜", "manhole":"检修井盖"
+}
 const Salvage=preload("res://raid/salvage.gd")
 const SIZE := {
 	"crate":Vector2(72,54), "locker":Vector2(54,98), "safe":Vector2(62,59),
@@ -60,11 +65,14 @@ const SIZE := {
 }
 const SHAPES := {
 	"slats":Vector2(61,44), "band":Vector2(73,38), "short":Vector2(61,72), "pair":Vector2(78,97),
-	"table":Vector2(51,36), "flat":Vector2(66,34), "drum":Vector2(46,65), "skip":Vector2(76,54)
+	"table":Vector2(51,36), "flat":Vector2(66,34), "drum":Vector2(46,65), "skip":Vector2(76,54),
+	"manhole":Vector2(96,23), "hanging_net":Vector2(82,104), "catch_basket":Vector2(84,72),
+	"wardrobe":Vector2(68,111), "greenhouse":Vector2(76,72), "drinks":Vector2(74,85)
 }
 const LIFT := {"table":39, "recess":24}
 
 static func _entry(loc: String) -> Array:
+	if loc in preload("res://raid/avenues.gd").MANHOLES: return ["bin","manhole","teal"]
 	if loc.begins_with("waybox_"):
 		var fields := loc.split("_")
 		if fields.size() == 3 and fields[1].is_valid_int() and fields[2].is_valid_int():
@@ -87,12 +95,12 @@ static func tint(loc: String) -> Color:
 
 static func style(loc: String) -> String:
 	var entry := _entry(loc)
-	return "" if entry.is_empty() else entry[1]
+	return ROOM_STYLES.get(loc,"") if entry.is_empty() else entry[1]
 
 static func label(loc: String) -> String:
 	if ROOMS.has(loc): return Night.INDEX.rooms.get(loc,OLD_NAMES.get(loc,""))
 	if kind(loc)=="salvage": return Salvage.PARTS[style(loc)].name
-	return LABELS[kind(loc)]
+	return LOCAL_NAMES.get(style(loc),LABELS[kind(loc)])
 
 ## 街景绘制和鼠标命中都从脚点向上量，柜门上沿也能点到。
 static func bounds(loc: String, foot: Vector2) -> Rect2:

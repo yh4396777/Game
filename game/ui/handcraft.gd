@@ -171,6 +171,8 @@ static func render(p)->void:
 		var intent:="desk_do/make:%s:%s:%s"%[kind,"fine" if fine else "low",plan.ticket]
 		var result:="成品品质 %d"%plan.quality
 		if plan.cost>0: result+="　材料成本 %d G"%plan.cost
+		var extra:int=s.flow.counter_book.craft_pay(s,plan.ids)
+		if extra: result+="　主柜散客 +%d G"%extra
 		L.label(p,result,49,651,710,57,22,T.PAPER)
 		_action(p,"制作并装入背包",intent)
 

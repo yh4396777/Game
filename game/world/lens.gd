@@ -5,7 +5,10 @@ var room
 var _still := 0.0
 var _last := Vector2.ZERO
 var _aim := 0.0
-var _look_down := 0.0
+var _night:=preload("res://world/night_framing.gd").new()
+var _heading:=0.
+var _travelling:=false
+var _in_flight:=false
 var _street_mix := -1.
 var _hall_mix := -1.
 var _velocity := Vector2.ZERO
@@ -29,6 +32,10 @@ func reset() -> void:
 	_street_mix = -1.
 	_hall_mix = -1.
 	_still = 0.
+	_heading=0.
+	_travelling=false
+	_in_flight=false
+	_conversation=0.
 
 # 同一楼层两人对话时给双方留出空间，远处的路人与巡逻不会把镜头拖走。
 func _subjects(m, feet: Vector2) -> void:
@@ -53,29 +60,26 @@ func _subjects(m, feet: Vector2) -> void:
 func shift(m,dx:float) -> void:
 	_last.x-=dx
 	m._tracked.x-=dx
+	if m.follow and m._elapsed<.62: m._from_center.x-=dx
+	_pair.x-=dx
 
 # 纵向通路取两端的世界支点。绕梯时演员会绕轴往返，构图只从入口走向出口。
 const Routes = preload("res://raid/vertical_routes.gd")
 
-func _landing(m,feet:Vector2) -> Vector2:
+func _landing(m,feet:Vector2) -> float:
 	var span:float=Routes.SPAN[m.vertical_kind]
 	var u:float=m.vertical_progress if m.stair>0 else 1.-m.vertical_progress
 	var anchor:float=m.vertical_x+m.stair*span*(1.-2.*smoothstep(0.,1.,u))
 	var lead:=float(m.stair)*minf(span*.45,30.)*(1.-u)
-	# 下行时先让出底部，落地前平滑收回。直管和货梯不做水平探头。
-	var preview:float=(-43. if m.stair>0 else 85.)*(1.-u)
-	return Vector2(anchor-feet.x-lead,preview)
+	return anchor-feet.x-lead
 
-func _drop_hint(m,feet:Vector2,accepts:bool) -> float:
-	if not accepts or m.closeup.visible or m.stair or not m.s.harbor.roaming: return 0.
-	# 下层入口贴边时也留出落脚空间，普通通道只在近处轻微下探。
-	if not m.s.harbor.trail.road.is_empty():
-		var step:Array=m.places.get("road_steps",[])
-		if not step or m.s.harbor.TrailRun.Decks.change(m.s)!=-1: return 0.
-		return 56.*(1.-smoothstep(34.,135.,absf(feet.x-step[0])))
-	var path:=Routes.point(m.s,-1,"drop")
-	if not path: return 0.
-	return 74.*(1.-smoothstep(26.,118.,absf(feet.x-path.entry)))
+func _forward(m,speed:float,distance:float) -> float:
+	# 连续移动一小段才移交视线。点一下反向键、在箱子前微调不甩镜头。
+	_heading=clampf(_heading+distance,-17.,17.)
+	if _heading*speed<=0.: return _aim
+	var far:=145. if _night.outside else 97.
+	if m.T.reduced: far=48.
+	return signf(speed)*minf(far,29.+absf(speed)*.34)
 
 func _track_feet(m, delta: float, accepts: bool) -> void:
 	var feet: Vector2 = m.player.position
@@ -83,30 +87,38 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	var speed := 0. if reset else (feet.x-_last.x)/maxf(.001,delta)
 	var walking := absf(speed)>5.
 	_still = 0. if walking else _still+delta
+	var night:bool=m.s.harbor.roaming and m.s.away()
+	if night:
+		_night.sample(m,feet)
+		# 落脚的最后一小段位移仍属楼梯。停在出口时不应先收回视线又探下去。
+		if _in_flight and not m.stair: walking=false
+		_in_flight=m.stair!=0
+		if walking and not m.stair: _travelling=true
+		elif _still>.38 or m.stair: _travelling=false
+		if reset or m.stair or _still>.38: _heading=0.
 	_last = feet
 	_subjects(m,feet)
 	var together: bool = not is_inf(_focus_x) and (not walking or m.goal!="")
 	var lead := _aim
 	var on_path:bool=m.stair!=0 and m.vertical_kind in Routes.SPAN
-	var framing:=_landing(m,feet) if on_path else Vector2(0.,_drop_hint(m,feet,accepts))
-	_look_down=framing.y if reset or on_path else lerpf(_look_down,framing.y,1.-exp(-delta*9.))
 	if together:
 		lead = _focus_x-feet.x
 	elif on_path:
-		lead=framing.x
+		lead=_landing(m,feet)
 	elif m.stair:
 		lead = -m.stair*25.
 	elif walking:
-		lead = clampf(speed*.30,-101.,101.)
+		lead = _forward(m,speed,speed*delta) if night else clampf(speed*.30,-101.,101.)
 	elif _still>.53 and accepts:
 		lead = m.facing*19.
 	if reset:
 		_aim = lead if together else 0.
-		if m.s.harbor.roaming and not together: _aim=m.facing*74.
+		if night and not together: _aim=m.facing*(62. if _night.outside else 30.)
 		_velocity = Vector2.ZERO
 	else:
 		var ease := 6.2 if walking or m.stair or together else 2.9
-		_aim = lerpf(_aim,lead,1.-exp(-delta*ease))
+		var aim:=lerpf(_aim,lead,1.-exp(-delta*ease))
+		_aim=move_toward(_aim,aim,delta*345.) if night and not m.stair else aim
 	var headroom := 76. if not m.s.away() else 82.
 	if m.s.harbor.city.preview!="": headroom=56.
 	elif together: headroom=68.
@@ -114,15 +126,11 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	var cx:=feet.x+_aim
 	if on_path and m.vertical_kind=="spiral":
 		cx=lerpf(cx,feet.x+lead,sin(m.vertical_progress*PI))
-	var target := Vector2(clampf(cx,398.,1340.),feet.y-headroom+_look_down)
-	if m.s.harbor.roaming and m.street.visible:
-		# 留出前进方向，走到街尽头仍能看见门楣，调头时不把人物甩出画框。
-		target.x=clampf(cx,359.,1376.)
-		if not m.stair and m.auto_zoom:
-			var section:Dictionary=m.s.harbor.TrailRun.Layout.sections[m.s.harbor.trail.at]
-			if not m.s.harbor.trail.road and section.top>section.base:
-				target.y+=(-1. if m.s.level==section.base else 1.)*32.*_establish(m)
-	if m.s.harbor.roaming and not m.s.harbor.trail.road.is_empty(): target.x=cx
+	var target := Vector2(clampf(cx,398.,1340.),feet.y-headroom)
+	if night:
+		var z:float=m.zoom*m.FOLLOW_SCALE if reset or not m.follow else m.stage.scale.x
+		target.x=_night.limit_x(cx,z)
+		target.y=_night.elevation(m,feet,_establish(m),_travelling,headroom)
 	# 开张前，尽量让人物和能亲手操作的物件同框。楼梯移动沿用跟拍。
 	var frame:bool=m.follow and not m.stair and m.destination<0 and m.opening_target in ["door","bed","sign"]
 	if frame:
@@ -138,6 +146,7 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 		return
 	# 临界阻尼的解析步进，短促转身时保留留白。上下楼时底板移动不会牵动视线。
 	var free := 6. if m.stair or together or frame else 22.
+	if night and _night.wing: free=minf(free,13.)
 	var error: Vector2 = m._tracked-target
 	error.x -= clampf(error.x,-free,free)
 	var rate := 13.8 if walking or m.stair else 10.2
@@ -150,26 +159,21 @@ func _street_shot(m, delta:float, feet:Vector2) -> float:
 	if not m.auto_zoom or not m.follow or not m.s.harbor.roaming or m.s.harbor.area!="street":
 		_street_mix=-1.
 		return m.FOLLOW_SCALE
-	# 普通步行靠近，沿斜梯、跳台和交火区先留出视野。角色与环境共用同一倍率。
-	var near:=1.
+	var distance:float=_night.travel_scale(m,_travelling)
 	if m.stair or m.destination>=0 and m.destination!=m.s.level:
-		near=0.
-	else:
-		for id in ["level_up","level_down","level_drop","road_steps"]:
-			var spot:Array=m.places.get(id,[])
-			if spot: near=minf(near,smoothstep(94.,280.,absf(feet.x-spot[0])))
-		for enemy in m.s.run.patrols:
-			if not enemy.gone and enemy.floor==m.s.level:
-				near=minf(near,smoothstep(260.,465.,absf(feet.x-enemy.x)))
+		distance=minf(distance,m.FOLLOW_SCALE)
+	for enemy in m.s.run.patrols:
+		if not enemy.gone and enemy.floor==m.s.level:
+			var risk:=1.-smoothstep(260.,465.,absf(feet.x-enemy.x))
+			distance=minf(distance,lerpf(m.STREET_SCALE,m.FOLLOW_SCALE,risk))
 	# 不因视野边缘进出短促抽动，拉远比推近快。
-	if _street_mix<0.: _street_mix=near
-	else: _street_mix=lerpf(_street_mix,near,1.-exp(-delta*(8. if near<_street_mix else 3.2)))
-	var travel:=lerpf(m.FOLLOW_SCALE,m.STREET_SCALE,_street_mix)
-	return lerpf(travel,2.03,_establish(m))
+	if _street_mix<0.: _street_mix=distance
+	else: _street_mix=lerpf(_street_mix,distance,1.-exp(-delta*(8. if distance<_street_mix else 3.2)))
+	return lerpf(_street_mix,2.03,_establish(m))
 
 # 进门先看剖面，留出第一眼辨认来路的时间。手动取景和减弱动态不做这次推镜。
 func _establish(m) -> float:
-	if not m.auto_zoom or not m.follow or m.T.reduced or not m.s.harbor.roaming: return 0.
+	if not m.auto_zoom or not m.follow or m.T.reduced or not m.s.harbor.roaming or m.passage.continuous: return 0.
 	return 1.-smoothstep(.42,1.95,m.bearings.age)
 
 func _hall_shot(m,delta:float) -> float:
@@ -179,7 +183,7 @@ func _hall_shot(m,delta:float) -> float:
 	if m.T.reduced: return m.FOLLOW_SCALE
 	if _hall_mix<0.: _hall_mix=0.
 	_hall_mix=lerpf(_hall_mix,close,1.-exp(-delta*(5. if close==0. else 2.7)))
-	return lerpf(lerpf(2.24,2.84,_hall_mix),1.96,_establish(m))
+	return lerpf(lerpf(2.24,2.56,_hall_mix),1.96,_establish(m))
 
 func track(m, delta: float, accepts_input: bool) -> void:
 	if not _front:
@@ -216,6 +220,11 @@ func track(m, delta: float, accepts_input: bool) -> void:
 			shot*=1.+.76*look
 	if m.s.flow.modern and m.follow and m.auto_zoom and m.s.away() and m.house.visible:
 		shot=m.zoom*_hall_shot(m,delta)
+	var night:bool=m.s.harbor.roaming and m.s.away()
+	if night and not m.follow:
+		var wide:=_night.overview()
+		center=Vector2(wide.x,wide.y)
+		shot=m.zoom*wide.z
 	if chamber and m.auto_zoom: shot = maxf(2.38,shot*1.18)
 	# 让出正在说话的半边，把视线落在两人之间。交谈不改变世界脚点。
 	if not m.follow or not m.auto_zoom or not m.street.visible or m.T.reduced:
@@ -238,8 +247,11 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		center.x = lerpf(center.x,568.,.49)
 		center.x = clampf(center.x,room.AREA.position.x+half_width,room.AREA.end.x-half_width)
 		center.x = clampf(center.x,feet.x-half_width+24.,feet.x+half_width-24.)
+	center=m._from_center.lerp(center,t)
+	if night and m.follow and _conversation==0.:
+		center=_night.protect(center,feet,z)
 	m.stage.scale = Vector2.ONE*z
-	m.stage.position = m.CENTER - m._from_center.lerp(center,t)*z
+	m.stage.position = m.CENTER - center*z
 	if chamber: room.sync(m)
 	m.weather.position = m.stage.position*0.22
 	m.weather.scale = Vector2.ONE*(1+(z-1)*0.22)
@@ -289,10 +301,10 @@ func _draw() -> void:
 	var head := floor_y-151.0*z
 	var left: float = m.stage.position.x+218.*z
 	var right: float = m.stage.position.x+1312.*z
-	c.draw_texture_rect(_texture,Rect2(-87,-14,1774,928),false,Color(1,1,1,0.52*weight))
-	for i in range(-1,2):
+	var screen:=preload("res://world/night_frame.gd").rect(m)
+	c.draw_texture_rect(_texture,screen.grow_individual(87,14,87,14),false,Color(1,1,1,0.52*weight))
+	for i in range(floori((screen.position.x-400.)/pitch),ceili((screen.end.x+400.)/pitch)):
 		var post := fposmod(x+pitch*0.43,pitch) + i*pitch
-		if post < -400 or post>2000: continue
 		if post>right or post<left: continue
 		var fade := _clearance(m,post,84.)
 		fade*=smoothstep(0.,143.,minf(right-post,post-left))

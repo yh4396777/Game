@@ -41,6 +41,7 @@ const SPECIAL:=[
 	"wine","medicine","industrial_part","sealed_container","spare_filter","cap","boots","gloves"
 ]
 const LIMITED:=[
+	"tide_chronometer","pilot_lantern","harbor_compass",
 	"turntable","desk_fan","port_box","port_tone","disc_night","disc_boat","tester_pro",
 	"fire_axe","slug_pistol","relic","design","musicbox","sailboat","glass_ship","travel_set",
 	"craft","custom","old_lcd","dock_badge","pocket_radio","memory_ring","company_pin"

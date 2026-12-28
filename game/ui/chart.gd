@@ -212,13 +212,14 @@ func _gui_input(ev: InputEvent) -> void:
 			chosen.emit(over)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("0609115c"))
+	var frame:=preload("res://world/night_frame.gd").backdrop(self)
+	draw_rect(frame,Color("0609115c"))
 	for side in [0,1]:
-		var start := float(side)*1600
+		var start := frame.position.x if side==0 else frame.end.x
 		var end: float = start + (1-2*side)*490
 		var dark := Color("03070bc4")
 		var clear := Color(dark,0)
-		draw_polygon(PackedVector2Array([Vector2(start,0),Vector2(end,0),Vector2(end,900),Vector2(start,900)]),
+		draw_polygon(PackedVector2Array([Vector2(start,frame.position.y),Vector2(end,frame.position.y),Vector2(end,frame.end.y),Vector2(start,frame.end.y)]),
 			PackedColorArray([dark,clear,clear,dark]))
 
 func _text(label: String, p: Vector2, px: int, tint := BLUE) -> void:

@@ -24,6 +24,9 @@ const ConsumptionDialog = preload("res://ui/consumption_dialog.gd")
 const T = preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
 const LootCrate = preload("res://ui/loot_crate.gd")
+const CaseSearch=preload("res://raid/case_search.gd")
+const Reserves=preload("res://ui/field_reserves.gd")
+var search:CaseSearch
 const Places = preload("res://world/locations.gd")
 var _crate: LootCrate
 
@@ -122,6 +125,7 @@ var _next := Rect2(0, 0, 104, 52)
 
 func setup(inv: Inventory, loc: String, heading: String, font: Font) -> void:
 	_crate = null
+	search=null
 	_inv = inv
 	_page = 0
 	_loc = loc
@@ -164,6 +168,9 @@ func connect_actions(session, dispatch: Callable) -> void:
 	_session = session
 	if session.away() and not Inventory.Field.ground(_loc) and (Inventory.Field.is_box(_loc) or _loc in ["opening_box","freight"]):
 		_crate = LootCrate.new(_loc,session.lit())
+	if _crate or Inventory.Field.ground(_loc):
+		var probe:=CaseSearch.new()
+		if probe.begin(session,_loc,_crate.kind if _crate else ""): search=probe
 	_dispatch = dispatch
 	_snap=_inv.window_layout.get("snap",true)!=false
 	_scene_key=("%s/%s" % [str(session.harbor.area) if session.away() else str(session.level),_loc])
@@ -450,7 +457,7 @@ func _swap_hold() -> void:
 
 
 func retire_crate() -> void:
-	if not _crate or T.reduced or not _windows[_loc].open: return
+	if not _crate or T.reduced or not _windows[_loc].open or not _session.away(): return
 	var panel := get_parent()
 	if not panel or not panel.get_parent() is CanvasLayer: return
 	var closing := LootCrate.Closing.new()
@@ -460,6 +467,18 @@ func retire_crate() -> void:
 	panel.get_parent().add_child(closing)
 	panel.get_parent().move_child(closing,panel.get_index())
 	_crate = LootCrate.new(_loc,_session.lit())
+
+func in_container() -> bool:
+	return search!=null and _windows[_loc].open and is_visible_in_tree()
+
+func search_step(delta:float,quiet:bool) -> bool:
+	var animate:bool=search.highlight>0. or search.current(_inv)!=""
+	var found:=search.advance(_session,delta,quiet)
+	var status:="翻找中，" if search.current(_inv)!="" else ""
+	var line:=status+"滤罐 "+Reserves.clock(_session.run.remaining)
+	if animate or line!=accessibility_name: queue_redraw()
+	if line!=accessibility_name: accessibility_name=line
+	return found
 
 func _process(delta: float) -> void:
 	if _crate and _windows[_loc].open and _crate.advance(delta,_session.lit()):
@@ -555,12 +574,13 @@ func _hover() -> String:
 	var loc := _hit()
 	if loc.is_empty():
 		return ""
-	return _inv.occupied(loc).get(_cell(loc), "")
+	var id:String=_inv.occupied(loc).get(_cell(loc), "")
+	return "" if _inv.field.concealed(id) else id
 
 
 func _focus_id() -> String:
 	if _held != "": return _held
-	if _inv.items.has(_selected) and _grids.has(_inv.items[_selected].loc) and _windows[_inv.items[_selected].loc].open: return _selected
+	if _inv.items.has(_selected) and not _inv.field.concealed(_selected) and _grids.has(_inv.items[_selected].loc) and _windows[_inv.items[_selected].loc].open: return _selected
 	return _hover()
 
 
@@ -614,6 +634,7 @@ func _cabinet_access() -> bool:
 
 
 func _can_quick(id: String) -> bool:
+	if _inv.field.concealed(id): return false
 	if _loc=="bag" or _held!="" or not _inv.items.has(id): return false
 	if not _windows[_loc].open or not _windows.bag.open or not _cabinet_access(): return false
 	var item: Dictionary=_inv.items[id]
@@ -621,6 +642,7 @@ func _can_quick(id: String) -> bool:
 
 
 func _verb(id: String) -> String:
+	if _inv.field.concealed(id): return ""
 	if _held!="" or not _session or not _dispatch.is_valid(): return ""
 	var item: Dictionary = _inv.items.get(id,{})
 	if item.get("loc")!="bag" or (not _session.flow.modern and item.get("order","")!=""): return ""
@@ -682,7 +704,8 @@ func _cycle(direction: int) -> void:
 		if not _windows[loc].open: continue
 		var items := _inv.list_at(loc)
 		items.sort_custom(func(a, b): return a.y < b.y if a.y != b.y else a.x < b.x)
-		for item in items: ids.append(item.id)
+		for item in items:
+			if not _inv.field.concealed(item.id): ids.append(item.id)
 	if ids.is_empty(): return
 	var index := ids.find(_focus_id())
 	if index < 0: index = -1 if direction > 0 else 0
@@ -733,6 +756,7 @@ func _inspect_item() -> void:
 
 
 func _pick(id: String) -> void:
+	if _inv.field.concealed(id): return
 	var item: Dictionary = _inv.items[id]
 	_pinned=false
 	_manual_turn=false
@@ -946,6 +970,7 @@ func _take_all() -> void:
 
 func _page_items() -> Array:
 	var stock := _inv.list_at(_loc)
+	if search: return stock.filter(func(item): return not _inv.field.concealed(item.id))
 	if _loc == "store":
 		return stock.filter(func(item): return int(item.y) >> 3 == _page)
 	return stock
@@ -1113,6 +1138,7 @@ func _select_cells(area:Rect2,loc:String) -> Array:
 	var g:Dictionary=_grids[loc]
 	var taken:=_inv.occupied(loc)
 	for cell:Vector2i in taken:
+		if _inv.field.concealed(taken[cell]): continue
 		var center:Vector2=g.area.position+(Vector2(cell-_offset(loc))+Vector2(.5,.5))*g.step
 		if area.has_point(center) and g.area.has_point(center) and not result.has(taken[cell]):
 			result.append_array(_inv.stack(taken[cell]))
@@ -1307,7 +1333,8 @@ func _price_options(a:Dictionary) -> void:
 	var prefix:="明天" if _session.day.shop=="closed" else "今天"
 	if ad and not same: prefix="换下"+str(_inv.info(ad.kind).name)+"牌，"+prefix
 	if Prices.feature(_session,a,day) and ad.get("uid","")!=a.id:
-		_menu.append(["price/feature"+suffix,prefix+"新货招客 · 原价"])
+		_menu.append(["price/feature"+suffix,prefix+"挂新货牌"])
+	if Growth.sale_days(_session)<2: return
 	if not same or ad.mode!="sale":
 		_menu.append(["price/sale"+suffix,prefix+"九折招客"])
 	if Prices.grade(_inv,a) and (not same or ad.mode!="select"):
@@ -1325,7 +1352,7 @@ func _price_tag(a:Dictionary) -> String:
 
 func _show_menu(id:String) -> void:
 	_menu.clear()
-	if not _inv.items.has(id): return
+	if not _inv.items.has(id) or _inv.field.concealed(id): return
 	_target=id
 	if not _batch.has(id): _batch=[id]
 	var a:Dictionary=_inv.items[id]
@@ -1769,9 +1796,16 @@ func _draw() -> void:
 			var provision:=_provision_op(focus)
 			if provision!="": _button(_provision_area(),ConsumptionDialog.TITLES[provision],false)
 		if loc==_loc and _can_take_all():
-			_button(_take,_action(KeyMap.label(KEY_F),"全取"),loc=="opening_box")
+			var action:="先拿走" if search and search.current(_inv)!="" else "全取"
+			_button(_take,_action(KeyMap.label(KEY_F),action),loc=="opening_box")
 		if _crate and loc==_loc: _crate.paint_lid(self,win.rect)
 	if _crate and _windows.bag.open: _crate.paint_transfers(self,_inv,_grids.bag)
+	if in_container():
+		var time:="滤罐  "+Reserves.clock(_session.run.remaining)
+		var px:=T.px(21)
+		var w:=T.FONT.get_string_size(time,0,-1,px).x
+		T.shade(self,Rect2(800-w*.5-53,3,w+106,88),Vector2(.5,.5),.92)
+		T.text(self,time,800-w*.5,45+px*.36,px,T.FOCUS)
 	if is_instance_valid(_consumption):
 		_inspect=Rect2()
 		return
@@ -1973,13 +2007,12 @@ func _item_bounds(item:Dictionary) -> Rect2:
 
 
 func _will_dampen(item:Dictionary) -> bool:
-	return _session and _session.away() and item.loc=="bag" and item.home!="" and Inventory.Field.is_box(item.home) and Landed.kept_quality(item)<item.q
+	return _session and _session.away() and item.loc=="bag" and item.home!="" and Inventory.Field.is_box(item.home) and Landed.kept_quality(item,_inv.bag_tier)<item.q
 
 func _detail_plan(item:Dictionary,compact:bool) -> Dictionary:
 	var info:=_inv.info(item.kind)
 	var count:=_inv.stack(item.id).size()
-	var title:String=Landed.BRAID if item.get("braided",false) else info.name
-	if Landed.special_cord(item): title="系缆绳"
+	var title:=Landed.title(item,info.name)
 	if count>1: title+="  × %d"%count
 	var mass:=ItemText.weight(_inv.grams_of(item)*count)
 	var notes:=ItemText.facts(_inv,item)
@@ -1989,9 +2022,16 @@ func _detail_plan(item:Dictionary,compact:bool) -> Dictionary:
 	if Equipment.EFFECT.has(item.kind):
 		for field in Equipment.detail(item).replace("　","\n").replace("。","。\n").split("\n",false):
 			notes.append(field)
-	if _will_dampen(item): notes.insert(1,"带回后 %d 分"%Landed.kept_quality(item))
+	if _will_dampen(item): notes.insert(1,"带回后 %d 分"%Landed.kept_quality(item,_inv.bag_tier))
+	elif _session and _session.harbor.roaming and item.home!="" and item.kind in Landed.CORE and Landed.lined(_inv.bag_tier): notes.insert(1,"防潮内衬 · 带回后 %d 分"%item.q)
 	elif item.home!="": notes.append("待撤离")
 	if _session:
+		if _session.away() and (item.home!="" or not _inv.is_owned_location(item.loc)):
+			var request:=Prices.wanted(_session,item.kind)
+			if request!="": notes.append(request)
+		elif not _session.away() and _session.day.shop!="open" and _session.trade.held_for(item.id)=="":
+			var bonus:int=_session.flow.counter_book.premium(item,Prices.next_day(_session))
+			if bonus and _inv.sellable(item): notes.append("主柜卖给散客，多收 %d G"%bonus)
 		notes.append_array(ItemText.order_notes(_session,item))
 		var familiar:String=_session.trade.held_for(item.id)
 		if familiar!="": notes.append("留给"+familiar)
@@ -2048,7 +2088,8 @@ func _draw_details(item:Dictionary,compact:bool) -> void:
 	T.carbon(self,area,.965)
 	if wide: T.carbon(self,left,.965)
 	var top:=area.position.y+(31 if compact else 40)
-	draw_string(T.face(plan.title,plan.width,plan.title_px),Vector2(x,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,PAPER)
+	var rank:=CaseSearch.Grade.rank_of(item)
+	draw_string(T.face(plan.title,plan.width,plan.title_px),Vector2(x,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,StockGrid.FIND_INK[rank] if rank else PAPER)
 	_text(x,top+T.px(20)*.35,plan.mass,20,FAINT,588,HORIZONTAL_ALIGNMENT_RIGHT)
 	if plan.first!="": draw_string(_font,Vector2(x,top+50+plan.px*.35),plan.first,0,588,plan.px,PAPER)
 	var slip:Rect2=plan.slip
@@ -2109,9 +2150,26 @@ func _draw_grid(loc: String,focus: String) -> void:
 	var visible_ids:={}
 	for item: Dictionary in _inv.list_at(loc):
 		if loc=="store" and int(item.y)>>3!=_page: continue
+		if _inv.field.concealed(item.id): continue
 		# The top card is also the one returned by occupied() on a click.
 		visible_ids[Vector2i(item.x,item.y)]=item
 	for item in visible_ids.values(): _item(item,grid,focus)
+	if search and loc==_loc: _draw_search(grid)
+
+
+func _draw_search(grid:Dictionary) -> void:
+	var id:=search.current(_inv)
+	if id=="": return
+	var item:Dictionary=_inv.items[id]
+	var progress:float=_inv.field.examined[id]
+	var cell:=Vector2i(item.x,item.y)+Grid.cells(_inv.info(item.kind).shape,Grid.orientation(item))[0]
+	var p:Vector2=grid.area.position+(Vector2(cell)+Vector2(.5,.5))*grid.step
+	var r:float=grid.step*.226
+	draw_circle(p,r+5.,Color(.04,.06,.065,.75),true,-1.,true)
+	draw_arc(p,r,0.,TAU,56,Color(T.PAPER,.27),2.,true)
+	var end:float=TAU*progress-PI*.5
+	draw_arc(p,r,-PI*.5,end,56,T.GOLD,2.6,true)
+	if not T.reduced: draw_circle(p+Vector2.from_angle(end)*r,2.9,T.FOCUS,true,-1.,true)
 
 
 func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
@@ -2123,7 +2181,11 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	var style:=_inv.info(item.kind)
 	var origin: Vector2=grid.area.position+Vector2(Vector2i(item.x,item.y)-_offset(item.loc))*step
 	var cells:=Grid.cells(style.shape,orientation)
-	StockGrid.footprint(self,origin,cells,step,active)
+	StockGrid.footprint(self,origin,cells,step,active,item)
+	if search and search.latest==item.id and item.loc==_loc and search.highlight>0. and not T.reduced:
+		var strength:=smoothstep(0.,.55,search.highlight)
+		var tone:Color=StockGrid.FIND_INK[CaseSearch.Grade.rank_of(item)]
+		StockGrid.outline(self,origin,cells,Color(tone,.86*strength),step,3.2)
 	if _crate and item.loc==_loc:
 		var lift := 2. if active and not T.reduced else 0.
 		Icons.draw_pack(self,Charcoal.study(item),origin+Vector2(2,2+lift),style.shape,orientation,step,Color(0,0,0,.28))
@@ -2227,10 +2289,15 @@ func _footer(_focus:String,reason:String) -> void:
 		var item:Dictionary=_inv.items.get(_focus,{})
 		if Prices.can_tag(_session,item):
 			if Prices.feature(_session,item,Prices.next_day(_session)) and _price_tag(item)=="":
-				note=("右键 / Shift + F10　" if _keys else "右键　")+"新货能原价招客"
-			elif _keys: note="右键 / Shift + F10　换价牌" if _price_tag(item)!="" else "右键 / Shift + F10　挂价牌"
+				note=("右键 / Shift + F10　" if _keys else "右键　")+"挂新货牌招客"
+			elif _keys and Growth.sale_days(_session)>=2: note="右键 / Shift + F10　换价牌" if _price_tag(item)!="" else "右键 / Shift + F10　挂价牌"
 	if note=="" and _session and _session.away() and _session.harbor.area=="depot" and _session.level==0:
 		note="临水货梯　·　重伤倒下会溺亡"
+	if note=="" and search and search.highlight>0. and _focus=="" and _held=="" and _menu.is_empty():
+		var found:Dictionary=_inv.items.get(search.latest,{})
+		if found.get("loc","")==_loc and CaseSearch.Grade.rank_of(found)>=3:
+			var title:=Landed.title(found,_inv.info(found.kind).name)
+			note="%s　%s　基价 %s"%[CaseSearch.Grade.name_of(found),title,ItemText.price(_inv.base_value(found))]
 	if note=="" and _session and _loc=="bag" and _held=="":
 		var lines=_session.harbor.lines
 		var site:String=lines.near(_session,119.)

@@ -1,6 +1,7 @@
 extends RefCounted
 ## 港湾街上下两层共用三对梯口。下层淹水时，点击目的地会走相同的楼梯绕行。
 const Street = preload("res://world/street.gd")
+const Locomotion = preload("res://world/locomotion.gd")
 const RISE := 130.0
 
 static func _blocked(flood: Vector2, a: float, b: float) -> bool:
@@ -38,12 +39,12 @@ static func waypoints(flood: Vector2, start: Vector2, finish: Vector2) -> Packed
 	result.append(finish)
 	return result
 
-static func move(m, delta: float, axis: int, sneak: bool) -> void:
+static func move(m, delta: float, axis: int, sneak: bool, mode:=Locomotion.RUN) -> void:
 	var s = m.s
 	var p: Vector2 = m.player.position
 	var flood: Vector2 = s.harbor.flood(s.day.day)
-	var pace:float=s.body.pace() if s.flow.modern else 1.
-	var speed := (138.0 if sneak else 332.0)*delta*pace
+	var pace:float=preload("res://pack/return_load.gd").pace(s) if s.flow.modern else 1.
+	var speed := Locomotion.speed(mode,sneak)*delta*pace
 	var landed:=false
 	var motion := "walk"
 	var arrived := ""

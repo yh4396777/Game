@@ -1,11 +1,14 @@
 extends Node
 ## 环境、事件、界面分组。交互部件各自发声，前一声的尾音可以自然结束。
-## All samples use local synthesis, so no file reads or global RNG changes during play.
+const SearchSound=preload("res://world/search_sound.gd")
 
 # Keep the three original indices stable for existing settings.
 const BUSES := [&"HarborAmbience", &"HarborEvents", &"HarborUI", &"HarborMusic", &"HarborMotion", &"HarborDialogue"]
 const LABELS := ["环境","关键事件","界面","音乐","动作","对白"]
 const ROUTE := {"rub":2,"fold":2,"tick":2,"clip":2,"hawser":2,"ceramic":2,"tray":2,"leaf":2,"air":0,"rain":0,"click":2,"sole":4,"insert":4,"paper":4,"tune":4,
+	"open_crate":4,"open_parcel":4,"open_locker":4,"open_safe":4,"open_bin":4,"open_manhole":4,
+	"open_fridge":4,"open_net":4,"open_cupboard":4,"rummage":4,"clockwork":4,"beacon_wick":4,"needle":4,
+	"find_plain":2,"find_green":2,"find_blue":2,"find_purple":2,"find_gold":2,"find_red":2,
 	"impact":4,"muffled":4,"echo_hit":4,"puff":4,"skid":4,"glass":4,"well":4,
 	"latch":4,"dial":4,"static":4,"beacon":5,"pipe":0,"plate":0,"rope":0,"wire":0,
 	"drip":0,"ratchet":0,"bottle":4,"coin":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
@@ -28,6 +31,16 @@ const NOTES := {
 
 # 触碰时刻、共振频率、振幅、衰减秒数、摩擦力度。纸张的几次脆响没有金属泛音。
 const CONTACTS := {
+	# 从纸签轻碰、玻璃脆响到有余振的黄铜印章。仅在认出实物后触发。
+	"find_plain":[[0,371,.035,.022,.056]],
+	"find_green":[[0,528,.037,.051,.035],[.044,864,.017,.05,.021]],
+	"find_blue":[[0,994,.045,.087,.033],[.007,2031,.016,.114,.01]],
+	"find_purple":[[0,345,.042,.068,.058],[.08,1282,.04,.16,.026],[.084,1988,.013,.142,.01]],
+	"find_gold":[[0,663,.055,.153,.032],[.018,1451,.016,.17,.02],[.104,1772,.033,.21,.01]],
+	"find_red":[[0,111,.09,.173,.088],[.053,276,.067,.201,.04],[.138,813,.051,.31,.032],[.141,1698,.022,.32,.02],[.164,2250,.018,.21,.01]],
+	"clockwork":[[0,819,.042,.024,.13],[.044,283,.028,.031,.05],[.48,515,.039,.03,.097],[.992,814,.036,.021,.096]],
+	"beacon_wick":[[0,710,.048,.05,.079],[.11,113,.03,.08,.08],[.14,0,0.,.34,.062]],
+	"needle":[[0,1591,.031,.032,.058],[.074,886,.026,.03,.06],[.155,1223,.017,.066,.045],[.281,1561,.012,.09,.019]],
 	"impact":[[0,121,.13,.042,.19],[.013,73,.11,.096,.13],[.087,231,.025,.046,.055]],
 	"muffled":[[0,94,.059,.031,.038],[.045,0,0.,.077,.039]],
 	"echo_hit":[[0,183,.085,.067,.072],[.044,232,.053,.133,.054],[.146,351,.042,.093,.03]],
@@ -133,10 +146,13 @@ func _ready() -> void:
 	stage.setup(BUSES)
 	for index in BUSES.size():
 		volume(index, levels[index])
-	for key in ["air", "rain", "sole", "static", "beacon", "shutter"] + NOTES.keys() + CONTACTS.keys():
+	for key in ["air", "rain", "sole", "static", "beacon", "shutter"] + NOTES.keys() + CONTACTS.keys()+SearchSound.SAMPLES.keys():
 		var player := AudioStreamPlayer.new()
 		player.bus = stage.SOURCES.get(key,BUSES[ROUTE.get(key,1)])
 		player.volume_db=TRIM.get(key,0.)
+		if SearchSound.SAMPLES.has(key):
+			player.stream=SearchSound.SAMPLES[key]
+			player.volume_db=SearchSound.GAIN[key]
 		if CONTACTS.has(key):
 			player.max_polyphony = 2
 		add_child(player)
@@ -178,7 +194,9 @@ func suspend(value: bool) -> void:
 	score.suspend(value)
 	for key in _players:
 		if ROUTE.get(key,1)!=2: _players[key].stream_paused = value
-	if value: _cut_paper()
+	if value:
+		_cut_paper()
+		for key in SearchSound.REVEAL: _players[key].stop()
 	_hold_signals(score.held or value)
 
 func _hold_signals(value: bool) -> void:
@@ -484,7 +502,7 @@ func focus_tick() -> void:
 func cue(key: String) -> void:
 	if _paused or _title or levels[ROUTE.get(key,1)] == 0:
 		return
-	if key!="shutter" and not NOTES.has(key) and not CONTACTS.has(key):
+	if key!="shutter" and not NOTES.has(key) and not CONTACTS.has(key) and not SearchSound.SAMPLES.has(key):
 		return
 	if key in ["build","paper"] and score._duck.has("bell"): return
 	if key=="latch" and Time.get_ticks_msec()-_last.get("shutter",-1000)<320: return

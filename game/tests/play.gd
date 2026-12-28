@@ -56,6 +56,9 @@ func _key(code: Key) -> void:
 		game.panel.pack._input(event)
 	else:
 		game._input(event)
+		if code==KEY_CTRL:
+			event.pressed=false
+			game._input(event)
 
 
 func _mouse(button: MouseButton, position: Vector2) -> void:
@@ -383,7 +386,7 @@ func _depart(hour := 7) -> bool:
 	game.command("confirm/18")
 	if not _travel("door", "night"): return false
 	game.panel.command.emit("depart/street")
-	_key(KEY_SHIFT)
+	_key(KEY_CTRL)
 	_check(game.s.away() and game.world.quiet and game.s.level == 1 and game.s.harbor.area=="street", "walk onto the street in stealth")
 	_key(KEY_B)
 	var time: float = game.s.run.remaining

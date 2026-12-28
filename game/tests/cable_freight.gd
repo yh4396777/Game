@@ -83,6 +83,8 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 	var t=s.harbor.trail
 	var label:="cable-%d-%d"%[line,n]
 	var expected:Array=t.cargo(loc,s.day.day,s.draw_seed)
+	var extra:=preload("res://raid/district_stock.gd").extra(s,loc,s.day.day,expected)
+	if extra!="": expected.append(extra)
 	var items:int=s.inv.items.size()
 	var bag:int=s.inv.list_at("bag").size()
 	var pin:Vector2=g.world.pin("street_fixture")
@@ -99,6 +101,7 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 	if not manifest(loc): return
 	var connection:=Life.cable(s)
 	check(connection.powered==(n==34) and connection.east==(n!=34),"电源与来货方向")
+	check(s.harbor.TrailRun.manifest(s,connection)==expected,"绞盘清单和本站应有实物一致")
 	var air:float=s.run.remaining
 	settle(64)
 	check(air==s.run.remaining and s.inv.items.size()==items and t.due(loc,s.day.day),"看单不扣滤罐，不填货")
@@ -106,7 +109,9 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 	var words:=""
 	for node in g.panel.card.find_children("*","Label",true,false): words+=node.text
 	check(R.label(loc) in words and (("1 秒" in words) if n==34 else ("4 秒" in words)),"货签列出正确箱体和操作代价")
-	for kind in expected: check(s.inv.info(kind).name in words,"货签与实际配货相符")
+	for kind in expected:
+		var red:=preload("res://raid/find_grade.gd").is_red(kind)
+		check((s.inv.info(kind).name in words)!=red,"货签只报普通物资")
 	await shot(label+"-tag")
 	press("back")
 	check(not g.panel.visible and not s.inv.list_at(loc) and t.due(loc,s.day.day),"放下货签不填货")
@@ -151,6 +156,11 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 	g.panel.pack._process(1.)
 	await shot(label+"-box")
 	key(KEY_F)
+	check(s.inv.list_at(loc).map(func(it):return it.id)==original.map(func(it):return it.id),"拉到跟前仍须翻找，不能直接全取 "+loc)
+	for frame in 300:
+		if not g.panel.pack or g.panel.pack.search.current(s.inv)=="": break
+		g.step(.1)
+	key(KEY_F)
 	key(KEY_ESCAPE)
 	check(not g.panel.visible and not s.inv.list_at(loc) and s.inv.items.size()==items+original.size(),"取走货物，货位为空")
 	for it in original:
@@ -159,8 +169,17 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 	check(manifest(loc) and button("haul").disabled and button("back").has_focus(),"空箱不能继续摇出货物")
 	key(KEY_ESCAPE)
 	restore_probe("绞盘收货")
+	var before_walk:Dictionary=t.stamps.duplicate()
+	var start:int=t.road.index
 	await walk_to_box(loc)
-	check(s.inv.list_at(loc).is_empty() and s.inv.items.size()==items+original.size() and not t.due(loc,s.day.day),"原货位不能刷第二份")
+	# 实走时会经过别的街边容器。它们在初次到达时补货，不能算作绞盘原箱的第二份。
+	var on_route:=0
+	for bin in t.stamps:
+		if before_walk.has(bin): continue
+		var index:int=bin.get_slice("_",2).to_int()
+		check(Roads.BINS.get(bin)==line and index>mini(start,t.road.index) and index<maxi(start,t.road.index),"只补沿途货位 "+bin)
+		on_route+=s.inv.list_at(bin).size()
+	check(s.inv.list_at(loc).is_empty() and s.inv.items.size()==items+original.size()+on_route and not t.due(loc,s.day.day),"原货位不能刷第二份")
 	check(not s.harbor.TrailRun.haul(s,connection),"离开绞盘的旧操作不能提交")
 	s.finish(false)
 	check(not s.away() and s.inv.list_at(loc).size()==original.size(),"撤回只还原一份货")

@@ -10,6 +10,7 @@ const Vertical=preload("res://raid/vertical.gd")
 const Passages = preload("res://raid/passages.gd")
 const Field = preload("res://raid/field_stock.gd")
 const BINS := preload("res://raid/loot_cycles.gd")
+const DistrictStock = preload("res://raid/district_stock.gd")
 var storm_day := -1
 var city := City.new()
 var lines := preload("res://raid/line_bells.gd").new()
@@ -346,7 +347,7 @@ func drop_shades(s) -> void:
 	s.inv.field.mark("shades",uid,"well")
 
 func buy_back(s) -> String:
-	if not s.run.active(s) or area!="subway" or not _close(s,653): return "到旧货摊前再谈。"
+	if area!="subway" or not _close(s,653) or not trail.People.can_talk(s): return "到旧货摊前再谈。"
 	if s.inv.field.state("shades")!="market" or not s.flow.flags.has("lost"): return "这儿已经没有那副墨镜了。"
 	if s.day.cash<3000: return "还差 %d G。"%(3000-s.day.cash)
 	var reason:String=s.inv.room_for("shades","bag")
@@ -367,6 +368,7 @@ func buy_back(s) -> String:
 
 func reconcile(s) -> bool:
 	if not s.flow.modern: return true
+	if not trail.baker.valid(s): return false
 	if s.run.lethal: return false
 	if not trail.road.is_empty() and (not roaming or area!="street"): return false
 	if roaming:
@@ -418,7 +420,10 @@ func _rng(s, source: String) -> RandomNumberGenerator:
 	return result
 
 func quality(rng: RandomNumberGenerator, region:="") -> int:
-	match ROUTES.get(region if region!="" else area,{}).get("risk_id","low"):
+	return quality_for_risk(rng,ROUTES.get(region if region!="" else area,{}).get("risk_id","low"))
+
+func quality_for_risk(rng: RandomNumberGenerator, risk: String) -> int:
+	match risk:
 		"medium": return rng.randi_range(45,74) if rng.randf()<0.70 else rng.randi_range(75,89)
 		"high": return rng.randi_range(65,84) if rng.randf()<0.60 else rng.randi_range(85,100)
 	return rng.randi_range(20,49) if rng.randf()<0.80 else rng.randi_range(50,69)
@@ -435,6 +440,13 @@ func _stock(s, room: String, date:=0) -> void:
 	for kind: String in plan.stock:
 		if reduced and kind in ["coil","metal","wire","grain_seed"]: continue
 		BINS.put(s,kind,room,rng,source)
+	# 车床和拆机台先给命中的航海钟留出连续的四格。先放寄存原件与固定用料，
+	# 再放夹层和散件。预留的单格仍交给现场机器，后续补货按同一货位去重。
+	var reserved:=0
+	if Night.INDEX.outputs.has(room) and DistrictStock.Grade.is_red(DistrictStock.extra(s,room,date)):
+		DistrictStock.stock(s,room,date,source)
+		for fixed in Night.INDEX.fixed.get(room,[]):
+			reserved+=s.inv.info(fixed).shape.count("1")
 	for draw in (1 if reduced else int(plan.draws)):
 		var choices := []
 		var total := 0
@@ -443,7 +455,7 @@ func _stock(s, room: String, date:=0) -> void:
 		for kind: String in plan.weights:
 			var template: Dictionary = s.inv.info(kind)
 			if template.is_empty() or int(template.get("earliest",1))>date: continue
-			if Night.INDEX.outputs.has(room) and template.shape.count("1")>=free: continue
+			if Night.INDEX.outputs.has(room) and template.shape.count("1")+reserved>=free: continue
 			if kind=="design" and date<8: continue
 			if "无" in template.get("sources",[]) or s.inv.room_for(kind,room)!="": continue
 			total += int(plan.weights[kind])
@@ -554,10 +566,13 @@ func changed(s) -> void:
 
 func finish(s, success: bool) -> void:
 	lines.finish(s,success)
-	if success and roaming and s.flow.modern and s.flow.stage=="trading":
-		var count:=preload("res://shop/landed_goods.gd").land(s)
-		if count: s.day.record("%d 件旧料受潮，品相折去一成。明早到楼上分料。"%count)
 	if s.flow.modern and s.flow.stage=="trading": s.flow.counter_book.landed(s,success)
+	if success and roaming and s.flow.modern and s.flow.stage=="trading":
+		const Landed=preload("res://shop/landed_goods.gd")
+		var count:=Landed.land(s)
+		if count:
+			var state:="防潮内衬护住了 %d 件旧料，品相没变。" if Landed.lined(s.inv.bag_tier) else "%d 件旧料受潮，品相折去一成。"
+			s.day.record(state%count+"明早到楼上分料。")
 	if s.run.untimed: s.run.encounter.cancel()
 	patrols[trail.Roads.key(trail) if roaming and area=="street" else area] = s.run.patrols.duplicate(true)
 	if success: s.gear.remember(s)

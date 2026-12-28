@@ -457,7 +457,7 @@ func _draw_bag() -> void:
 	StockGrid.background(self,bag_grid,s.inv.dimensions("bag"),bag_step,T.deep)
 	for it in s.inv.list_at("bag"):
 		var pos:=bag_grid.position+Vector2(it.x,it.y)*bag_step
-		StockGrid.footprint(self,pos,_cells(it),bag_step,false)
+		StockGrid.footprint(self,pos,_cells(it),bag_step,false,it)
 		Icons.draw_pack(self,it.kind,pos,s.inv.info(it.kind).shape,Grid.orientation(it),bag_step,Color.WHITE)
 
 func _draw() -> void:
@@ -499,7 +499,7 @@ func _grid() -> void:
 		var cells:=_cells(item)
 		var focused:bool=uid==hover or uid in pending or uid==cursor and not selected
 		var active:bool=focused or uid in selected
-		StockGrid.footprint(clip,origin,cells,step,active)
+		StockGrid.footprint(clip,origin,cells,step,active,item)
 		var light:=StockGrid.light(active,hover>=0)
 		Icons.draw_pack(clip,item.kind,origin,s.inv.info(item.kind).shape,Grid.orientation(item),step,Color(light,light,light))
 		if uid in selected: StockGrid.selected(clip,origin+Vector2(cells[0])*step,step)

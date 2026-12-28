@@ -88,6 +88,7 @@ func disable(s,id:String)->String:
 
 static func _protected(s,item:Dictionary)->bool:
 	if item.get("home","")!="" or item.id in s.inv.equipped.values() or item.id==s.inv.held: return true
+	if preload("res://shop/landed_goods.gd").special_oilskin(item): return true
 	if item.get("marked",false) or item.get("personal",false) or item.get("lock",false): return true
 	if item.get("order","")!="" or item.get("order_tags",[]) or s.trade.held_for(item.id)!="": return true
 	if item.has("device") or item.has("part") or item.has("battery") or item.has("inlay") or item.has("sewn"): return true
@@ -148,7 +149,7 @@ static func _fits(s,bin_id:String,ids:Array,kind:String,amount:int)->bool:
 func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictionary:
 	var f=s.facilities
 	var u:Dictionary=f.units[id]
-	var spec:=C.recipe(line,u.tier)
+	var spec:=C.machine_recipe(u,line)
 	var kind:String=spec.out.keys()[0]
 	var amount:int=spec.out[kind]
 	var items:Array=s.inv.list_at(bin_id)
@@ -232,7 +233,7 @@ func _try_start(s,id:String)->void:
 	var q:=_quote(s,id,rule.line,rule.bin,rule.limit,rule.refuel)
 	if not q.ready: return
 	# 水线只收同种整瓶，原瓶逐只跟随这批，不分装、不改编号。
-	var batch:={"line":rule.line,"left":C.recipe(rule.line,u.tier).days,"began":s.day.day,
+	var batch:={"line":rule.line,"left":C.machine_recipe(u,rule.line).days,"began":s.day.day,
 		"last":s.day.day,"paused":false,"basis":q.basis,"auto":true}
 	if rule.line in C.WATER_LINES:
 		batch.vessels=q.ids.filter(func(uid):return s.inv.items[uid].kind!="energy")

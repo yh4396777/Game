@@ -19,6 +19,8 @@
 
 ## 工程
 
+当前工作区的键盘操作有调整。A / D 步行，按住 Shift 跑步，按住 Alt 加速跑，W / S 上下楼。夜探时轻按 Ctrl 切换静步。点选目标仍按原跑速赶路。F1 可看当前键位，暂停菜单可改键。人物制作和拍摄见[老雷的制作流程](docs/keeper-studio.md)。
+
 开发入口见[独立开发工作流](docs/solo-workflow.md)、[夜探路线与试玩](docs/trail.md)及[实机场景批量复查](docs/scene-audit.md)。
 
 使用 Godot 4.8 stable 打开 [game/project.godot](game/project.godot)，按 F5 运行。用 Python 3.11 及以上版本执行 `py -3 tools/play.py test --suite all` 运行回归。安装匹配的导出模板后执行 `py -3 tools/play.py windows`，生成 Windows x64 单文件版与校验值。

@@ -2,9 +2,9 @@ extends RefCounted
 ## Files use a checksummed envelope. A file can be readable JSON with a valid
 ## checksum and still describe an impossible transaction or a broken grid.
 const Session = preload("res://core/session.gd")
-const SCHEMA := 9
-const CONTENT := 14
-const RULES := 10
+const SCHEMA := 16
+const CONTENT := 19
+const RULES := 17
 const DESIGN := "0.23.0"
 const FORMAT := {"schema":SCHEMA,"content":CONTENT,"rules":RULES,"design":DESIGN}
 const WRONG_VERSION := "存档版本不兼容"

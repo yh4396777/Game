@@ -40,8 +40,13 @@ static func background(c:CanvasItem,area:Rect2,dims:Vector2i,step:int,dark:bool)
 		var pos:=area.position+Vector2(0,row*step)
 		Charcoal.line(c,pos,pos+Vector2(area.size.x,0),grid_colour,1.15)
 
-static func footprint(c:CanvasItem,origin:Vector2,cells:Array[Vector2i],step:int,active:bool) -> void:
+const FIND_INK:=[Color("cacdc3"),Color("77bd91"),Color("78b5dc"),Color("bf97da"),Color("f0bf60"),Color("ff7868")]
+
+static func footprint(c:CanvasItem,origin:Vector2,cells:Array[Vector2i],step:int,active:bool,item:Dictionary={}) -> void:
 	var fill:=Color("c1c7c5") if active else Color("969f9f")
+	var rank:=preload("res://raid/find_grade.gd").rank_of(item)
+	var ink:Color=FIND_INK[rank]
+	if rank>0: fill=fill.lerp(ink,.54 if rank>=4 else .32)
 	for cell in cells:
 		var pos:=origin+Vector2(cell)*step
 		var block:=Rect2(pos,Vector2.ONE*step).grow(-1)
@@ -52,6 +57,12 @@ static func footprint(c:CanvasItem,origin:Vector2,cells:Array[Vector2i],step:int
 				var size:=Vector2(4,step) if side==Vector2i.RIGHT else Vector2(step,4)
 				c.draw_rect(Rect2(joint,size),fill.darkened(.10))
 	outline(c,origin,cells,Color(Charcoal.INK,1. if active else .54),step,3.25 if active else 1.2)
+	if rank>0:
+		outline(c,origin,cells,ink.darkened(.32 if active else .15),step,2.7 if rank>=4 else 1.85)
+		var edge:=origin+Vector2(cells[0])*step+Vector2(6,step-6)
+		for n in rank:
+			var base:=edge+Vector2(3+n*5,0)
+			Charcoal.line(c,base,base+Vector2(2,-5),Charcoal.INK,2.2)
 	if active:
 		var mark:=origin+Vector2(cells[0])*step+Vector2(7,7)
 		Charcoal.line(c,mark,mark+Vector2(18,0),Charcoal.INK,2.)

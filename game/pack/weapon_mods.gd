@@ -34,6 +34,10 @@ static func detail(it:Dictionary) -> String:
 	var part:Dictionary=PARTS[it.tune]
 	return part.name+" · "+part.effect
 
+static func material_name(inv,kind:String) -> String:
+	if kind=="oilskin" and inv.list_at("bag").any(preload("res://shop/landed_goods.gd").special_oilskin): return "普通油布"
+	return inv.info(kind).name
+
 static func offer(s,it:Dictionary,key:String) -> Dictionary:
 	if not available(s,it) or key not in OPTIONS[it.kind] or it.tune==key: return {}
 	var part:Dictionary=PARTS[key]
@@ -42,7 +46,7 @@ static func offer(s,it:Dictionary,key:String) -> Dictionary:
 	var missing:=PackedStringArray()
 	var pieces:Array=s.skills.available(s,part.need)
 	for kind in part.need:
-		var name:String=s.inv.info(kind).name
+		var name:=material_name(s.inv,kind)
 		names.append(name)
 		for mat in pieces:
 			if mat.kind!=kind or mat.loc!="bag" or mat.id==s.inv.held or mat.get("order_tags",[]): continue

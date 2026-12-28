@@ -2,6 +2,7 @@ extends RefCounted
 ## 只画街上触手可及的实物。直接取库存余量作开合依据，空箱补货后恢复。
 const Receptacles = preload("res://raid/receptacles.gd")
 const PropLight = preload("res://world/prop_light.gd")
+const Local = preload("res://world/room_receptacle.gd")
 const QUAY = preload("res://art/foreshore.png")
 const STEEL = preload("res://art/locker.png")
 const ENAMEL = preload("res://art/trunk.png")
@@ -15,6 +16,16 @@ static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: P
 	if light==null: light = PropLight.sample()
 	var kind := Receptacles.kind(loc)
 	var style := Receptacles.style(loc)
+	if style=="manhole":
+		preload("res://world/street_manhole.gd").draw(c,foot,full,light)
+		return
+	if style in Local.DURATION:
+		var rect:=Receptacles.bounds(loc,foot)
+		var mat:="wood" if style in Local.CABINETS else "metal"
+		if style!="hanging_net": light.shade(c,foot,rect.size.x,rect.size.y,mat)
+		Local.draw(c,style,rect,full,light.tint(Receptacles.tint(loc),mat))
+		if style!="hanging_net": light.paint(c,foot,rect.size.x,rect.size.y,mat)
+		return
 	if kind=="salvage":
 		var rect:=Receptacles.bounds(loc,foot)
 		var tint:=light.tint(Color("ddd7d0"),"metal")

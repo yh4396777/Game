@@ -342,6 +342,14 @@ func _version_boundary() -> void:
 	check(g.panel.page=="reset" and g.panel.card.get_children().any(func(n):return n is Label and "不兼容" in n.text),"explain before starting over")
 	g.command("back")
 	check(g.opening.visible and FileAccess.get_file_as_string(path)==original,"cancel keeps original bytes")
+	g._title_action("begin")
+	g.command("new")
+	g.step(12.)
+	check(g.film.visible and FileAccess.get_file_as_string(path)==original,"片头未结束仍保留旧档")
+	_write(path,original+"\n")
+	g.step(13.)
+	check(not g.film.visible and g.opening.visible and g.opening._group.visible and not g.panel.visible,"播放期间存档变化，回到可以操作的标题")
+	check(FileAccess.get_file_as_string(path)==original+"\n" and g.saves.auto_blocked() and "变化" in g.notice.text,"外部变动保留原件并说明原因")
 	await _interrupt()
 	completed+=1
 

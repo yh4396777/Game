@@ -48,7 +48,8 @@ func take(label:String)->void:
 	check(root.get_texture().get_image().save_png(file)==OK,"save "+label)
 
 func cross(direction:int,to:String)->void:
-	for i in 360:
+	# 静步按实走距离推进，留足横穿一整段街道的时间。
+	for i in 1200:
 		g.step(1./60.,direction)
 		if clip: await film()
 		if s.harbor.area==to: break
@@ -61,7 +62,7 @@ func cross(direction:int,to:String)->void:
 
 func floor_to(level:int)->void:
 	key(KEY_W if level>s.level else KEY_S)
-	for i in 610:
+	for i in 1500:
 		g.step(1./60.)
 		if clip: await film()
 		if not g.world.stair and s.level==level: break
@@ -72,7 +73,7 @@ func move_to(id:String)->void:
 	if not pos:
 		check(false,"missing "+id)
 		return
-	for i in 380:
+	for i in 1200:
 		if g.world.nearby()==id: break
 		g.step(1./60.,signi(pos[0]-s.feet.x))
 		if clip: await film()

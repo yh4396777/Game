@@ -10,7 +10,7 @@ const FIRST:={
 
 static func active(s) -> bool:
 	var h=s.harbor
-	return s.away() and h.roaming and h.area=="street" and h.trail.at==h.trail.HOME and h.trail.road.is_empty()
+	return s.flow.stage=="trading" and s.away() and h.roaming and h.area=="street" and h.trail.at==h.trail.HOME and h.trail.road.is_empty()
 
 static func visitors(s) -> Array:
 	return ["R","T" if s.harbor.tide(s.day.day)=="east" else "L"] if active(s) else []
@@ -23,7 +23,11 @@ static func places(s) -> Dictionary:
 	return result
 
 static func near(s,key:String) -> bool:
-	return key in visitors(s) and s.harbor._close(s,SPOTS[key]) and s.run.active(s)
+	return key in visitors(s) and s.harbor._close(s,SPOTS[key]) and s.harbor.trail.People.can_talk(s)
+
+# 合作伙伴也可能在收货或修理后亲自留下过地址。
+static func knows_address(s,key:String) -> bool:
+	return s.flow.flags.get("street_"+key,false) or s.market.partners.has(s.local_trade.BONDS[key].partner)
 
 static func line(s,key:String) -> String:
 	var trade=s.local_trade
@@ -31,8 +35,8 @@ static func line(s,key:String) -> String:
 	var request:PackedStringArray=[]
 	for kind in trade.BONDS[key].needs[stage]: request.append(s.inv.info(kind).name)
 	var opening:String=FIRST[key]
-	if s.flow.flags.get("street_"+key,false):
-		if trade.dates.get(key,0)==s.day.day: return "今天送来的那份我收下了。明早再来吧，先把自家的货留够。"
+	if knows_address(s,key):
+		if trade.dates.get(key,0)==s.day.day: return "今天那份我看过了。明天再谈吧，先把自家的货留够。"
 		if s.harbor.trail.doors.get("laundry")=="smash": opening="巷东头那扇门碎了。隔着几排屋都听得见，你回来时留神些。"
 		elif key=="R" and s.harbor.tide(s.day.day)=="east": opening="水都顶到井盖了。别从排水渠过去，轻装走高处。"
 		elif key=="L" and s.harbor.trail.seen.has("pump"): opening="泵房那根管子上有新擦痕。往上爬的人多了，管箍可经不起重压。"
@@ -42,7 +46,7 @@ static func line(s,key:String) -> String:
 
 static func accept(s,key:String) -> bool:
 	if not near(s,key): return false
-	if not s.flow.flags.get("street_"+key,false):
+	if not knows_address(s,key):
 		s.flow.flags["street_"+key]=true
 		s.day.record("留下了"+s.local_trade.BONDS[key].name+"的送样地址。")
 	return true

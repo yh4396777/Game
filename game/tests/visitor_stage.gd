@@ -40,7 +40,7 @@ func _stair_sound() -> void:
 
 func _camera() -> void:
 	_home(712,3)
-	check(m.lens.in_room and is_equal_approx(m.player.cycle_px,85.*1.55),"bedroom stride matches scale")
+	check(m.lens.in_room and is_equal_approx(m.player.cycle_px,76.5*1.55),"bedroom stride matches scale")
 	check(m.player._side>0 and m.player._cast<0,"shadow points away from reading lamp")
 	await _frame("reading")
 	_home(832,3)
@@ -51,7 +51,7 @@ func _camera() -> void:
 	_step(120)
 	check(m.stage.position.distance_to(still)<6.,"resting camera")
 	_home(1089,1)
-	check(not m.lens.in_room and m.player.cycle_px==85.,"normal walking cycle")
+	check(not m.lens.in_room and m.player.cycle_px==76.5,"normal walking cycle")
 	m.player.planted.connect(_stair_sound)
 	m.stairs(1)
 	for n in 204:

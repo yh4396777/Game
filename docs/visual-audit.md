@@ -1,6 +1,51 @@
 # 雾港杂货铺 · 全场景美术与动态复查
 
-最新一轮的[夜探、手作台和街头交谈](night-review.md)单独记录改前问题、改动、复测范围和未验证项。
+[夜探、手作台和街头交谈](night-review.md)单独记录改前问题、改动、复测范围和未验证项。
+
+## 西巷开场与夜班生意
+
+Windows 单文件 `dist/west-lane-win64/FogHarbor.exe`，Godot 4.8，1280 × 720。存档结构 16、内容 19、规则 17、设计 0.23.0。先读[西巷这扇门](harbor-design.md#西巷这扇门)看每句消息从哪里来，再看[材料去向](trail.md#分料与路径)。本地预览 `dist/FogHarbor-LastShift.mp4` 用[片头回放脚本](../game/tests/last_shift.gd)按 24 帧每秒导出，去掉右上放映按键，保留字幕和环境音。
+
+### 从标题进入二楼
+
+用 Godot 加载 EXE 内嵌资源，从标题按回车连续跑过[雨港](../output/west-lane/screens/live0.png)、[车窗](../output/west-lane/screens/live1.png)、[钥匙](../output/west-lane/screens/live2.png)、[西巷](../output/west-lane/screens/live3.png)，落到[二楼](../output/west-lane/screens/live-bed.png)。一次实测 24.17 秒。车轮、雨水、钥匙和工人的落点共用背景镜头，避免运水车越到船上。独立测空格、Esc、鼠标按下松开、切窗、[大字深墨与减弱动态](../output/west-lane/screens/shift-quiet.png)。片头内没有出账、替拿手机或创建进度。新局存下，重新创建场景，续玩保留同一局并直达游戏。
+
+旧档确认先于片头。隔离目录测了拒读、取消、断写恢复和终局保护。片头播到一半，外部若改动了待保留的旧档，结束后应回到能操作的标题，说明原因并保留原件。见[片头](../game/tests/last_shift.gd)和[读写路径](../game/tests/persistence_paths_019.gd)。
+
+### 从开店到第一次起雾
+
+| 连走的页面 | 重点复查 |
+| --- | --- |
+| [老搭档的信](../output/west-lane/screens/amos-opening-large.png) → [问水价](../output/west-lane/screens/stall-offer-large.png) → [说起西巷](../output/west-lane/screens/stall-price-large.png) | 信里有箱子的来处，水摊上可以离开。停在问价不会替老雷答应开店 |
+| [第一位客人](../output/west-lane/screens/first-request-large.png) → [追问](../output/west-lane/screens/first-more-large.png) → [打烊](../output/west-lane/screens/first-thought-large.png) | 大字复述原会漏掉巷名，已收短为同屏可读。普通和大字深墨分别试过追问或略过、成交或拒绝。复述不重复入账 |
+| [临街的小店](../output/west-lane/screens/first-shop-large.png) → [夜班的路](../output/west-lane/screens/first-route-large.png) | 初见和转述分开。没问路就没有第二条。听过能在成交前回看，续玩保留 |
+
+### 从店里的决定回到街上
+
+| 画面 | 结算检查 |
+| --- | --- |
+| [拆发条](../output/west-lane/screens/punch-normal.png) → [装簧](../output/west-lane/screens/confirm-large.png) → [领取](../output/west-lane/screens/claimed-ink.png) | 改装仅作用于这一台。相同原料从 2 包到 3 包。检查留货、取消、背包满、跨夜与重新授权续做 |
+| [试音](../output/west-lane/screens/large-test.png) → [出价](../output/west-lane/screens/ink-offer.png)或[被拒](../output/west-lane/screens/refused.png) | 三种故障、四档复购品相。取消或压价过低不扣钱。当日被拒后重开页面不能继续收这台机器 |
+| [三号索](../output/west-lane/screens/print-station.png) → [翻箱](../output/west-lane/screens/print-box.png) → [制衣](../output/west-lane/screens/print-confirm.png) → [西潮过管](../output/west-lane/screens/print-wade.png) | 同一台修好的收音机分档试卖和自用。样例实收 64 G，留用则可选三根货索。用带回的油布做衣，分档试卖得 70 G（含当天加价 30 G），自穿过管耐用 32 降到 31。互斥分支不能把收益相加 |
+| [交粮](../output/west-lane/screens/baker-offer-large.png) → [包满](../output/west-lane/screens/baker-full.png) → [取面包](../output/west-lane/screens/baker-collected.png) | 未交粮不欠货，次晚才可领。只放得下一只就两只都暂存。吃掉一只，另一只计鲜度并可出售 |
+
+导出副本通过 55 组无界面检查。另用图形模式复跑片头、首日、发条、收音机、面包师五组。独立 EXE 分别做图形和无界面启动。经营分支测试固定日期、补齐部分材料并直接定位到场景，覆盖同件实物的去向和结算。成交价是该局样本。尚未让初见玩家全程自由试玩，无法据此判断路线发现率、长期经济平衡或共情程度。蓝印长雨衣沿用雨衣图像，款式靠名称和来路识别。
+
+## 从铺门口的篷布到下一趟夜探
+
+本机 Windows 试作版 `dist/night-trade-win64/FogHarbor.exe`，Godot 4.8。存档结构 11、内容 15、规则 12、设计 0.23.0。旧版不能续玩。用隔离目录核对新局、同版读写、拒读、取消、写入中断与终局保护。以下截图来自导出所用的工程副本，1280 × 720。单文件另测了图形和无界面启动。
+
+| 玩家在做什么 | 画面与操作 |
+| --- | --- |
+| 决定要不要花钱出门 | [临街门](../output/night-trade/screens/large-door.png)保留免费推门。[换芯](../output/night-trade/screens/ink-filter.png)把代价、余款与当晚效果放在一起，焦点落在“先不换”。回车取消、失焦、旧确认和连按都不会重复扣费。 |
+| 比较原料与手作 | [篷布辊](../output/night-trade/screens/large-source.png)先看带回后的品相和两种加价。按住才裁下。回店过夜后在[分料](../output/night-trade/screens/normal-sort.png)比较现钱、加工和补窗，也能从[小件](../output/night-trade/screens/large-recipe.png)做布贴。[确认前](../output/night-trade/screens/large-sew.png)按 Esc 留住原料。 |
+| 决定是否摆柜 | 同一件布贴从[还在包里](../output/night-trade/screens/large-bag.png)到[摆上主柜](../output/night-trade/screens/normal-gate.png)。[报价](../output/night-trade/screens/large-quote.png)里已含加价，右键撤回不入账。[打烊](../output/night-trade/screens/large-report.png)能对上这笔实收和[店铺页](../output/night-trade/screens/large-upgrade.png)的余额。 |
+
+[连续经营回放](../game/tests/night_counter.gd)从空店开始，省去寻路和等客动画。16 个种子各复制同一块布的归店存档。第 3 天按完整来客名单交易，直接上柜收 18–21 G，裁成布贴再上柜收 40–45 G。买口粮 10 G、吃下去、换芯 28 G，再次出发。只算这两项，余 2–7 G，尚未计入饮水等其他开支。
+
+键鼠回放用同一个种子复看普通、大字、深墨。为复看最后一单，保留一位实际排到的买家，上架直接调用库存移动。另一组对照从收账后分开，留钱或花 180 G 换包。第 4 天同一处的布料分别保住 57 与 64 分，做成布贴实际卖出 42 与 45 G。加价随实物走，防潮能否提高成交价还取决于是否跨过品相档。
+
+[供货抽样](../game/tests/trail_content.gd)对每档各抽一万次品相。高风险档的布料过门后达到 80 分的比例，普通包为 30.07%，防潮包为 54.97%。抽样只比较已找到的料，未计遭遇、撤回与背包空间。还需真人盲测能否自己发现上柜和再投资，以及长线是否只重复取门口的布。
 
 ## 试玩版 0.6.0
 

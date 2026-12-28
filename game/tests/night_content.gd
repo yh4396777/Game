@@ -131,5 +131,50 @@ func _initialize() -> void:
 	_extension()
 	_saved_references()
 	_night_trip()
+	for room in ["lathe","circuit"]:
+		for refill in [false,true]: _machine_find(room,refill)
 	print("Night content: %d checks, %d failed" % [checks, failed])
 	quit(int(failed > 0 or checks < 70))
+
+# 两个货位的 2×2 藏品不能被零散物料挤掉，机器拉闸仍有位置出一件。
+func _machine_find(room:String,refill:bool)->void:
+	const DistrictStock=preload("res://raid/district_stock.gd")
+	var area:String=Night.INDEX.areas[room]
+	var s:=Session.new()
+	var roll:int=47 if room=="lathe" else 469
+	check(DistrictStock.draw(roll,16,room)=="tide_chronometer","抽中航海钟 "+room)
+	s.start(roll)
+	s.day.day=13 if refill else 16
+	s.day.hour=18
+	s.day.shop="closed"
+	preload("res://tests/trading_fixture.gd").prepare(s)
+	s.harbor.shortcuts[area]=true
+	check(s.enter(area)=="","首访 "+room)
+	if refill:
+		var first:Dictionary=s.inv.list_at(room).front()
+		check(s.inv.move(first.id,"bag")=="","摸过货位才会换货")
+		s.finish(true)
+		s.day.day=16
+		s.day.hour=18
+		s.flow.acknowledged=16
+		s.day.raid="fresh"
+		s.harbor.morning(s)
+		check(s.enter(area)=="" and s.inv.field.cycles[room].round==1,"第三晚回到同一货位")
+	var stock:Array=s.inv.list_at(room)
+	var finds:=stock.filter(func(it):return it.kind=="tide_chronometer")
+	check(finds.size()==1,"实物只出现一次 "+room)
+	if finds.size()!=1: return
+	var item:Dictionary=finds.front()
+	var kinds:=stock.map(func(it):return it.kind)
+	if not refill: check(kinds.has(Night.INDEX.bins[room].bench),"原来的寄存旧件仍在")
+	check(Night.INDEX.bins[room].stock.all(func(kind):return kinds.has(kind)),"固定用料仍在")
+	check(item.origin==s.harbor.title()+" · "+s.harbor.ROOMS[room] and item.q>=20 and item.q<=89,"实际货源与地区品相")
+	var copy:=Session.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and copy.inv.list_at(room)==stock,"续玩保留原货位 "+room)
+	var site:Dictionary=Night.INDEX.sites[area]
+	s.level=site.event[1]
+	s.feet=Vector2(site.event[0],765-s.level*150)
+	s.harbor.inspect(s,"district_event")
+	s.harbor.inspect(s,"district_event")
+	var after:Array=s.inv.list_at(room)
+	check(after.size()==stock.size()+1 and after.back().kind==site.product and s.inv.items[item.id]==item,"机器只产一件，不挤走藏品")

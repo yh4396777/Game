@@ -306,7 +306,7 @@ func _broker() -> void:
 		var price:=T.money(row.amount,true)
 		button.accessibility_name=verb+"，"+description+"，单价 "+price
 		var info:=Stock.source(row.origin)
-		if not row.has("plan"): info+="　品质 %d"%row.q
+		if not row.has("plan"): info+="　品相 %d"%row.q
 		button.tooltip_text=info
 		button.accessibility_description=info
 		var sz:=T.px(22)
@@ -351,7 +351,7 @@ func _offer(counter,quantity:int) -> void:
 		controls.add_child(picture)
 		picture.draw.connect(Icons.draw_item.bind(picture,selected.kind,Rect2(304,55,228,216)))
 	if not selected.has("plan"):
-		var quality:String=counter.Goods.proof(selected) if selected.get("liquid","")=="water" else "品质 %d"%selected.q
+		var quality:String=counter.Goods.proof(selected) if selected.get("liquid","")=="water" else "品相 %d"%selected.q
 		T.label(controls,"%s　·　%d 克"%[quality,s.inv.grams_of(selected)],Rect2(73,295,690,53),T.px(19),T.PAPER,1)
 	var terms:="把图纸带回工坊。" if selected.has("plan") else "装进背包，撤回时也能带走。"
 	if selling:

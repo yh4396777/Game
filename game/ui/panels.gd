@@ -123,7 +123,7 @@ func _present(from: String, origin: Vector2) -> void:
 	var area:=Rect2()
 	if page in ["talk","more"] and _slip.size.y>=750:
 		area=_slip
-	elif card and page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]:
+	elif card and (page=="night" and arg=="filter" or page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]):
 		area=card.get_rect()
 	if area.has_area() and not (card and card.get_meta("own_surface",false)):
 		_wash=InkPage.new()
@@ -139,7 +139,12 @@ func _present(from: String, origin: Vector2) -> void:
 		card.modulate.a=.44
 		_fade=create_tween()
 		_fade.tween_property(card,"modulate:a",1.,minf(.105,duration)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	if sound and fresh and page not in ["phone","radio","trunk","hands","sew","echo","inspect","lock"]:
+	if sound and page=="pack" and pack and pack.search:
+		if pack.search.kind!="" and from not in ["inspect","settings","pause","radio","echo","lock"]:
+			sound.cue(sound.SearchSound.opening(arg))
+	elif sound and page=="inspect" and fresh:
+		sound.SearchSound.inspect(sound,s.inv.items.get(arg,{}).get("kind",""))
+	elif sound and fresh and page not in ["phone","radio","trunk","hands","sew","echo","inspect","lock"]:
 		sound.page_turn(_subject if first and wet and not quiet_motion else -1)
 	if page=="pause" and from=="": _focus_memory.erase("pause")
 	_restore_focus(_focus_scope())
@@ -194,7 +199,9 @@ func clear(switching:=false) -> void:
 		_outgoing.reparent(get_parent(),false)
 		get_parent().move_child(_outgoing,get_index())
 		_outgoing.retire()
-	if not switching and visible and sound: sound.page_turn(-1,true)
+	if sound and page=="pack" and is_instance_valid(pack) and pack.search: sound.SearchSound.stop_case(sound)
+	elif sound and page=="inspect": sound.SearchSound.stop_inspect(sound)
+	elif not switching and visible and sound: sound.page_turn(-1,true)
 	_wash=null
 	_subject=-1
 	_window=Rect2()
@@ -434,6 +441,16 @@ func _render(id: String, value: String) -> void:
 	if id=="chain_grip":
 		_choice("锚链暗门","铁闩在另一头。抓住湿链，可以从门边攀过去。\n系缆手套会磨掉 1 点耐久。","攀过锚链","chain_cross","先不走")
 		return
+	if id=="sewer_wade":
+		var offer:Dictionary=s.harbor.trail.Routes.wade_offer(s)
+		if not offer or arg!=s.harbor.trail.Routes.DRAIN:
+			clear()
+			return
+		var wear:="%s会磨损，耐久 %d → %d。"%[offer.name,offer.left,offer.left-1]
+		_choice("退潮泄水管","西潮还没退尽，门闩在另一头。\n"+wear,"蹚水过去","sewer_cross","先不走")
+		card.position.x=56
+		card.set_meta("wade",offer.action)
+		return
 	if id=="barrier":
 		preload("res://ui/gate_detail.gd").open(self,arg)
 		return
@@ -441,6 +458,9 @@ func _render(id: String, value: String) -> void:
 		salvage=preload("res://ui/salvage.gd").new()
 		add_child(salvage)
 		salvage.setup(self,arg)
+		return
+	if id=="baker":
+		preload("res://ui/baker.gd").render(self,arg)
 		return
 	if id=="stall_talk":
 		preload("res://ui/street_talk.gd").stall(self,arg=="price")
@@ -1034,8 +1054,11 @@ func _responses_data(g: Dictionary) -> Dictionary:
 			lines.append("再说一遍。")
 			actions.append("repeat_line")
 	elif g.id=="first":
-		lines=["有。想买多少的？","刚没听清，你说。","今天没货。"]
-		actions=["goods","repeat_line","no_stock"]
+		lines=["我看看柜里还有什么。","下夜班，平常上哪儿吃？","再说一遍。","今天没货。"]
+		actions=["goods","more","repeat_line","no_stock"]
+		if page=="more":
+			lines=["给你挑份现成的。","再说说怎么走。","今天没货。"]
+			actions=["goods","repeat_line","no_stock"]
 	elif g.id=="dockworker":
 		lines=["别急。手里还剩多少？" if page=="dialog" else "再听一遍。","先让丫头吃上饭，我找找。","抱歉，今天帮不上。"]
 		actions=["more","goods","dismiss"]

@@ -108,9 +108,12 @@ func _waiting(m:Map) -> void:
 	m.markers=false
 	for kind in ["meal","meal","water","water"]: s.inv.add(kind,"shelf",85,"开店")
 	m.facing=1
+	m.player.pose(m.facing,true)
 	for frame in 46:
 		m.player.position.x=m.places.till[0]-129.+frame*1.6
+		m.player.travel("walk",1.6)
 		m.lens.cut(m,1./60.,true)
+	m.player.travel("idle",0.)
 	for frame in 23: m.lens.cut(m,1./60.,true)
 	await _frame(m,"scan")
 	for frame in 570:

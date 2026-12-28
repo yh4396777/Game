@@ -61,6 +61,8 @@ var steps := 0
 var checks := 0
 var failed := 0
 var last_size := 0
+var roadside := {"lanes":0,"harbor":0,"works":0,"market":0,"heights":0,"signal":0}
+var drains := {}
 
 func check(ok: bool, label: String) -> bool:
 	checks += 1
@@ -127,6 +129,22 @@ func old_stops(line:int) -> void:
 		for dir in [-1,1]:
 			if not Roads.end_at(row,dir): queue.append(index+dir)
 		m.sync()
+		var loc:=Roads.bin_id(row)
+		var marker:=index%Roads.SPAN
+		if marker in TrailRun.StreetLife.BERTHS:
+			check(loc!="" and m.places.has(loc) and m.places[loc][0]==450+posmod(loc.hash(),730),"保留三索货位 "+str(row))
+		elif loc!="" and check(m.places.has(loc),"路边实物 "+loc):
+			var district:=preload("res://raid/district_stock.gd").district(loc)
+			roadside[district]+=1
+			if loc in Roads.MANHOLES: drains[loc]=true
+			var point:Array=m.places[loc]
+			s.feet.x=point[0]
+			check(s.harbor._close(s,point[0],point[1]),"同层可达 "+loc)
+			for id in m.places:
+				if id!=loc and m.places[id][1]==point[1]:
+					check(absf(point[0]-m.places[id][0])>94,"独立点位 "+loc+" / "+id)
+			if marker!=Roads.PLATFORM:
+				check(m.places.has("street_fixture"),"保留沿街设施 "+loc)
 		if index%Roads.SPAN==Roads.PLATFORM:
 			check(m.places.has("road_stop"),"保留旧站 "+Roads.name_of(row))
 			roundtrip(Roads.name_of(row))
@@ -167,7 +185,7 @@ func walk(line: int) -> bool:
 	var supplies: Array[float] = []
 	var names := {}
 	var exit := ""
-	var target := Roads.bin_id(road)
+	var targets := [Roads.bin_id(road)]
 	var expected := Roads.WIDTH*Roads.SHORT_COUNT-(start_x-Roads.BASE)
 	var max_steps := ceili(expected / (DT*SPEED))+5
 	for n in max_steps:
@@ -177,9 +195,12 @@ func walk(line: int) -> bool:
 		steps += 1
 		if m.road_seam:
 			if not check(absf(m.player.position.x+Roads.WIDTH-old_x-DT*SPEED)<.001,name+" 跨块步幅"): return false
-			target = Roads.bin_id(road)
-			if m.places.has("road_stop"): target="road_stop"
-		if target!="" and m.player.position.x>=m.places[target][0]:
+			targets.clear()
+			var box:=Roads.bin_id(road)
+			if box!="": targets.append(box)
+			if m.places.has("road_stop"): targets.append("road_stop")
+		for target in targets.duplicate():
+			if m.player.position.x<m.places[target][0]: continue
 			var when := (steps-first_step)*DT
 			check(m.s.harbor._close(m.s,m.places[target][0],m.places[target][1]),name+" 可实际触碰 "+target)
 			if target=="road_stop":
@@ -190,7 +211,7 @@ func walk(line: int) -> bool:
 			else:
 				supplies.append(when)
 				check(not m.s.inv.list_at(target).is_empty(),name+" 补给可取 "+target)
-			target = ""
+			targets.erase(target)
 		if road.index==Roads.hub(line,Roads.EAST):
 			exit=TrailRun.through(m,1)
 			if exit!="": break
@@ -200,7 +221,7 @@ func walk(line: int) -> bool:
 	check(absf(distance-expected)<1.,name+" 实际脚程")
 	check(absf(duration-distance/SPEED)<=DT+.001,name+" 普通步速")
 	check(m.lens.count-seams==Roads.SHORT_COUNT-1 and absf(m.lens.offset-offset-(Roads.SHORT_COUNT-1)*Roads.WIDTH)<.01,name+" 跨段镜头连续")
-	check(stations.size()==1 and names.size()==1 and supplies.size()==1,name+" 一个返程站、一处补给")
+	check(stations.size()==1 and names.size()==1 and supplies.size()==[2,3,2,4,1][line],name+" 一个返程站、按所在地实际触碰补给")
 	check(duration<16.,name+" 直行无需走完支巷")
 	print("%s %.1f s / %.0f px · 返程 %d · 补给 %d · 内存 %.2f MiB" %
 		[name,duration,distance,stations.size(),supplies.size(),OS.get_static_memory_usage()/1048576.])
@@ -230,6 +251,8 @@ func _initialize() -> void:
 		if not walk(line): break
 		lines += 1
 	check(lines==5,"全程五条长街")
+	check(roadside=={"lanes":4,"harbor":16,"works":11,"market":22,"heights":5,"signal":2},"六区沿街新增实物 "+str(roadside))
+	check(drains.size()==8 and drains.has("waybox_0_28") and drains.has("waybox_1_144"),"井盖分区和直街可见")
 	roundtrip("终点")
 	var memory := OS.get_static_memory_usage()
 	print("Avenues %d steps · %.1f s (%.2f min) · %d shifts · JSON %d bytes · static %.2f → %.2f MiB, peak %.2f MiB · %.3f s wall" %

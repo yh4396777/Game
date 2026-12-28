@@ -33,11 +33,11 @@ static func body(c: CanvasItem, kind: String, box: Rect2, area: Rect2, tint: Col
 	var paper := kind=="parcel"
 	var wet := kind=="bin"
 	var tex: Texture2D = PAPER if paper else (RAIN if wet else PLATE)
-	var dye: Color = Color("a77753") if paper else ENAMEL[kind]
+	var dye: Color = Color("76665a") if paper else ENAMEL[kind]
 	var crop := KRAFT if paper else (WET if wet else METAL)
 	c.draw_rect(Rect2(r.position+Vector2(0,7),r.size),BLACK)
 	c.draw_texture_rect_region(tex,r,crop,dye*tint)
-	c.draw_rect(r,Color("67472d") if paper else Color("353e3e"),false,2.)
+	c.draw_rect(r,Color("503f32") if paper else Color("353e3e"),false,2.)
 	c.draw_rect(r.grow(-6),Color("0d0a08be"),false,4.)
 	c.draw_rect(area.grow(8),Color("dbc49e85") if paper else Color("84968caa"),false,3.)
 	c.draw_rect(area.grow(5),BLACK)
@@ -235,11 +235,11 @@ static func _flap(c: CanvasItem, r: Rect2, side: bool, opposite: bool, opened: f
 	var scale := Vector2.ONE+axis*(span-1.)
 	c.draw_set_transform(anchor,0,scale)
 	var flap := Rect2(-extent*axis if opposite else Vector2.ZERO,extent)
-	var tone := Color("c9986d") if side else Color("976f4f")
-	if span<0: tone=Color("a37956")
+	var tone := Color("998477") if side else Color("7c7067")
+	if span<0: tone=Color("7e7063")
 	c.draw_texture_rect_region(PAPER,flap,KRAFT,tone*tint)
-	c.draw_rect(flap.grow(-1),Color("66472b"),false,2.)
-	c.draw_rect(flap.grow(-4),Color("edc5898c"),false,2.)
+	c.draw_rect(flap.grow(-1),Color("46372b"),false,2.)
+	c.draw_rect(flap.grow(-4),Color("d7c29f52"),false,1.)
 	var far := flap.end if not opposite else flap.position
 	var tangent := Vector2.DOWN if side else Vector2.RIGHT
 	c.draw_dashed_line(far,far+tangent*extent*(1. if opposite else -1.),Color("4b3222"),4.,3.)

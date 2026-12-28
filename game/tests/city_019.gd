@@ -287,7 +287,8 @@ func _walk(g,id:String) -> void:
 	if not g.world.places.has(id): return
 	g.world.quiet=true
 	g.world.request(id)
-	for frame in 600:
+	# 静步穿过两层再绕到另一头的门，按每秒 82 像素留足过梯时间。
+	for frame in 36*25:
 		g.step(1./25.)
 		if g.world.goal=="": break
 	check(g.world.goal=="","reachable "+id)

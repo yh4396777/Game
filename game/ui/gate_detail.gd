@@ -12,7 +12,7 @@ static func open(p,id:String) -> void:
 	p.card.draw.connect(_lock.bind(p.card,door.kind))
 	var tool:=Access.tool(p.s)
 	p._label(Access.DOORS[door.id].name,761,63,450,60,T.px(33))
-	p._btn("撬开门闩","gate/pry",748,149,414,false,67).disabled=tool==""
+	p._btn("慢慢撬开门闩","gate/pry",748,149,414,false,67).disabled=tool==""
 	p._label("需金属板、金属零件或短木板" if tool=="" else "借力 · "+tool+"，用后保留",766,216,493,58,T.px(21))
 	p._btn("撞破门板","gate/smash",748,287,414,false,67).disabled=p.s.body.stamina<Access.FORCE
 	p._label("体力 −12 · 惊动附近的巡逻者",766,354,493,58,T.px(21),Color("f6bf93"))

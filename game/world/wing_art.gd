@@ -1,6 +1,7 @@
 extends RefCounted
 ## 夜探内院剖面。门、灯、调查物与梯井均以同一个楼面为基准。
 const Shell = preload("res://world/wing_shell.gd")
+const Mark = preload("res://world/waymarks.gd")
 const Harbor = preload("res://art/port.png")
 const Hills = preload("res://art/far.png")
 const Pier = preload("res://art/pier.png")
@@ -471,15 +472,34 @@ static func _chandelier(t,x:float,y:float,w:float) -> void:
 	var c:Node2D=t._scene
 	var base:=Vector2(x,y-131.)
 	var ceiling:=Shell.ceiling(t._row,y)
-	c.draw_line(Vector2(x,ceiling),base,IRON,3.)
+	var crown:=Vector2(x,ceiling+15.)
+	Mark._bar(c,Vector2(x,ceiling),base+Vector2(0,28),4.,Color("907757"))
+	c.draw_arc(crown+Vector2(0,3),9.,PI,TAU,23,SOCKET,2.3,true)
+	var cradle:=PackedVector2Array()
+	for j in 39:
+		var z:=j/19.-1.
+		cradle.append(base+Vector2(z*w*.46,24.*(1.-z*z)))
+	c.draw_polyline(cradle,DARK,4.1,true)
+	c.draw_polyline(cradle,Color("a37e48"),1.9,true)
+	c.draw_circle(base+Vector2(0,27),4.4,IRON,true,-1,true)
+	c.draw_arc(base+Vector2(0,27),3.7,.25,2.6,13,SOCKET,1.2,true)
 	for k in range(-3,4):
 		var z:=k/3.
 		var p:=base+Vector2(z*w*.46,24.*(1.-z*z))
-		c.draw_line(Vector2(x,ceiling+5.),p,SOCKET,1.,true)
-		c.draw_line(p,base+Vector2(0,27),SOCKET,2.,true)
-		c.draw_line(p,p+Vector2(0,-8),Color("d5ae77"),2.)
-		c.draw_circle(p-Vector2(0,9),2.8,Color("fedbaa"),true,-1.,true)
-		t._street._glow(c,p-Vector2(0,8),39.,51.,Color("f5be73a6") if not t.blackout else Color("c69e7837"))
+		if absi(k)==3:
+			var link:=PackedVector2Array()
+			for j in 17:
+				var u:=j/16.
+				link.append(crown.lerp(p,u)-Vector2(z*7.,-5.)*sin(u*PI))
+			c.draw_polyline(link,IRON,2.,true)
+			c.draw_polyline(link,SOCKET,.9,true)
+		c.draw_arc(p-Vector2(0,4),4.,.06,PI-.06,14,Color("896438"),1.9,true)
+		c.draw_line(p-Vector2(0,3),p-Vector2(0,8),Color("907951"),2.)
+		var bulb:=p-Vector2(0,10)
+		c.draw_circle(bulb,2.4,Color("816448") if t.blackout else Color("f8c783"),true,-1.,true)
+		if not t.blackout:
+			Mark._glow(c,bulb,Vector2(21,32),Color("f5be738a"))
+			Mark._glow(c,bulb,Vector2(50,55),Color("f5be7337"))
 
 static func _scrap(t,x:float,y:float,slag:bool) -> void:
 	var c:Node2D=t._scene
@@ -564,7 +584,7 @@ static func _lens(t,y:float) -> void:
 		c.draw_line(Vector2(821+dx,y),Vector2(821+dx*.52,y-55),DARK,7.,true)
 	var center:=Vector2(821,y-76)
 	c.draw_circle(center,55.,IRON,true,-1.,true)
-	c.draw_circle(center,50.,Color("336075"),true,-1.,true)
+	c.draw_circle(center,50.,Color("2c4552"),true,-1.,true)
 	for i in 10:
 		var ring:=49.-i*4.4
 		c.draw_arc(center,ring,0.,TAU,64,Color("132733"),2.5,true)
@@ -581,8 +601,8 @@ static func _lens(t,y:float) -> void:
 		c.draw_line(Vector2(x-2,y-144),Vector2(x-2,y-17),SOCKET,1.)
 	c.draw_line(Vector2(760,y-141),Vector2(882,y-141),IRON,10.)
 	c.draw_line(Vector2(760,y-15),Vector2(882,y-15),IRON,10.)
-	t._street._glow(c,center,129.,129.,Color("aeddffa1"))
-	t._street._glow(c,center,36.,36.,Color("fff9e2da"))
+	t._street._glow(c,center,129.,129.,Color("aeddff70"))
+	t._street._glow(c,center,36.,36.,Color("fff9e2af"))
 
 static func portal(t,gate:Dictionary,y:float,wing:String) -> void:
 	var x:float=gate.x
@@ -633,8 +653,7 @@ static func portal(t,gate:Dictionary,y:float,wing:String) -> void:
 	c.draw_line(Vector2(x-42,ceiling-6),Vector2(x+42,ceiling-6),trim,1.3)
 	# 铰链投下斜光，朝向同一根立柱。
 	if gate.open:
-		c.draw_polygon(PackedVector2Array([Vector2(x+16,y),Vector2(x+24,y),Vector2(x+47,y+15),Vector2(x+28,y+16)]),
-			PackedColorArray([Color(lamp(wing),.44),Color(lamp(wing),.44),Color(lamp(wing),0.),Color(lamp(wing),0.)]))
+		Mark.shaft(c,Vector2(x+20,y),Vector2(x+39,y+18),5.,13.,Color(lamp(wing),.36))
 
 static func _receiver(t,y:float) -> void:
 	var c:Node2D=t._scene
@@ -728,10 +747,14 @@ static func _speaking_pipe(t,y:float,ceiling:float) -> void:
 	c.draw_circle(Vector2.ZERO,35.,DARK,true,-1.,true)
 	for i in 30:
 		var radius:=33.-float(i)
-		var lit:=Color("483328").lerp(Color("c49153"),.93*exp(-.22*i))
+		var lit:=Color("483328").lerp(Color("956835"),.93*exp(-.22*i))
 		c.draw_circle(Vector2.ZERO,radius,lit.lerp(DARK,smoothstep(6.,25.,i)),true,-1.,true)
-		c.draw_arc(Vector2.ZERO,radius,.24,1.88,25,Color("d69a60",.58*exp(-.1*i)),1.2,true)
-	c.draw_arc(Vector2.ZERO,32.,-3.2,-.67,29,Color("f8dc94"),1.9,true)
+		c.draw_arc(Vector2.ZERO,radius,.24,1.88,25,Color("bd8147",.48*exp(-.13*i)),1.2,true)
+	for j in 10:
+		var axis:=Vector2.from_angle(TAU*j/10.)
+		c.draw_line(axis*8.,axis*32.,Color("2c1e186e"),1.2,true)
+		c.draw_line(axis*16.,axis*30.,Color("cfa7663e"),.7,true)
+	c.draw_arc(Vector2.ZERO,32.,-3.2,-.67,29,Color("b89d6b"),1.5,true)
 	c.draw_circle(Vector2.ZERO,9.,DARK,true,-1.,true)
 	for j in 7:
 		var v:=Vector2.from_angle(j*TAU/7.)*6.
@@ -762,7 +785,7 @@ static func _whispers(t,time:float,c:Node2D) -> void:
 		return
 	c.draw_set_transform(Vector2(820,y-66),0.)
 	c.draw_rect(Rect2(-59,-32,118,62),DARK)
-	c.draw_texture_rect_region(Hull,Rect2(-57,-30,114,58),Rect2(519,546,490,175),Color("e2ba8b") if not heard else Color("84a2ad"))
+	c.draw_texture_rect_region(Hull,Rect2(-57,-30,114,58),Rect2(519,546,490,175),Color("ae9579") if not heard else Color("84a2ad"))
 	for i in 2:
 		var dx:=sin(time*1.83+4.*i)*1.8
 		c.draw_texture_rect_region(People if i else Residents,Rect2(-53.+i*46.+dx,-27.+sin(time*1.1+i),55.,54.),

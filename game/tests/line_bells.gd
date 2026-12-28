@@ -260,9 +260,15 @@ func start() -> void:
 		tomorrow.inv.add("water","kitchen",35,"过夜试验")
 		check(tomorrow.close_day()=="" and tomorrow.day.day==day,"real sleep "+str(day))
 		check(tomorrow.trade.open(tomorrow.day)=="","day opens")
-		check(tomorrow.trade.early_close(tomorrow.day)=="","regular close")
-		while tomorrow.trade.current().get("important",false):
+		for visit in tomorrow.trade.total:
+			if tomorrow.day.shop!="open": break
+			if not tomorrow.trade.current().get("important",false):
+				var close_error:String=tomorrow.trade.early_close(tomorrow.day)
+				check(close_error=="","regular close")
+				if close_error!="": break
+				continue
 			tomorrow.trade.start_service()
+			tomorrow.trade.greet(tomorrow)
 			if tomorrow.trade.current().id=="rain": check(tomorrow.trade.answer_rain(tomorrow.day,0)=="","required rain visitor")
 			var reason:String=tomorrow.trade.conclude(tomorrow.day)
 			check(reason=="","finish required story")

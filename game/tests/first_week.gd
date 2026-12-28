@@ -145,10 +145,10 @@ func counter(s:Session,commissions:bool) -> void:
 			success(t.conclude(s.day))
 			continue
 		if g.has("keepsake"):
-			if commissions and g.keepsake=="foley":
+			if commissions and g.keepsake in ["foley","parcel"]:
 				t.hear(s.day)
-				check(s.neighbours.try_sound(s),"先试拉卷闸门")
-			if commissions and g.keepsake in ["foley","parcel"]: s.neighbours.accept(s,g.keepsake)
+				if g.keepsake=="foley": check(s.neighbours.try_sound(s),"先试拉卷闸门")
+				check(s.neighbours.accept(s,g.keepsake),"听完托事再答应")
 			success(t.dismiss(s.day))
 			continue
 		if g.has("pickup"):

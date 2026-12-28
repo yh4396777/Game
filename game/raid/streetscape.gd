@@ -2,6 +2,7 @@ extends RefCounted
 ## 整街坐标固定。先留出箱盖、转身、梯脚和机关占地，再落沿街生活痕迹。
 const Roads=preload("res://raid/avenues.gd")
 const Yards=preload("res://raid/yards.gd")
+const Device=preload("res://shop/device.gd")
 const KINDS:=[
 	["line","rack","trolley","loom","net","mending"],
 	["lathe","boiler","chain","rack","trolley","bench"],
@@ -11,6 +12,7 @@ const KINDS:=[
 const LABEL:={"supply":"配电闸","steam":"排汽阀","bell":"牵索铃","lamp":"工作灯","glass":"观测镜","tally":"值班簿","wind":"风向袋","sound":"传声管","haul":"货运绞盘"}
 # 三条货索通向本站原有货位。每条线上只有一件容器，货物、退还地址和日戳共用。
 const CABLES:={2:7,34:27,41:46,21:27}
+const BERTHS:=[7,27,46]
 const ACTIONS:=["lamp","glass","tally","wind","sound"]
 const NAME:="street_fixture"
 
@@ -74,17 +76,22 @@ static func groups(s,index:int) -> Array:
 		var reserve:=[]
 		if not layer:
 			if n in [17,29,49]: reserve.append(827)
-			if box!="": reserve.append(Roads.spots(r,street)[box][0])
 			if neighbor: reserve.append(preload("res://raid/road_folk.gd").PEOPLE[line].x)
 		if deck.get("stairs",false): reserve.append(deck.x)
 		if mechanism: reserve.append(machine.x)
 		var seed_value:=hash([line,index,layer,0x660])&0xffffff
 		var job:=_job(line,index,layer==1) if reserve.is_empty() else ""
+		# 街边小件不撤去原有操作。双巷门之间的两个位置一边放箱，一边留给原设施。
+		var box_x:float=0.
 		if not layer:
+			if box!="":
+				box_x=Roads.spots(r,street)[box][0]
+				reserve.append(box_x)
 			for x in Roads.portals(line,index).values(): reserve.append(x)
 		for j in 3:
 			var spread:=121 if j==1 else 71
 			var x:int=Roads.BASE+roundi((j+.5)*Roads.WIDTH/3.)+posmod(seed_value>>(j*6),spread*2+1)-spread
+			if j==1 and box_x and n==Roads.JUNCTION: x=930 if box_x<Roads.STOP_X else 720
 			if layer and ((deck.head and x<deck.x-85) or (deck.tail and x>deck.x+85)): continue
 			var blocked:=false
 			for focus in reserve:
@@ -111,16 +118,37 @@ static func point(s) -> Array:
 	if not row: return []
 	return [row.x,row.level,LABEL[row.kind]]
 
-static func cable(s) -> Dictionary:
+# 收音机不脱离背包。只认收好、试收过港务台的那台实物，柜上播放和手持调谐不替代它。
+static func receiver(s) -> String:
+	for item in s.inv.list_at("bag"):
+		if item.kind!="receiver" or item.home!="" or not item.has("device"): continue
+		var d:Dictionary=item.device
+		if d.id==item.id and d.owner=="" and Device.tuned(d): return item.id
+	return ""
+
+static func lines_at_winch(s) -> Array:
 	var row:=fixture(s)
-	if row.get("kind")!="haul" or not s.run.active(s) or s.run.carrying() or s.run.shaken>0. or s.run.slip>0.: return {}
-	if not s.harbor._close(s,row.x,row.level): return {}
+	if row.get("kind")!="haul" or not s.run.active(s) or s.run.carrying() or s.run.shaken>0. or s.run.slip>0.: return []
+	if not s.harbor._close(s,row.x,row.level): return []
 	var road:Dictionary=s.harbor.trail.road
 	var n:int=road.index%Roads.SPAN
-	var dest:int=road.index-n+CABLES[n]
-	var loc:=Roads.bin_id({"line":road.line,"index":dest})
-	if loc=="": return {}
-	return {"loc":loc,"origin":road.index,"level":row.level,"east":dest>road.index,"powered":row.active}
+	var radio:=receiver(s)
+	var lines:=[]
+	for slot in BERTHS.size():
+		var direct:bool=BERTHS[slot]==CABLES[n]
+		if not direct and radio=="": continue
+		# 箱号从脚下的站点开始算，不能从面板传入任意街道或站号。
+		var dest:int=road.index-n+BERTHS[slot]
+		var loc:=Roads.bin_id({"line":road.line,"index":dest})
+		if loc=="": continue
+		lines.append({"loc":loc,"origin":road.index,"level":row.level,"east":dest>road.index,"powered":row.active,
+			"slot":slot,"direct":direct,"radio":radio,"day":s.day.day})
+	return lines
+
+static func cable(s,slot:=-1) -> Dictionary:
+	for line in lines_at_winch(s):
+		if line.slot==slot or (slot==-1 and line.direct): return line
+	return {}
 
 static func use(s,facing:=1) -> String:
 	var row:=fixture(s)
@@ -146,7 +174,7 @@ static func use(s,facing:=1) -> String:
 			else: t.local_lamps[light]=true
 			return "嗒。"
 		"tally":
-			var loc:="waybox_%d_%d"%[r.line,r.index-n+([7,27,46][0 if n<18 else (1 if n<37 else 2)])]
+			var loc:="waybox_%d_%d"%[r.line,r.index-n+BERTHS[0 if n<18 else (1 if n<37 else 2)]]
 			if not t.due(loc,s.day.day) and not s.inv.list_at(loc): return "今天的提货单已经划掉了。"
 			return ["印泥未干，收货的是卸盐班。","领料栏还空着，铁件归机修班。","今天进站的电料没签收。","针线和干粮寄存在沿街铺面。","值守班留了灯具配件。"][r.line]
 		"glass":

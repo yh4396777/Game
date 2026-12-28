@@ -9,7 +9,7 @@ static func _at(m, model, fallback: Vector2) -> Vector2:
 	var view=m.building.view
 	if view.size.y==0: return fallback
 	var tip:=hand.to_global(Vector3(-4,-33,6))
-	var screen: Vector2=m.building.camera.unproject_position(tip)*(900./view.size.y)
+	var screen: Vector2=m.building.screen_point(tip)
 	return m.stage.to_local(screen)
 
 static func _patrol_position(m,guard: Dictionary) -> Vector2:

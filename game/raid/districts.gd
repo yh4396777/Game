@@ -50,6 +50,9 @@ func inspect(s) -> String:
 	if not SITES.has(h.area) or not s.run.active(s): return ""
 	var site: Dictionary = SITES[h.area]
 	if not h._close(s,site.event[0],site.event[1]): return ""
+	if site.action in ["purchase","contract","relay"] and not h.trail.People.can_talk(s):
+		cancel()
+		return ""
 	if site.action=="relay": return _relay(s)
 	var stamp := "last:"+str(h.area)
 	if not available(s):

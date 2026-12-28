@@ -4,6 +4,8 @@ extends RefCounted
 const LEG := 220.
 const ANKLE := 20.
 const WALK_YAW := .30
+var walking := true
+var walk := preload("res://world/walk_cycle.gd").new()
 var span := 90.
 var riser := 0.
 var contact := .5
@@ -44,6 +46,7 @@ func _recovery() -> float:
 # 换向时保留上一帧的支点，直到重心经过它或跨出解剖可达范围。
 func transition(m,phase:String,t:float,dt:float) -> void:
 	_dt=dt
+	walk.advance(m,self,phase,t,dt)
 	var world_x:float=m.global_position.x if m.is_inside_tree() else INF
 	for i in 2: _swing[i]=minf(1.,_swing[i]+dt/_recovery())
 	var guard:bool=m.role=="patrol" and phase=="reach"
@@ -105,6 +108,10 @@ func transition(m,phase:String,t:float,dt:float) -> void:
 	_facing=m.direction
 	_last_t=t
 	_last_x=world_x
+	if walk.active:
+		# 步行的支撑期由鞋跟到前掌的滚动决定，不能套用跑步的定时松脚。
+		pivot=walk.pinned()
+		_swing=Vector2.ONE
 
 func _pin(m,i:int,hip_yaw:float) -> Vector3:
 	var sign_id:=i*2-1
@@ -156,6 +163,9 @@ func walking_cycle(nominal:float,pace:float,thirsty:bool) -> float:
 	_toe_drag=(1.-pace)*.8 if thirsty else 0.
 	return nominal*_stride_ratio
 
+func strain_scale(m,i:int) -> float:
+	return (1.-_toe_drag)*m.strain.clearance[i]*(1.-.16*m.burden-.18*m.creeping)
+
 func stride(cycle: float,height: float,slope:=0.) -> void:
 	span=cycle*461./(4.*height)
 	riser=slope*461./(2.*height)
@@ -169,6 +179,11 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 	var stride_span:=34. if through else span
 	var pins: Array[Vector3]=[Vector3.INF,Vector3.INF]
 	for i in 2:
+		if walk.active and phase=="walk":
+			pins[i]=walk.ankle(m,self,i)
+			var horizontal:=Vector2(pins[i].x,pins[i].z)
+			height=minf(height,pins[i].y+sqrt(maxf(0.,219.4**2-horizontal.length_squared())))
+			continue
 		var sign_id:=i*2-1
 		var cycle:=fposmod(t+(.5 if i==0 else 0.),1.)
 		var stance:=contact if phase=="walk" else .5
@@ -207,6 +222,14 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 		var safe:=sqrt(maxf(0.,219.4*219.4-forward[i]*forward[i]))
 		height=minf(height,ANKLE+safe*cos(side[i])+up[i])
 	m.hips.position.y=height
+	if walk.active and phase=="walk":
+		# 先扣掉世界高度，再把髋至踝的完整向量转入倾斜后的局部空间。
+		# 只旋转水平横距会让骨盆每侧倾一度，靴底就滑出约四个单位。
+		var inverse:Basis=(m.root.basis.orthonormalized()*m.hips.basis).transposed()
+		for i in 2:
+			pins[i]=inverse*(pins[i]-Vector3.UP*height)+Vector3.UP*height
+			forward[i]=pins[i].x
+			up[i]=pins[i].y-ANKLE
 	for i in 2:
 		var tag:=str(i*2-1)
 		var thigh: Node3D=m.joints["Thigh"+tag]
@@ -221,4 +244,6 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 		boot.rotation=Vector3(-side[i],.14*(i*2-1)*(1.-pace)-hip_yaw,-angle-2.*flex+lift[i]*(.11+.13*m.gait.run))
 		if pins[i].is_finite():
 			boot.basis=(thigh.basis*shin.basis).inverse()*Basis(Vector3.UP,.14*(i*2-1)*(1.-pace)-hip_yaw)
+			if walk.active and phase=="walk":
+				boot.basis=(thigh.basis*shin.basis).transposed()*walk.shoe[i]
 		_feet[i]=m.root.basis.orthonormalized()*(m.hips.transform*thigh.transform*shin.transform*boot.transform*SOLE)

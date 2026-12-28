@@ -24,6 +24,7 @@ func setup(p,need:Dictionary,selected:Array,page:int,recipe:="") -> void:
 		var item:Dictionary=all[page*6+i]
 		var y:=92+i*72
 		var caption:String="分装水" if item.get("refilled",false) and item.get("liquid")=="water" else Facilities.Catalog.material_name(p.s.inv,item.kind)
+		if Facilities.Landed.special_oilskin(item): caption=Facilities.Landed.PRINT_CLOTH
 		var blocked:="" if Facilities.Fluid.accepts(line,item) else Facilities.material_error(item)
 		if blocked!="":
 			restriction=blocked

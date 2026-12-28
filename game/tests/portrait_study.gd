@@ -69,8 +69,11 @@ func _harness(actor:Node3D)->void:
 	actor.spine.add_child(pack)
 	pack.position=Gear.BACK
 	var straps:MeshInstance3D=pack.get_node("Straps")
-	_inspect(straps)
-	_inspect(pack.get_node("CarryLoop"))
+	if Keeper.Profile.master:
+		_inspect(straps)
+		_inspect(pack.get_node("CarryLoop"))
+	else:
+		check(straps.mesh.get_aabb().size.z>50. and pack.get_node("CarryLoop").mesh.get_aabb().size.x>20.,"backpack and loop on field model")
 	var shelf:=Gear.pack(actor,false)
 	check(shelf.get_node("CarryLoop").mesh==pack.get_node("CarryLoop").mesh and not shelf.has_node("Straps"),
 		"same carry handle for the handoff, no worn straps on shelf")
@@ -83,6 +86,14 @@ func _harness(actor:Node3D)->void:
 	pack.free()
 
 func _run() -> void:
+	# 针脚与弹扣在原裁片上单独验收。实机共用的裁片做过简化和展 UV。
+	Keeper.Profile.master=true
+	var source=Keeper.new()
+	root.add_child(source)
+	_inspect(source.spine.get_node("Layers"))
+	_harness(source)
+	source.free()
+	Keeper.Profile.master=false
 	var actor=Keeper.new()
 	root.add_child(actor)
 	var seen:={}
@@ -90,14 +101,16 @@ func _run() -> void:
 		var role:=id if id in ["vendor","tao"] else "patrol" if id.begins_with("patrol") else "buyer"
 		if id!="vic": actor.as_guest(role,id,id)
 		var layer:MeshInstance3D=actor.spine.get_node("Layers")
-		check(Garments.CUT.has(id) and layer.mesh==Garments.garments[id],id+" costume")
+		var library:=Keeper.Profile.Field.PIECES
+		var expected:Mesh=library.get_item_mesh(library.find_item_by_name("Spine/Layers")) if id=="vic" else Garments.garments[id]
+		check(Garments.CUT.has(id) and layer.mesh==expected,id+" costume")
 		check(layer.material_override==actor.finish and layer.mesh.get_surface_count()==1,id+" material")
 		var bounds:=layer.mesh.get_aabb()
 		check(bounds.has_volume() and bounds.end.y>112. and bounds.end.y<145.,id+" collar")
 		var data:Array=layer.mesh.surface_get_arrays(0)
 		var indices:PackedInt32Array=data[Mesh.ARRAY_INDEX]
 		if id=="vic":
-			_inspect(layer)
+			check(indices.size()>0 and indices.size()/3<=18000,"jacket collar budget")
 			_harness(actor)
 		else: check(indices.size()>0 and indices.size()<=2200,id+" budget")
 		for vertex:Vector3 in data[Mesh.ARRAY_VERTEX]:

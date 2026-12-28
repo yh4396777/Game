@@ -6,6 +6,11 @@ const Guests = preload("res://world/guest_tailor.gd")
 static var meshes := {}
 const FieldKit:MeshLibrary=preload("res://art/anatomy/keeper_cut.res")
 static var base_pattern:=OS.get_environment("FOG_KEEPER_BASE")=="1"
+const Field=preload("res://world/keeper_model.gd")
+static var master:=OS.is_debug_build() and OS.get_environment("FOG_KEEPER_MASTER")=="1"
+
+static func field(m) -> bool:
+	return m.role=="" and not base_pattern and not master
 
 static func _detail(m,parent:Node3D,id:String) -> void:
 	var part:=MeshInstance3D.new()
@@ -41,6 +46,7 @@ static func _rings(profile: Array,detail:=.46,limit:=6) -> Array:
 	return result
 
 static func sew(m,node: Node3D,rows: Array,shade := 1.,patch := Rect2(),depth := 0.,light := 0.) -> void:
+	if field(m): return
 	var part := MeshInstance3D.new()
 	node.add_child(part)
 	var torso:=node.name==&"Spine" and not patch.has_area()
@@ -183,7 +189,7 @@ static func dress(m) -> void:
 	m.head.position.y+=3.
 	m.satchel=m.joint(m.hips,"Satchel",222,213,38)
 	sew(m,m.spine,[[96,177,205,18],[103,165,221,36],[111,156,228,48],[119,154,230,53],[137,150,229,53],[153,148,227,50],[164,148,226,48],[184,150,225,45],[201,150,223,45],[220,147,228,48],[230,149,226,47],[237,153,224,46]],1.23)
-	Anatomy.bind(m,m.head,"Skull",Anatomy.BASE_HEAD if base_pattern else Anatomy.KEEPER)
+	if not field(m): Anatomy.bind(m,m.head,"Skull",Anatomy.BASE_HEAD if base_pattern else Anatomy.KEEPER)
 	# Cropped flight jacket above a worn belt. Leave both legs free on stairs.
 	if m.role in ["vendor","tao"]:
 		sew(m,m.hips,[[212,157,218,39],[230,149,225,44],[251,148,230,49],[278,145,232,51],[289,147,234,53]],.94)
@@ -212,7 +218,7 @@ static func dress(m) -> void:
 			sew(m,fore,[[185,181,209,11],[194,176,212,18],[205,179,210,15],[210,176,212,17],[227,179,207,13],[246,181,206,12],[254,179,207,14],[266,184,202,9]],tint,Rect2(),z)
 		else:
 			sew(m,fore,[[185,181,209,11],[194,175,210,18],[205,176,215,19],[212,173,210,18],[230,176,210,17],[251,177,208,15],[257,179,207,14],[267,182,205,11]],tint,Rect2(179,193,21,69),z)
-		Anatomy.bind(m,hand,"Palm",Anatomy.LEFT if side>0 else Anatomy.RIGHT)
+		if not field(m): Anatomy.bind(m,hand,"Palm",Anatomy.LEFT if side>0 else Anatomy.RIGHT)
 		for n in 4:
 			m.joint(hand,"Finger"+id+"_"+str(n),185.5+5.4*n,287,z)
 		var lamp: Node3D=m.joint(hand,"Light"+id,190,284,z)
@@ -221,6 +227,9 @@ static func dress(m) -> void:
 			# lens to keep the beam aligned during turns and stair transitions.
 			lamp.position+=Vector3(-19,0,-17*side)
 			preload("res://world/keeper_fittings.gd").lamp(m,lamp,side)
+	if field(m):
+		Field.fit(m)
+		return
 	if m.role!="":
 		m.satchel.visible=m.role=="vendor"
 		if m.role=="tao":

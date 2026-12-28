@@ -8,7 +8,7 @@ const PER_PAGE:=5
 const LABELS:={"sell":"交货","pack":"动手做","upkeep":"动手修"}
 
 static func _name(s,item:Dictionary) -> String:
-	return "系缆绳" if Sort.Goods.special_cord(item) else s.inv.info(item.kind).name
+	return Sort.Goods.title(item,s.inv.info(item.kind).name)
 
 static func _kind(item:Dictionary) -> String:
 	return "hawser" if Sort.Goods.special_cord(item) else item.kind
@@ -74,6 +74,8 @@ static func render(p,tabs:Dictionary) -> void:
 		var label:String=opt.result
 		if use=="pack": label=("缝制" if opt.product in ["gloves","raincoat","patch"] else "制作")+label
 		var detail:String=opt.error if opt.error!="" else opt.detail
+		if use=="pack" and opt.error=="" and opt.extra and opt.parts.size()==1:
+			detail="放进背包，今天摆主柜可多收 %d G"%opt.extra
 		var y:=302+i*164
 		var b:Button=p._btn("","desk/"+addr+":"+use,824,y,659,false,151)
 		b.accessibility_name=label+"　"+detail
@@ -96,9 +98,14 @@ static func _review(p,addr:String,plan:Dictionary) -> void:
 	_title(p,plan.result,plan.get("q",0))
 	var outcome:String=plan.detail
 	if plan.use=="pack":
-		outcome="掌心缝上粗绳，攀湿锚链就能抓稳。" if plan.braid else "做好后放进背包。"
+		outcome="能抓牢湿锚链。" if plan.braid else "做好后放进背包。"
+		if plan.printed: outcome="西潮能从沥水台钻过泄水管。"
 	if plan.error!="": outcome=plan.error
-	A.legend(p,outcome,837,274,650,86,23,A.CHALK,true)
+	if plan.get("extra",0) and plan.error=="":
+		A.legend(p,outcome,837,264,650,57,21,A.CHALK,true)
+		A.legend(p,"今天上主柜，散客多付 %d G。"%plan.extra,837,321,650,57,21,A.CHALK,true)
+	else:
+		A.legend(p,outcome,837,274,650,86,23,A.CHALK,true)
 	A.legend(p,"用料" if plan.use=="pack" else "用掉",838,381,200,57,20,A.FADED)
 	var y:=440
 	var row_h:=72 if plan.parts.size()>3 else 88

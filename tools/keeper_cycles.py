@@ -794,8 +794,8 @@ def render(args, scene, full, close):
     subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-y",
                     "-framerate", str(scene.render.fps), "-start_number", "1",
                     "-i", str(dst/"walk-%04d.png"), "-vf",
-                    f"loop=loop=2:size={scene.frame_end}:start=0,format=yuv420p",
-                    "-frames:v", str(scene.frame_end*3), "-c:v", "libx264", "-crf", "16",
+                    f"loop=loop=1:size={scene.frame_end}:start=0,format=yuv420p",
+                    "-frames:v", str(scene.frame_end*2), "-c:v", "libx264", "-crf", "16",
                     "-movflags", "+faststart", str(args.out/"walk.mp4")], check=True)
 
 

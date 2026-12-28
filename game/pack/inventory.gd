@@ -388,6 +388,7 @@ func _stamp(taken: Dictionary, item: Dictionary, pos: Array) -> void:
 
 
 func _access(kind: String, loc: String, id: String) -> String:
+	if field.concealed(id): return "还没摸清这件东西。"
 	if not _catalog.has(kind):
 		return "认不出这件货，先留在原处。"
 	if _cabinets.has(loc) and not _accepts(_cabinets[loc],kind):
@@ -452,6 +453,7 @@ func _layout_error(kind: String, loc: String, at: Vector2i, rot: int, taken: Dic
 
 ## Exchange top-left anchors in one commit, including both return addresses.
 func swap(id: String, other: String, rot: int, commit := true) -> String:
+	if field.concealed(id) or field.concealed(other): return "还没摸清这件东西。"
 	if id == other or not items.has(id) or not items.has(other):
 		return "再挑一件来交换吧。"
 	var a: Dictionary = items[id]
@@ -635,6 +637,31 @@ func move(id: String, loc: String, x: int = -1, y: int = -1, rot: int = -1) -> S
 	_set_pose(item,x,y,rot)
 	_clear_hand()
 	return ""
+
+
+## 只允许当晚新捡的普通货落到箱旁。保留来源，捡回来仍按原实物结算。
+## 预警和撞上时都验一次，不能因此解锁玩家手动跨箱挪货。
+func spill_find(id:String,room:String,commit:=false) -> bool:
+	const Landed=preload("res://shop/landed_goods.gd")
+	if not field.departed or not Field.is_box(room) or Field.ground(room): return false
+	if not _returns.has(id) or field.protected.has(id) or held==id or discard_error([id])!="": return false
+	var item:Dictionary=items[id]
+	var source:Array=field.sources.get(id,[])
+	if source.size()!=4 or source[0]!=item.home or item.home in [Landed.BERTH,Landed.PRINT_BIN]: return false
+	if item.kind not in Landed.CORE and item.kind not in Consumables.FOOD and item.kind not in Consumables.WATER: return false
+	if Field.original(item.kind)!="" or item.has("cost") or item.has("landed_from") or item.has("inlay") or item.has("battery"): return false
+	if item.get("personal",false) or item.get("marked",false) or item.get("lock",false): return false
+	if item.get("order","")!="" or item.get("order_tags",[]): return false
+	if extra_slots and item.y+Grid.bounds(info(item.kind).shape,item.rot).y>=dimensions("bag").y: return false
+	var dest:=Field.GROUND+room
+	var pos:=_find_slot(item.kind,dest,id,Grid.orientation(item))
+	if pos.x<0: return false
+	if commit:
+		_returns.erase(id)
+		item.home=""
+		item.loc=dest
+		_set_pose(item,pos.x,pos.y,pos.z)
+	return true
 
 
 func finish_run(success: bool) -> void:
@@ -1085,6 +1112,7 @@ func restore(data: Dictionary) -> bool:
 		if not item.get("origin") is String or not item.get("home") is String:
 			return false
 		if not preload("res://shop/landed_goods.gd").valid(item,Field): return false
+		if item.has("find_grade") or item.has("find_source"): return false
 		if not data.built and item.loc == "store":
 			return false
 		for key in ["x", "y", "rot", "q"]:

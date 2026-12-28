@@ -1,12 +1,13 @@
 extends Node2D
 ## The sole scene controller. Views dispatch intent. Clocks run only here.
 const KeyMap=preload("res://ui/keymap.gd")
+const Locomotion=preload("res://world/locomotion.gd")
 const Session = preload("res://core/session.gd")
 const Workshop = preload("res://shop/workshop.gd")
 const Sites = preload("res://shop/placement.gd")
 const T = preload("res://ui/theme.gd")
 const KEYS := {KEY_M:"atlas",KEY_A:"left",KEY_D:"right",KEY_W:"up",KEY_S:"down",KEY_E:"use",KEY_B:"bag",
-	KEY_SPACE:"evade",KEY_K:"pulse",KEY_P:"mobile",KEY_J:"bulletin",KEY_Q:"call",KEY_L:"light",KEY_F:"light",KEY_R:"echo",KEY_T:"clock",KEY_C:"camera",KEY_TAB:"bag",KEY_H:"markers",KEY_SHIFT:"sneak",KEY_F1:"help",KEY_ESCAPE:"back"}
+	KEY_SPACE:"evade",KEY_K:"pulse",KEY_P:"mobile",KEY_J:"bulletin",KEY_Q:"call",KEY_L:"light",KEY_F:"light",KEY_R:"echo",KEY_T:"clock",KEY_C:"camera",KEY_TAB:"bag",KEY_H:"markers",KEY_CTRL:"sneak",KEY_F1:"help",KEY_ESCAPE:"back"}
 const Phone = preload("res://shop/terminal.gd")
 var voice=preload("res://core/voice.gd").new()
 const Pages=preload("res://ui/storefront.gd")
@@ -24,6 +25,8 @@ var halls = preload("res://world/halls.gd").new()
 var work_action = preload("res://world/station_action.gd").new()
 var hud = preload("res://ui/hud.gd").new()
 var opening = preload("res://ui/opening.gd").new()
+var film=preload("res://ui/last_shift.gd").new()
+var _film_done:=false
 var prologue = preload("res://ui/prologue.gd").new()
 var _has_resume:=false
 var _title_slots:=false
@@ -32,6 +35,7 @@ var _stored_turn:={}
 var panel = preload("res://ui/panels.gd").new()
 var layout = preload("res://ui/placement.gd").new()
 var overlay := CanvasLayer.new()
+var _night_frame := preload("res://world/night_frame.gd").new()
 var _scene_ui:=Node2D.new()
 var _notice_layer:=Node2D.new()
 var notice: Label
@@ -45,6 +49,7 @@ var _loaded := false
 var _auto_failure := false
 var _holding_surface := false
 var _use_held:=0
+var _sneak_pending:=false
 var field_wheel=preload("res://ui/field_wheel.gd").new()
 var _saved_settings := {}
 var _preferences=preload("res://core/preferences.gd").new()
@@ -123,6 +128,8 @@ func _ready() -> void:
 	overlay.add_child(layout)
 	layout.setup(self)
 	overlay.add_child(_notice_layer)
+	overlay.add_child(film)
+	film.finished.connect(_after_film)
 	notice = T.label(_notice_layer,"",Rect2(375,709,850,58),23,T.PAPER,HORIZONTAL_ALIGNMENT_CENTER)
 	var wash:=Control.new()
 	notice.add_child(wash)
@@ -136,6 +143,7 @@ func _ready() -> void:
 	notice.add_theme_font_override("font",T.FONT)
 	notice.hide()
 	world._curtain.visibility_changed.connect(_sync_transition)
+	get_window().size_changed.connect(_window_resized)
 	_loaded = true
 	_sync()
 	_launch_warning=saves.warning
@@ -146,10 +154,18 @@ func _ready() -> void:
 			_leave_title()
 			show_page("end")
 
+func _window_resized() -> void:
+	if _night_frame.expanded: _night_frame.resize(self)
+
+func _exit_tree() -> void:
+	_night_frame.restore(get_window())
+
 func show_title() -> void:
+	_film_done=false
 	_title_slots=false
 	panel.clear()
 	world.hide()
+	_night_frame.sync(self)
 	world.process_mode=Node.PROCESS_MODE_DISABLED
 	beam.hide()
 	hud.hide()
@@ -172,7 +188,7 @@ func _leave_title() -> void:
 	_sync(true)
 
 func _title_action(id: String) -> void:
-	if not opening.visible: return
+	if not opening.visible or film.visible: return
 	match id:
 		"resume":
 			if not _has_resume: return
@@ -196,6 +212,12 @@ func _title_action(id: String) -> void:
 		"exit_game":
 			if not OS.has_feature("web") and not sandbox: get_tree().quit()
 			else: opening.reveal()
+
+func _after_film()->void:
+	if not opening.visible: return
+	_film_done=true
+	audio.suspend(false)
+	command("new")
 
 func _lesson(id: String) -> void:
 	if not prologue.active(s) or opening.visible or panel.visible or layout.visible or paused or focus_lost: return
@@ -277,8 +299,12 @@ func _notification(what: int) -> void:
 
 func _background(lost: bool) -> void:
 	if lost:
+		world.gate_work={}
 		if panel.salvage: panel.salvage.cancel()
 		_use_held=0
+		_sneak_pending=false
+		for action in ["harbor_left","harbor_right","harbor_run","harbor_sprint"]:
+			Input.action_release(action)
 		field_wheel.cancel()
 		world.cancel_walk()
 	if lost==focus_lost: return
@@ -286,13 +312,14 @@ func _background(lost: bool) -> void:
 	keepsake_audio.suspend(lost or paused or opening.visible)
 	if lost: s.harbor.city.cancel()
 	if opening.visible:
-		audio.suspend(lost)
+		if film.visible: film.suspend(lost)
+		else: audio.suspend(lost)
 		return
 	if lost:
 		if paused or panel.page=="end": return
 		# Keep the actual container and its selected item on the stack. Losing
 		# focus cancels a drag, never the player's independent pause reason.
-		if panel.page in preload("res://ui/handset.gd").PAGES or panel.page in ["report","pack","inspect","echo","lock","radio","trunk","hold","desk","hands","sew","foley","parcel","vitrine","neighbours","coast","listening","salvage"]:
+		if (panel.page=="night" and panel.arg=="filter") or panel.page in preload("res://ui/handset.gd").PAGES or panel.page in ["report","pack","inspect","echo","lock","radio","trunk","hold","desk","hands","sew","foley","parcel","vitrine","neighbours","coast","listening","salvage"]:
 			_holding_surface=true
 			panel.process_mode=Node.PROCESS_MODE_DISABLED
 			audio.suspend(true)
@@ -306,6 +333,7 @@ func _background(lost: bool) -> void:
 func _sync(reset := false) -> void:
 	if reset: field_wheel.cancel()
 	if reset:
+		world.gate_work={}
 		if panel.get_meta("basket_session",0)!=s.get_instance_id():
 			panel.set_meta("basket_session",s.get_instance_id())
 			panel.set_meta("cart",[])
@@ -315,14 +343,17 @@ func _sync(reset := false) -> void:
 		_bag_source={}
 		_echo_source={}
 	if reset or not voice.tracked_session: voice.observe(s)
+	_night_frame.sync(self)
 	world.refresh(reset)
 	_sync_transition()
 	audio.scene(s.away(),s.day.hour>=18)
 	hud.refresh(panel.visible,panel.page)
 
 func _sync_transition() -> void:
+	_night_frame.sync(self)
 	# 只收起场景上的信息，保留各按钮原有的解锁状态和提示的剩余阅读时间。
-	_scene_ui.visible=not world.transitioning()
+	# 同层连街只有来路侧的阴影。手电、滤罐和背包在经过门楣时保持可见。
+	_scene_ui.visible=not world.transitioning() or (world.passage.continuous and not is_instance_valid(world._insert))
 	_notice_layer.visible=_scene_ui.visible or panel.visible or layout.visible
 
 func _remark(id: String,reason := "") -> void:
@@ -342,6 +373,8 @@ func _notice_region() -> Rect2:
 	if Session.Air.active(s): region=Rect2(62,520,1476,150)
 	if panel.visible or layout.visible:
 		region=Rect2(64,44,1472,134)
+		if panel.page=="pack" and panel.pack and panel.pack.in_container():
+			return Rect2(62,78,1476,82)
 		# 手机可拖动，没有常规卡片。在机身外留白较多的一侧放提示。
 		if panel.visible and s.flow.modern and panel.page in Handset.PAGES:
 			for child in panel.get_children():
@@ -351,6 +384,7 @@ func _notice_region() -> Rect2:
 					var right:=1600.-body.end.x
 					return Rect2(58. if left>=right else body.end.x+46.,208,maxf(left,right)-104.,604)
 		if panel.visible and is_instance_valid(panel.card):
+			if panel.card.has_meta("notice_region"): return panel.card.get_meta("notice_region")
 			var rect: Rect2=panel.card.get_rect()
 			if rect.position.x>=425: region=Rect2(58,208,rect.position.x-104,604)
 			elif rect.end.y<=780: region=Rect2(62,rect.end.y+12,1476,844-rect.end.y)
@@ -372,15 +406,22 @@ func _place_notice(text:String,region:Rect2) -> void:
 
 func _process(delta: float) -> void:
 	if not _loaded: return
-	step(delta,int(Input.is_action_pressed("harbor_right"))-int(Input.is_action_pressed("harbor_left")))
+	var axis:=int(Input.is_action_pressed("harbor_right"))-int(Input.is_action_pressed("harbor_left"))
+	var mode:=Locomotion.WALK
+	if Input.is_action_pressed("harbor_sprint"): mode=Locomotion.SPRINT
+	elif not axis or Input.is_action_pressed("harbor_run"): mode=Locomotion.RUN
+	step(delta,axis,mode)
 
-func step(delta: float, axis := 0) -> void:
+func step(delta: float, axis := 0, mode:=Locomotion.RUN) -> void:
 	_sync_transition()
 	if countdown > 0 and notice.is_visible_in_tree():
 		var region:=_notice_region()
 		if region!=_notice_area: _place_notice(notice.text,region)
 		countdown -= delta
 		if countdown <= 0: notice.hide()
+	if film.visible:
+		film.advance(delta)
+		return
 	if opening.visible or paused or focus_lost or field_wheel.visible or s.day.pressure >= 5: return
 	if not s.ending.is_empty():
 		_end_run()
@@ -403,22 +444,30 @@ func step(delta: float, axis := 0) -> void:
 	halls.actor.examining=world.building.keeper.examining
 	world.building.keeper.study_kind=s.inv.items.get(panel.arg,{}).get("kind",panel.page) if world.building.keeper.examining else ""
 	halls.actor.study_kind=world.building.keeper.study_kind
+	if world.gate_work and (axis or world.goal!="" or panel.visible or layout.visible): world.gate_work={}
+	var at_gate:bool=not world.gate_work.is_empty()
+	var searching:bool=panel.visible and panel.page=="pack" and panel.pack and panel.pack.in_container()
 	var working: bool=work_action.advance(self,delta)
 	if working:
 		pass # The clip has advanced the hall or the shop actor once.
 	elif halls.visible:
-		halls.tick(delta,axis,panel.visible)
+		halls.tick(delta,axis,panel.visible,mode)
 	elif not panel.visible and not layout.visible:
 		# 行走前扣本帧的空气。楼梯、站台、出入口即使在移动回调中换区，也不会跳过耗时。
-		if Session.Air.active(s) and not world.transitioning() and s.run.breathe(delta):
+		var running:bool=world._moving and (axis!=0 or world.destination>=0) and not world.stair and not world.quiet
+		if Session.Air.active(s) and not world.transitioning() and s.run.breathe(Session.Air.cost(s,delta,mode,running)):
 			world.quiet=false
 			Actions.done(self,s.finish(false),true)
 			return
-		world.navigate(delta,axis,world.quiet)
+		if at_gate:
+			world._moving=false
+			world.player.pose(world.facing,false)
+			world.player.travel("reach",0)
+		else: world.navigate(delta,axis,world.quiet,mode)
 		if world.road_seam:
 			world.road_seam=false
 			if s.harbor.trail.road.get("index",0)%10==0: checkpoint()
-		if s.away() and axis:
+		if s.away() and axis and not world.gate_work:
 			var passage:String=s.harbor.Passages.through(world,axis)
 			if passage!="":
 				# Clamp a long frame to the threshold before the same proximity
@@ -445,23 +494,25 @@ func step(delta: float, axis := 0) -> void:
 	if remark!="":
 		toast(remark)
 		if s.flow.modern: checkpoint()
-	# 夜探整理背包时世界照常推进，移动与交锋输入仍由面板拦截。
+	# 个人背包仍可停表整理。在现场翻找或动手拆取时，巡逻和滤罐共用这一帧。
 	var taking:bool=panel.salvage and panel.salvage.holding()
 	var field_running:bool=(not panel.visible or panel.page=="pack" or taking) if s.flow.modern else panel.page not in ["pack","inspect","echo","hold"]
 	if s.run.untimed and not s.run.patrols.is_empty() and world.transitioning(): field_running=false
 	if s.away() and s.flow.stage!="walk" and field_running:
 		var elapsed:float=panel.salvage.step_time(delta) if taking else delta
-		if taking and s.run.breathe(elapsed):
+		if (taking or searching) and s.run.breathe(elapsed):
 			world.quiet=false
 			Actions.done(self,s.finish(false),true)
 			return
-		# 背包内巡逻照常推进，滤罐只由上方场景步进结算。
+		if searching: panel.pack.search.rustle(s,world.quiet)
 		var outcome: String = s.run.tick(elapsed,world.player.position.x,s.level if not world.stair else -1,world.quiet,false)
 		if s.run.last_alert:
 			audio.cue("warn")
-			if panel.captions and (not s.run.untimed or panel.visible): toast("脚步声靠近")
+			if s.run.snatch_warning!="": toast(s.run.snatch_warning)
+			elif searching or (panel.captions and (not s.run.untimed or panel.visible)): toast("脚步声靠近")
 		if s.run.last_hit:
 			audio.cue("warn")
+			if s.run.spill_line!="": toast(s.run.spill_line)
 		if s.run.lethal or not s.ending.is_empty():
 			s.die(["探索事故"])
 			_end_run()
@@ -474,10 +525,21 @@ func step(delta: float, axis := 0) -> void:
 			toast(result)
 			checkpoint()
 		elif s.run.committed: checkpoint()
+		if at_gate and world.gate_work: _advance_gate(elapsed)
+		if panel.page=="pack" and panel.pack and s.harbor.roaming:
+			if s.run.last_hit or (searching and s.run.shaken>0.):
+				panel.pack.cancel_move()
+				panel.clear()
+				if s.run.spill_line=="": toast("来人了，先松手！")
+				checkpoint()
+			elif searching:
+				var revealed:bool=panel.pack.search_step(elapsed,world.quiet)
+				audio.SearchSound.step(audio,panel.pack.search,s,elapsed,world.quiet,revealed)
+				if revealed: checkpoint()
 		if taking and panel.salvage:
 			if s.run.last_hit or s.run.shaken>0.:
 				panel.clear()
-				toast("手一松，东西还在原处。")
+				if s.run.spill_line=="": toast("手一松，东西还在原处。")
 			elif panel.salvage.advance(elapsed):
 				var pickup=panel.salvage
 				var silent:bool=pickup.quiet()
@@ -518,6 +580,7 @@ func step(delta: float, axis := 0) -> void:
 		return
 	match panel.page:
 		"stall_talk": world.lens.speaker="stall"
+		"baker": world.lens.speaker="road_folk"
 		"street_talk": world.lens.speaker="street_contact_"+panel.arg
 		_: world.lens.speaker=""
 	world.update_view(delta,not panel.visible and not layout.visible and not working)
@@ -530,6 +593,7 @@ func step(delta: float, axis := 0) -> void:
 	hud.refresh(panel.visible or layout.visible,panel.page)
 
 func _input(ev: InputEvent) -> void:
+	if film.visible: return
 	# Physical use may open a window immediately. Re-arm on release even
 	# when focus is now on that window or the player rebound the key.
 	if ev is InputEventKey and _use_held!=0 and ev.physical_keycode==_use_held:
@@ -540,6 +604,32 @@ func _input(ev: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not _loaded or focus_lost: return
+	if world.gate_work:
+		if ev is InputEventKey and ev.pressed:
+			if ev.echo or KeyMap.resolve(ev.keycode)==KEY_E:
+				get_viewport().set_input_as_handled()
+				return
+			world.gate_work={}
+			if ev.keycode==KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				return
+		elif ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+			world.gate_work={}
+			get_viewport().set_input_as_handled()
+			return
+	# Ctrl 单独轻按才切换静步。组合键留给窗口、背包和系统。
+	if ev is InputEventKey:
+		if _sneak_pending and not ev.pressed and ev.keycode==KEY_CTRL:
+			_sneak_pending=false
+			if not (panel.visible or layout.visible or field_wheel.visible or opening.visible): command("sneak")
+			return
+		if ev.pressed and ev.keycode!=KEY_CTRL: _sneak_pending=false
+		if ev.alt_pressed and ev.keycode==KEY_TAB: return
+		if ev.pressed and (ev.meta_pressed or (ev.ctrl_pressed and ev.keycode!=KEY_CTRL)):
+			if ev.is_action("harbor_left"): Input.action_release("harbor_left")
+			if ev.is_action("harbor_right"): Input.action_release("harbor_right")
+			return
+	elif ev is InputEventMouseButton and ev.pressed: _sneak_pending=false
 	if field_wheel.handle(self,ev):
 		get_viewport().set_input_as_handled()
 		return
@@ -618,7 +708,8 @@ func _input(ev: InputEvent) -> void:
 				if s.away(): return
 				world.toggle_markers()
 			"sneak":
-				if s.away(): world.quiet = not world.quiet
+				if ev.keycode==KEY_CTRL: _sneak_pending=s.away()
+				else: command("sneak")
 			"back": command("pause")
 			_: command(KEYS[key])
 	get_viewport().set_input_as_handled()
@@ -702,13 +793,27 @@ func _open_unit(id:String) -> void:
 	if s.inv.is_bin(id): show_page("pack",id)
 	else: show_page("facilities","use:"+id)
 
-func _crossing(id:String,action:="") -> void:
+func _advance_gate(delta:float) -> void:
+	var work:Dictionary=world.gate_work
+	if s.run.last_hit or s.run.shaken>0. or not s.run.active(s) or world.nearby()!=work.id or s.harbor.trail.at!=work.from:
+		world.gate_work={}
+		return
+	work.elapsed+=delta
+	if work.elapsed+.00001<work.seconds: return
+	world.gate_work={}
+	_crossing(work.id,work.action,true)
+
+func _crossing(id:String,action:="",worked:=false) -> void:
+	if world.gate_work: return
 	if s.harbor.roaming and preload("res://pack/return_load.gd").overload(s):
 		toast("背包超重，先放下些东西。")
 		return
 	var origin:String=s.harbor.area
 	var previous:String=s.harbor.trail.at
 	var before_road:Dictionary=s.harbor.trail.road.duplicate()
+	if action=="" and id==s.harbor.trail.Routes.DRAIN and world.nearby()==id and s.harbor.trail.Routes.wade_offer(s):
+		show_page("sewer_wade",id)
+		return
 	if s.harbor.roaming and origin=="street" and action=="" and id=="trail_chain" and previous=="pump":
 		var door:Dictionary=s.harbor.trail.gates().get(id,{})
 		if door and s.harbor.trail.Routes.available(s,door) and world.nearby()==id:
@@ -717,6 +822,18 @@ func _crossing(id:String,action:="") -> void:
 	var access:Dictionary=s.harbor.TrailRun.Access.routes(s).get(id,{})
 	if not access.is_empty() and access.state=="" and action=="" and access.front and id.begins_with("trail_"):
 		show_page("barrier",id)
+		return
+	if Session.Air.active(s) and access and access.state=="" and not worked:
+		if world.nearby()!=id or not s.run.active(s) or s.run.carrying(): return
+		var method:String=access.kind if access.kind in ["pipe","drain"] else (action if access.front else "bolt")
+		var reason:String=s.harbor.TrailRun.Access.blocked(s,access,method)
+		if reason!="":
+			toast(reason)
+			return
+		var job:Array=s.harbor.TrailRun.Access.WORK[method]
+		world.cancel_walk()
+		world.gate_work={"id":id,"action":method,"from":previous,"elapsed":0.,"seconds":job[0],"label":job[1]}
+		if method in ["pry","bolt"]: audio.cue("latch")
 		return
 	var walk:bool=s.harbor.roaming and (id in ["road_west","road_east"] or s.harbor.trail.gates().get(id,{}).get("kind")=="walk")
 	var result:String=s.harbor.cross(s,id) if action=="" else s.harbor.TrailRun.cross(s,id,action)
@@ -749,6 +866,7 @@ func _crossing(id:String,action:="") -> void:
 	if result!="" and not s.away(): toast(result)
 
 func interact(id: String) -> void:
+	if world.gate_work: return
 	if id=="" or world.nearby()!=id or panel.visible or layout.visible: return
 	if world.building.opening.scene=="well": return
 	if world.goal!="": world.cancel_walk()
@@ -815,7 +933,8 @@ func interact(id: String) -> void:
 		if line!="":
 			world.facing=1
 			world.street.trail_stage.folk.speak()
-			toast(line)
+			if preload("res://raid/road_folk.gd").baker_here(s): show_page("baker")
+			else: toast(line)
 			checkpoint()
 		return
 	if id=="road_device":
@@ -938,7 +1057,7 @@ const RETIRED:=["sew","skills","skill","slots","slot_write","slot_read","load_me
 
 func show_page(id: String, param := "") -> void:
 	field_wheel.cancel()
-	if id in ["street_talk","stall_talk"] and panel.page!=id:
+	if id in ["street_talk","stall_talk","baker"] and panel.page!=id:
 		world.lens.dialogue_left=world.stage.to_global(world.player.position).x>=755.
 		panel.set_meta("speaker_left",world.lens.dialogue_left)
 	if s.flow.modern and id in RETIRED: return
@@ -956,6 +1075,7 @@ func show_page(id: String, param := "") -> void:
 		if not recovering and id not in ["report","save_error","load_menu","reset","settings"]: id="report"
 	if _closing and id=="report": return
 	if s.flow.modern and not preload("res://ui/business_access.gd").allows(s,id,param): return
+	_sneak_pending=false
 	if world.goal!="": world.cancel_walk()
 	if s.away() and s.harbor.city.preview!="": s.harbor.city.cancel()
 	if panel.has_meta("sourcing_order") and id not in ["local_stock","supply","cart","supply_log"]:
@@ -1032,7 +1152,7 @@ func _freeze(value: bool) -> void:
 func _restore_item(id:String) -> void:
 	# 回到已经打开的箱子，不能让重新播放的盖板挡住实物或接走下一次拖动。
 	if panel.pack._crate: panel.pack._crate.interrupt()
-	if s.inv.items.has(id) and panel.pack._grids.has(s.inv.items[id].loc):
+	if s.inv.items.has(id) and not s.inv.field.concealed(id) and panel.pack._grids.has(s.inv.items[id].loc):
 		panel.pack._selected=id
 		panel.pack._center_on(id)
 		panel.pack.queue_redraw()
@@ -1181,7 +1301,7 @@ func _back() -> void:
 	hud.refresh(false)
 
 func command(id: String) -> void:
-	if _closing: return
+	if _closing or film.visible: return
 	if not s.ending.is_empty() and not opening.visible:
 		if panel.page=="save_error":
 			if id=="retry": _end_run()
@@ -1207,12 +1327,16 @@ func command(id: String) -> void:
 	if s.flow.modern and s.flow.stage=="trading" and op=="depart" and param!="trail": return
 	if op in ["option","next","prev","breakdown","supper_can","light","markers"]: audio.focus_tick()
 	match op:
+		"baker":
+			if not paused and not focus_lost and panel.visible and panel.page=="baker":
+				preload("res://ui/baker.gd").act(self,param)
+			return
 		"street_accept":
-			if panel.page!="street_talk": return
+			if paused or focus_lost or not panel.visible or panel.page!="street_talk" or panel.shortcuts.get(KEY_1)!="street_accept": return
 			if preload("res://shop/street_contacts.gd").accept(s,panel.arg): Actions.done(self)
 			return
 		"gate":
-			if panel.page!="barrier" or param not in ["pry","smash"]: return
+			if paused or focus_lost or not panel.visible or panel.page!="barrier" or param not in ["pry","smash"]: return
 			var gate_id:String=panel.arg
 			var access:Dictionary=s.harbor.TrailRun.Access.routes(s).get(gate_id,{})
 			if access.is_empty() or access.state!="" or not access.front or not s.run.active(s) or s.run.carrying() or world.nearby()!=gate_id: return
@@ -1466,6 +1590,7 @@ func command(id: String) -> void:
 			return
 		"inspect":
 			if s.flow.modern and s.flow.stage!="trading": return
+			if paused or focus_lost or not panel.visible or s.inv.field.concealed(param): return
 			if panel.page!="pack" or not s.inv.items.has(param) or s.inv.items[param].loc not in [panel.arg,"bag"]: return
 			_container = panel.arg
 			_inspected = param
@@ -1521,7 +1646,7 @@ func command(id: String) -> void:
 				if err!="": toast(err)
 				else:
 					for item in s.inv.list_at(target):
-						if item.origin==s.CASES[target][1]: panel.pack._selected=item.id
+						if item.origin==s.CASES[target][1] and not s.inv.field.concealed(item.id): panel.pack._selected=item.id
 				return
 			var loc := "locker" if op=="unbolt" else "trunk"
 			if world.nearby()!=loc: return
@@ -1574,9 +1699,22 @@ func command(id: String) -> void:
 			show_page(op,param)
 			return
 		"new":
+			if opening.visible and not _film_done:
+				if (_has_resume or _launch_warning!="") and panel.page!="reset": return
+				# 新故事的确认留在下层，播完再开局。关闭窗口仍然保留原文件。
+				panel.hide()
+				opening._waiting=true
+				opening._group.hide()
+				audio.suspend(true)
+				film.begin(panel.quiet_motion,panel.large_type,panel.deep_ink,panel.show_keys)
+				film.suspend(focus_lost)
+				return
 			if not sandbox and saves.auto_blocked():
 				if panel.page not in ["end","reset"]: return
 				if not saves.recover("",true):
+					if opening.visible:
+						_launch_warning=saves.warning
+						show_title()
 					toast(saves.warning)
 					return
 				_launch_warning=""
@@ -1746,7 +1884,7 @@ func command(id: String) -> void:
 			# 开业这早只说一次吃喝，避免刚报完位置又随机抱怨没饭吃。
 			if s.body.hungry(): s.body.spoken.hunger=d.day
 			if s.body.thirsty(): s.body.spoken.thirst=d.day
-			toast("阿莫斯送的吃喝在一楼%s。"%s.inv.bin_name())
+			toast("阿莫斯　「开张随礼 100 G。吃喝搁一楼%s了，给自己留一份。」"%s.inv.bin_name())
 			countdown=4.
 	if d.pressure>=5 and op!="new": show_page("end")
 	elif not s.flow.modern and op=="settle" and d.day==31: show_page("review")

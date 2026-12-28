@@ -14,7 +14,8 @@ static func weight(grams:int) -> String:
 # 货格只抄实物和已知价格。完整来历、分类和描述留给检视。
 static func facts(inv,item:Dictionary) -> Array[String]:
 	var rows:Array[String]=[]
-	if inv.liquid(item)!="water": rows.append("品质 %d"%item.q)
+	if inv.liquid(item)!="water":
+		rows.append("品相 %d　%s"%[item.q,preload("res://raid/find_grade.gd").name_of(item)])
 	var state:=state_text(item,false)
 	if state!="": rows.append(state)
 	return rows
@@ -58,8 +59,9 @@ static func wrap_fields(fields,font:Font,px:int,width:float) -> Array[String]:
 		row=""
 		for c in field:
 			if row!="" and font.get_string_size(row+c,0,-1,px).x>width:
-				lines.append(row)
-				row=""
+				var tail:=1 if c in "，。！？：、）》」”" and row.length()>1 else 0
+				lines.append(row.left(row.length()-tail))
+				row=row.right(tail)
 			row+=c
 	if row!="": lines.append(row)
 	return lines

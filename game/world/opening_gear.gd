@@ -33,6 +33,12 @@ static func _band(parts:Array,a:Vector3,b:Vector3,r:float,tint:Color)->void:
 static func pack(k,worn:bool)->Node3D:
 	var body:=WornPack.new()
 	body.name="CanvasPack"
+	if k.Profile.field(k):
+		k.Profile.Field.fit(k,body,worn)
+		if worn:
+			body.straps=body.get_node("Straps")
+			body.set_notify_local_transform(true)
+		return body
 	var canvas:MeshInstance3D=k.satchel.get_child(0).duplicate()
 	body.add_child(canvas)
 	canvas.position=Vector3(-5,-16,-2)

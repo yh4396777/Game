@@ -3,7 +3,8 @@ extends Node2D
 
 signal planted
 
-const CYCLE_PX := 85.0
+const Locomotion=preload("res://world/locomotion.gd")
+const CYCLE_PX := Locomotion.CYCLE
 const TREADS := 13
 const ASCEND := .185
 const DESCEND := .175
@@ -21,6 +22,7 @@ const DESK_LIGHTS := {
 }
 
 var stride := 0.25
+var nominal_cycle := CYCLE_PX
 var cycle_px := CYCLE_PX
 var _riser := 0.
 var _flight_start := Vector2.ZERO
@@ -351,6 +353,10 @@ func climb(delta:float,landing:Vector2,sneak:bool,pace:float) -> Vector2:
 	_flight_part=lerpf(_flight_time,smoothstep(0.,1.,_flight_time),.16)
 	return landing if _flight_part>=1. else _flight_start.lerp(landing,_flight_part)
 
+func set_cycle(steps,nominal:float,pace:float,thirsty:bool) -> void:
+	nominal_cycle=nominal
+	cycle_px=steps.walking_cycle(nominal,pace,thirsty)
+
 func travel(phase: String, distance: float, depth:=0.) -> void:
 	var previous := _phase
 	_phase = phase
@@ -359,6 +365,8 @@ func travel(phase: String, distance: float, depth:=0.) -> void:
 			stride = 0.25
 		return
 	if distance <= 0: return
+	if _role=="player" and phase=="walk" and previous=="idle":
+		stride=Locomotion.start(_direction)
 	# 进出平台只转身收脚，不能因横向速度变更额外触发楼梯脚步。
 	if phase=="in":
 		stride=fposmod(lerpf(_turn_phase,_leading_foot,depth),1.)

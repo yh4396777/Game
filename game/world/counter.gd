@@ -7,6 +7,7 @@ const PORT = preload("res://art/pier.png")
 const DESK = preload("res://art/till.png")
 const LENS = preload("res://world/counter_light.gdshader")
 const Keeper = preload("res://world/keeper_3d.gd")
+const Locomotion = preload("res://world/locomotion.gd")
 const FRONT = preload("res://art/fixtures.png")
 const T = preload("res://ui/theme.gd")
 const Icons = preload("res://ui/icons.gd")
@@ -26,6 +27,8 @@ const ROOM_EDGES:=Rect2(168,170,1124,450)
 const ROOM_DEPTH:=4.0
 const FLOOR_OFFSET:=(ROOM_EDGES.end.y-MID.y)*GLASS
 const KEEPER_HEIGHT:=291.
+const AISLE_SCALE:=2.04
+const WALK_CYCLE:=Locomotion.CYCLE*KEEPER_HEIGHT/(108.*AISLE_SCALE)
 const PLATE_AREA:=Rect2(216,233,96,72)
 const PLATE_DEPTH:=13.81
 const CASE_FACE:=Rect2(662,264,548,310)
@@ -63,7 +66,6 @@ var openness := 0.0
 var exposure := 0.0
 var chosen := ""
 var held_kind := ""
-var _prev_x := 470.0
 var _person := ""
 var _visit := -1
 var _visit_day := -1
@@ -307,6 +309,8 @@ func _paint_plate() -> void:
 	window_plate.draw_texture_rect_region(SIGNS,Rect2(24,1,272,238),face)
 
 func _resize_view() -> void:
+	# 夜探中退出时，主窗口会在柜台离树后恢复比例。
+	if not is_inside_tree(): return
 	var pixels := get_viewport().get_final_transform().get_scale().abs()
 	var factor := minf(pixels.x,pixels.y)
 	if get_viewport() is Window:
@@ -638,7 +642,8 @@ func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	for mat in [caster.surface,caster.complexion,caster.finish]:
 		mat.set_shader_parameter("window_light",Vector4(.09,.13,.17,-.92)*(1.-smoothstep(350.,879.,x)))
 	var pace:float=_s.body.pace() if _s.flow.modern else 1.
-	var cycle:float=caster.steps.walking_cycle(2.04*_shop.player.CYCLE_PX,pace,_s.body.thirsty())
+	caster.steps.walking=_shop.building.keeper.steps.walking
+	var cycle:float=caster.steps.walking_cycle(AISLE_SCALE*_shop.player.nominal_cycle,pace,_s.body.thirsty())
 	caster.set_stride(cycle,KEEPER_HEIGHT)
 	caster.condition(_s)
 	caster.study_kind=_shop.building.keeper.study_kind
@@ -892,13 +897,13 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	# No floor movement or saved location change for same-zone service.
 	var px: float = map.player.position.x-map.places.till[0]+470
 	if _s.flow.modern and _s.trade.serving: px=470.
-	var walking := absf(px-_prev_x)>0.01
-	_prev_x = px
-	var land := 936.0+(px-470)*2.04
+	var walking:bool=map.player._phase=="walk" and not _s.trade.serving
+	var land := 936.0+(px-470)*AISLE_SCALE
 	_visitor_tick(delta)
 	var phase := "walk" if walking else "idle"
 	var meeting:bool=visitor.visible and (map.goal=="till" or _s.trade.serving) and absf(px-470)<56.
 	var facing := 1 if not meeting and not _s.trade.serving and map.facing>0 and absf(px-470)>5 else -1
+	if walking: facing=map.player._direction
 	_keeper(phase,land,facing,map.player.stride)
 	if next!=held_kind:
 		held_kind = next

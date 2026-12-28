@@ -114,7 +114,7 @@ static func _possible(s,id:String,line:String,kind:String,due:int,fresh:bool) ->
 			ready=int(active.spec.out[kind])
 			first=start
 			made+=ready
-	var recipe:=Catalog.recipe(line,unit.tier)
+	var recipe:=Catalog.machine_recipe(unit,line)
 	if recipe.days==0: return {"made":made,"first":first,"ready":ready}
 	if fresh: start=maxi(start,due-int(recipe.days))
 	trial.batch={"line":line,"left":recipe.days,"last":start,"paused":false}
@@ -154,7 +154,7 @@ static func _production(s,line:Dictionary,qty:int,due:int) -> Array:
 		var unit:Dictionary=s.facilities.units[id]
 		if unit.level<0 or unit.has("eta") or not Catalog.PLANS.has(unit.plan) or unit.plan=="tailor": continue
 		for line_id in Catalog.lines_for(unit.plan,unit.tier):
-			var spec:=Catalog.recipe(line_id,unit.tier)
+			var spec:=Catalog.machine_recipe(unit,line_id)
 			if not spec.out.has(kind) or not water and spec.quality<line.min_q: continue
 			if water and unit.tier==3: can_boost=true
 			var projection:=_possible(s,id,line_id,kind,due,line.get("fresh",false))

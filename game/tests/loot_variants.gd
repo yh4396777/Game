@@ -71,6 +71,12 @@ func visit(zone: String) -> void:
 	ok(p._crate and p._crate.kind==kind and not items.is_empty(),zone+" 样式和物资")
 	if not p._crate or items.is_empty(): return
 	var item: Dictionary = items[0]
+	# 测试实物和其他库存一起进入翻找队列。
+	key(KEY_ESCAPE)
+	var id:String=inv.add("cell",row.bin,80,"巡夜")
+	g.interact(row.bin)
+	p=g.panel.pack
+	p.set_process(false)
 	await capture(kind+"-closed")
 	var mid: float = {"safe":.45,"parcel":.21,"locker":.24}.get(kind,.36)
 	p._process(mid*p._crate.opening_time)
@@ -79,10 +85,15 @@ func visit(zone: String) -> void:
 	await capture(kind+"-hinge")
 	p._process(.5)
 	ok(p._crate.phase==1. and inv.items[item.id].loc==row.bin,"打开不预取物资")
+	key(KEY_F)
+	ok(inv.items[item.id].loc==row.bin and p._page_items().is_empty(),"跳过开盖也要翻找 "+kind)
+	for frame in 300:
+		if p.search.current(inv)=="": break
+		g.step(.1)
+	ok(p._page_items().size()==inv.list_at(row.bin).size(),"依次认出实物 "+kind)
 	await capture(kind+"-open")
 	# Inspect a physical object from the same container, then put it back.
 	# Closing inspection must not take anything or re-arm the original grip.
-	var id:String=inv.add("cell",row.bin,80,"巡夜")
 	ok(id!="","实物能放入 "+kind)
 	if id!="":
 		var original:Dictionary=inv.items[id].duplicate(true)
@@ -130,6 +141,7 @@ func visit(zone: String) -> void:
 			ok(inv.move(screw,row.bin,cell.x,cell.y)=="","拉手下放一枚螺丝")
 			mouse(at)
 			ok(not p._crate.pulling and p._selected==screw,"物品和拉手重叠时先选物品")
+			inv.remove(screw)
 		else:
 			p._center_on(item.id)
 			mouse(p._pointer)
@@ -141,7 +153,7 @@ func visit(zone: String) -> void:
 	p._process(.05)
 	if kind in ["safe","locker"]: key(KEY_F)
 	else: mouse(p._take.get_center())
-	ok(p._crate.phase==1. and inv.items[item.id].loc=="bag","打开中可直接全取 "+kind)
+	ok(p._crate.phase==1. and inv.items[item.id].loc=="bag","重开已搜过的箱子可直接全取 "+kind)
 	key(KEY_TAB)
 	ok(g.panel.page=="" and inv.items[item.id].loc=="bag","转移中收起只结算一次")
 	g._apply_access({"large":true,"ink":true,"quiet_motion":true})

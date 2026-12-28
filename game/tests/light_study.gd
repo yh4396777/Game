@@ -2,6 +2,7 @@ extends SceneTree
 ## Godot --path game --script res://tests/light_study.gd -- --shots
 ## 在 build/light-study 下输出静态位置与连续移动图组。无图形环境则只检查状态。
 const Map=preload("res://world/map.gd")
+const Locomotion=preload("res://world/locomotion.gd")
 var m
 var s=preload("res://core/session.gd").new()
 var fails:=0
@@ -69,7 +70,9 @@ func run()->void:
 	if not InputMap.has_action("harbor_left"): InputMap.add_action("harbor_left")
 	prefix="before" if "--before" in OS.get_cmdline_user_args() else "after"
 	visual=DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args()
-	path=ProjectSettings.globalize_path("res://../build/light-study/").simplify_path()+"/"
+	path=OS.get_environment("FOG_LIGHT_SHOTS")
+	if path=="": path=ProjectSettings.globalize_path("res://../build/light-study/").simplify_path()
+	path+="/"
 	DirAccess.make_dir_recursive_absolute(path)
 	s.start(2)
 	m=Map.new()
@@ -110,9 +113,14 @@ func run()->void:
 	prefix+="Motion"
 	var cast:float=m.building._projected.sweep
 	var lifted:=false
+	# 同一段湿栈桥取十二帧，最后一帧走到船首灯后四十像素。
+	var speed:=Locomotion.speed(Locomotion.WALK,true)
+	if s.flow.modern: speed*=s.body.pace()
+	var duration:float=(m.pier.BOW.x+40.-m.player.position.x)/speed
+	var per_frame:=ceili(duration*60./12.)
 	for i in 12:
-		for j in 8:
-			m.navigate(1./60.,1,true)
+		for j in per_frame:
+			m.navigate(1./60.,1,true,Locomotion.WALK)
 			step(1)
 			var pads:PackedVector4Array=m.building._projected.soles
 			lifted=lifted or minf(pads[0].z,pads[2].z)<.2

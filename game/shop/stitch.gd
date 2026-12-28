@@ -132,9 +132,9 @@ func valid(s) -> bool:
 		if field.get("water",{}).get("id","") in registered: return false
 	return true
 
-func available(s, kind: String) -> Array:
+func available(s, kind: String, manual:=false) -> Array:
 	var result := []
-	for item in s.skills.available(s,[kind]):
+	for item in s.skills.available(s,[kind],false,manual):
 		if s.trade.held_for(item.id)!="": continue
 		result.append({"id":item.id,"kind":kind,"q":item.q,"cost":int(item.get("cost",0))})
 	return result
@@ -212,7 +212,7 @@ func phase() -> String:
 func _free(s, inputs: Array) -> bool:
 	var kinds := []
 	for chosen in inputs:
-		if chosen not in available(s,chosen.kind): return false
+		if chosen not in available(s,chosen.kind,true): return false
 		kinds.append(chosen.kind)
 	return kinds in MODES
 

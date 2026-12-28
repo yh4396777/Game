@@ -199,6 +199,12 @@ static func lines_for(plan:String,tier:int) -> Array:
 static func can_produce(plan:String,line:String,tier:int) -> bool:
 	return PLANS.has(plan) and line in lines_for(plan,tier)
 
+# 图纸只列原机产量。已落地机器的投料、估产、入柜和实收都看这台的回位簧。
+static func machine_recipe(unit:Dictionary,line:String) -> Dictionary:
+	var spec:=recipe(line,unit.tier)
+	if line=="kits" and unit.plan=="reclaim" and unit.return_spring: spec.out.kit+=1
+	return spec
+
 static func recipe(line:String, tier:int) -> Dictionary:
 	var data:Array=LINES[line]
 	var req:Dictionary=data[0].duplicate()

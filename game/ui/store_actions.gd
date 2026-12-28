@@ -27,6 +27,7 @@ static func interact(g,id:String) -> bool:
 	var f=s.flow
 	var d=s.day
 	if s.away():
+		if id in ["listening","shades"] and not s.harbor.trail.People.can_talk(s): return true
 		if id.begins_with("rope_"):
 			s.harbor.lines.interact(g,id.trim_prefix("rope_"))
 			return true
@@ -57,7 +58,7 @@ static func interact(g,id:String) -> bool:
 				if f.stage=="walk":
 					var msg:String=f.return_home(s)
 					if msg!="": g.toast(msg)
-					else: done(g,"阿莫斯发来了两张图纸。",true)
+					else: done(g,"阿莫斯把清仓那家店的图纸也找来了。",true)
 				else:
 					g.world.quiet=false
 					done(g,s.finish(true),true)
@@ -149,6 +150,9 @@ static func interact(g,id:String) -> bool:
 
 static func back(g) -> bool:
 	var page:String=g.panel.page
+	if page=="night" and g.panel.arg=="filter":
+		g.show_page("night")
+		return true
 	var order:String=g.panel.get_meta("sourcing_order","")
 	if order!="" and page in ["supply","supply_log","cart"] and g.s.market.orders.has(order):
 		if page=="cart" and g.panel.get_meta("sourcing_catalog",false):
@@ -163,6 +167,7 @@ static func back(g) -> bool:
 	if page=="coast": return preload("res://ui/coastal.gd").back(g)
 	if preload("res://ui/coastal.gd").resume(g): return true
 	if preload("res://ui/neighbourhood.gd").back(g): return true
+	if page=="desk" and preload("res://ui/radio_deal.gd").back(g): return true
 	if page=="desk" and g.panel.arg.begins_with("sort:") and g.panel.arg.count(":")==3:
 		g.show_page("desk",g.panel.arg.rsplit(":",true,1)[0])
 		return true
@@ -267,6 +272,18 @@ static func command(g,op:String,param:String) -> bool:
 	if op=="coast" or page=="coast" and op=="voyage": return preload("res://ui/coastal.gd").act(g,param)
 	if preload("res://ui/neighbourhood.gd").act(g,op,param): return true
 	match op:
+		"filter_offer","filter_depart":
+			if page!="night" or g.paused or g.focus_lost or not p.visible or not s.Air.offered(s): return true
+			if not preload("res://ui/business_access.gd").offered(p,op+"/"+param) or param!=str(d.day): return true
+			if op=="filter_offer" and arg!="filter":
+				g.show_page("night","filter")
+			elif op=="filter_depart" and arg=="filter":
+				error=s.enter("trail",d.day)
+				if error!="": g.toast(error)
+				else:
+					g.notice.hide()
+					done(g,"",true)
+			return true
 		"stall_ask","stall_decide":
 			if page!="stall_talk" or param!="" or not _at_stall(g): return true
 			if not preload("res://ui/business_access.gd").offered(p,op): return true
@@ -409,7 +426,10 @@ static func command(g,op:String,param:String) -> bool:
 				done(g,f.do_step(s,param))
 			return true
 		"ack":
-			if page=="report" and f.ack(s): done(g)
+			if page=="report" and f.ack(s):
+				var thought:String=f.closing_thought(s)
+				if thought!="": d.record(thought)
+				done(g,thought)
 			return true
 		"close_early": g.show_page("shutter"); return true
 		"shut":
@@ -458,7 +478,8 @@ static func command(g,op:String,param:String) -> bool:
 				p.remove_meta("pickup_reply")
 			return true
 		"repeat_line":
-			if s.trade.serving: g.show_page("dialog")
+			if s.trade.serving:
+				g.show_page("more" if page=="more" and s.trade.current().id=="first" else "dialog")
 			return true
 		"no_stock":
 			if s.trade.current().get("id")=="first" and s.trade.serving:
@@ -488,6 +509,16 @@ static func command(g,op:String,param:String) -> bool:
 				var gate:Dictionary=t.gates().get(arg,{})
 				g.panel.clear()
 				if gate and gate.latch=="anchor" and t.Routes.available(s,gate): g._crossing(arg,"grip")
+			return true
+		"sewer_cross":
+			if g.paused or g.focus_lost or not p.visible or page!="sewer_wade" or arg!=s.harbor.trail.Routes.DRAIN: return true
+			var action:String=p.card.get_meta("wade","")
+			p.clear()
+			if g.world.stair or g.world.nearby()!=arg: return true
+			if action=="" or action!=s.harbor.trail.Routes.wade_offer(s).get("action",""):
+				g.toast("潮水或装备变了，再看一眼管口。")
+				return true
+			g._crossing(arg,action)
 			return true
 		"board_home":
 			if page=="retreat" and arg=="station" and not g.world.stair and s.harbor.TrailRun.at_stop(s):
@@ -600,7 +631,8 @@ static func command(g,op:String,param:String) -> bool:
 				if f.rank!=int(param): return true
 				error=f.upgrade(s)
 			else:
-				if s.inv.bag_tier!=int(param): return true
+				if str(s.inv.bag_tier)!=param or not Stock.local_open(s): return true
+				if not preload("res://ui/business_access.gd").offered(p,op+"/"+param): return true
 				var offer:Dictionary=s.inv.bag_offer()
 				if offer.is_empty() or d.cash<offer.price: error="金币不足。"
 				else:

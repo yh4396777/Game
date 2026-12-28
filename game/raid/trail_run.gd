@@ -3,6 +3,7 @@ const Layout = preload("res://raid/trail_layout.gd")
 const Receptacles = preload("res://raid/receptacles.gd")
 const Access = preload("res://raid/trail_access.gd")
 const Roads = preload("res://raid/avenues.gd")
+const District=preload("res://raid/district_stock.gd")
 const Decks = preload("res://raid/road_decks.gd")
 const Vertical = preload("res://raid/vertical_routes.gd")
 const StreetLife=preload("res://raid/streetscape.gd")
@@ -12,6 +13,11 @@ const WAYS := {
 	"steps":["沿阶上楼","沿阶下楼"], "heap":["攀上废料堆","踩着废料下去"],
 	"pipe":["攀上水管","沿水管滑下"], "spiral":["绕旋梯上楼","绕旋梯下楼"]
 }
+static func box_label(s,id:String) -> String:
+	var label:=Receptacles.label(id)
+	if s.inv.list_at("ground_"+id): return label+" · 旁有散落物"
+	return label+("" if s.inv.list_at(id) else " · 空")
+
 ## 一晚只开一次行程。走街、进楼和从后门回来共享背包、伤势和结算记录。
 static func places(s) -> Dictionary:
 	var h = s.harbor
@@ -33,7 +39,7 @@ static func places(s) -> Dictionary:
 		var device:=preload("res://world/watch_device.gd").point(s)
 		if device and not Yards.asleep(trail): points.road_device=device
 		var box:=Roads.bin_id(trail.road)
-		if box!="": points[box][2]=Receptacles.label(box)+("" if s.inv.list_at(box) else " · 空")
+		if box!="": points[box][2]=box_label(s,box)
 		return points
 	if trail.at=="laundry" and not trail.platform.is_empty():
 		points.road_board=[Roads.BOARD,1,"搭车去"+Roads.name_of(trail.platform)]
@@ -46,14 +52,13 @@ static func places(s) -> Dictionary:
 		var site_name: String = h.ROUTES[row.site].name
 		points.path_site = [row.door, Layout.base(trail.at), site_name if h.open_site(s, row.site) else "门关着 · "+site_name]
 	if row.bin != "":
-		var status := "" if s.inv.list_at(row.bin) else " · 空"
-		points[row.bin] = [row.box, Layout.sections[trail.at].box, Receptacles.label(row.bin)+status]
+		points[row.bin] = [row.box, Layout.sections[trail.at].box, box_label(s,row.bin)]
 	var gates: Dictionary = trail.gates()
 	for key in gates:
 		var gate: Dictionary = gates[key]
 		if gate.hidden: continue
 		var label: String = gate.name
-		if trail.Routes.available(s,gate): label = gate.name
+		if trail.Routes.available(s,gate) or (gate.latch=="sewer_inside" and not gate.usable): label = gate.name
 		elif not gate.usable: label = "门闩在另一侧"
 		elif not gate.open: label = "拉开门闩 · " + label
 		points[key] = [gate.x, Layout.floor_at(trail.at, gate), label]
@@ -81,9 +86,47 @@ static func populate(s) -> void:
 	_fill(s,trail.current().bin if trail.road.is_empty() else Roads.bin_id(trail.road))
 
 static func haul(s,cable:Dictionary) -> bool:
-	if not cable or StreetLife.cable(s)!=cable: return false
+	if not manifest(s,cable): return false
 	_fill(s,cable.loc)
-	return true
+	return not s.inv.list_at(cable.loc).is_empty()
+
+# 港务台与原货签共用补货清单。读单不落日戳，手摇完成时重验站号、楼层、供电和收音机。
+static func manifest(s,cable:Dictionary) -> Array:
+	if not cable or not cable.get("slot") is int or StreetLife.cable(s,cable.slot)!=cable: return []
+	var loc:String=cable.loc
+	var stock:Array=s.inv.list_at(loc)
+	if not s.harbor.trail.due(loc,s.day.day): return stock.map(func(it):return it.kind)
+	var expired:=_expired(s,loc)
+	var result:=stock.filter(func(it):return it.id not in expired).map(func(it):return it.kind)
+	var plan:=_shipment(s,loc,expired)
+	result.append_array(plan.cargo.slice(0,maxi(0,plan.left)))
+	if plan.left>0:
+		var extra:=District.extra(s,loc,s.day.day,result)
+		if extra!="": result.append(extra)
+	return result
+
+static func _expired(s,bin_id:String) -> Array:
+	if not s.harbor.trail.stamps.has(bin_id): return []
+	var origin: String = s.harbor.title() + " · " + Receptacles.label(bin_id)
+	var expired:=[]
+	for item in s.inv.list_at(bin_id):
+		if item.origin != origin or item.home != "" or s.inv.fresh_factor(item) > 0: continue
+		if item.get("marked",false) or item.get("personal",false) or item.get("lock",false): continue
+		if item.get("order","") != "" or item.get("order_tags",[]) or item.has("cost"): continue
+		if s.inv.field.protected.has(item.id) or s.inv.field.sources.has(item.id): continue
+		expired.append(item.id)
+	return expired
+
+static func _shipment(s,bin_id:String,expired:=[]) -> Dictionary:
+	var trail=s.harbor.trail
+	var cargo:Array=trail.cargo(bin_id,s.day.day,s.draw_seed)
+	# 昨天剩下的螺丝仍占零件那一份，不能因为今晚没抽到螺丝就挤掉餐水。
+	var left:int=trail.current().items.size() if bin_id==trail.CANTEEN_BOX else cargo.size()
+	for item in s.inv.items.values():
+		if (item.loc==bin_id or item.home==bin_id) and item.id not in expired:
+			cargo.erase(item.kind)
+			left-=1
+	return {"cargo":cargo,"left":left}
 
 static func _fill(s,bin_id:String) -> void:
 	var h=s.harbor
@@ -92,24 +135,24 @@ static func _fill(s,bin_id:String) -> void:
 	if bin_id == "" or not trail.due(bin_id, s.day.day): return
 	# 夜里只换掉这只箱里变质的原装鲜货。玩家留下的物件、在途货和装备继续占位。
 	var origin: String = h.title() + " · " + Receptacles.label(bin_id)
-	if trail.stamps.has(bin_id):
-		for item in s.inv.list_at(bin_id):
-			if item.origin != origin or item.home != "" or s.inv.fresh_factor(item) > 0: continue
-			if item.get("marked",false) or item.get("personal",false) or item.get("lock",false): continue
-			if item.get("order","") != "" or item.get("order_tags",[]) or item.has("cost"): continue
-			if s.inv.field.protected.has(item.id) or s.inv.field.sources.has(item.id): continue
-			s.inv.remove(item.id)
+	const Landed=preload("res://shop/landed_goods.gd")
+	if bin_id==Landed.PRINT_BIN: origin=Landed.PRINT_SOURCE
+	for id in _expired(s,bin_id): s.inv.remove(id)
 	preload("res://raid/wing_gear.gd").seed(s, row, bin_id)
-	var cargo: Array = trail.cargo(bin_id, s.day.day, s.draw_seed)
-	var left: int = cargo.size()
-	for item in s.inv.items.values():
-		if item.loc == bin_id or item.home == bin_id:
-			cargo.erase(item.kind)
-			left -= 1
+	var canteen: bool = bin_id == trail.CANTEEN_BOX
+	var plan:=_shipment(s,bin_id)
+	var left:int=plan.left
+	var initial:=left
 	var rng = h._rng(s, "%s/%d" % [bin_id, s.day.day])
-	for kind in cargo:
+	var risk: String = trail.stock_risk(bin_id)
+	for kind in plan.cargo:
 		if left <= 0: break
-		if s.inv.add(kind, bin_id, h.quality(rng), origin) != "": left -= 1
+		var sealed: bool = canteen and kind == "water"
+		var uid:String=s.inv.add(kind,bin_id,h.quality_for_risk(rng,risk),h.title()+" · 食堂封签" if sealed else origin)
+		if uid == "": continue
+		if sealed: s.inv.items[uid].proof=1
+		left -= 1
+	if left<initial or not trail.stamps.has(bin_id): District.stock(s,bin_id,s.day.day,origin)
 	trail.stamp(bin_id, s.day.day)
 
 static func through(m, axis: int) -> String:
@@ -173,7 +216,7 @@ static func cross(s, id: String, action := "") -> String:
 			var reason:=Access.blocked(s,route,action)
 			if reason!="": return reason
 			if bypass:
-				if action=="pipe" and s.inv.weight()>Access.LOAD:
+				if action=="pipe" and s.inv.weight()>Access.ReturnLoad.bare_limit(s):
 					Access.Equipment.spend(s.inv,"手套","gloves")
 				h.patrols["trail:"+trail.at]=s.run.patrols.duplicate(true)
 				trail.arrive(route.dest)
@@ -192,13 +235,16 @@ static func cross(s, id: String, action := "") -> String:
 			if gate.latch=="anchor":
 				if not trail.Routes.available(s,gate): return "湿链抓不住。得把系缆绳缝在手套掌心。"
 				if action!="grip": return ""
-			elif not trail.Routes.available(s,gate): return "门闩在另一侧。"
+			elif not trail.Routes.available(s,gate):
+				if gate.latch=="sewer_inside":
+					return "东潮淹没了管口。" if h.tide(s.day.day)=="east" else "管里还有水，得穿好雨靴或蓝印长雨衣。"
+				return "门闩在另一侧。"
 		var prior: String = trail.at
 		var line:=Roads.between(prior,gate.dest)
 		if line>=0:
 			Roads.enter(s,line,gate.axis>0)
 			return ""
-		var x: int = trail.cross(id,s)
+		var x: int = trail.cross(id,s,action)
 		if x < 0: return ""
 		s.run.encounter.cancel()
 		h.patrols["trail:"+prior] = s.run.patrols.duplicate(true)

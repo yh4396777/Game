@@ -82,6 +82,24 @@ def cycle(p, start, end):
     return keys.T
 
 
+def balance(p, start, end):
+    """Root travel relative to a constant-speed track, plus coronal and sagittal angles."""
+    frames = np.linspace(start, end, 33)
+    root = p["root"]
+    scale = 421. / np.median(p["head"][:, 1] - p["ltibia"][:, 1])
+    # Remove camera-space translation before sampling the residual pelvic arc.
+    velocity = (root[end] - root[start]) / (end - start)
+    residual = root - root[start] - np.outer(np.arange(len(root))-start, velocity)
+    axis = p["lhipjoint"] - p["rhipjoint"]
+    roll = np.arctan2(axis[:, 1], axis[:, 0])
+    lean = incline(p, "root", "thorax")
+    curves = [residual[:, 2]*scale, residual[:, 0]*scale, roll, lean]
+    data = np.array([track(frames, values) for values in curves])
+    data -= data.mean(axis=1, keepdims=True)
+    # Pair opposite steps. Only lateral translation and roll change sign.
+    return ((data + np.roll(data, 16, axis=1)*np.array([[1], [-1], [-1], [1]]))*.5).T
+
+
 def stoop(p):
     frames = np.r_[np.linspace(24, 144, 17), np.linspace(144, 266, 17)[1:]]
     keys = [track(frames, arr, False) for arr in
@@ -95,7 +113,9 @@ def stoop(p):
 def bake(folder):
     out = ["extends RefCounted", "## CMU 02_01, 02_03, 02_06. Regenerate via tools/bake_gait.py.",
            "## pelvis height, torso pitch, hip/shoulder yaw, head pitch, then arm, elbow, ankle lift per side."]
-    for name, keys in (("WALK", cycle(capture(folder, 1), 130, 262)),
+    walk = capture(folder, 1)
+    for name, keys in (("WALK", cycle(walk, 130, 262)),
+                       ("BALANCE", balance(walk, 130, 262)),
                        ("RUN", cycle(capture(folder, 3), 50, 144)),
                        ("SCOOP", stoop(capture(folder, 6)))):
         out.append(f"const {name} := [")

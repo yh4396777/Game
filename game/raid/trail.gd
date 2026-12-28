@@ -8,6 +8,9 @@ const LEFT := 245
 const RIGHT := 1405
 const INSET := 56
 const PREFIX := "trail_"
+const CANTEEN_BOX := "trail_box_laundry"
+const STAPLES := ["water","meal"]
+const STOCK_RISK := {"lanes":"low", "harbor":"medium", "works":"medium", "market":"high", "heights":"high", "signal":"high"}
 const ORIGINALS := ["clue","ledger","brass","old_map","lab_record","star_tide","star_legacy","star_night","disc_seat","open_plate","shades"]
 static var _index := _load()
 static var SEGMENTS: Dictionary = _index.segments
@@ -26,6 +29,7 @@ var seen := {HOME:true}
 var opened := {}
 var doors := {}
 var yards := {}
+var baker=preload("res://shop/baker.gd").new()
 var settings := {}
 var power := {}
 var local_lamps := {} # 便携工作灯只在本次夜探期间点亮。
@@ -74,11 +78,12 @@ func gates(id := "") -> Dictionary:
 		}
 	return result
 
-func cross(key: String, s=null) -> int:
+func cross(key: String, s=null, action:="") -> int:
 	var gate: Dictionary = gates().get(key, {})
 	if gate.is_empty(): return -1
+	if action.begins_with("wade/") and (gate.usable or gate.latch!="sewer_inside"): return -1
 	if not gate.usable:
-		if s==null or s.harbor.trail!=self or not Routes.pass_once(s,gate): return -1
+		if s==null or s.harbor.trail!=self or not Routes.pass_once(s,gate,action): return -1
 	elif gate.latch != "" and not gate.open: opened[gate.latch] = true
 	arrive(gate.dest)
 	return gate.arrival
@@ -109,17 +114,30 @@ func due_bins(day: int) -> Array[String]:
 		if due(bin, day): result.append(bin)
 	return result
 
+# 品相按固定地段，路上新增的检修井只出井下散件。
+static func stock_risk(bin: String) -> String:
+	var id: String = Roads.LINKS[Roads.BINS[bin]][0] if Roads.BINS.has(bin) else BINS[bin]
+	var segment: Dictionary = SEGMENTS[id]
+	return "high" if segment.get("role")=="secret" else STOCK_RISK[segment.zone]
+
 # 日戳在外层成功放入库存后提交。重试和同一夜读档都不改变抽取结果。
 func cargo(bin: String, day: int, seed_value: int) -> Array[String]:
 	var result: Array[String] = []
 	if not due(bin, day): return result
+	if bin==preload("res://shop/landed_goods.gd").PRINT_BIN:
+		result.append("oilskin")
+		return result
 	var pool: Array = Roads.STOCK[Roads.BINS[bin]] if Roads.BINS.has(bin) else SEGMENTS[BINS[bin]].items
+	if bin in Roads.MANHOLES: pool=["wire","metal","screw","seal"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("街箱/%s/%s/%s" % [seed_value,bin,day])
 	var first := rng.randi_range(0, pool.size() - 1)
 	result.append(pool[first])
 	if pool.size() > 1 and rng.randf() < 0.35:
 		result.append(pool[(first + rng.randi_range(1, pool.size() - 1)) % pool.size()])
+	# 晾衣巷有食堂送来的定量餐水。盒里的零件仍照原来的种子抽，餐水优先占位。
+	if bin == CANTEEN_BOX:
+		result.assign(STAPLES + result.filter(func(kind): return kind not in STAPLES))
 	return result
 
 func stamp(bin: String, day: int) -> bool:
@@ -129,7 +147,7 @@ func stamp(bin: String, day: int) -> bool:
 
 func dump() -> Dictionary:
 	return {"at":at, "cases":cases.duplicate(), "apparatus":apparatus.duplicate(), "sources":sources.duplicate(), "seen":seen.duplicate(), "opened":opened.duplicate(), "stamps":stamps.duplicate(),
-		"stories":stories.dump(), "papers":stories.map_ids(),"doors":doors.duplicate(),
+		"stories":stories.dump(), "papers":stories.map_ids(),"doors":doors.duplicate(),"baker":baker.dump(),
 		"power":power.duplicate(),"breaches":breaches.duplicate(),"settings":settings.duplicate(),"yards":yards.duplicate(),"road":road.duplicate(),"platform":platform.duplicate()}
 
 func restore(data: Variant, day := 2147483647) -> bool:
@@ -156,6 +174,7 @@ func restore(data: Variant, day := 2147483647) -> bool:
 	if not preload("res://raid/trail_access.gd").valid(data.doors,data.seen): return false
 	if not Roads.valid(data.road,data.seen) or not Roads.valid(data.platform,data.seen,true): return false
 	if not preload("res://raid/yards.gd").valid(data.yards,data.seen): return false
+	if not baker.restore(data.get("baker"),data.yards,day): return false
 	if not preload("res://raid/yard_puzzles.gd").valid(data.settings,data.yards): return false
 	if not preload("res://raid/streetscape.gd").valid(data.power,data.seen): return false
 	if not preload("res://raid/yard_breach.gd").valid(data.breaches,data.yards): return false
@@ -247,6 +266,7 @@ static func validate(data: Dictionary, items: Dictionary, places: Dictionary) ->
 	if not data.segments.has(HOME): return "缺少铺门口 shop"
 	for id in data.zones:
 		var zone: Variant = data.zones[id]
+		if not STOCK_RISK.has(id): return "缺少街区品相 " + str(id)
 		if not zone is Dictionary or not _text(zone.get("name")) or not _text(zone.get("color")) or not Color.html_is_valid(zone.color):
 			return "无效街区 " + str(id)
 	for wing in Cases.FILES:
@@ -261,6 +281,8 @@ static func validate(data: Dictionary, items: Dictionary, places: Dictionary) ->
 		var row: Variant = data.segments[id]
 		if not _text(id) or not id.is_valid_ascii_identifier() or not row is Dictionary or not data.zones.has(row.get("zone")):
 			return "未定义地段或街区 " + str(id)
+		if id=="laundry" and (not row.get("items") is Array or not STAPLES.all(func(kind): return kind in row.items)):
+			return "晾衣巷缺少食堂餐水"
 		for field in ["name","detail","landmark"]:
 			if not _text(row.get(field)): return id + " 缺少 " + field
 		if not row.get("map") is Array or row.map.size() != 2 or not _whole(row.map[0],0,9999) or not _whole(row.map[1],0,9999):

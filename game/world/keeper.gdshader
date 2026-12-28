@@ -6,6 +6,8 @@ uniform sampler2D canvas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D hide_grain : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D paper_tooth : filter_linear_mipmap, repeat_enable;
 uniform sampler2D lei_skin : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D keeper_atlas : source_color, filter_linear_mipmap, repeat_disable;
+varying vec3 paint_coord;
 uniform sampler2D uncovered_eye : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool bare_eyes=false;
 uniform vec3 skylight=vec3(.83,.9,1.);
@@ -46,6 +48,9 @@ vec2 rubbing(vec3 p) {
 }
 
 void vertex() {
+	// Only the field meshes pack gesture tags separately from the paint UV.
+	paint_coord=vec3(UV,float(CUSTOM0.z>1.5));
+	if(paint_coord.z>.5) UV=CUSTOM0.xy;
 	if (UV.x>3.5) VERTEX=articulate(VERTEX,UV,NORMAL);
 	else VERTEX=fit_face(VERTEX,COLOR.a,UV);
 	if(UV.x>=2. && UV.x<3.5 && pattern.z>0.) {
@@ -56,6 +61,7 @@ void vertex() {
 	}
 	local=VERTEX;
 	float hem=UV.x>3.5?0.:smoothstep(.65,1.,COLOR.a);
+	if(paint_coord.z>.5) hem=CUSTOM0.w*.30;
 	VERTEX.x-=hem*step_phase*VERTEX.z*.23;
 	VERTEX.z+=hem*step_phase*2.3;
 	body=((MODEL_MATRIX*vec4(VERTEX,1.)).xyz-body_frame.xyz)*body_frame.w;
@@ -75,7 +81,10 @@ void fragment() {
 	float rim=pow(max(0.,1.-abs(dot(n,VIEW))),2.);
 	float rain=.5+.5*sin(local.y*.36+sin(local.x*.17)+local.z*.21);
 	vec3 cloth;
-	if (UV.x>3.5) {
+	bool painted=paint_coord.z>.5;
+	if (painted) {
+		cloth=texture(keeper_atlas,paint_coord.xy).rgb;
+	} else if (UV.x>3.5) {
 		if(portrait_uv && abs(UV.x-4.)<.1) {
 			vec3 dye=texture(lei_skin,UV2).rgb;
 			// The reference already carries a portrait light. Retain the
@@ -132,7 +141,7 @@ void fragment() {
 	// Machined fittings use vertex colours, with brushed wear in joint space.
 	float finish_id=portrait_uv ? -1. : floor(UV2.x+.5);
 	bool alloy=UV.x<0. && (finish_id==0. || finish_id==5.);
-	if (UV.x<0.) {
+	if (UV.x<0. && !painted) {
 		float scuff=.5+.5*sin(local.y*1.68+local.x*.39);
 		cloth=COLOR.rgb*(.78+.16*scuff);
 	}
@@ -140,8 +149,8 @@ void fragment() {
 	// the part, filtered at street distances. Never sample a screen decal.
 	float leather=float(finish_id==1.);
 	float twill=float(finish_id==2. || finish_id==3. || finish_id==7.);
-	float polish=0.;
-	if(leather+twill>0.){
+	float polish=leather*(.45+.62*UV2.y);
+	if(leather+twill>0. && !painted){
 		vec2 sample_at=vec2(local.x*.72+local.z,local.y+.16*local.z)/84.;
 		vec3 swatch=texture(hide_grain,sample_at).rgb;
 		float wear=clamp(UV2.y,0.,1.);
@@ -151,13 +160,17 @@ void fragment() {
 		polish=leather*(.45+.62*wear+.31*relief_grain);
 	}
 	// 先按主光、顶光和材质把明暗分组。近景的人脸留住眼眶、胡茬和颧骨的中间调。
-	vec2 rub=rubbing(local);
+	vec2 rub=painted?vec2(0.):rubbing(local);
 	float skin=portrait_uv?.53:1.;
+	bool flesh=painted && (portrait_uv || finish_id==8.);
+	bool beard=painted && abs(UV.x-8.)<.1;
+	bool hair=painted && (finish_id==6. || beard);
 	float light_plane=dot(n,normalize(key+vec3(.21,.23,-.07)))+.075*rub.x;
 	float wash=max(.065,fwidth(light_plane)*.59);
 	float lit_plane=smoothstep(.44-wash,.49+wash,light_plane);
 	float half_plane=smoothstep(.00-wash,.13+wash,light_plane);
 	float tone=.22*half_plane+.78*lit_plane;
+	if(painted) tone=mix(tone,smoothstep(-.36,.95,light_plane),(flesh || hair)?.96:.79);
 	// Low chroma in shadow. Source pigment remains visible on lit folds.
 	float luma=dot(cloth,vec3(.24,.67,.09));
 	cloth=mix(vec3(luma),cloth,.74+.16*ndl);
@@ -166,6 +179,8 @@ void fragment() {
 	float grain=.5+.5*sin(local.x*.47+local.y*.61+1.73*sin(local.z*.27+local.y*.16));
 	float edge_ink=smoothstep(.34,.91,rim)*(.50+.18*grain);
 	float ink=1.-edge_ink*(1.-.6*ndl);
+	if(flesh) ink=mix(ink,1.,.69);
+	if(hair) ink=mix(ink,1.,.86);
 	cloth*=ink;
 	float falloff=1.+placed*(.18-.69*(1.-height)*(1.-height));
 	float shoulder=smoothstep(.46,.85,height)*smoothstep(-.25,.8,n.y);
@@ -174,6 +189,8 @@ void fragment() {
 	if (!alloy) cloth*=1.-.19*moisture;
 	float halftone=mix(ndl,tone,.65*skin);
 	vec3 base=cloth*(skylight*(.68+.22*n.y)+lamp*(.16+.93*halftone)*falloff);
+	if(flesh) base=cloth*(skylight*(.87+.11*n.y)+lamp*(.26+.53*halftone)*falloff);
+	if(hair) base=cloth*(skylight*(.82+.075*n.y)+lamp*(.14+.51*halftone)*falloff);
 	if(UV.x>5.5) base*=.984+.032*grain;
 	float floor_view=clamp(.34-.66*n.y,0.,1.);
 	base+=cloth*floor_return.rgb*floor_view*(1.+placed*(.66-1.13*height));
@@ -188,7 +205,7 @@ void fragment() {
 	float spec=pow(max(0.,dot(n,normalize(VIEW+key))),mix(11.,19.,moisture));
 	float sky_spec=pow(max(0.,dot(n,normalize(VIEW+vec3(.02,.91,-.26)))),9.);
 	base+=(lamp*falloff+skylight*.32)*(.065*polish+.165*float(alloy))*spec*spec;
-	base+=twill*.043*rim*skylight+float(finish_id==6.)*.054*skylight*sky_spec;
+	base+=twill*.043*rim*skylight+float(finish_id==6.)*(painted?.018:.054)*skylight*sky_spec;
 	base+=(skylight*.28+lamp*falloff)*(.01+.15*moisture)*spec*(.74+.26*rain);
 	base+=skylight*sky_spec*moisture*(.033+.115*shoulder+.085*puddle);
 	// Face alpha is the blend to the throat, not a light mask. The lamp
@@ -228,10 +245,12 @@ void fragment() {
 	float lip=smoothstep(.095,.54,rim)*smoothstep(-.20,.65,n.y-.62*n.x);
 	float fold=smoothstep(.35,.85,n.y)*smoothstep(.08,.43,lit_plane);
 	vec3 reflected=skylight*vec3(.16,.22,.26)+window_light.rgb*.085;
-	base+=reflected*(lip+.40*fold)*(.85+rub.x*.6)*(.40+skin*.60);
+	float reflected_power=flesh?.14:(painted?.54:1.);
+	if(hair) reflected_power=.13;
+	base+=reflected*(lip+.40*fold)*(.85+rub.x*.6)*(.40+skin*.60)*reflected_power;
 	float facing_lamp=smoothstep(-.19,.45,dot(n.xy,vec2(offset,.68)));
 	float key_edge=smoothstep(.055,.33,rim)*(1.-smoothstep(.48,.9,rim));
-	base+=(lamp*.145+skylight*.07)*key_edge*facing_lamp*(.85+.52*rub.x);
+	base+=(lamp*.145+skylight*.07)*key_edge*facing_lamp*(.85+.52*rub.x)*reflected_power;
 	base+=vec3(.014,.022,.032)*shade*(1.-smoothstep(.04,.22,pigment));
 	// 地面对半球环境光的遮挡止于靴帮。抬脚时自然脱离遮挡，楼梯由踏板投影接管。
 	float contact=grounded*(1.-smoothstep(.0,.058,height));

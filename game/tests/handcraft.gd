@@ -118,7 +118,7 @@ func _filter_trip()->void:
 	s.day.hour=18
 	s.day.raid="fresh"
 	s.harbor.morning(s)
-	check(s.enter("trail")=="" and s.run.remaining==360,"未带备用滤芯")
+	check(s.enter("trail")=="" and s.run.remaining==Air.BASE,"未带备用滤芯")
 	var t=s.harbor.trail
 	s.feet.x=t.gates().trail_laundry.x
 	check(s.harbor.cross(s,"trail_laundry")=="","走到晾衣巷")
@@ -146,19 +146,19 @@ func _filter_trip()->void:
 	s.market.orders.clear()
 	check(s.inv.hold(uid)=="" and Filter.available(s)=="","不动手持件")
 	s.inv.hold("")
-	check(s.inv.move(uid,"kitchen")=="" and Air.capacity(s)==360 and not Filter.spend(s,uid),"留在副柜就不带")
-	check(s.inv.move(uid,"bag")=="" and Air.capacity(s)==450,"拿回包中，出发前能看见真实时长")
+	check(s.inv.move(uid,"kitchen")=="" and Air.capacity(s)==Air.BASE and not Filter.spend(s,uid),"留在副柜就不带")
+	check(s.inv.move(uid,"bag")=="" and Air.capacity(s)==Air.BASE+Air.BONUS,"拿回包中，出发前能看见真实时长")
 	check(s.enter("trail")!="" and s.inv.items.has(uid),"白天不能误耗")
 	var buyer:=preload("res://shop/walk_ins.gd")._match(s,[s.inv.items[uid]],{})
 	check(buyer.get("id","")=="porter" and s.trade.price_for(s.inv,uid,buyer)>0,"也能卖给码头搬运工")
 	s.day.shop="closed"
 	s.day.hour=18
 	s.flow.acknowledged=s.day.day
-	check(s.enter("trail")=="" and s.run.remaining==450 and not s.inv.items.has(uid),"出发消耗一只并多出 90 秒")
+	check(s.enter("trail")=="" and s.run.remaining==Air.BASE+60 and not s.inv.items.has(uid),"出发消耗一只并多出 60 秒")
 	check(s.enter("trail")!="" and not Filter.spend(s,uid),"重复输入不再装入")
-	s.run.remaining=405.
+	s.run.breathe(19.)
 	var copy:=Session.new()
-	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and copy.run.remaining==405 and copy.run.air_capacity==450,"夜探同版续玩 "+copy.restore_issue)
+	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and copy.run.remaining==146. and copy.run.air_capacity==165.,"夜探同版续玩 "+copy.restore_issue)
 	check(not copy.inv.items.has(uid),"读档不补发")
 
 func _play()->void:
@@ -236,7 +236,7 @@ func _play()->void:
 	s.inv.items[fabric].cost=4
 	game.notice.hide()
 	_press_desk("desk/make:0:spare_filter",true)
-	check(_text_present("90 秒") and _text_present("过滤组件") and _text_present("材料成本 26 G"),"出门用途、材料和成本")
+	check(_text_present("60 秒") and _text_present("过滤组件") and _text_present("材料成本 26 G"),"出门用途、材料和成本")
 	await _still("filter")
 	var make:=_action("desk_do/make:spare_filter:")
 	var cash:int=s.day.cash

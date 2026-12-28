@@ -128,6 +128,7 @@ static func thanks(g:Dictionary) -> String:
 			"screw":"得了，待会儿听我按两声车铃。","gloves":"工头这回扣不着我的钱了。",
 			"raincoat":"还来得及，我这就给客人送去。"
 		}.get(g.kind,"多谢，还惦记着我这件事。")
+	elif g.id=="first": line="往后下了夜班，少走两条街。谢了，老板。"
 	elif g.id=="dockworker": line="谢谢你，老雷。我这就给丫头送去。"
 	elif g.id=="dockreturn": line="我得赶紧回去，牛奶该凉了。"
 	elif g.id=="tao": line="正好够路上喝。谢了，老雷。"

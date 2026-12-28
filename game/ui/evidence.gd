@@ -644,7 +644,9 @@ func _details() -> void:
 	area=area.grow_individual(0,-inset,0,-inset)
 	y=area.position.y+62
 	T.carbon(self,area,.8 if host.deep_ink else .68)
-	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(28),T.PAPER)
+	var red:=preload("res://raid/find_grade.gd").is_red(item.kind)
+	var header:Color=preload("res://ui/stock_grid.gd").FIND_INK[5] if red else T.PAPER
+	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(28),header)
 	y+=leading+12
 	var footer:=area.end.y-103
 	var count:=1+floori((footer-24-y)/leading)

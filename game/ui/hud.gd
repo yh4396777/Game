@@ -30,6 +30,7 @@ func setup(session, map) -> void:
 
 const Keys = preload("res://ui/keymap.gd")
 const Pocket = preload("res://ui/pocket_icons.gd")
+const NightFrame = preload("res://world/night_frame.gd")
 
 func _ready() -> void:
 	add_child(reserves)
@@ -62,7 +63,8 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func refresh(blocked: bool, active_page := "") -> void:
-	reserves.sync(s,blocked or world.stair or world.transitioning())
+	var cut:bool=world.transitioning() and (not world.passage.continuous or is_instance_valid(world._insert))
+	reserves.sync(s,blocked or world.stair or cut)
 	_blocked = blocked
 	_page = active_page if blocked else ""
 	var away: bool = s.away()
@@ -75,11 +77,13 @@ func refresh(blocked: bool, active_page := "") -> void:
 		_unread=pending
 		_phone_task=task
 		if has_node("mobile"): get_node("mobile").queue_redraw()
+	var extra:=NightFrame.rect(self).end-NightFrame.BASE if away and s.flow.modern else Vector2.ZERO
 	for key in ["mobile","bag"]:
 		var button=get_node_or_null(key)
 		if button:
 			button.visible=s.flow.modern and s.flow.pocket(key) and world.building.opening.scene!=key and not blocked and not world.closeup.departing()
-			button.position.x=(1352 if key=="mobile" else 1446) if away else (713 if key=="mobile" else 807)
+			var x:float=(1352 if key=="mobile" else 1446) if away else (713 if key=="mobile" else 807)
+			button.position=Vector2(x,796)+extra
 			if not away and (not s.flow.pocket("bag") or world.building.opening.scene=="bag"): button.position.x=760
 	tip = ""
 	if not blocked and world.destination < 0 and not world.stair:
@@ -183,7 +187,7 @@ func _needle() -> void:
 	var period:float=Roads.SPAN*Roads.WIDTH
 	if offset<-.5*period and index>=Roads.SPAN: offset+=period
 	if offset>.5*period and index<Roads.COUNT-Roads.SPAN: offset-=period
-	var pos:=Vector2(800,64)
+	var pos:=Vector2(800,64+NightFrame.rect(self).position.y)
 	var point:=Vector2.UP if absf(offset)<22. else Vector2.LEFT*signf(offset)
 	var across:=point.orthogonal()
 	draw_circle(pos,21,Color("142224df"))

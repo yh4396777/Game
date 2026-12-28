@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Equipment=preload("res://pack/field_gear.gd")
+const ReturnLoad=preload("res://pack/return_load.gd")
 const DURATION := 480.0
 const EXIT_X := 320.0
 const HOLD := 2.0
@@ -13,6 +14,7 @@ const ARRIVAL := 1.75
 const SIGHT_LINE := 248.
 const CLEARANCE := 57.
 const EVADE_REACH := 224.
+const WATER_SAVING := 2.
 const RECOVER := 1.8
 const FADE := 0.6
 const FLASH := .32
@@ -37,6 +39,9 @@ var _resolved := false
 var last_hit := false
 var committed := false
 var wound_detail := ""
+var snatch_warning := ""
+var spill_line := ""
+var _snatch := {}
 var exit_x := EXIT_X
 var exit_level := 1
 var patrols: Array = []
@@ -81,6 +86,9 @@ func carrying() -> bool:
 # 实际移动、碰撞和绘制使用同一组脚点。
 func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=false) -> void:
 	encounter.cancel()
+	_snatch={}
+	snatch_warning=""
+	spill_line=""
 	_foot=Vector2.INF
 	_resuming=false
 	_resolved = false
@@ -114,7 +122,8 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=f
 					"points":clampi(int(old.get("points",0)),0,2),"safe":old.get("safe",false)==true,
 					"ordinary":clampi(int(old.get("ordinary",0)),0,3),"live":old.get("live",false)==true,
 					"tracks":old.tracks if old.get("tracks") is Array else []})
-			entry.x = clampf(float(old.get("x",entry.x)),418,1192)
+			# 追出巡逻线后读档，仍从当时的街面脚点回稳。
+			entry.x = clampf(float(old.get("x",entry.x)),245. if entry.has("sense") else 418.,1405. if entry.has("sense") else 1192.)
 			entry.dir = 1 if old.get("dir",entry.dir)>0 else -1
 			entry.gone = bool(old.get("gone",false))
 			if entry.gone and old.get("down",false)==true: entry.down=true
@@ -237,10 +246,15 @@ func begin(pressure: int) -> void:
 func _raincoat(s) -> bool:
 	return s.harbor.area=="street" and Equipment.ready(s.inv,"躯干","raincoat") and s.weather_name() in ["雨天","暴雨","酸雨"]
 
+static func water_saving(s) -> float:
+	if s.flow.modern and s.flow.stage=="trading" and s.body.water>=s.body.WATER and s.body.illness==0:
+		return WATER_SAVING
+	return 0.
+
 func evade_cost(s) -> float:
 	var relief:=2. if Equipment.ready(s.inv,"脚部","boots") else 0.
 	if _raincoat(s): relief+=1.
-	return 6.+4.*s.inv.weight()/float(s.inv.limit())-relief
+	return maxf(1.,6.+4.*s.inv.weight()/float(s.inv.limit())-relief-water_saving(s))
 
 func evade(x: float, level: int, dir: int) -> bool:
 	if carrying(): return false
@@ -265,10 +279,12 @@ func evade(x: float, level: int, dir: int) -> bool:
 	return true
 
 func _recover(actor: Dictionary) -> void:
+	if is_same(_snatch.get("actor"),actor): _snatch={}
 	actor.state = "rest"
 	actor.delay = RECOVER
 
 func _bump(actor: Dictionary) -> void:
+	var attempt:=_snatch if actor.get("state")=="rush" and is_same(_snatch.get("actor"),actor) else {}
 	_recover(actor)
 	if slip>0 or grace>0: return
 	health -= 1
@@ -293,6 +309,10 @@ func _bump(actor: Dictionary) -> void:
 		var loss:=10. if Equipment.spend(s.inv,"头部","cap") else 15.
 		s.body.stamina=maxf(0.,s.body.stamina-loss)
 		lethal=health<=0 and s.harbor.area=="depot" and actor.floor==0
+		if attempt and active(s) and s.harbor.roaming and actor.floor==s.level and not actor.gone and not actor.get("peaceful",false):
+			if s.inv.spill_find(attempt.id,attempt.room,true):
+				spill_line="%s掉在%s旁，去捡回来。"%[attempt.name,s.harbor.TrailRun.Receptacles.label(attempt.room)]
+				s.changed()
 		if lethal:
 			s.die(["探索事故"])
 
@@ -335,7 +355,13 @@ func _advance(actor: Dictionary, dt: float, x: float, level: int, quiet: bool, r
 		"rush":
 			# 短促的追逐有固定方向。离开这层或在接触时侧闪，追逐就会落空。
 			var ahead:bool=not roaming or (x-actor.x)*actor.dir>=0.
-			actor.x = clampf(actor.x+active_dt*actor.dir*RUSH_SPEED,418,1192)
+			# 巡逻端点不等于墙。街上冲撞可越过端点，最远到同层玩家的脚点。
+			var left:=418.
+			var right:=1192.
+			if roaming and same and roaming.harbor.area=="street":
+				left=minf(left,minf(x,actor.x))
+				right=maxf(right,maxf(x,actor.x))
+			actor.x = clampf(actor.x+active_dt*actor.dir*RUSH_SPEED,left,right)
 			if same and ahead and minf(gap,absf(x-actor.x))<=CONTACT+RUSH_SPEED*TIME_EPSILON:
 				_bump(actor)
 			elif not same or actor.delay<=0: _recover(actor)
@@ -372,6 +398,8 @@ func breathe(delta:float) -> bool:
 
 func tick(delta: float, x: float, floor_id: int, sneaking: bool, use_air:=true) -> String:
 	last_hit = false
+	snatch_warning=""
+	spill_line=""
 	wound_detail=""
 	committed=false
 	last_alert = false
@@ -393,8 +421,12 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool, use_air:=true) 
 	if roaming and parts:
 		var stride:=absf(_foot.x-x)
 		if not sneaking and _foot.y==floor_id and stride>.1 and stride<=elapsed*540.+1.:
+			# 走路、奔跑和重物晃动听起来不同。静步仍可从背后接近。
+			var load_factor:=ReturnLoad.burden(s)
+			var speed:=stride/elapsed/(1.-ReturnLoad.FULL_PENALTY*load_factor)
+			var radius:=(132.+maxf(0.,speed-85.)*.48+load_factor*96.)*(.67 if mist else 1.)
 			for actor in patrols:
-				Patrol.hear(actor,x,floor_id,88. if mist else 132.,true)
+				Patrol.hear(actor,x,floor_id,radius,true)
 		_foot=Vector2(x,floor_id)
 	for i in parts:
 		if untimed: encounter.step(self,dt,x,floor_id,sneaking)
@@ -411,6 +443,9 @@ func tick(delta: float, x: float, floor_id: int, sneaking: bool, use_air:=true) 
 		if health<=0:
 			elapsed=dt*(i+1)
 			break
+	if roaming and last_alert and health>1:
+		_snatch=Patrol.snatch(s,x,floor_id)
+		if _snatch: snatch_warning="他伸手来抢%s，快躲开！"%_snatch.name
 	_sync()
 	elapsed_trip+=elapsed
 	if not untimed: remaining = maxf(0,remaining-elapsed)

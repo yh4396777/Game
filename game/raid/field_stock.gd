@@ -19,6 +19,11 @@ var protected := {}
 var sources := {}
 var advised := false
 var warned := false
+# 同一趟按实物记住搜索进度。放回去的货和自带物品已经认得。
+var examined:={}
+
+func concealed(id:String) -> bool:
+	return examined.has(id) and examined[id]<1.
 
 static func original(kind: String) -> String:
 	if kind in ["star_legacy","star_night"]: return "star_tide"
@@ -52,6 +57,7 @@ func begin(inv, day: int) -> void:
 
 func finish() -> void:
 	departed=0
+	examined.clear()
 	protected.clear()
 	sources.clear()
 
@@ -71,6 +77,7 @@ func crossing(item: Dictionary, dest: String, turn: int, returns: Dictionary) ->
 	if item.loc==dest: return
 	var id: String=item.id
 	if dest=="bag" and is_box(item.loc):
+		examined.erase(id)
 		touch(item.loc)
 		if protected.has(id): return
 		if not sources.has(id): sources[id]=[item.loc,item.x,item.y,turn]
@@ -84,6 +91,7 @@ func crossing(item: Dictionary, dest: String, turn: int, returns: Dictionary) ->
 		item.home=""
 
 func removed(item: Dictionary) -> void:
+	examined.erase(item.id)
 	touch(item.loc)
 	protected.erase(item.id)
 	sources.erase(item.id)
@@ -120,7 +128,7 @@ func separate_cells(inv) -> Array:
 	return loose
 
 func dump() -> Dictionary:
-	return {"originals":originals,"cycles":cycles,"last":last_clear,"departed":departed,
+	return {"originals":originals,"cycles":cycles,"last":last_clear,"departed":departed,"examined":examined,
 		"protected":protected,"sources":sources,"advised":advised,"warned":warned}.duplicate(true)
 
 func _whole(value: Variant) -> bool:
@@ -128,10 +136,16 @@ func _whole(value: Variant) -> bool:
 
 func restore(data: Variant, items: Dictionary, serial: int, returns: Dictionary) -> bool:
 	if not data is Dictionary: return false
-	for key in ["originals","cycles","last","protected","sources"]:
+	for key in ["originals","cycles","last","protected","sources","examined"]:
 		if not data.get(key) is Dictionary: return false
 	if not _whole(data.get("departed")) or not data.get("advised") is bool or not data.get("warned") is bool: return false
 	departed=int(data.departed)
+	for id in data.examined:
+		var amount=data.examined[id]
+		if not departed or not items.has(id) or data.sources.has(id) or data.protected.has(id): return false
+		if not is_box(items[id].loc) or ground(items[id].loc): return false
+		if typeof(amount) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(amount) or amount<0 or amount>1: return false
+		examined[id]=float(amount)
 	advised=data.advised
 	warned=data.warned
 	last_clear=data.last.duplicate(true)

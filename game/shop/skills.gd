@@ -3,6 +3,7 @@ extends RefCounted
 ## world award experience only after their own one-shot action succeeds.
 const Workshop = preload("res://shop/workshop.gd")
 const Inventory = preload("res://pack/inventory.gd")
+const Landed = preload("res://shop/landed_goods.gd")
 const SUPPLIES := ["wire","lens","cell","wax","cord","spring","tin"]
 const SALVAGE := ["scrap_radio","umbrella","clock"]
 const PARTS := ["coil","bulb","oilskin","kit","patch"]
@@ -116,15 +117,21 @@ func materials(key: String) -> Dictionary:
 func _free(item: Dictionary) -> bool:
 	return Inventory.owned_address(item.get("loc","")) and item.get("order","")=="" and item.get("home","")=="" and not item.has("device")
 
-func available(s, kinds: Array, best := false) -> Array:
+func available(s, kinds: Array, best := false, manual := false) -> Array:
 	var parts: Array = []
+	var separate: Array = []
 	for item in s.inv.owned():
-		if _free(item) and item.kind in kinds: parts.append(item)
+		if not _free(item) or item.kind not in kinds: continue
+		# 只在逐件挑选时列出蓝印油布，普通方子和自动备料不用它。
+		if Landed.special_oilskin(item):
+			if manual: separate.append(item)
+			continue
+		parts.append(item)
 	parts.sort_custom(func(a,b):
 		if best and a.q!=b.q: return a.q>b.q
 		if a.get("cost",0)!=b.get("cost",0): return a.get("cost",0)<b.get("cost",0)
 		return a.q<b.q if a.q!=b.q else a.id<b.id)
-	return parts
+	return parts+separate
 
 func inputs(key: String) -> Dictionary:
 	if key in ["warm","receiver"]: return materials("assembly" if key=="receiver" else "warm")

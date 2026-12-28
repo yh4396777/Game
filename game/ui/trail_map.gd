@@ -3,6 +3,9 @@ extends Node2D
 const T = preload("res://ui/theme.gd")
 const Chart = preload("res://ui/chart.gd")
 const Keys = preload("res://ui/keymap.gd")
+const Load=preload("res://pack/return_load.gd")
+const Air=preload("res://raid/air.gd")
+const Prices=preload("res://shop/street_prices.gd")
 const INK := Color("203937")
 const TEAL := Color("315952")
 const RED := Color("972f20")
@@ -113,6 +116,13 @@ static func _style(b: Button, accent: bool) -> void:
 
 static func _door(p) -> void:
 	var s = p.s
+	if p.arg=="filter" and Air.offered(s):
+		var cost:="换芯后滤罐多 %d 秒，只用这一晚。\n付 %d G，手里剩 %d G。"%[int(Air.BONUS),Air.FEE,s.day.cash-Air.FEE]
+		if s.day.cash<Air.FEE:
+			p._choice("旧街摊换芯","还差 %d G。原来的滤罐照样能用。"%(Air.FEE-s.day.cash),"","back")
+		else:
+			p._choice("旧街摊换芯",cost,"换芯出发","filter_depart/"+str(s.day.day),"先不换")
+		return
 	var reason: String = s.flow.can_leave(s)
 	var evening: bool = s.day.hour >= 18 and s.day.hour < 22
 	if reason.is_empty() and not evening: reason = "夜探时段为 18:00 至 22:00。"
@@ -122,12 +132,16 @@ static func _door(p) -> void:
 		var ticket: Dictionary = s.harbor.rewards.front()
 		extras.append(["领取%s　%d 分" % [s.inv.info(ticket.kind).name, ticket.q], "claim"])
 	if s.can_seek_aid(): extras.append(["求助一餐一水 · 放弃夜探", "aid"])
-	var w := 700 if T.large else 568
-	var air:=preload("res://raid/air.gd")
-	var seconds:=air.capacity(s)
-	var spare:=seconds>air.BASE
+	if Air.offered(s):
+		extras.push_front(["旧街摊换芯　%d G　多 %d 秒"%[Air.FEE,int(Air.BONUS)],"filter_offer/"+str(s.day.day)])
+	var w := 760 if T.large else 568
+	var seconds:=Air.capacity(s)
+	var spare:=seconds>Air.BASE
+	var wanted:=Prices.wanted(s) if reason.is_empty() else ""
 	var height := (394 if T.large else 335) + extras.size() * 64
-	if reason.is_empty(): height+=123 if T.large else 89
+	if reason.is_empty():
+		height+=136 if T.large else 90
+		height+=T.px(33)*(1+int(spare)+int(wanted!=""))
 	var pen := _sheet(p, Rect2(1490-w, 461-height*.5, w, height))
 	p.card.pivot_offset = p.card.size*.5
 	p.card.rotation = -.018
@@ -136,9 +150,16 @@ static func _door(p) -> void:
 	var note := reason
 	if reason.is_empty():
 		var time:=preload("res://ui/field_reserves.gd").clock(seconds)
-		note="滤罐  "+time+("　出门装入背包里的滤芯 ×1" if spare else "　今晚只走一趟")
+		note="滤罐  "+time+("　出门装入包内滤芯 ×1" if spare else "　今晚只走一趟")
+		note+="\n跑得越快越费气，翻箱也耗气。"
 		note+="\n耗尽就撤回，带不回新找到的东西。"
 		if spare: note+="\n标成自留的滤芯不消耗。"
+		if Load.bare_limit(s)>Load.PIPE_LOAD: note+="\n吃饱了，攀管能背 %d kg。"%(Load.pipe_limit(s)/1000)
+		else: note+="\n吃饱后，攀管能多背 %d kg。"%(Load.MEAL_BONUS/1000)
+		if s.body.illness>0: note+="\n肠胃不舒服，喝足也省不了力。"
+		elif s.Run.water_saving(s)>0: note+="\n水喝够了，侧闪省 %d 点体力。"%int(s.Run.WATER_SAVING)
+		else: note+="\n喝足后，侧闪省 %d 点体力。"%int(s.Run.WATER_SAVING)
+		if wanted!="": note+="\n"+wanted
 	p.card.accessibility_name = weather + "。" + note
 	pen.draw.connect(_note.bind(pen, w, weather, note))
 	var y := height - extras.size()*64 - 109

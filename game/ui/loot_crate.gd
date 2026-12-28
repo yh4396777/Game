@@ -5,6 +5,7 @@ const Grid = preload("res://pack/grid.gd")
 const Icons = preload("res://ui/icons.gd")
 const Receptacles = preload("res://raid/receptacles.gd")
 const Lids = preload("res://ui/loot_lids.gd")
+const Local = preload("res://world/room_receptacle.gd")
 const PROPS = preload("res://art/opening_objects.png")
 const WOOD = preload("res://art/walnut_case.png")
 const OPEN_TIME := .32
@@ -36,6 +37,8 @@ func _init(loc: String, lamp: bool) -> void:
 	style = Receptacles.style(loc)
 	tint = Receptacles.tint(loc)
 	opening_time = Lids.DURATION.get(kind,OPEN_TIME)
+	if style=="manhole": opening_time = .78
+	elif style in Local.DURATION: opening_time = Local.DURATION[style]
 	metal = loc in ["tools","locker","trunk","cold","sealed","relay","lathe","fridge","circuit","tank"]
 	lit = lamp
 	phase = 1. if T.reduced else 0.
@@ -63,7 +66,7 @@ func interrupt() -> void:
 # 鼠标对准实物时短暂停留。柜柄向下压、带子和桶盖向上掀，密码盘绕中心转。
 # 不要求完成手势，放开后从当前位置继续。反复经过同一处不会一直挡住货格。
 func touch(event: InputEventMouse, box: Rect2, free: bool) -> bool:
-	if T.reduced or kind=="crate": return false
+	if T.reduced or (kind=="crate" and style not in Local.DURATION): return false
 	var r := box.grow(7)
 	var p := event.position-r.position
 	if pulling:
@@ -73,16 +76,18 @@ func touch(event: InputEventMouse, box: Rect2, free: bool) -> bool:
 				_over_grip = false
 			return true
 		var delta := (p-_start)/r.size
-		match kind:
+		match style if style=="manhole" or style in Local.DURATION else kind:
+			"manhole": phase = _progress+delta.x*1.57
 			"locker": phase = _progress+delta.y+maxf(0.,-delta.x)
 			"bin": phase = _progress-delta.y*.94
 			"parcel": phase = _progress-delta.y*.55
 			"safe":
 				var hub := r.size*Vector2(.37,.5)
 				phase = _progress+absf((_start-hub).angle_to(p-hub))*.16
+			_: phase = _progress+Local.pull(style,_start/r.size,delta)
 		phase = clampf(phase,_progress,1.)
 		return true
-	_over_grip = free and _hover_left>0. and Lids.on_grip(kind,p,r.size,phase)
+	_over_grip = free and _hover_left>0. and _grip(p,r.size)
 	if not _over_grip: return false
 	if event is InputEventMouseButton:
 		if event.button_index!=MOUSE_BUTTON_LEFT or not event.pressed: return false
@@ -91,6 +96,13 @@ func touch(event: InputEventMouse, box: Rect2, free: bool) -> bool:
 		_hover_left = 0.
 		pulling = true
 	return true
+
+func _grip(p:Vector2,size:Vector2) -> bool:
+	if style in Local.DURATION: return Local.on_grip(style,p,size,phase)
+	if style=="manhole":
+		var lug := size*Vector2(.3+smoothstep(0.,.98,phase),.5)
+		return lug.x+38.<size.x and p.distance_to(lug)<43.
+	return Lids.on_grip(kind,p,size,phase)
 
 # Commit first. A key press or click immediately reveals the real destination.
 func collected(id: String, cell: Vector2, from: Dictionary) -> void:
@@ -132,6 +144,19 @@ func _light(c: CanvasItem, area: Rect2, at: Vector2, radius: float, tone: Color)
 
 func paint_box(c: CanvasItem, box: Rect2, area: Rect2) -> void:
 	T.shade(c,box.grow(110),Vector2(.5,.5),.88)
+	if style in ["catch_basket","hanging_net"]:
+		Lids.body(c,"bin",box,area,tint)
+		return
+	if style in Local.CABINETS:
+		var panel:=box.grow(7)
+		c.draw_rect(Rect2(panel.position+Vector2(0,7),panel.size),Color("100c09"))
+		c.draw_texture_rect_region(WOOD,panel,Local.BOARD,Color(1.52,1.37,1.34)*tint)
+		c.draw_rect(panel.grow(-6),Color("201410"),false,4.)
+		c.draw_rect(area.grow(4.),Color("0b0806"))
+		c.draw_texture_rect_region(WOOD,area,Rect2(20,24,809,192))
+		T.carbon(c,Rect2(box.position,Vector2(box.size.x,58)),.65 if not T.deep else .92)
+		T.carbon(c,Rect2(box.position.x,area.end.y+8,box.size.x,62),.64 if not T.deep else .92)
+		return
 	if kind!="crate":
 		Lids.body(c,kind,box,area,tint)
 		return
@@ -184,6 +209,12 @@ func _panel(c: CanvasItem, box: Rect2, angle: float, section: Rect2, uv: Rect2, 
 
 func paint_lid(c: CanvasItem, box: Rect2) -> void:
 	var r := box.grow(7)
+	if style=="manhole":
+		preload("res://ui/manhole_lid.gd").cover(c,r,phase,retiring,tint)
+		return
+	if style in Local.DURATION:
+		Local.cover(c,style,r,phase,tint)
+		return
 	if kind!="crate":
 		Lids.cover(c,kind,r,phase,retiring,tint,style)
 		return
@@ -220,7 +251,7 @@ class Closing extends Node2D:
 
 	func _process(dt: float) -> void:
 		elapsed += dt
-		var plain: bool = shell.kind=="crate"
+		var plain: bool = shell.kind=="crate" and shell.style not in Local.DURATION
 		var f := minf(elapsed/(CLOSE_TIME if plain else .245),1.)
 		shell.retiring = true
 		shell.phase = minf(shell.phase,1. - pow(f,.31) if plain else 1.-f)

@@ -12,8 +12,8 @@ func approach(id:String) -> void:
 	g.world.request(id)
 	for n in 680:
 		g.step(1./60.)
-		if g.world.goal=="": break
-	check(g.world.goal=="","未走到 "+id)
+		if g.world.goal=="" and not g.world.gate_work: break
+	check(g.world.goal=="" and not g.world.gate_work,"未走到 "+id)
 
 func cross_edge(dir:int,target:String) -> void:
 	var t=g.s.harbor.trail
@@ -122,6 +122,9 @@ func run() -> void:
 		if g.panel.visible: break
 	check(g.panel.page=="pack" and g.panel.arg==bin_id,"鼠标走近开箱")
 	if g.panel.page=="pack":
+		key(KEY_F)
+		check(s.inv.list_at(bin_id).size()==total,"没摸清前不能直接全取")
+		settle(160)
 		key(KEY_F)
 		key(KEY_ESCAPE)
 	var left:int=s.inv.list_at(bin_id).size()

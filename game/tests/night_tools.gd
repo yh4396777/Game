@@ -44,7 +44,7 @@ func check_departure(large:bool) -> void:
 	check(g.panel.page=="night" and button("depart/trail")!=null,"进临街门看滤罐")
 	if g.panel.page!="night": return
 	var note:String=g.panel.card.accessibility_name
-	check(keep!="" and "7:30" in note and "滤芯" in note and "自留" in note,"带一只可用滤芯，门笺写明 7:30 和自留")
+	check(keep!="" and "2:45" in note and "滤芯" in note and "自留" in note,"带一只可用滤芯，门笺写明 2:45 和自留")
 	await shot("filter-door"+tag)
 	if large: press("back")
 	else: key(KEY_ESCAPE)
@@ -57,19 +57,19 @@ func check_departure(large:bool) -> void:
 	key(KEY_E)
 	check(s.inv.items[keep].get("personal",false),"用背包实物动作标为自留")
 	key(KEY_ESCAPE)
-	check(g.panel.page=="night" and "6:00" in g.panel.card.accessibility_name and "7:30" not in g.panel.card.accessibility_name,"只有自留滤芯时按六分钟出发")
+	check(g.panel.page=="night" and "1:45" in g.panel.card.accessibility_name and "2:45" not in g.panel.card.accessibility_name,"只有自留滤芯时按基础容量出发")
 	if g.panel.page!="night": return
 	await shot("filter-kept"+tag)
 	key(KEY_ESCAPE)
 	var spend:String=s.inv.add("spare_filter","bag",56,"手作台")
 	var extra:String=s.inv.add("spare_filter","bag",82,"手作台")
 	key(KEY_E)
-	check(g.panel.page=="night" and "7:30" in g.panel.card.accessibility_name,"多带滤芯不叠加预览")
+	check(g.panel.page=="night" and "2:45" in g.panel.card.accessibility_name,"多带滤芯不叠加预览")
 	if large: press("depart/trail")
 	else: key(KEY_E)
-	check(s.away() and s.run.remaining==450. and s.inv.items.has(keep) and not s.inv.items.has(spend) and s.inv.items.has(extra),"只装入一只可用滤芯，实际七分半")
+	check(s.away() and s.run.remaining==165. and s.inv.items.has(keep) and not s.inv.items.has(spend) and s.inv.items.has(extra),"只装入一只可用滤芯，实际两分四十五秒")
 	g.command("depart/trail")
-	check(s.inv.items.has(keep) and s.inv.items.has(extra) and s.run.remaining==450.,"重复出发不再装滤芯")
+	check(s.inv.items.has(keep) and s.inv.items.has(extra) and s.run.remaining==165.,"重复出发不再装滤芯")
 
 func check_lock(pointer:bool) -> void:
 	start(4)
@@ -80,7 +80,7 @@ func check_lock(pointer:bool) -> void:
 	check(g.hud.reserves.is_visible_in_tree(),"出门有余量")
 	g.notice.hide()
 	await shot("full"+tag)
-	s.run.remaining=117.
+	s.run.remaining=67.
 	s.body.stamina=42.
 	s.run.health=2
 	place("laundry",782,1)

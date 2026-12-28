@@ -5,7 +5,7 @@ const T=preload("res://ui/theme.gd")
 const Coast=preload("res://shop/coastal.gd")
 const Local=preload("res://shop/street_trade.gd")
 const NOTE:={
-	"L":"「海上起雾就得听港务台。帮我调到 936，试到声音清楚了再装船。」",
+	"L":"「海上起雾就得听港务台。帮我调到 93.6，听清了再装船。」",
 	"R":"「邮船得顶雨走。挑件品质 75 以上的雨衣，风吹起来也经得住。」",
 	"T":"「台上说话轻。把台扇拨到高档试试，别让轴承声盖过台词。」"}
 
@@ -25,7 +25,7 @@ static func machine(s,k:String)->String:
 		if item.kind in (["receiver","scrap_radio"] if k=="L" else ["desk_fan"]) and Coast.free_stock(s,item) and not Coast.Advice.warning(s,item):
 			return "rack:0:"+item.id
 	var key:="radio" if k=="L" else "fan_a"
-	return "stock:0:"+key if s.bench.bought.get(key,0)!=s.day.day else ""
+	return "stock:0:"+key if s.bench.in_stock(s,key) else ""
 
 static func _action(p,caption:String,op:String,y:=527)->void:
 	var b:=L.button(p,caption,"voyage/"+op,554,y,524,true,64,21)
@@ -44,10 +44,10 @@ static func _coat(p,goal:String)->void:
 		_action(p,"去雨巷邮局送样","sample:R:0")
 		return
 	var order:Dictionary=s.local_trade.tailoring(s)
-	var note:="邮局介绍的裁缝能做一件品质 %d 的雨衣。油布、棉绳各一份，另付 %d G。"%[Local.COAT_GRADE,order.fee]
+	var note:="裁缝能做品质 %d 的雨衣。普通油布、棉绳各一份，工钱 %d G。"%[Local.COAT_GRADE,order.fee]
 	if order.need:
 		var names:=PackedStringArray()
-		for kind in order.need: names.append(s.inv.info(kind).name)
+		for kind in order.need: names.append("普通油布" if kind=="oilskin" else s.inv.info(kind).name)
 		note+="\n还缺"+"、".join(names)+"，留过记号的料不动。"
 		if s.flow.rank<2:
 			_action(p,"回街坊生意","local")
@@ -110,7 +110,7 @@ static func detail(p,k:String,goal:String)->void:
 			note="已有旧机。上二楼，在手作台把它移到灯下试机，合上后收回库存。"
 			_action(p,"查看手作台上的旧机","machine:"+k)
 		elif link!="":
-			var fee:int=s.bench.OFFERS[link.get_slice(":",2)][1]
+			var fee:int=s.bench.offer_price(s,link.get_slice(":",2))
 			note="旧货行有"+("旧收音机，修好后再调频。" if k=="L" else "客房台扇，先试试高档。")+"二楼手作台可试机，试好后收回库存。"
 			_action(p,"看旧货行的报价   "+T.money(fee),"machine:"+k)
 		else: note="这批旧机已卖完。旧街摊也收旧机，买回来在二楼手作台试。"
@@ -136,7 +136,8 @@ static func tailor(p)->void:
 		if not item: continue
 		var x:=553+i*252
 		L.icon(p,item.kind,x,337,62)
-		L.label(p,s.inv.info(item.kind).name+" × 1",x+73,342,182,52,20)
+		var material:String="普通油布" if item.kind=="oilskin" else s.inv.info(item.kind).name
+		L.label(p,material+" × 1",x+73,342,182,52,20)
 		i+=1
 	L.label(p,"雨衣   ·   品质 %d   ·   收进背包"%Local.COAT_GRADE,552,454,533,55,21,T.GOLD)
 	L.label(p,"材料成本 "+T.money(bill.materials)+"    工钱 "+T.money(bill.fee),552,528,538,54,19,T.SOFT)

@@ -3,7 +3,7 @@ extends RefCounted
 const Inventory=preload("res://pack/inventory.gd")
 const Orders=preload("res://shop/order_lines.gd")
 const Gear=preload("res://pack/field_gear.gd")
-const FILTER_SECONDS:=90
+const FILTER_SECONDS:=60
 const MENDING:={"gloves":"patch","raincoat":"patch","fire_axe":"kit","slug_pistol":"kit"}
 const RECIPES:={
 	"patch":["cloth"],
@@ -150,6 +150,7 @@ static func make(s,kind:String,fine:bool,ticket:String,received:Array)->String:
 	trial.items[id].material="、".join(names)
 	trial.items[id].cost=plan.cost
 	if not s.inv.restore(trial.dump()): return "没能装进背包，材料还在原处。"
+	s.flow.counter_book.made(s,plan.ids,id)
 	s.bench.handmade=true
 	s.bench._note(s,"手作台 · "+trial.items[id].material+"做成"+trial.info(kind).name+"，放进背包。")
 	received.append(id)

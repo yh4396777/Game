@@ -10,6 +10,7 @@ const Access=preload("res://ui/business_access.gd")
 const Growth=preload("res://shop/growth.gd")
 const SmallGoods=preload("res://ui/handcraft.gd")
 const Table=preload("res://ui/bench_draw.gd")
+const RadioDeal=preload("res://ui/radio_deal.gd")
 const Tabs={"rack":"工位","mail":"寄修","stock":"旧货行","parts":"零件盒","claims":"往来"}
 
 static func _tag(b,d:Dictionary)->String:
@@ -37,10 +38,10 @@ static func _rows(s,tab:String) -> Array:
 					rows.append([item.id,s.inv.info(item.kind).name,"库存",item.kind])
 		"stock":
 			for k in B.OFFERS:
-				if b.bought.get(k,0)==s.day.day or not Access.bench_offer(s,k): continue
+				if not b.in_stock(s,k) or not Access.bench_offer(s,k): continue
 				var row:Array=B.OFFERS[k]
 				var kind:String="port_tone" if row[0] in D.SLOTS else row[0]
-				rows.append([k,b.offer_name(s,k),"%d G"%row[1],kind])
+				rows.append([k,b.offer_name(s,k),"%d G"%b.offer_price(s,k),kind])
 		"mail":
 			if b.pending(s):
 				rows.append(["new",B.CLIENTS[b.request(s.day.day).client],"来件","turntable"])
@@ -73,6 +74,9 @@ static func render(p) -> void:
 	if tab=="sort":
 		preload("res://ui/sort_goods.gd").render(p,tabs)
 		return
+	if tab=="stock" and s.flow.modern and p.arg.begins_with(RadioDeal.LIST+":") and b.in_stock(s,"radio") and Access.bench_offer(s,"radio"):
+		RadioDeal.show(p)
+		return
 	var rows:=_rows(s,tab)
 	var page:=clampi(int(p.arg.get_slice(":",1)),0,maxi(0,(rows.size()-1)/6)) if ":" in p.arg else 0
 	var id:String=p.arg.get_slice(":",2) if p.arg.count(":")>=2 else ""
@@ -88,6 +92,9 @@ static func render(p) -> void:
 	if tab=="make":
 		SmallGoods.render(p)
 		return
+	if s.flow.modern and tab in ["stock","rack","parts"]:
+		# 页签下方、首行实物上方的空白。上沿留给可点的页签。
+		p.card.set_meta("notice_region",Rect2(115,132,1370,81))
 	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
 	if tab=="rack" and not rows and tabs.has("make"):
@@ -148,14 +155,19 @@ static func render(p) -> void:
 		var target:="放上工位" if row[0] in D.MODELS else ("放入零件盒" if row[0] in D.SLOTS else "带回店里")
 		_header(p,b.offer_name(s,id),"仅此一件　·　"+target,"port_tone" if row[0] in D.SLOTS else row[0])
 		var description:String=row[3]
+		var fee:int=b.offer_price(s,id)
+		var radio:bool=s.flow.modern and id=="radio"
+		if radio: description="「磅房撤下来的，收不到台。试音随你，坏件的钱我让。要开盖用测试笔查，得先买下。」"
 		if s.flow.modern and id=="cloth" and not s.facilities.known.has("mill"): description="一小匹斜纹布。能裁布贴，也能配棉绳扎包装。"
 		L.paragraph(p,description,493,313,566,275,22)
 		if row[0] in D.MODELS and b.rack.size()>=B.RACK:
 			L.button(p,"工位满了，去收一台","desk/rack",692,648,359,true)
 		elif row[0] in D.SLOTS and b.box.size()>=B.BOX:
 			L.button(p,"零件盒满了，去腾位置","desk/parts",692,648,359,true)
-		elif row[1]>s.day.cash: L.right(p,"差 %d G"%(row[1]-s.day.cash),735,648,324,56,22,T.RUST)
-		else: L.button(p,"买入　%d G"%row[1],"desk_do/buy:"+id,789,648,262,true)
+		else:
+			if radio: L.button(p,"试音还价","desk_do/radio_test",488,648,253,false,60)
+			if fee>s.day.cash: L.right(p,"差 %d G"%(fee-s.day.cash),759,648,300,56,22,T.RUST)
+			else: L.button(p,"买入　%d G"%fee,"desk_do/buy:"+id,789,648,262,true)
 	elif tab=="parts":
 		var here:bool=b.box.has(id)
 		var part:Dictionary=b.box[id] if here else b.sold[id].part
@@ -213,9 +225,12 @@ static func _strip_note(s,d:Dictionary) -> String:
 static func _machine_note(d:Dictionary) -> String:
 	if d.model=="radio":
 		if not d.tests: return "试音时听听有没有两声响。"
-		if D.tuned(d): return "调到港务台了。留在柜台播，或收起来卖给客人。"
-		if not D.state(d).runs: return "用测试笔查接收板、插头和扬声器。读数断续的那件，拆下来焊或换掉。"
-		return "转动旋钮，调到港务台就能在柜台播放。"
+		if D.tuned(d): return "港务台「长街各站，一到三号货索依次报货。请带收音机到绞盘旁收听。」"
+		if not D.state(d).runs:
+			var result:String=d.tests.get("0",d.tests.get("1",""))
+			var suspect:String={"指示灯没亮":"插头","灯亮了，没动静":"扬声器","试音响了两声":"接收板"}.get(result,"接线")
+			return result+"。\n开盖，用测试笔查查"+suspect+"。"
+		return "港务台　93.6 MHz"
 	if d.model=="fan":
 		if not d.tests.has("1"): return "试试高档，听轴承声，看风向。"
 		return "高档试过了。"+str(d.tests["1"])+"。"
@@ -310,6 +325,10 @@ static func commit(game,param:String) -> void:
 	var err:=""
 	var page:="rack"
 	var received:=[]
+	if game.paused or game.focus_lost: return
+	if op in ["radio_test","haggle"]:
+		RadioDeal.commit(game,param)
+		return
 	if s.flow.modern and op in ["accept","rework","sell"]: return
 	if op=="sort":
 		preload("res://ui/sort_goods.gd").commit(game,param)

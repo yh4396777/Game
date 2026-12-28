@@ -42,18 +42,18 @@ func filters() -> void:
 	var s=night()
 	var a:String=s.inv.add("spare_filter","bag",80,"备用滤芯")
 	var b:String=s.inv.add("spare_filter","bag",90,"备用滤芯")
-	check(a!="" and b!="" and Air.capacity(s)==450.,"两枚只预览一次加时")
+	check(a!="" and b!="" and Air.capacity(s)==165.,"两枚只预览一次加时")
 	key(KEY_E)
 	key(KEY_ESCAPE)
 	check(s.inv.items.has(a) and s.inv.items.has(b),"取消出发不扣")
 	s.flow.acknowledged=0
 	check(s.enter("trail")!="" and s.inv.items.has(a) and s.inv.items.has(b),"不符合出发条件不扣")
 	s.flow.acknowledged=s.day.day
-	check(s.enter("trail")=="" and s.run.remaining==450. and Air.capacity(s)==450.,"装入一枚")
+	check(s.enter("trail")=="" and s.run.remaining==165. and Air.capacity(s)==165.,"装入一枚")
 	check(not s.inv.items.has(a) and s.inv.items.has(b),"优先用低品质")
 	s.run.tick(42.25,s.feet.x,s.level,false)
 	Air.start(s)
-	check(s.run.remaining==407.75 and s.inv.items.has(b) and s.enter("trail")!="","不能再次装填")
+	check(s.run.remaining==122.75 and s.inv.items.has(b) and s.enter("trail")!="","不能再次装填")
 	var copy=clone(s)
 	check(copy.inv.items.has(b) and not copy.inv.items.has(a),"读档不扣第二次")
 	var data:Dictionary=s.dump()
@@ -61,11 +61,11 @@ func filters() -> void:
 		var broken:=data.duplicate(true)
 		broken.run.erase(field)
 		reject(broken,"缺字段 "+field)
-	for cap in [0.,359.,360.,451.,481.]:
+	for cap in [0.,104.,105.,106.,164.,166.,360.,450.,481.]:
 		var broken:=data.duplicate(true)
 		broken.run.air_capacity=cap
 		reject(broken,"异常容量 "+str(cap))
-	for air in [0.,450.1,-1.]:
+	for air in [0.,165.1,-1.]:
 		var broken:=data.duplicate(true)
 		broken.run.time=air
 		reject(broken,"异常余量 "+str(air))
@@ -75,7 +75,18 @@ func filters() -> void:
 	clone(copy)
 
 func timing() -> void:
+	var s=night()
+	check(Air.cost(s,1.,Air.Locomotion.RUN,true)==0.,"店内无额外消耗")
+	check(s.enter("trail")=="","计时出发")
+	check(Air.cost(s,1.,Air.Locomotion.SPRINT,false)==1. and Air.cost(s,1.,Air.Locomotion.WALK,true)==1.,"静止和步行按实际秒数")
+	check(Air.cost(s,1.,Air.Locomotion.RUN,true)==1.35 and Air.cost(s,1.,Air.Locomotion.SPRINT,true)==1.65,"跑步与冲刺消耗不同")
 	for hz in [30,60,144]:
+		var hold:=Session.Run.new()
+		hold.air_capacity=Air.BASE
+		hold.remaining=Air.BASE
+		for mode in [Air.Locomotion.WALK,Air.Locomotion.RUN,Air.Locomotion.SPRINT]:
+			for frame in hz*10: hold.breathe(Air.cost(s,1./hz,mode,true))
+		check(hold.remaining==65.,"走、跑、冲刺各十秒，帧率不改变消耗 "+str(hz))
 		for seconds in [Air.BASE,Air.BASE+Air.BONUS]:
 			var trip:=Session.Run.new()
 			trip.air_capacity=seconds
@@ -85,15 +96,37 @@ func timing() -> void:
 			for frame in 19*hz-1: trip.breathe(1./hz)
 			check(trip.remaining>0. and trip.breathe(1./hz) and trip.remaining==0.,"恰好用完最后一帧 "+str(hz))
 
+func pace() -> void:
+	var s=night()
+	key(KEY_E)
+	key(KEY_E)
+	settle()
+	# 按方向键走完一段，再切换跑步和冲刺。实测游戏步进，防止只更新预览或重扣一次。
+	for mode in [Air.Locomotion.WALK,Air.Locomotion.RUN,Air.Locomotion.SPRINT]:
+		g.step(1./60.,1,mode)
+		var air:float=s.run.remaining
+		var x:float=s.feet.x
+		for frame in 60: g.step(1./60.,1,mode)
+		check(s.feet.x>x and is_equal_approx(air-s.run.remaining,[1.,1.35,1.65][mode]),"实际移动耗气 "+str(mode))
+	var left:float=s.run.remaining
+	g.step(.5,0,Air.Locomotion.SPRINT)
+	check(is_equal_approx(left-s.run.remaining,.5),"松开方向键立即恢复平常耗气")
+	g.world.quiet=true
+	left=s.run.remaining
+	for frame in 60: g.step(1./60.,-1,Air.Locomotion.SPRINT)
+	check(is_equal_approx(left-s.run.remaining,1.),"潜行时按冲刺也不会多扣")
+	g.world.quiet=false
+	clone(s)
+
 func walk() -> void:
 	var s=night()
 	var mine:String=s.inv.add("cloth","bag",79,"店中旧布")
 	var capacity:=Air.capacity(s)
 	key(KEY_E)
 	key(KEY_E)
-	check(Air.active(s) and capacity==360. and s.run.remaining==360.,"基础滤罐免费")
+	check(Air.active(s) and capacity==105. and s.run.remaining==105.,"基础滤罐免费")
 	settle(8)
-	check(g.world.transitioning() and s.run.remaining==360.,"过场不耗")
+	check(g.world.transitioning() and s.run.remaining==105.,"过场不耗")
 	settle(30)
 	var air:float=s.run.remaining
 	g.step(1.)
@@ -119,7 +152,7 @@ func walk() -> void:
 	press("street_accept")
 	cross_edge(1,"laundry")
 	air=s.run.remaining
-	check(air<360.,"巷里沿用出门时的滤罐")
+	check(air<Air.BASE,"巷里沿用出门时的滤罐")
 	approach("path_site")
 	check(s.harbor.area=="apartment" and s.run.remaining<=air,"进楼不补气")
 	s.level=1
@@ -163,14 +196,14 @@ func stations() -> void:
 	s.run.tick(17.,s.feet.x,1,true)
 	Roads.enter(s,0,true)
 	g._sync(true)
-	check(s.run.remaining==343.,"到长街不补气")
+	check(s.run.remaining==Air.BASE-17.,"到长街不补气")
 	for i in 500:
 		g.step(1./60.,1)
 		if t.road.index==Roads.PLATFORM: break
 	check(t.road.index==Roads.PLATFORM,"亲自走到站台")
 	var air:float=s.run.remaining
 	var copy=clone(s)
-	check(copy.harbor.trail.road==t.road and air<343.,"跨街区和续玩不补气")
+	check(copy.harbor.trail.road==t.road and air<Air.BASE-17.,"跨街区和续玩不补气")
 	approach("road_stop")
 	check(s.away() and g.panel.arg=="station","等车时仍在街上")
 	press("board_home")
@@ -185,6 +218,7 @@ func run() -> void:
 	opening()
 	filters()
 	timing()
+	pace()
 	walk()
 	stations()
 	g.queue_free()

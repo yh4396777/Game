@@ -3,6 +3,7 @@ extends RefCounted
 const Equipment=preload("res://pack/field_gear.gd")
 const ReturnLoad=preload("res://pack/return_load.gd")
 const FORCE := 12
+const WORK:={"pipe":[3.2,"攀水管"],"drain":[4.,"钻排水渠"],"pry":[3.,"撬门闩"],"smash":[.9,"撞门"],"bolt":[.75,"抽闩"]}
 const LOAD := ReturnLoad.PIPE_LOAD
 # 起点、终点各有实体可摸。明门在街尽头，绕路在门前的墙或地沟。
 const DOORS := {

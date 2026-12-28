@@ -2,6 +2,10 @@ extends "res://tests/trail_access.gd"
 const Decks=preload("res://raid/road_decks.gd")
 
 func bypass(rise:bool) -> void:
+	# 每条夹层从铺门独立出发。两个街站都实走全程会耗尽一只滤罐。
+	start(8)
+	place("pump",1402,1)
+	g.step(.03,1)
 	var s=g.s
 	var t=s.harbor.trail
 	var r:Dictionary=t.road
@@ -45,13 +49,10 @@ func run() -> void:
 	root.add_child(g)
 	g.set_process(false)
 	await process_frame
-	start(8)
-	place("pump",1402,1)
-	g.step(.03,1)
-	var s=g.s
-	var r:Dictionary=s.harbor.trail.road
 	await bypass(false)
 	await bypass(true)
+	var s=g.s
+	var r:Dictionary=s.harbor.trail.road
 	r.index=17
 	s.level=Decks.street(s)
 	s.feet=Vector2(798,765-150*s.level)

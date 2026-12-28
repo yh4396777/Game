@@ -280,15 +280,27 @@ static func _heap(c: Node2D, light: PropLight.Light, iron: Color, timber: Color,
 static func _sack(c: Node2D, base: Vector2, width: float, h: float, tint: Color) -> void:
 	var shape := PackedVector2Array()
 	var uv := PackedVector2Array()
-	for i in 16:
-		var v := Vector2.from_angle(TAU*i/16.)
+	var shades:=PackedColorArray()
+	# 布袋沿两股麻绳收腰，底部压暗。落脚垫上沿仍在 MAT 的承重线上。
+	for i in 48:
+		var v := Vector2.from_angle(TAU*i/48.)
 		var p := Vector2(signf(v.x)*pow(absf(v.x),.62),signf(v.y)*pow(absf(v.y),.72))
-		shape.append(base+Vector2(p.x*width*.5,(p.y-1.)*h*.5))
+		var pinch:=exp(-pow((absf(p.x)-.54)*8.,2.))
+		shape.append(base+Vector2(p.x*width*.5,(p.y*(1.-.12*pinch)-1.)*h*.5))
 		uv.append((Vector2(387,304)+p*Vector2(184,222))/Canvas.get_size())
-	c.draw_polygon(shape,PackedColorArray([tint]),uv,Canvas)
-	for x in [-width*.3,width*.25]:
-		c.draw_line(base+Vector2(x,-h+.6),base+Vector2(x+2,-1),Color("887352"),1.3,true)
-	c.draw_line(base-Vector2(width*.4,h*.86),base+Vector2(width*.4,-h*.94),Color("d5b4869d"),1,true)
+		shades.append(tint.darkened(.29+.24*p.y+.10*p.x+.14*pinch))
+	c.draw_polygon(shape,shades,uv,Canvas)
+	shape.append(shape[0])
+	c.draw_polyline(shape,Color("0c101692"),1.2,true)
+	for side in [-1.,1.]:
+		var x:float=side*width*.27
+		var cord:=PackedVector2Array()
+		for i in 9:
+			var u:=i/8.
+			cord.append(base+Vector2(x+sin(u*PI)*side*1.25,lerpf(-h*.94,-h*.07,u)))
+		c.draw_polyline(cord,Color("251d17b9"),2.1,true)
+		c.draw_polyline(cord,Color("827058"),.95,true)
+	c.draw_line(base-Vector2(width*.21,h*.95),base+Vector2(width*.19,-h*.92),Color("c7a57a5a"),.8,true)
 
 static func _drop(c: Node2D, light: PropLight.Light, iron: Color, timber: Color, variation: int) -> void:
 	light.shade(c,Vector2(35,0),113,48,"wood")
@@ -297,7 +309,7 @@ static func _drop(c: Node2D, light: PropLight.Light, iron: Color, timber: Color,
 		_beam(c,Vector2(x-5,-146),Vector2(x+6,-146),9,iron)
 		c.draw_texture_rect_region(Mill,Rect2(x-4,-183,8,26),STRIPE)
 	c.draw_texture_rect_region(Dock,Rect2(-51,-148,34,52),Rect2(250,240,72,135),timber)
-	var dye: Color = [Color(1.19,1.31,1.39),Color(.89,1.43,1.74),Color(1.51,1.05,.86)][variation]
+	var dye: Color = [Color(1.1,1.09,1.06),Color(.87,1.09,1.24),Color(1.19,.96,.82)][variation]
 	var cloth := timber*dye
 	_sack(c,Vector2(4,1),51,24,cloth)
 	_sack(c,Vector2(62,1),69,28,cloth.darkened(.23))
@@ -312,7 +324,7 @@ static func _drop(c: Node2D, light: PropLight.Light, iron: Color, timber: Color,
 			_sack(c,Vector2(15,-1),62,15,cloth.lightened(.15))
 	# 后排堆袋前单独铺一张压实的旧垫。上缘与实际落脚楼面重合。
 	_sack(c,MAT+Vector2(0,8),69,8,cloth.darkened(.19))
-	c.draw_line(MAT-Vector2(25,0),MAT+Vector2(25,0),Color("c2ac85"),1.3)
+	c.draw_line(MAT-Vector2(25,0),MAT+Vector2(25,0),Color("98805f"),1.1)
 
 # 背架从地面承重，铆接斜撑托住上方短廊。梯口挂一盏旧搪瓷灯。
 static func _gallery(c: Node2D, iron: Color) -> void:

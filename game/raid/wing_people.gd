@@ -1,5 +1,10 @@
 extends RefCounted
 ## 白天的履约和夜里的知情程度各自判定。街坊只进交谈列表，不能被战斗索敌。
+static func can_talk(s) -> bool:
+	# 人仍在原处。交接、交手或躲闪结束后，玩家可以重新开口。
+	var run=s.run
+	return run.active(s) and run.encounter.cycle=="" and run.shaken<=0. and run.slip<=0. and not run.danger(s)
+
 static func _served(s,who:String) -> bool:
 	var past:Dictionary=s.trade.memories.get(who,{})
 	return past.get("last","")=="sold" or past.get("order_result","")=="kept"
@@ -141,7 +146,7 @@ static func resident(s) -> Dictionary:
 
 static func talk(s) -> String:
 	var p:=resident(s)
-	if not p or not s.run.active(s) or s.run.carrying() or not s.harbor._close(s,p.x-47,p.level): return ""
+	if not p or not can_talk(s) or not s.harbor._close(s,p.x-47,p.level): return ""
 	var t=s.harbor.trail
 	var wing:String=t.current().wing
 	if not p.done:

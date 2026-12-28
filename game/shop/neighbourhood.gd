@@ -17,7 +17,7 @@ const JOBS:={
 		"line":"雷老板，上回垫过的门还顺手吗？我回食堂一路都在想，那声儿真像我爹以前接的末班船。",
 		"ask":"我这破门，哪儿像船了？",
 		"more":"小时候，跳板一响，我就知道爹要回家吃饭了。老船拆了，我还想让他听一回。您把门往下带一点，再松手。"},
-	"parcel":{"id":"clerk","name":"离港少年的母亲","title":"离港的包裹",
+	"parcel":{"id":"sailor_mother","name":"离港少年的母亲","title":"离港的包裹",
 		"hello":"我儿子头一回出海，包都快塞不下了。我来买点路上用的，有%s吗？",
 		"question":"头一回出门，恨不得把家搬上船吧？","answer":"他一晕船就不肯去饭堂。怕他饿，偏偏这孩子总把吃的塞最底下。",
 		"offer":"我拿给您。路上用的搁上头。",
@@ -203,7 +203,8 @@ func can_accept(s,job:String)->bool:
 	if job=="foley" and not tried(s): return false
 	if job=="case" and not casebook.ready(s): return false
 	if s.day.shop=="open":
-		return s.trade.serving and s.trade.current().get("keepsake","")==job
+		var guest:Dictionary=s.trade.current()
+		return s.trade.serving and guest.get("keepsake","")==job and guest.get("heard",false)
 	if unread(s,job): return false
 	if job=="case": return s.trade.clues.get("asked:case",0)>=casebook.plate.date
 	return job in JOBS and s.trade.clues.has("asked:"+job)

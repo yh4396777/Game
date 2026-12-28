@@ -23,8 +23,43 @@ static func hear(a: Dictionary, x: float, level: int, radius: float, footstep:=f
 	# 脚步只触发一次回头。听声后调查的是响声所在的脚点，没有持续追踪。
 	if footstep:
 		if a.state!="walk" or (x-a.x)*a.dir>=0. or a.get("sense",{}).get("task","pace")!="pace": return
-	elif a.state=="rest" and a.get("sense",{}).get("task","") not in ["listen","scan","turn","watch"]: return
+	elif a.state=="rest":
+		# 同一只箱子反复响不能让已看见玩家的守卫停在听声动作上。
+		var mind:Dictionary=a.get("sense",{})
+		if mind.get("task") not in ["listen","scan","turn"]: return
+		if mind.task=="listen" and absf(mind.point-x)<4.: return
 	_pause(a,"listen",x,.27 if footstep else .16)
+
+## 起手时就定下盯上的货。只在现场有同层、能重新打开的箱柜时才会被抢落。
+static func snatch(s,x:float,level:int) -> Dictionary:
+	var guard:Dictionary={}
+	for actor in s.run.patrols:
+		if actor.floor!=level or actor.gone or actor.get("peaceful",false) or actor.state!="alert": continue
+		if actor.get("sense",{}).get("task")=="challenge":
+			guard=actor
+			break
+	if guard.is_empty(): return {}
+	var room:=""
+	var nearest:=INF
+	var points:Dictionary=load("res://world/locations.gd").get_map(s)
+	for id in points:
+		if points[id][1]!=level or not s.inv.field.is_box(id): continue
+		if s.harbor.TrailRun.Receptacles.kind(id)=="salvage": continue
+		# 不牵动未启用的室内箱柜及其三日清货时钟。
+		if s.inv.field.ROOMS.has(id) and not s.inv.field.cycles.has(id): continue
+		var distance:=absf(points[id][0]-x)
+		if distance<nearest:
+			nearest=distance
+			room=id
+	if room=="": return {}
+	var chosen:={}
+	var mass:=0
+	for item in s.inv.pending_loot():
+		var grams:int=s.inv.grams_of(item)
+		if grams>mass and s.inv.spill_find(item.id,room):
+			mass=grams
+			chosen={"actor":guard,"room":room,"id":item.id,"name":s.inv.info(item.kind).name}
+	return chosen
 
 static func _search(a: Dictionary, point: float) -> void:
 	_task(a,"search",point,4.)
@@ -132,7 +167,7 @@ static func advance(run,s,a: Dictionary,dt: float,x: float,level: int,quiet: boo
 		a.x=move_toward(a.x,dest,dt*96.)
 		if absf(a.x-dest)<2. or mind.time<=0.: _pause(a,"scan",a.x,.71)
 		return
-	a.x=clampf(a.x+dt*float(a.dir)*66.,minf(a.x,low),RIGHT)
+	a.x=clampf(a.x+dt*float(a.dir)*66.,minf(a.x,low),maxf(a.x,RIGHT))
 	if (a.x<=low and a.dir<0) or (a.x>=RIGHT and a.dir>0):
 		_pause(a,"turn",a.x,.42+float(a.floor)*.08)
 

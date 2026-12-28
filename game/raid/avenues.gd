@@ -1,5 +1,7 @@
 extends RefCounted
 ## 仅驻留当前街面。局部脚点在浮点稳定的范围内移动，跨块时镜头和人物一起换原点。
+const Locomotion = preload("res://world/locomotion.gd")
+const Vertical = preload("res://raid/vertical_routes.gd")
 const LINKS := [["pump","berth"],["silo","turntable"],["crane","booth"],["vent","plaza"],["annex","trestle"]]
 const NAMES := ["卸盐路","铁驳道","旧货线","上城坡","海岬堤"]
 const STOPS := [
@@ -31,14 +33,49 @@ const BASE := 305
 const PLATFORM := 29
 const BOARD := 340
 const STOP_X := 827
+const MANHOLES := [
+	"waybox_0_28","waybox_0_207","waybox_0_432","waybox_1_144",
+	"waybox_1_432","waybox_2_91","waybox_3_149","waybox_4_664"
+]
+# 三个绞盘货位之外的沿街实物。按站名记街块和脚点，留出站台、门、阀和梯脚。
+# 每条街前八站靠西区，后八站靠东区；直行经过本站的 27—30 块。
+const CURBS := {
+	# 西巷，民居只在排水口和邮袋棚有散件。
+	"印花作坊":{28:720},"邮袋棚":{29:1175},"雨脚巷":{33:454},"红砖渠":{26:1142},
+	# 码头，在装卸、清点和修船的地方成批落货。
+	"网铺":{6:474},"蓝帆口":{29:466},"鱼油厂":{31:1188},
+	"盐仓":{5:1146,26:485,32:1164},"沙船埠":{29:1194,35:470},"海关旧址":{26:489},
+	"清点棚":{26:1157,29:456},"干船台":{28:720,29:1164},"白铁市":{33:496},
+	"车床厂":{26:471},"双水塔":{26:1168},
+	# 厂区，铁路沿线留空，零件集中在库房、修理和交班处。
+	"旧道班":{29:486},"拖车库":{32:1143},"煤栈":{6:471,26:1148},
+	"铜匠铺":{3:1174},"铸模厂":{26:469,32:1166},"水箱街":{33:477},
+	"坯料库":{6:1194,31:453},"信号所":{29:485},
+	# 商街，沿铺面和车站成簇。戏园后门两侧都有寄存物。
+	"南机务段":{26:1157},"旧站台":{29:481,32:1155},"机修棚":{6:446},
+	"车票巷":{26:1174,29:488},"风琴坊":{31:474},"灯泡街":{6:1139,29:471},
+	"零件市":{5:479,26:1175,32:485},"旧裁缝铺":{6:1163,29:472},
+	"织补街":{32:1170},"麻包市":{26:1154,33:456},"菜车行":{29:493},
+	"戏园后门":{28:929,29:471,30:1141},"书报亭":{26:453},
+	# 银厦集中于服务入口，离岸后只剩维护和哨口两处。
+	"旧影院":{26:1156},"宾馆西门":{6:477,29:1155},"机房北门":{26:489},"白楼":{29:469},
+	"盐雾站":{26:1160},"海堤哨口":{32:488}
+}
+static var _curbs:={}
 static var BINS:=_index()
 
 static func _index() -> Dictionary:
 	var bins:={}
 	for line in LINKS.size():
-		for block in 16:
+		var stops:PackedStringArray=STOPS[line].split(" ")
+		for block in stops.size():
 			for offset in [7,27,46]:
 				bins["waybox_%d_%d"%[line,block*SPAN+offset]]=line
+			var extra:Dictionary=CURBS.get(stops[block],{})
+			for offset in extra:
+				var id:="waybox_%d_%d"%[line,block*SPAN+offset]
+				bins[id]=line
+				_curbs[id]=extra[offset]
 	return bins
 
 static func name_of(road:Dictionary) -> String:
@@ -89,7 +126,7 @@ static func spots(road:Dictionary,level:int) -> Dictionary:
 	var points:={}
 	var box:=bin_id(road)
 	if box!="":
-		var x:=450+posmod(box.hash(),730)
+		var x:int=_curbs.get(box,450+posmod(box.hash(),730))
 		points[box]=[x,level,""]
 	if road.index%SPAN==PLATFORM: points.road_stop=[STOP_X,level,"乘车回店 · 结束今夜"]
 	if end_at(road,-1): points.road_west=[BASE,level,"离开"+NAMES[road.line]]
@@ -153,17 +190,17 @@ static func exit_to(s,dir:int) -> void:
 	s.feet=Vector2(t.LEFT+t.INSET if dir>0 else t.RIGHT-t.INSET,765-150*s.level)
 	h.TrailRun._land(s)
 
-static func move(m,dt:float,axis:int,sneak:bool) -> void:
+static func move(m,dt:float,axis:int,sneak:bool,mode:=Locomotion.RUN) -> void:
 	var s=m.s
 	var t=s.harbor.trail
 	var r:Dictionary=t.road
 	if m.stair or (m.destination>=0 and m.destination!=s.level and not axis):
-		s.harbor.TrailRun.Decks.flight(m,dt,sneak)
+		Vertical.flight(m,dt,sneak,mode)
 		return
 	var p:Vector2=m.player.position
 	var old:=p.x
 	var id:=""
-	var stride:float=(138. if sneak else 332.)*dt*s.body.pace()
+	var stride:float=Locomotion.speed(mode,sneak)*dt*preload("res://pack/return_load.gd").pace(s)
 	var motion:="walk"
 	if s.run.shaken>0:
 		m.player.pose(m.facing,false)

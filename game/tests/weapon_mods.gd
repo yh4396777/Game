@@ -1,6 +1,7 @@
 extends "res://tests/field_gear.gd"
 ## 改造从原背包菜单进入，使用真实库存和遭遇时钟。
 const Mods=preload("res://pack/weapon_mods.gd")
+const Landed=preload("res://shop/landed_goods.gd")
 
 func shop_weapon(kind:String) -> String:
 	g.command("new")
@@ -135,12 +136,50 @@ func stale() -> void:
 	provide(s.inv,"haft")
 	check(Mods.fit(s,Mods.offer(s,it,"haft"))=="" and it.tune=="haft" and s.inv.list_at("bag").all(func(a):return a.kind not in ["oilskin","cloth"]),"更换仅留一种，旧料不返")
 
+func printed_material(mode:String) -> void:
+	var uid:=shop_weapon("fire_axe")
+	g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true})
+	var s=g.s
+	var f=s.facilities
+	var axe:Dictionary=s.inv.items[uid]
+	var special:String=s.inv.add("oilskin","bag",60,Landed.PRINT_SOURCE)
+	var print_cloth:Dictionary=s.inv.items[special]
+	print_cloth.landed_from=Landed.PRINT_BIN
+	var cloth:String=s.inv.add("cloth","bag",60,"衣柜")
+	var cord:String=s.inv.add("cord","bag",60,"衣柜")
+	check(not s.skills.available(s,["oilskin"]) and not s.stitch.available(s,"oilskin"),"自动选料和夜班裁衣不动蓝印油布")
+	check(f.available(s,{"oilskin":1}).is_empty() and f.Production._protected(s,print_cloth),"配齐一批和自动补货都不取蓝印油布")
+	check(f.check(s,{"oilskin":1},[special])=="" and s.inv.sellable(print_cloth),"手动投料和销售仍可选原件")
+	s.local_trade.progress.R=3
+	check(s.local_trade.tailoring(s).need==["oilskin"] and s.local_trade.shopping(s,"R",[])==["oilskin"],"裁缝代做要另备普通油布")
+	var blocked:=Mods.offer(s,axe,"wrap")
+	check(blocked.lack=="普通油布" and Mods.fit(s,blocked)!="" and s.inv.items.has_all([cloth,special]),"斧头软包缺普通油布，蓝印油布不动")
+	if mode=="large": s.inv.remove(cloth)
+	g._sync(true)
+	settle()
+	key(KEY_B)
+	var p=g.panel.pack
+	gear_menu(p,uid,false)
+	gear_action(p,"modify",false)
+	key(KEY_DOWN)
+	await shot("wrap-missing-"+mode)
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	if mode=="large": s.inv.add("cloth","bag",60,"衣柜")
+	var plain:String=s.inv.add("oilskin","bag",71,"旧货行")
+	check(f.available(s,{"oilskin":1})==[plain] and s.stitch.available(s,"oilskin")[0].id==plain,"普通油布可自动选取")
+	var bill:Dictionary=s.local_trade.tailoring(s)
+	check(bill.need.is_empty() and plain in bill.ids and cord in bill.ids and special not in bill.ids,"代做只取普通油布")
+	check(Mods.fit(s,Mods.offer(s,axe,"wrap"))=="" and s.inv.items.has(special) and not s.inv.items.has(plain),"软包只消耗普通油布")
+
 func run() -> void:
 	g=Main.new()
 	g.sandbox=true
 	root.add_child(g)
 	g.set_process(false)
 	await process_frame
+	for mode in ["large","ink","normal"]: await printed_material(mode)
 	stale()
 	for kind in Mods.OPTIONS:
 		for mod in Mods.OPTIONS[kind]: await exercise_part(kind,mod,mod in ["wrap","sight"])

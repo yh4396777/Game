@@ -217,6 +217,8 @@ func terminal()->void:
 	g.command("title")
 	check(g.opening.visible and not g._has_resume,"no resume")
 	g.command("new")
+	check(g.film.visible and not g.s.ending.is_empty(),"片头未结束，终局依然有效")
+	g.step(24.1)
 	check(g.s.run_id!=s.run_id and g.s.body.status()=="" and fresh.save(g.s.dump()),"restart")
 	check(Store.new(slot).load_latest().get("run_id")==g.s.run_id,"restart survives reload")
 	g.queue_free()

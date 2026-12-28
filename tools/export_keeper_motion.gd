@@ -7,8 +7,8 @@ extends SceneTree
 const Keeper = preload("res://world/keeper_3d.gd")
 const Gear = preload("res://world/opening_gear.gd")
 const Halls = preload("res://world/halls.gd")
-const FPS := 30
-const FRAMES := roundi(FPS*Halls.CYCLE/318.) # halls.tick 走一圈，末帧不重复落脚。
+var fps := 120 if "--dense" in OS.get_cmdline_user_args() else 30
+var cycle_frames := roundi(fps*Halls.Locomotion.PERIOD) # 末帧不重复落脚。
 const HEIGHT := 435.*1.7/Halls.CAMERA_SIZE
 var actor: Keeper
 var geometry: FileAccess
@@ -110,6 +110,8 @@ func _capture(part: Node3D,parent:=-1) -> bool:
 	return true
 
 func _sample(idle: bool) -> Dictionary:
+	# 导出源裁片，避免对已经重新展开的网格重复减面、烘焙。
+	Keeper.Profile.master=true
 	actor=Keeper.new()
 	root.add_child(actor)
 	# 与 Keeper.condition 一样挂到脊柱，避免依赖玩家的存档、天气和负重。
@@ -119,12 +121,12 @@ func _sample(idle: bool) -> Dictionary:
 	actor.set_stride(Halls.CYCLE,HEIGHT)
 	var frames:=[]
 	var phase:=[]
-	var count:=1 if idle else FRAMES
-	for tick in FRAMES+count:
-		var stride:=.25 if idle else float(tick%FRAMES)/FRAMES
-		actor.perform("idle" if idle else "walk",stride,-1,0.,false,false,float(tick)/FPS)
-		if tick<FRAMES: continue
-		if tick==FRAMES and not _capture(actor.root): return {}
+	var count:=1 if idle else cycle_frames
+	for tick in cycle_frames+count:
+		var stride:=.25 if idle else float(tick%cycle_frames)/cycle_frames
+		actor.perform("idle" if idle else "walk",stride,-1,0.,false,false,float(tick)/fps)
+		if tick<cycle_frames: continue
+		if tick==cycle_frames and not _capture(actor.root): return {}
 		var frame:=[]
 		for part in parts: frame.append(_matrix(part))
 		frames.append(frame)
@@ -132,7 +134,7 @@ func _sample(idle: bool) -> Dictionary:
 	var vic:={"id":"vic","nodes":nodes,"grip":[actor.grasp.x,actor.grasp.y],
 		"tailoring":[0,0,0],"features":[.97,.27,.065,0.],"stride_m":0. if idle else Halls.CYCLE*1.7/HEIGHT}
 	return {"unit":Keeper.UNIT,"actors":[vic],"meshes":meshes,"colors":colors,"uv2":uv2,
-		"frames":frames,"fps":FPS,"step_phase":phase}
+		"frames":frames,"fps":fps,"step_phase":phase}
 
 func _export() -> void:
 	var out:=OS.get_environment("FOG_KEEPER_OUT")
@@ -166,5 +168,5 @@ func _export() -> void:
 		return
 	meta.close()
 	print("Keeper %s · %d frames @ %d fps / %d nodes / %d meshes · %s"%[
-		"idle" if idle else "walk",data.frames.size(),FPS,nodes.size(),meshes.size(),out])
+		"idle" if idle else "walk",data.frames.size(),fps,nodes.size(),meshes.size(),out])
 	quit()

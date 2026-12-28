@@ -41,6 +41,7 @@ static func detail(it:Dictionary) -> String:
 	if not EFFECT.has(it.kind): return ""
 	var effect:String=EFFECT[it.kind]
 	if it.get("braided",false): effect="能抓牢湿锚链，每次磨损 1 点。攀水管时可多背 3 kg。"
+	if it.get("printed",false): effect="西潮可过沥水台泄水管，优先用雨靴。雨夜侧闪再省 1 点体力。"
 	if not LIMIT.has(it.kind): return effect
 	var mod:=Mods.detail(it)
 	var state:="耐久 %d/%d　%s"%[left(it),LIMIT[it.kind],effect if left(it)>0 else "已损坏，回店后在背包里修理。"]

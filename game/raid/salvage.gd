@@ -32,12 +32,18 @@ static func available(s,loc:String) -> Dictionary:
 
 static func use_for(s,item:Dictionary,style:String) -> String:
 	for need in s.market.order_short(s,item.kind):
-		if preload("res://shop/landed_goods.gd").kept_quality(item)>=need.q: return "%s的订单还差 %d 件。"%[need.name,need.need]
+		if preload("res://shop/landed_goods.gd").kept_quality(item,s.inv.bag_tier)>=need.q: return "%s的订单还差 %d 件。"%[need.name,need.need]
+	var wanted:=preload("res://shop/street_prices.gd").wanted(s,item.kind)
+	if wanted!="": return wanted
 	for key in s.local_trade.BONDS:
 		if not s.flow.flags.get("street_"+key,false): continue
 		var partner:Dictionary=s.local_trade.BONDS[key]
 		if s.local_trade.dates.get(key,0)!=s.day.day and s.local_trade.eligible(key,item):
 			return partner.name+"正在收这种货。"
+	if style in ["canvas","sewing"]:
+		return "明天主柜散客加价\n布料 +%d G　裁成布贴 +%d G"%[s.flow.counter_book.RAW_PAY,s.flow.counter_book.MADE_PAY]
+	if style=="punch" and s.facilities.units.values().any(func(u):return u.plan=="reclaim" and u.level>=0 and not u.return_spring):
+		return "这根发条能装到分拣台上，每批多做一份修理包。"
 	return PARTS[style].use
 
 static func take(s,loc:String,uid:String,quiet:bool) -> String:

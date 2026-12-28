@@ -42,8 +42,8 @@ func success(uid:String) -> void:
 	a.dir=1
 	s.run.grace=0.
 	g.world.quiet=false
-	key(KEY_SHIFT)
-	for i in 51: g.step(1./60.,1)
+	key(KEY_CTRL)
+	for i in 202: g.step(1./60.,1)
 	check(g.world.quiet and a.x-s.feet.x<s.run.encounter.AMBUSH_REACH and a.x>s.feet.x and a.state=="walk","从背后静步追上")
 	key(KEY_K)
 	key(KEY_K)

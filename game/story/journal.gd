@@ -108,7 +108,13 @@ func _stories(s, entries: Array[Dictionary]) -> void:
 	if s.flow.stage!="trading":
 		_add("开张之前",s.flow.objective(s),"","","","主线")
 	elif f.has("sign"):
-		_add("临街的小店","门牌是我亲手挂的。第二天，老子成了个正经生意人。","","open_plate","","主线")
+		var shop:="我和阿莫斯从下城出来，他跑货，我当佣兵，替他押过车。如今这条腿，迈个井沿都费劲。"
+		shop+="\n\n井水生锈，西巷下夜班的人得去旧街买水。我差点卖掉的房子就在他们回家的路上。"
+		shop+="\n\n楼上留张床，楼下卖吃喝。只要这扇门开得下去，我就不用再替人扛枪了。"
+		_add("临街的小店",shop,"","open_plate","","主线")
+		var shift:Dictionary=t.memories.get("first",{})
+		if shift.get("asked",false) or t.serving and t.current().get("id","")=="first" and t.current().get("heard",false):
+			_add("夜班的路",s.flow.FIRST_SHIFT+"\n\n"+s.flow.FOG_ROUTE,"","meal","","主线")
 	if t.rain_reply>=0:
 		var reply:String=t.RAIN_REPLIES[t.rain_reply]
 		var story:="穿黑雨衣的家伙认得我。\n\n我说「%s」\n\n他知道那副墨镜的下落，还提到地下黑市的失物摊。\n\n%s"%[reply,counter.ROUTE]

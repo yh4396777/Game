@@ -8,6 +8,16 @@ const MATERIALS:={
 	"lobby":"soap","trestle":"cord","cable":"wire","tower_hall":"cell"
 }
 
+func search_freight()->void:
+	var pack=g.panel.pack
+	pack._process(1.)
+	if not pack.search: return
+	var count:int=g.s.inv.list_at("bag").size()
+	for n in 300:
+		if not g.panel.pack or pack.search.current(g.s.inv)=="": break
+		g.step(.05)
+	check(g.panel.pack!=null and pack.search.current(g.s.inv)=="" and g.s.inv.list_at("bag").size()==count,"翻找完仍需亲手拿走")
+
 func use_key(down:bool,code:=KEY_E) -> void:
 	var ev:=InputEventKey.new()
 	ev.keycode=code

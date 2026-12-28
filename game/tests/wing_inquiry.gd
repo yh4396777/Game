@@ -212,8 +212,12 @@ func duty() -> void:
 	key(KEY_E)
 	check(s.harbor.area=="apartment" and s.run.patrols[0].peaceful,"公寓住户不因看见老雷就攻击")
 	approach("to_street")
+	settle(36)
 	visit("loom",1405)
-	g._crossing("trail_vent","smash")
+	key(KEY_E)
+	key(KEY_2)
+	check(g.world.gate_work.get("action")=="smash" and t.at=="loom","动手前卷闸仍在")
+	settle(54)
 	check(t.at=="vent" and not s.run.patrols[0].peaceful and s.run.patrols[0].state=="alert","破坏卷闸才有理由拦路")
 
 func cross_rooms() -> void:

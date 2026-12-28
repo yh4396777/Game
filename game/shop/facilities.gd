@@ -16,6 +16,8 @@ const EXTRA = Catalog.EXTRA
 const Paths = preload("res://shop/facility_paths.gd")
 const Fluid = preload("res://shop/facility_fluid.gd")
 const Supply = preload("res://shop/supplies.gd")
+const Craft=preload("res://shop/handcraft.gd")
+const Landed=preload("res://shop/landed_goods.gd")
 const Display=preload("res://shop/facility_display.gd")
 const Production=preload("res://shop/production_flow.gd")
 var production:=Production.new()
@@ -81,6 +83,7 @@ func buy(s, key:String, expansion:=false) -> String:
 
 static func material_error(item:Dictionary,manual:=true) -> String:
 	if item.get("loc")!="bag" or item.get("home","")!="": return "先把这份材料装进背包。"
+	if not manual and Landed.special_oilskin(item): return "要用蓝印油布，得亲手选。"
 	if Goods.factor(item)<=0: return "这份已经变质，换一份新鲜的。"
 	if item.get("liquid")=="water" and (item.ml!=500 or item.capacity!=500): return "换一整瓶 500 mL 的水。"
 	if not manual and (item.get("marked",false) or item.get("personal",false) or item.get("order","")!="" or item.get("order_tags",[])):
@@ -318,6 +321,7 @@ func place(s, key:String, ids:Array, x:int, level:int, dir:int, mirror:bool) -> 
 		serial+=1
 		var id:="unit_%d"%serial
 		units[id]={"plan":key,"name":"%s %02d"%[PLANS[key][0],serial],"tier":1,"batch":{}}
+		if key=="reclaim": units[id].return_spring=false
 		key=id
 	units[key].erase("eta")
 	units[key].merge({"x":x,"level":level,"dir":dir,"mirror":mirror},true)
@@ -331,6 +335,38 @@ func manage_error(s,id:String) -> String:
 	if s.day.shop=="open" or s.flow.report: return "打烊后再调整。"
 	if production.manages(id): return "先关掉连在这里的自动补货。"
 	if units[id].batch: return "等这批做完再动工。" if units[id].batch.left else "先把托盘清空。"
+	return ""
+
+# 旧发条压成回位簧后留在这一台。保留同款中的好料、在手物和已答应的货。
+func spring_offer(s,id:String) -> Dictionary:
+	if not s.flow.modern or s.flow.stage!="trading" or s.ending: return {}
+	var u:Dictionary=units.get(id,{})
+	if u.get("plan")!="reclaim" or u.return_spring or manage_error(s,id)!="": return {}
+	var best:={}
+	for part in s.inv.list_at("bag"):
+		if part.kind!="spring" or not part.has("landed_from") or part.has("cost"): continue
+		if not Landed.valid(part,s.inv.Field): continue
+		if not Craft._free(s,part) or Craft._promised(s,part) or s.display.placements.has(part.id): continue
+		if not best or part.q<best.q or (part.q==best.q and part.id<best.id): best=part
+	if not best: return {}
+	return {"unit":id,"day":s.day.day,"tier":u.tier,"level":u.level,"x":u.x,
+		"trained":"kits" in production.learned.get(id,[]),"part":best.duplicate(true)}
+
+func fit_spring(s,id:String,offer:Dictionary) -> String:
+	if not offer or offer!=spring_offer(s,id):
+		var reason:=manage_error(s,id)
+		if reason!="": return reason
+		var part:Dictionary=s.inv.items.get(offer.get("part",{}).get("id",""),{})
+		if part.get("loc")!="bag": return "这根发条不在背包里了。"
+		if not Craft._free(s,part) or Craft._promised(s,part): return "这根发条还得留着，没装上。"
+		return "没装上，得再看看分拣台和发条。"
+	s.inv.remove(offer.part.id)
+	units[id].return_spring=true
+	# 调整过分料爪，领过新的整批才能让机器照样续做。
+	if production.learned.has(id):
+		production.learned[id].erase("kits")
+		if production.learned[id].is_empty(): production.learned.erase(id)
+	s.day.record("%s装好了回位簧。同样的料，每批能做 3 份修理包。"%units[id].name)
 	return ""
 
 func rename_unit(s,id:String,title:String) -> String:
@@ -418,7 +454,7 @@ func start(s,id:String,line:String,ids:Array,amounts:Dictionary={}) -> String:
 	if line=="echo" and (s.inv.count_kind("echo")>0 or units.values().any(func(u): return u.batch.get("line","")=="echo")):
 		return "已有回声匣"
 	if not Catalog.can_produce(unit.plan,line,unit.tier): return unit.name+"还做不了这个。"
-	var spec:=Catalog.recipe(line,unit.tier)
+	var spec:=Catalog.machine_recipe(unit,line)
 	var batch:={"line":line,"left":spec.days,"began":s.day.day,"last":s.day.day,"paused":false}
 	# 一台机只留一组独占托盘。输出位由配方指定，材料不足或托盘有货都不能开工。
 	var receipt:={}
@@ -507,7 +543,7 @@ func auto_receipt(s)->String:
 	return "今早入柜 · "+Catalog.list_text(s.inv,production.received)
 
 static func _output(unit:Dictionary) -> Dictionary:
-	var spec:=Catalog.recipe(unit.batch.line,unit.tier)
+	var spec:=Catalog.machine_recipe(unit,unit.batch.line)
 	if unit.batch.line=="catch" and unit.batch.has("ml"): spec.out.rainwater=int(unit.batch.ml/500.)
 	if unit.batch.line in SUN_CROPS: spec.quality=mini(100,spec.quality+SUN_QUALITY*int(unit.batch.get("sun_days",0)))
 	return spec
@@ -534,7 +570,7 @@ func forecast(s,id:String,line:="") -> Dictionary:
 	var today:int=s.day.day
 	if line!="":
 		if not Catalog.can_produce(u.plan,line,u.tier): return {}
-		u.batch={"line":line,"left":Catalog.recipe(line,u.tier).days,"began":today,"last":today,"paused":false,"basis":0}
+		u.batch={"line":line,"left":Catalog.machine_recipe(u,line).days,"began":today,"last":today,"paused":false,"basis":0}
 	if not u.batch and (u.plan!="rain" or _pause_reason(u,s.weather_name())!=""): return {}
 	if u.batch and u.batch.left==0:
 		if line=="" and tray(s,id).spoiled: return {}
@@ -706,6 +742,9 @@ func restore(data:Dictionary,today:=100000000) -> bool:
 				if Catalog.decor(u.plan) and (u.get("tier")!=1 or u.batch): return false
 				if u.has("eta") and (u.get("level")!=-1 or not _number(u.eta,1,100000000)): return false
 			elif not data.known.has(u.get("plan")) or u.has("eta"): return false
+		if u.plan=="reclaim":
+			if not u.get("return_spring") is bool: return false
+		elif u.has("return_spring"): return false
 		if not u.get("name") is String or u.name.strip_edges()=="" or u.name.length()>14: return false
 		if not _number(u.get("tier"),1,3) or not _number(u.get("level"),-1,4) or not _number(u.get("x"),0,1600): return false
 		if not _number(u.get("dir"),-1,1) or not u.dir or not u.get("mirror") is bool: return false
@@ -732,7 +771,7 @@ func restore(data:Dictionary,today:=100000000) -> bool:
 		var b:Dictionary=u.batch
 		if not b: continue
 		if not b.get("line") is String or not Catalog.can_produce(u.plan,b.line,u.tier) or not b.get("paused") is bool: return false
-		var duration:int=Catalog.recipe(b.line,u.tier).days
+		var duration:int=Catalog.machine_recipe(u,b.line).days
 		if not _number(b.get("left"),0,duration) or not _number(b.get("began"),1,100000000) or not _number(b.get("last"),b.began,100000000): return false
 		for key in ["left","began","last"]: b[key]=int(b[key])
 		if b.has("finished") and (b.left!=0 or not _number(b.finished,b.began,b.last)): return false

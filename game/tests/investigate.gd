@@ -64,6 +64,9 @@ func _press(control, key: Key) -> void:
 	ev.keycode = key
 	ev.pressed = true
 	control._input(ev)
+	if key==KEY_CTRL:
+		ev.pressed=false
+		control._input(ev)
 
 func _advance(seconds: float) -> void:
 	for frame in roundi(seconds/STEP): game.step(STEP)
@@ -317,7 +320,7 @@ func _story() -> bool:
 	game.panel.show_keys=true
 	game.panel.quiet_motion=false
 	game.command("depart/street")
-	_press(game,KEY_SHIFT)
+	_press(game,KEY_CTRL)
 	if not _check(s.away() and game.world.quiet,"夜探"): return false
 	_advance(0.9)
 	await _frame("05b-street")

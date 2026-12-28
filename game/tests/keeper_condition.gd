@@ -18,10 +18,11 @@ func frame(row:int,column:int) -> void:
 	var origin:=Vector2i(p*Vector2(frame_image.get_size()))-Vector2i(CELL.x>>1,CELL.y-29)
 	photos.blit_rect(frame_image,Rect2i(origin,CELL),Vector2i(column,row)*CELL)
 
-func exercise(row:int) -> void:
+func exercise(row:int,walk:bool) -> void:
 	var s=g.s
 	var k=g.world.building.keeper
-	var capture:=[15,22,29]
+	var mode:int=g.Locomotion.WALK if walk else g.Locomotion.RUN
+	var capture:=[25,51,78] if walk else [15,22,29]
 	var label:String=STATES[row]
 	s.body.hunger=100. if label=="hungry" else 0.
 	s.body.stamina=18. if label=="tired" else 100.
@@ -33,16 +34,17 @@ func exercise(row:int) -> void:
 	var clear:=Vector2.ZERO
 	var sole:=INF
 	var start:float=s.feet.x
-	for i in 42:
-		g.step(STEP,1)
+	for i in range(109 if walk else 42):
+		g.step(STEP,1,mode)
 		if i>12:
-			clear=clear.max(k.steps.up)
+			# 慢走时滚动的靴尖仍承重。用离地净高，排除脚跟抬起的角度。
+			clear=clear.max(k.steps.lift*24. if walk else k.steps.up)
 			for foot in k.steps._feet: sole=minf(sole,foot.y)
 		if i in capture: await frame(row,capture.find(i))
 	if row==0:
 		fit_distance=s.feet.x-start
 		fit_lift=clear
-	check(clear.x>0. and clear.y>0.,label+" 两脚交替迈步")
+	check(k.steps.walk.active==walk and clear.x>0. and clear.y>0.,label+" 两脚交替迈步")
 	check(fit_distance>0. and absf(s.feet.x-start-fit_distance)<.1,label+" 同步速下行走距离一致")
 	check(sole> -1.5 and sole<.5,label+" 支撑脚落地")
 	if row==1: check(clear.x<fit_lift.x*.65 and absf(clear.y-fit_lift.y)<.5,label+" 伤侧抬脚低")
@@ -56,8 +58,8 @@ func exercise(row:int) -> void:
 	var b:Vector3=k.steps._feet[1]
 	for i in 22: g.step(STEP)
 	check(k.steps._feet[0].distance_to(a)<.45 and k.steps._feet[1].distance_to(b)<.45,label+" 停步时双脚不漂移")
-	print(label," lifts=",clear," ground=",sole," palm=",palm," hip=",k.hips.position.y," bend=",k.spine.rotation.z)
-	for i in 33: g.step(STEP,-1)
+	print("walk " if walk else "run ",label," lifts=",clear," ground=",sole," palm=",palm," hip=",k.hips.position.y," bend=",k.spine.rotation.z)
+	for i in 33: g.step(STEP,-1,mode)
 	await frame(row,4)
 	for i in 46: g.step(STEP)
 	await frame(row,5)
@@ -92,11 +94,13 @@ func busy() -> void:
 
 func light_study() -> void:
 	for setup in [["shop",366,1,"lamp"],["laundry",1158,1,"wall"],["forge",1058,1,"guard"],["beacon",760,1,"backlight"]]:
+		g.world.bearings._trip=0
 		place(setup[0],setup[1],setup[2])
 		for i in 26: g.step(STEP)
 		await shot(setup[3])
 	g.world.zoom=1.35
 	for setup in [["forge",1134,1,"foundry"],["laundry",1041,1,"wash"]]:
+		g.world.bearings._trip=0
 		place(setup[0],setup[1],setup[2])
 		for i in 34: g.step(STEP)
 		await shot(setup[3])
@@ -123,12 +127,13 @@ func run() -> void:
 	check(s.enter("trail")=="" and s.harbor.roaming,"夜探出门")
 	if "--shots" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
 		photos=Image.create_empty(CELL.x*6,CELL.y*4,false,Image.FORMAT_RGB8)
-	for row in STATES.size(): await exercise(row)
-	if photos:
-		var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
-		if folder=="": folder="user://keeper-action"
-		DirAccess.make_dir_recursive_absolute(folder)
-		check(photos.save_png(folder.path_join("conditions.png"))==OK,"保存同机位动作")
+	for walk in [false,true]:
+		for row in STATES.size(): await exercise(row,walk)
+		if photos:
+			var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
+			if folder=="": folder="user://keeper-action"
+			DirAccess.make_dir_recursive_absolute(folder)
+			check(photos.save_png(folder.path_join("walking.png" if walk else "conditions.png"))==OK,"保存同机位动作")
 	busy()
 	if photos: await light_study()
 	g.queue_free()

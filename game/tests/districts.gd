@@ -45,7 +45,8 @@ func _wait(steps: int) -> void:
 
 func _walk(id: String) -> void:
 	game.world.request(id)
-	for n in 600:
+	# 远端的街口要静步绕过梯口，再横穿楼层。
+	for n in 36*30:
 		game.step(1./30)
 		if game.world.goal=="": break
 	_check(game.world.goal=="","走到 "+id)

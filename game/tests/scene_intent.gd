@@ -9,14 +9,28 @@ func corner() -> void:
 	var b=m.bearings
 	check(b.current=="铺门口" and b.origin=="","新一晚没有虚构来路")
 	if g.notice.visible and g.notice.text==s.flow.INTRO_LINE: g.step(g.countdown+.01)
-	cross_edge(1,"laundry")
+	var before:=Vector2.ZERO
+	var scale_at_gate:=0.
+	for i in 480:
+		before=m.stage.to_global(s.feet)
+		scale_at_gate=m.stage.scale.x
+		g.step(1./60.,1)
+		if t.at=="laundry": break
+	check(t.at=="laundry" and m.passage.continuous and m.facing==1,"从铺门口一直向右走进晾衣巷")
+	check(before.distance_to(m.stage.to_global(s.feet))<20. and absf(m.stage.scale.x-scale_at_gate)<.03,"接缝处脚点与倍率连续")
 	settle(15)
 	check(b.current=="晾衣巷" and b.origin=="铺门口","连续走进巷子，能认出来路")
 	var entry:float=m.stage.scale.x
-	check(entry<2.1 and m._on_screen(m.pin("path_site")),"进巷留出公寓的第一眼")
+	check(absf(entry-scale_at_gate)<.1 and m._on_screen(m.pin("trail_shop")) and m._on_screen(m.pin("path_site")),"进巷看得见来路和公寓门")
 	await shot("01-lane")
-	settle(137)
-	check(m.stage.scale.x>entry+.15 and m._on_screen(s.feet),"停稳推近，不丢角色")
+	var low:=entry
+	var jump:=0.
+	for i in 137:
+		var last:float=m.stage.scale.x
+		g.step(1./60.)
+		low=minf(low,m.stage.scale.x)
+		jump=maxf(jump,absf(last-m.stage.scale.x))
+	check(low>entry-.10 and jump<.04 and m._on_screen(s.feet),"停步可逐渐推近，同层接续不先拉远或突然变焦")
 	check(b.name_for(m,"trail_shop")=="铺门口" and b.name_for(m,"trail_pump")=="钉板门","回头能认门，另一端不泄露未到地名")
 	check("压力表" not in b.name_for(m,"story_coat"),"夹在晒衣绳上的相片")
 	approach("path_site")
@@ -34,7 +48,7 @@ func corner() -> void:
 	click(m.stage.to_global(m.pin("to_street")))
 	settle(90)
 	check(s.harbor.area=="street" and b.current=="晾衣巷" and b.origin==apartment,"鼠标点原门回到晾衣巷")
-	check(t.at=="laundry" and s.feet.x==t.current().door,"在公寓门前落地")
+	check(t.at=="laundry" and s.feet.x==t.current().door and m.facing==1,"在公寓门前朝巷内落地")
 	await shot("04-return")
 	cross_edge(-1,"shop")
 	settle(20)

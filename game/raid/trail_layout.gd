@@ -3,6 +3,7 @@ extends RefCounted
 const Content = preload("res://core/content.gd")
 const Trail = preload("res://raid/trail.gd")
 const Vertical = preload("res://raid/vertical_routes.gd")
+const Locomotion = preload("res://world/locomotion.gd")
 static var sections := _read()
 
 static func _read() -> Dictionary:
@@ -67,11 +68,11 @@ static func floor_at(id:String, gate:Dictionary) -> int:
 	if gate.kind=="stair" and base(gate.dest)>row.base: return row.top
 	return row.base
 
-static func move(m,dt:float,axis:int,sneak:bool) -> void:
+static func move(m,dt:float,axis:int,sneak:bool,mode:=Locomotion.RUN) -> void:
 	var s=m.s
 	var p:Vector2=m.player.position
-	var pace:float=s.body.pace()
-	var speed:float=(138.0 if sneak else 332.0)*dt*pace
+	var pace:float=preload("res://pack/return_load.gd").pace(s)
+	var speed:float=Locomotion.speed(mode,sneak)*dt*pace
 	var motion:="walk"
 	var arrived:=""
 	if s.run.shaken>0. and not m.stair:
@@ -83,7 +84,7 @@ static func move(m,dt:float,axis:int,sneak:bool) -> void:
 		speed=520.*minf(dt,s.run.slip)
 		motion="evade"
 	if m.stair or (not axis and m.destination>=0 and m.destination!=s.level):
-		Vertical.flight(m,dt,sneak)
+		Vertical.flight(m,dt,sneak,mode)
 		return
 	if axis:
 		m.cancel_walk()

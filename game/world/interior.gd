@@ -323,6 +323,10 @@ func _wall_clock(c: CanvasItem, at: Vector2, hour: int) -> void:
 	c.draw_circle(at,1.5,INK)
 
 
+func _storage(c:CanvasItem,s,loc:String,r:Rect2) -> void:
+	var style:=preload("res://raid/receptacles.gd").style(loc)
+	preload("res://world/room_receptacle.gd").draw(c,style,r,not s.inv.list_at(loc).is_empty(),Color("b9b4ab"))
+
 func _evidence(c: CanvasItem,s) -> void:
 	# 空柜、空水印和六只洗净的饭盒留在房间中，关掉交互标记也能看见。
 	Decor.furnish(c,_area,_lighting)
@@ -339,6 +343,8 @@ func _evidence(c: CanvasItem,s) -> void:
 				Rect2(126,134,1466,675),Color.WHITE if s.broadcast else Color("96857b"))
 			if not s.inv.list_at("locker").is_empty(): Art.draw_item(c,"clue",Rect2(711,365,26,13))
 			if s.inv.list_at("tools").is_empty(): c.draw_rect(Rect2(439,723,55,8),Color("101318e6"))
+			_storage(c,s,"fridge",Rect2(460,504,67,108))
+			_storage(c,s,"closet",Rect2(356,349,110,113))
 			if not s.inv.list_at("fridge").is_empty():
 				c.draw_texture_rect_region(Decor.PROPS,Rect2(482,526,15,9),Rect2(49,166,91,42),Color("a99f89"))
 			if s.run.encounter.handover(s):
@@ -348,6 +354,8 @@ func _evidence(c: CanvasItem,s) -> void:
 				c.draw_arc(Vector2(496,531),3.,1.57,4.71,10,Color("8a342b"),1.,true)
 		"ferry":
 			_waiting_room(c,s)
+			_storage(c,s,"galley",Rect2(542,554,153,59))
+			_storage(c,s,"cold",Rect2(403,644,155,118))
 			if not s.inv.list_at("office").filter(func(it): return it.kind=="ledger").is_empty():
 				Decor.register_book(c,Vector2(634,407),.066)
 			c.draw_rect(Rect2(540,550,156,4),Color("372f26"))

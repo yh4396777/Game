@@ -14,7 +14,7 @@ const ASK:="八十？就这一瓶？"
 static func render(p,key:String) -> void:
 	var s=p.s
 	var contact:Dictionary=s.local_trade.BONDS[key]
-	var first:bool=not s.flow.flags.get("street_"+key,false)
+	var first:bool=not Contacts.knows_address(s,key)
 	var replies:=[["street_accept","地址写这儿吧。" if first else "我记着呢。"],["back","我先走了。"]]
 	_show(p,contact.partner,Contacts.Cast.name_for(contact.partner),contact.name,Contacts.line(s,key),replies)
 
@@ -22,8 +22,8 @@ static func stall(p,price:bool) -> void:
 	var replies:=[["stall_ask",ASK],["back","我就看看。"]]
 	var body:="清水，一瓶八十。\n要是洗衣服，后头那桶随便舀。"
 	if price:
-		body="昨儿井里打上来的全是锈水。\n这几瓶从北岸驮来，蹬了半天车。"
-		replies=[["stall_decide","我自己那间铺子……倒还空着。"]]
+		body="昨儿打上来的全是锈水。\n从北岸驮这几瓶，得蹬半天车。\n西巷连个卖水的都没了。下夜班的还得往这儿跑。"
+		replies=[["stall_decide","西巷？我家楼下倒是空着。"],["back","我再转转。"]]
 	_show(p,"vendor","卖水人","港湾街",body,replies,"老雷　"+ASK if price else "")
 
 static func _show(p,who:String,speaker:String,place:String,body:String,options:Array,prior:="") -> void:

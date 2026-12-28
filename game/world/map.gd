@@ -5,8 +5,10 @@ signal arrived(id: String)
 const Places = preload("res://world/locations.gd")
 const StreetWalk = preload("res://raid/street_walk.gd")
 const Actor = preload("res://world/actor.gd")
+const Locomotion = preload("res://world/locomotion.gd")
 const T = preload("res://ui/theme.gd")
 const CENTER := Vector2(800,450)
+const NightFrame=preload("res://world/night_frame.gd")
 const FOLLOW_SCALE := 2.32
 const STREET_SCALE := 2.66
 const CHALK := T.PAPER
@@ -61,7 +63,9 @@ var _from_scale := 1.0
 var _elapsed := 1.0
 var _blend := 0.0
 var lens = preload("res://world/lens.gd").new()
+var passage=preload("res://world/passage.gd").new()
 var bearings=preload("res://world/wayfinding.gd").new()
+var gate_work:={}
 var _curtain := ColorRect.new()
 var _place := ""
 var _fade := 0.0
@@ -183,6 +187,7 @@ func refresh(reset := false) -> void:
 	house.visible = not street.visible and not pier.visible
 	fixtures.visible = house.visible
 	desk_front.visible = house.visible
+	passage.enter(self,reset)
 	if reset:
 		reach = 0.0
 		_ladder_glint=0.
@@ -195,11 +200,15 @@ func refresh(reset := false) -> void:
 		vertical_choice=""
 		vertical_progress=0.
 		stair_phase = ""
+		# 同层只换局部原点，保留相机相对脚点的距离、运动速度和当前步相。
+		if passage.continuous:
+			lens.shift(self,player.position.x-s.feet.x)
 		player.position = s.feet
 		if s.flow.stage=="walk" and not s.flow.flags.has("lost"): facing=1
-		player.pose(facing,false)
-		_tracked = _focus()
-		lens.reset()
+		player.pose(facing,passage.through and _moving)
+		if not passage.continuous:
+			_tracked = _focus()
+			lens.reset()
 	places = Places.get_map(s)
 	if s.flow.modern: preload("res://world/threshold.gd").places(self)
 	bearings.enter(self)
@@ -423,7 +432,7 @@ func pin(id: String) -> Vector2:
 
 func at_pointer(world_pos: Vector2) -> String:
 	var screen := stage.to_global(world_pos)
-	if not Rect2(Vector2.ZERO,CENTER*2).has_point(screen): return ""
+	if not NightFrame.rect(self).has_point(screen): return ""
 	if closeup.visible:
 		return closeup.target(screen)
 	if ((markers and (not s.away() or s.flow.stage=="walk")) or s.harbor.city.preview!="") and active and _focus_id!="" and places.has(_focus_id) and _focus_rect.has_point(screen):
@@ -480,17 +489,24 @@ func evade() -> void:
 	if not s.run.evade(player.position.x,s.level,axis if axis else facing): return
 	cancel_walk()
 
-func navigate(delta: float, axis: int, sneak: bool) -> void:
+func navigate(delta: float, axis: int, sneak: bool, mode:=Locomotion.RUN) -> void:
 	if s.harbor.roaming and not stair and preload("res://pack/return_load.gd").overload(s):
 		cancel_walk()
 		_moving=false
 		player.pose(facing,false)
 		return
+	# 先定好本帧的步幅，再让脚步声和两个机位共用实际位移推进的步相。
+	var pace:float=preload("res://pack/return_load.gd").pace(s) if s.flow.modern else 1.
+	var walk_cycle:float=Actor.CYCLE_PX*(lens.room.SCALE if lens.in_room else 1.)
+	if closeup.visible: walk_cycle=closeup.WALK_CYCLE
+	var nominal:=Locomotion.cycle(mode,sneak,walk_cycle,85. if closeup.visible else Locomotion.RUN_CYCLE)
+	building.keeper.steps.walking=sneak or mode==Locomotion.WALK
+	player.set_cycle(building.keeper.steps,nominal,pace,s.body.thirsty())
 	if street.visible:
 		var dropping:=vertical_kind=="drop"
-		if s.harbor.roaming and not s.harbor.trail.road.is_empty(): s.harbor.trail.Roads.move(self,delta,axis,sneak)
-		elif s.harbor.roaming: s.harbor.TrailRun.Layout.move(self,delta,axis,sneak)
-		else: StreetWalk.move(self,delta,axis,sneak)
+		if s.harbor.roaming and not s.harbor.trail.road.is_empty(): s.harbor.trail.Roads.move(self,delta,axis,sneak,mode)
+		elif s.harbor.roaming: s.harbor.TrailRun.Layout.move(self,delta,axis,sneak,mode)
+		else: StreetWalk.move(self,delta,axis,sneak,mode)
 		if dropping and not stair: landing_impact=1.
 		return
 	var before: Vector2 = player.position
@@ -507,10 +523,9 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 		axis = s.run.sway
 	if axis:
 		cancel_walk()
-	var pace:float=s.body.pace() if s.flow.modern else 1.
-	var speed := (138.0 if sneak else 332.0) * delta*pace
+	var run_speed:=Locomotion.RUN_SPEED*(.47 if closeup.visible else 1.)
+	var speed:=Locomotion.speed(mode,sneak,walk_cycle,run_speed)*delta*pace
 	if dodge: speed = 520.0*minf(delta,s.run.slip)
-	if closeup.visible: speed *= 0.47
 	if stair:
 		facing = -stair
 		match stair_phase:
@@ -551,7 +566,11 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 				var id := goal
 				s.feet = player.position
 				reach = 0.92
+				var origin:=_place
 				arrive(id)
+				# 出楼、换楼、登船的回调已经把演员放到下一张图，不能把
+				# 两个局部坐标的差当成一次反向大步，再盖掉出口朝向。
+				if origin!="shop" and origin!=_place and s.away(): return
 				# 进旧街时已重置朝向，不把走到店门的最后一步带到室外。
 				if id=="door" and s.flow.stage=="walk": before=player.position
 		else:
@@ -592,6 +611,7 @@ func _focus() -> Vector2:
 
 func _transition(delta: float, focused: bool) -> void:
 	lens.cut(self,delta,focused)
+	passage.cut(self)
 
 func update_view(delta: float, accepts_input: bool) -> void:
 	if is_instance_valid(_insert):
@@ -606,7 +626,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	if street.visible and s.harbor.roaming:
 		street.trail_stage.pose(vertical_kind,vertical_x,vertical_progress,phase)
 	if accepts_input and street.visible and s.harbor.roaming:
-		street.trail_stage.life.frame(delta,player.position,quiet)
+		street.trail_stage.life_frame(self,delta)
 		street.trail_stage.device.frame(delta,player.position,quiet)
 	active = accepts_input
 	building.opening.tick(self,delta)
@@ -685,7 +705,7 @@ func _update_focus(delta: float) -> void:
 	if target!="": _focus_opacity=1.0 if T.reduced else minf(1.0,_focus_opacity+delta*10.0)
 
 func _on_screen(point: Vector2) -> bool:
-	return Rect2(10,10,1580,880).has_point(stage.to_global(point))
+	return NightFrame.rect(self).grow(-10.).has_point(stage.to_global(point))
 
 func night_door_lit() -> bool:
 	return s.flow.modern and s.flow.stage=="trading" and not s.away() and places.has("door") and s.day.raid=="fresh" and s.flow.can_leave(s)==""
@@ -718,7 +738,7 @@ func _pool(colors: PackedColorArray) -> GradientTexture2D:
 
 func _atmosphere() -> void:
 	var strength := smoothstep(1.0,1.85,stage.scale.x)
-	var view := Rect2(stage.to_local(Vector2.ZERO),CENTER*2/stage.scale.x)
+	var view:Rect2=stage.get_global_transform().affine_inverse()*NightFrame.rect(self)
 	if not s.away():
 		var late: bool = s.day.hour>=22
 		var lamps := [Vector2(906,516),Vector2(1031,498)] if late else [Vector2(364,235),Vector2(718,241),Vector2(752,370),Vector2(609,495)]
@@ -897,7 +917,7 @@ func _encounter() -> void:
 	var foot: Vector2 = player.position
 	if run.shaken>0:
 		var warmth := minf(1.0,run.shaken*5.0)
-		var rect := Rect2(stage.to_local(Vector2.ZERO),CENTER*2/stage.scale.x)
+		var rect:Rect2=stage.get_global_transform().affine_inverse()*NightFrame.rect(self)
 		marks.draw_texture_rect(_vignette,rect,false,Color(0.82,0.19,0.10,warmth))
 	if run.rest>0 or run.shaken>0:
 		var ready: float = 1.0-run.rest/run.REST

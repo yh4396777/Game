@@ -35,7 +35,7 @@ static func _shared(s,id:String,info:Dictionary,spec:Dictionary)->String:
 		if other==id: continue
 		var linked:Dictionary=f.production.links[other]
 		if linked.bin!=info.bin: continue
-		var recipe:=C.recipe(linked.line,f.units[other].tier)
+		var recipe:=C.machine_recipe(f.units[other],linked.line)
 		var makes:String=recipe.out.keys()[0]
 		if spec.need.has(makes):
 			return "%s做好的%s可在这里接着用。"%[f.units[other].name,C.material_name(s.inv,makes)]
@@ -49,7 +49,7 @@ static func show(p,id:String,info:Dictionary)->void:
 	var f=s.facilities
 	var u:Dictionary=f.units[id]
 	var active:bool=info.active
-	var spec:=C.recipe(info.line,u.tier)
+	var spec:=C.machine_recipe(u,info.line)
 	var w:=1100 if p.large_type else 918
 	var wide:=w-92
 	var line:String=info.line

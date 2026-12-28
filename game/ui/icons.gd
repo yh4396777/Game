@@ -122,7 +122,7 @@ const GOLD := Color("d3a666")
 const PAPER := Color("e2d0a3")
 
 static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool,quarter: int) -> void:
-	var tall := k in ["beer","spirits","wine","ledger","lantern","flask","flashlight"]
+	var tall := k in ["beer","spirits","wine","ledger","lantern","flask","flashlight","pilot_lantern"]
 	var turn := r.size.x > r.size.y*1.45 if tall else r.size.y > r.size.x*1.45
 	var size := Vector2(r.size.y,r.size.x) if turn else r.size
 	var nominal := Vector2(100,100)
@@ -132,6 +132,39 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 	var scale := minf(size.x/nominal.x,size.y/nominal.y)
 	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
 	match k:
+		"tide_chronometer":
+			_surface(c,Rect2(-32,-39,64,78),Color("88412c")*tint)
+			for y in [-42,36]:
+				_surface(c,Rect2(-40,y,80,9),Color("a45c39")*tint)
+				c.draw_line(Vector2(-34,y+4),Vector2(34,y+4),GOLD*tint,3)
+			c.draw_rect(Rect2(-19,8,38,26),INK*tint)
+			c.draw_line(Vector2(0,5),Vector2(-5,25),GOLD*tint,3,true)
+			c.draw_circle(Vector2(-5,25),7,GOLD*tint)
+			var center:=Vector2(0,-12)
+			c.draw_circle(center,26,INK*tint)
+			c.draw_circle(center,23,GOLD*tint)
+			c.draw_circle(center,19,PAPER*tint)
+			c.draw_polyline([center+Vector2(-10,-7),center,center+Vector2(10,-12)],INK*tint,4.,true)
+		"harbor_compass":
+			c.draw_circle(Vector2.ZERO,46,INK*tint)
+			c.draw_circle(Vector2.ZERO,42,Color("a06d3a")*tint)
+			c.draw_circle(Vector2.ZERO,39,GOLD*tint)
+			c.draw_circle(Vector2.ZERO,34,Color("112d37")*tint)
+			for i in 12:
+				var v:=Vector2.UP.rotated(i*TAU/12.)
+				c.draw_line(v*(21 if i%3==0 else 27),v*32,Color("a7ebe3")*tint,3,true)
+			for d in [-1,1]:
+				c.draw_colored_polygon([Vector2(-9,-5),Vector2(9,5),Vector2(15,-29)*d],(Color("f65c40") if d==1 else PAPER)*tint)
+			c.draw_circle(Vector2.ZERO,5,GOLD*tint)
+		"pilot_lantern":
+			c.draw_arc(Vector2(0,-25),21,PI,TAU,24,GOLD*tint,4,true)
+			_surface(c,Rect2(-25,-26,50,58),Color("8a4126")*tint)
+			c.draw_rect(Rect2(-20,-17,40,37),Color("f69b44")*tint)
+			c.draw_circle(Vector2.ZERO,14,Color("ffedb2")*tint)
+			for y in [-31,-22,19,32]: _surface(c,Rect2(-29,y,58,10),Color("be6436")*tint)
+			for x in [-24,-13,13,24]:
+				c.draw_line(Vector2(x,-20),Vector2(x,33),INK*tint,4)
+				c.draw_line(Vector2(x-1,-20),Vector2(x-1,33),GOLD*tint,2)
 		"open_plate":
 			# Flipping the enamel plate exposes its reverse, with legible lettering.
 			var face:=Rect2(42,618 if mirror else 10,690,602)

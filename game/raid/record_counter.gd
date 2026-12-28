@@ -1,6 +1,7 @@
 extends RefCounted
 const Equipment=preload("res://pack/field_gear.gd")
 const Goods=preload("res://pack/consumables.gd")
+const FindGrade=preload("res://raid/find_grade.gd")
 const Advice=preload("res://shop/transfer_advice.gd")
 const Relative=preload("res://core/relative_time.gd")
 ## 旧货商只看拿到现场的物件。交割后离开人物库存，赎回时沿用原编号。
@@ -47,7 +48,7 @@ func restore(data:Dictionary,s=null) -> bool:
 	return true
 
 func near(s) -> bool:
-	return s.run.active(s) and s.harbor.area=="subway" and s.harbor._close(s,760,0)
+	return s.harbor.area=="subway" and s.harbor._close(s,760,0) and s.harbor.trail.People.can_talk(s)
 
 func shades_clue(s) -> String:
 	var f:Dictionary=s.flow.flags
@@ -94,6 +95,8 @@ func hint(s) -> String:
 	if s.inv.field.state("shades")=="market" and s.flow.flags.has("lost"):
 		return "镜腿上焊过铜的那副？我搁一楼失物摊了。差钱的话，包里的旧货我也收。"
 	if coffee_left(s)>0: return "烘焙铺托我卖几袋咖啡。赶着交货的话，就先拿去。"
+	for item in s.inv.list_at("bag"):
+		if FindGrade.is_red(item.kind): return "这件%s，我也收。拿来问个价？"%s.inv.info(item.kind).name
 	return "想出手什么？我收杯子、旧唱片，也收水。先挑一件问个价。"
 
 func testify(s) -> String:
@@ -104,7 +107,8 @@ func testify(s) -> String:
 	return hint(s)
 
 func _takes(unit:Dictionary) -> bool:
-	return unit.get("kind") is String and (unit.kind in TAKES or unit.get("liquid")=="water") and not unit.get("device",{})
+	if not unit.get("kind") is String or unit.get("device",{}) or unit.has("find_grade") or unit.has("find_source"): return false
+	return unit.kind in TAKES or unit.get("liquid")=="water" or FindGrade.is_red(unit.kind)
 
 func _daily_rows(s) -> Array:
 	var rng:=RandomNumberGenerator.new()
@@ -157,7 +161,7 @@ func receipts(s) -> String:
 		var deadline:=int(lot.day)+SPAN
 		if deadline<s.day.day: continue
 		var when:=expiry(int(lot.day),s.day.day)
-		lines.append("%s　品质 %d　%d G　%s"%[description(s,lot.unit),lot.unit.q,buyback(s,lot.unit),when])
+		lines.append("%s　品相 %d　%d G　%s"%[description(s,lot.unit),lot.unit.q,buyback(s,lot.unit),when])
 	if lines.is_empty(): return ""
 	return "回购原件　·　过期就转卖\n"+"\n".join(lines)
 
@@ -228,6 +232,8 @@ func deal(s,id:String,amount:int,revision:=-1,shown:Dictionary={}) -> String:
 			item.q=int(item.q)
 			item.cost=-amount
 			s.inv.items[id]=item
+			# 原编号赎回的物件已有购入成本，不再属于前一晚可加价的原料。
+			s.flow.counter_book.sources.erase(id)
 			lots.erase(id)
 		s.day.post(amount,"采购","废线夜市 · "+label,key,1)
 	else:

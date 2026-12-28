@@ -1,9 +1,11 @@
 extends RefCounted
 ## 楼内捷径。背面插销可常开，正面靠现场条件借道，不替玩家开闩。
 const Gear=preload("res://pack/field_gear.gd")
+const Landed=preload("res://shop/landed_goods.gd")
 const LIGHT_LIMIT:=6000
 const CART:="mill_inside"
 const BROKEN:="cut"
+const DRAIN:="trail_sewer_link"
 const PAIRS:={
 	"villa_inside":["villa_roof","villa_entry"],
 	"dorm_inside":["dorm_clinic","dorm_watch"],
@@ -19,6 +21,23 @@ static func catch_at(s) -> Dictionary:
 	var gate:Dictionary=t.gates()["trail_"+PAIRS[CART][0]]
 	var floor_id:int=s.harbor.TrailRun.Layout.floor_at(t.at,gate)
 	return {"key":CART,"x":gate.x,"level":floor_id} if s.level==floor_id else {}
+
+# 西潮时优先穿靴蹚水。长雨衣能扎住裤脚，包里的衣物和普通雨衣都不能替代。
+static func _worn_for_water(s) -> Dictionary:
+	if Gear.ready(s.inv,"脚部","boots"): return Gear.worn(s.inv,"脚部")
+	var coat:=Gear.worn(s.inv,"躯干")
+	return coat if coat.get("printed",false) and Gear.ready(s.inv,"躯干","raincoat") else {}
+
+static func wade_offer(s) -> Dictionary:
+	var h=s.harbor
+	if h.tide(s.day.day)!="west" or not s.run.active(s) or s.run.carrying() or s.run.shaken>0. or s.run.slip>0.: return {}
+	var gate:Dictionary=h.trail.gates().get(DRAIN,{})
+	if gate.get("latch")!="sewer_inside" or not available(s,gate): return {}
+	if not h._close(s,gate.x,h.TrailRun.Layout.floor_at(h.trail.at,gate)): return {}
+	var piece:=_worn_for_water(s)
+	var n:=Gear.left(piece)
+	return {"action":"wade/%d/%s/%d"%[s.day.day,piece.id,n],"left":n,"kind":piece.kind,
+		"slot":"脚部" if piece.kind=="boots" else "躯干","name":Landed.title(piece,s.inv.info(piece.kind).name)}
 
 static func available(s,gate:Dictionary) -> bool:
 	if gate.hidden or gate.usable: return false
@@ -37,17 +56,19 @@ static func available(s,gate:Dictionary) -> bool:
 			return it.get("loc")=="bag" and it.kind in ["fitting","metal","plank"]
 		"sewer_inside":
 			var tide:String=h.tide(s.day.day)
-			return tide=="low" or (tide=="west" and Gear.ready(s.inv,"脚部","boots"))
+			return tide=="low" or (tide=="west" and not _worn_for_water(s).is_empty())
 		"salon_inside": return t.People._contract(s)
 		"tower_inside": return h.searched.has("relay_lit")
 	return false
 
-static func pass_once(s,gate:Dictionary) -> bool:
+static func pass_once(s,gate:Dictionary,action:="") -> bool:
 	if not available(s,gate): return false
 	var h=s.harbor
 	if not h._close(s,gate.x,h.TrailRun.Layout.floor_at(h.trail.at,gate)): return false
 	match gate.latch:
 		"dorm_inside","anchor": return Gear.spend(s.inv,"手套","gloves")
 		"sewer_inside":
-			if h.tide(s.day.day)!="low": return Gear.spend(s.inv,"脚部","boots")
+			if h.tide(s.day.day)=="low": return action==""
+			var offer:=wade_offer(s)
+			return not offer.is_empty() and action==offer.action and Gear.spend(s.inv,offer.slot,offer.kind)
 	return true

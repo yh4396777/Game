@@ -2,6 +2,9 @@ extends SceneTree
 ## 独立验证步行图、门闩、读档与逐夜抽取。测试只在内存中构造数据。
 const Trail = preload("res://raid/trail.gd")
 const Content = preload("res://core/content.gd")
+const Session = preload("res://core/session.gd")
+const Consumables = preload("res://pack/consumables.gd")
+const Goods = preload("res://shop/landed_goods.gd")
 var checks := 0
 var failed := 0
 
@@ -127,10 +130,101 @@ func _schema() -> void:
 	data.connections = data.connections.filter(func(row): return row.has("latch"))
 	check("不开闩" in Trail.validate(data,items,sites), "拒绝只有捷径才能进的支线")
 
+func _visit(s: Session, date: int) -> void:
+	s.day.day=date
+	s.day.raid="fresh"
+	s.day.shop="closed"
+	s.day.hour=18
+	s.flow.acknowledged=date
+	s.harbor.morning(s)
+	check(s.enter("trail")=="", "从铺门出发")
+	s.feet.x=s.harbor.trail.gates().trail_laundry.x
+	check(s.harbor.cross(s,"trail_laundry")=="" and s.harbor.trail.at=="laundry", "沿街到晾衣巷")
+
+func _canteen() -> void:
+	var s:=Session.new()
+	var box:=Trail.CANTEEN_BOX
+	var t=s.harbor.trail
+	var sample:=0
+	for n in range(1,101):
+		var cargo:Array=t.cargo(box,2,n)
+		check(cargo.count("water")==1 and cargo.count("meal")==1, "每个种子各一份餐水")
+		if "screw" in cargo and "screw" not in t.cargo(box,3,n): sample=n
+	check(sample>0, "螺丝仍按日期和种子抽取")
+	s.new_game(sample)
+	s.flow.stage="trading"
+	s.flow.rank=1
+	s.inv.opening_kit=false
+	_visit(s,2)
+	var stock:={}
+	for it in s.inv.list_at(box): stock[it.kind]=it
+	check(stock.has_all(["meal","water","screw"]) and not s.inv.pending_loot(), "到街边未代拿")
+	if stock.size()!=3: return
+	var bottle:Dictionary=stock.water
+	check(bottle.ml==500 and "食堂封签" in bottle.origin and s.inv.proof_floor(bottle)==60, "半升水只带饮用凭据")
+	check(s.inv.move(bottle.id,"bag")=="" and s.inv.move(bottle.id,box,bottle.x,bottle.y)=="", "拿起后可放回原格")
+	for it in [bottle,stock.meal]: check(s.inv.move(it.id,"bag")=="", "取出 "+it.kind)
+	var retry:=Session.new()
+	check(retry.restore(JSON.parse_string(JSON.stringify(s.dump()))), "餐水在包中读档")
+	var before:=retry.inv.dump()
+	retry.harbor.TrailRun.populate(retry)
+	check(retry.inv.dump()==before and retry.inv.items[bottle.id].proof==1, "同夜复访不补货，饮用凭据随瓶")
+	retry.finish(false)
+	for it in stock.values():
+		check(retry.inv.items[it.id]==it, "撤回保持原件及格位 "+it.kind)
+	check(not retry.flow.counter_book.arrivals, "撤回不计货款")
+	s.finish(true)
+	check(s.flow.counter_book.arrivals=={bottle.id:"water",stock.meal.id:"meal"}, "仅实际带回的两份入账")
+	check(Consumables.eat(s.inv,s.body,s.inv.items[stock.meal.id].duplicate())=="", "可在店内自主吃饭")
+	check(Consumables.drink(s.inv,s.body,s.inv.items[bottle.id].duplicate())=="", "可在店内自主喝水")
+	check(s.body.food==100 and s.body.water==500 and not s.body.illness and s.inv.items[bottle.id].ml==0, "一餐和三分之一日饮水，留空瓶")
+	_visit(s,3)
+	var again:=s.inv.list_at(box)
+	check(again.size()==3 and again.any(func(it):return it.id==stock.screw.id), "上夜剩的螺丝不挤掉餐水")
+	check(again.any(func(it):return it.kind=="water" and it.id!=bottle.id and it.proof==1) and again.any(func(it):return it.kind=="meal"), "次夜只补新的餐水")
+	var left:Dictionary=again.filter(func(it):return it.kind=="water")[0]
+	s.inv.items[left.id].proof=0
+	s.inv.items[left.id].ml=200
+	s.finish(true)
+	_visit(s,4)
+	check(s.inv.items[left.id].ml==200 and not s.inv.items[left.id].proof and s.inv.list_at(box).size()==3, "原瓶不补水或补验，也不复制")
+
+func _quality() -> void:
+	var s:=Session.new()
+	s.new_game(73)
+	var h=s.harbor
+	for id in ["shop","berth","forge","booth","plaza","beacon","villa_store","villa_secret"]:
+		h.trail.arrive(id)
+		var row:Dictionary=h.trail.current()
+		var risk:String="low" if id in ["shop","villa_store"] else ("medium" if id in ["berth","forge"] else "high")
+		check(Trail.stock_risk(row.bin)==risk,"街区和藏室分档 "+id)
+		if id=="villa_store": continue # 第一件是固定的手套。
+		var rng=h._rng(s,"%s/%d"%[row.bin,s.day.day])
+		h.TrailRun.populate(s)
+		var batch:=s.inv.list_at(row.bin)
+		check(batch and batch[0].q==h.quality_for_risk(rng,risk), "实物按所在街区取值 "+id)
+	for bin in Trail.Roads.BINS:
+		var line:int=Trail.Roads.BINS[bin]
+		check(Trail.stock_risk(bin)==["low","medium","medium","high","high"][line], "长街按货位取档 "+bin)
+	for risk in ["low","medium","high"]:
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=82731
+		var damp:=0
+		var dry:=0
+		for i in 10000:
+			var part:={"kind":"cloth","q":h.quality_for_risk(rng,risk)}
+			damp+=int(Goods.kept_quality(part,0)>=80)
+			dry+=int(Goods.kept_quality(part,1)>=80)
+		print("Street materials ",risk," >=80 /10000: base ",damp,", lined ",dry)
+		check(absf(dry/10000.-{"low":0.,"medium":.2,"high":.55}[risk])<.02, "内衬保住原档精选 "+risk)
+		check(absf(damp/10000.-{"low":0.,"medium":.02,"high":.3}[risk])<.02, "普通包受潮后的精选 "+risk)
+
 func _initialize() -> void:
 	_schema()
 	_graph()
 	_locks()
 	_loot()
+	_canteen()
+	_quality()
 	print("Trail content: %d checks, %d failed" % [checks,failed])
 	quit(int(failed > 0 or checks < 400))

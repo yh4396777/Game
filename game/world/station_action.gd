@@ -3,6 +3,7 @@ extends RefCounted
 ## command succeeds and never gets to submit, refund or collect anything.
 const Pose=preload("res://world/station_pose.gd")
 const Sites=preload("res://shop/placement.gd")
+const Locomotion=preload("res://world/locomotion.gd")
 const VALVES:=[Vector2(507,420),Vector2(915,422),Vector2(1301,422)]
 const LEVERS:={"leafhouse":Vector2(345,492),"clinic":Vector2(582,461),"crafts":Vector2(856,452),"customs":Vector2(1143,482),"automation":Vector2(1398,488)}
 const SUPPLY:=Vector2(1491,452)
@@ -152,14 +153,14 @@ func advance(g,dt: float) -> bool:
 		if room!="":
 			var dx: float=stand-h.place
 			if absf(dx)>.05:
-				h.tick(minf(dt,absf(dx)/318.),int(signf(dx)),false)
+				h.tick(minf(dt,absf(dx)/h.RUN_SPEED),int(signf(dx)),false)
 				return true
 			h.facing=clip.facing
 			clip.sole=Vector2(h.place,724.)
 		else:
 			var dx: float=stand-m.player.position.x
 			if absf(dx)>.05:
-				m.navigate(minf(dt,absf(dx)/332.),int(signf(dx)),false)
+				m.navigate(minf(dt,absf(dx)/Locomotion.RUN_SPEED),int(signf(dx)),false)
 				return true
 			m.facing=clip.facing
 			clip.sole=m.player.position

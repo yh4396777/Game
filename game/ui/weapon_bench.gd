@@ -38,7 +38,7 @@ static func draw(p) -> void:
 	p._text(x,y+100.,"消耗包内",18,T.SOFT,115)
 	for index in part.need.size():
 		var kind:String=part.need[index]
-		var name:String=p._inv.info(kind).name
+		var name:=Gear.Mods.material_name(p._inv,kind)
 		var anchor:=Vector2(x+113+index*181,y+93.)
 		Icons.draw_item(p,kind,Rect2(anchor-Vector2(0,26),Vector2(52,52)))
 		p._text(anchor.x+58,anchor.y+8,name,18,T.RUST if name in q.lack else T.PAPER,118)
@@ -58,6 +58,6 @@ static func draw(p) -> void:
 		var quote:Dictionary=p._menu[i][2]
 		var spec:Dictionary=Gear.Mods.PARTS[quote.key]
 		p._text(pos.x+24,baseline,spec.name,19,tone,124)
-		p._text(pos.x+154,baseline,spec.effect,19,tone,310)
+		p._text(pos.x+154,baseline,spec.effect,19,tone,290)
 		var action:String="装上" if quote.lack=="" else "缺"+quote.lack
-		p._text(pos.x+462,baseline,action,18,tone if quote.lack=="" else T.RUST,215,HORIZONTAL_ALIGNMENT_RIGHT)
+		p._text(pos.x+447,baseline,action,18,tone if quote.lack=="" else T.RUST,230,HORIZONTAL_ALIGNMENT_RIGHT)

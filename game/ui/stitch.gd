@@ -3,6 +3,7 @@ const Relative=preload("res://core/relative_time.gd")
 ## 在纸样原点与伞面坐标之间换算。键盘与鼠标共用剪口和线迹。
 signal leave
 const S = preload("res://shop/stitch.gd")
+const Landed = preload("res://shop/landed_goods.gd")
 const T = preload("res://ui/theme.gd")
 const Icons = preload("res://ui/icons.gd")
 const EXIT := Rect2(1374,20,184,62)
@@ -61,8 +62,10 @@ func setup(session) -> void:
 		turn=int(desk.job.turn)
 		armed=true
 	for kind in S.MODES[0]+S.MODES[1]:
-		stock[kind]=desk.available(s,kind)
+		stock[kind]=desk.available(s,kind,true)
 		selected[kind]=0
+	if not stock.oilskin.is_empty() and Landed.special_oilskin(s.inv.items[stock.oilskin[0].id]):
+		selected.oilskin=-1
 	if _inputs().size()<2 and not stock.oilskin.is_empty(): mode=1
 	if DisplayServer.get_name()!="headless":
 		_audio=AudioStreamPlayer.new()
@@ -97,20 +100,21 @@ func _inputs() -> Array:
 	if not desk.job.is_empty(): return desk.job.inputs
 	var inputs := []
 	for kind in S.MODES[mode]:
-		if not stock[kind].is_empty(): inputs.append(stock[kind][selected[kind]])
+		if not stock[kind].is_empty() and selected[kind]>=0: inputs.append(stock[kind][selected[kind]])
 	return inputs
 
 func _first() -> Dictionary:
 	if not desk.job.is_empty(): return desk.job.inputs[0]
 	if _staff: return {"kind":"oilskin","id":"P00000"}
 	var kind: String=S.MODES[mode][0]
-	if stock[kind].is_empty(): return {"kind":"oilskin","id":"P00000"}
+	if stock[kind].is_empty() or selected[kind]<0: return {"kind":"oilskin","id":"P00000"}
 	return stock[kind][selected[kind]]
 
 func _pocket() -> Vector2:
 	return Vector2(74,99) if desk.job.is_empty() else S._vec(desk.job.pocket)
 
 func _arm() -> void:
+	if mode==1 and selected.oilskin<0: message="要用蓝印油布，先选中它。"; return
 	if _inputs().size()!=S.MODES[mode].size(): message="凑齐台边的用料再开裁"; return
 	if not S.fits(at,turn): message="纸样超出布边"; return
 	message=S.Workshop._check_time(s.day)
@@ -161,7 +165,8 @@ func _select(n: int) -> void:
 		mode=posmod(mode+n,S.MODES.size())
 	else:
 		var kind: String=S.MODES[mode][row-1]
-		if not stock[kind].is_empty(): selected[kind]=posmod(selected[kind]+n,stock[kind].size())
+		if selected[kind]<0: selected[kind]=0 if n>0 else stock[kind].size()-1
+		elif not stock[kind].is_empty(): selected[kind]=posmod(selected[kind]+n,stock[kind].size())
 
 func _cut_part(edges: Array) -> void:
 	if edges.is_empty(): return
@@ -601,7 +606,8 @@ func _canvas_sheet(sheet: Dictionary) -> void:
 		draw_rect(Rect2(S.CENTER+sheet.scrap.position,sheet.scrap.size),Color("c6d8c524"))
 
 func _layout(sheet: Dictionary) -> void:
-	if _staff or not desk.job.is_empty() or not stock[S.MODES[mode][0]].is_empty(): _canvas_sheet(sheet)
+	var base:String=S.MODES[mode][0]
+	if _staff or not desk.job.is_empty() or (not stock[base].is_empty() and selected[base]>=0): _canvas_sheet(sheet)
 	var xf:=S.transform(S.CENTER+at,turn)
 	if _staff: xf=S.transform(S.CENTER+S._vec(desk.sample.at),int(desk.sample.turn))
 	var paper:=xf*PackedVector2Array(S.OUTLINE)
@@ -777,7 +783,7 @@ func _staff_info() -> void:
 		if due<=s.day.day: _button(TOOL,"取衣    E",true)
 		_button(BACK,"回裁桌    N")
 		return
-	_info("油布、布贴、棉绳",183)
+	_info("普通油布、布贴、棉绳",183)
 	_info("‹    最低品质      %d 分    ›"%S.LIMITS[_min],242,T.PAPER if row==0 else T.SOFT)
 	_info("‹    单件成本      %d G    ›"%S.COSTS[_max],300,T.PAPER if row==1 else T.SOFT)
 	if _plan.error!="": _info(_plan.error,387,T.RUST)
@@ -821,17 +827,20 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 					if row==i+1: T.pointer(self,Vector2(1196,y-10),T.FOCUS,4.)
 					_text(name_label,1276,y,20,tint)
 					if stock[kind].is_empty(): _text("缺料",1432,y,20,T.RUST)
+					elif selected[kind]<0: _text("选蓝印油布 ›",1360,y,20,BRASS)
 					else:
 						var item: Dictionary=stock[kind][selected[kind]]
+						var printed:=Landed.special_oilskin(s.inv.items.get(item.id,{}))
 						_text("%d 分"%item.q,1346,y,20,tint,92,HORIZONTAL_ALIGNMENT_RIGHT)
 						_text("%d G"%item.cost,1442,y,17,T.SOFT,86,HORIZONTAL_ALIGNMENT_RIGHT)
 						if stock[kind].size()>1:
 							_text("‹",1266,y,19,BRASS)
 							_text("›",1536,y,19,BRASS)
-							if row==i+1 and not armed:
+							if row==i+1 and not armed and not printed:
 								var place:String=s.inv.items.get(item.id,{}).get("loc","")
 								var location:String={"bag":"背包","kitchen":"后厨","store":"仓库","shelf":"货架"}.get(place,"")
 								_text("%s   %d / %d"%[location,selected[kind]+1,stock[kind].size()],1276,y+27,16,T.SOFT,252)
+						if printed: _text("蓝印油布裁成普通雨衣",1276,y+27,16,T.RUST,252)
 				_line(Vector2(1210,418),Vector2(1535,418),T.RULE)
 				var inputs:=_inputs()
 				var complete:=inputs.size()==basis.size()

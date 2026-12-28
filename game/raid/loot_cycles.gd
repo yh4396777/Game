@@ -26,6 +26,7 @@ static func _extra(s,room:String,date:int,rng:RandomNumberGenerator,source:Strin
 		var pool:Array=CHANCE[room]
 		var kind:String=pool[rng.randi_range(0,pool.size()-1)]
 		if date>=int(s.inv.info(kind).get("earliest",1)) and _fits(s,room,kind): put(s,kind,room,rng,source)
+	preload("res://raid/district_stock.gd").stock(s,room,date,source)
 
 # Preserve the one free slot left by Harbor._stock for the machine output.
 static func _fits(s,room:String,kind:String) -> bool:

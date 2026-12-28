@@ -59,13 +59,12 @@ static func site(c:CanvasItem,at:Vector2,id:String,opened:bool,inside:bool) -> v
 	if Signs.PLAQUES.has(id):
 		var plaque:Rect2=Signs.PLAQUES[id]
 		var w:=minf(91.,42.*plaque.size.x/plaque.size.y)
-		Signs.fixture(c,id,Vector2(0,-118),w,.86 if opened else .29)
+		Signs.fixture(c,id,Vector2(0,-118),w,.70 if opened else .29)
 	c.draw_set_transform(Vector2.ZERO)
 
 static func _spill(c:CanvasItem,hue:Color) -> void:
-	c.draw_polygon([Vector2(-18,0),Vector2(17,0),Vector2(39,19),Vector2(-20,19)],
-		PackedColorArray([Color(hue,.45),Color(hue,.52),Color(hue,0.),Color(hue,0.)]))
-	Mark._glow(c,Vector2(8,1),Vector2(134,18),Color(hue,.3))
+	Mark._glow(c,Vector2(10,6),Vector2(93,31),Color(hue,.24))
+	Mark._glow(c,Vector2(4,1),Vector2(108,12),Color(hue,.26))
 
 static func outside(a:Dictionary,b:Dictionary) -> bool:
 	return a.has("wing")!=b.has("wing")
@@ -139,7 +138,7 @@ static func front(c:CanvasItem,at:Vector2,wing:String,inside:bool,service:bool,o
 		c.draw_line(Vector2(-54,-106),Vector2(55,-106),IRON,3.)
 		for i in 3:
 			var x:=i*18-32
-			c.draw_texture_rect_region(Cloth,Rect2(x,-106,15,17+i*6),Mark.FABRIC,[Color(1.5,1.5,1.8),Color(1.8,.75,.47),Color(.8,1.3,1.7)][i])
+			c.draw_texture_rect_region(Cloth,Rect2(x,-106,15,17+i*6),Mark.FABRIC,[Color(1.13,1.21,1.29),Color(1.26,.78,.58),Color(.84,1.08,1.19)][i])
 			c.draw_rect(Rect2(x+3,-110,2,8),COPPER)
 	elif wing=="mill":
 		c.draw_texture_rect_region(Faces,Rect2(-50,-132,100,39),Rect2(130,139,284,117),tint)
@@ -157,33 +156,58 @@ static func front(c:CanvasItem,at:Vector2,wing:String,inside:bool,service:bool,o
 			c.draw_line(Vector2(-45,-j*4),Vector2(38,-j*4),Color("63b7c554"),2.)
 	else:
 		c.draw_rect(Rect2(-46,-134,92,24),IRON)
-		c.draw_circle(Vector2(0,-112),21.,IRON,true,-1,true)
-		c.draw_circle(Vector2(0,-112),16.,SKY,true,-1,true)
-		for r in [8.,13.,17.]: c.draw_arc(Vector2(0,-112),r,0,TAU,24,trim,2.,true)
+		# 灯塔门楣是有护网的舱灯，玻璃反光集中在灯芯附近。
+		var lamp:=Vector2(0,-116)
+		c.draw_circle(lamp,17.,IRON,true,-1,true)
+		c.draw_circle(lamp,14.,Color("485c5b"),true,-1,true)
+		c.draw_arc(lamp,15.,-2.9,-.13,23,Color("869492"),1.8,true)
+		Mark._glow(c,lamp,Vector2(30,30),Color("a6d8c3db"))
+		c.draw_circle(lamp,4.2,Color("d6e7c9"),true,-1,true)
+		for x in [-8,0,8]:
+			var h:=sqrt(183.-x*x)
+			c.draw_line(lamp+Vector2(x,-h),lamp+Vector2(x,h),IRON,1.7,true)
+		c.draw_line(lamp-Vector2(13,0),lamp+Vector2(13,0),IRON,1.6,true)
 		for x in [-46,46]: Mark._bar(c,Vector2(x,-118),Vector2(x,-3),8.,trim)
-		Mark._glow(c,Vector2(0,-112),Vector2(136,80),Color(SKY,.49))
+		Mark._glow(c,lamp,Vector2(94,72),Color("b8decf59"))
 	c.draw_set_transform(Vector2.ZERO)
 
 static func stairs(c:CanvasItem,at:Vector2,higher:bool,wing:String) -> void:
 	c.draw_set_transform(at)
-	var trim:=COPPER if wing in ["villa","salon"] else Color("7a9396")
-	var light:=Color("ffe0a4") if higher else Color("8eb2bc")
+	var brass:=wing in ["villa","salon"]
+	var trim:=Color("91714f") if brass else Color("687678")
+	var light:=Color("dbb176") if higher else Color("839fa9")
 	# 楼梯在纵深里转弯。仰视露出踏步立面，俯视露出下行扶手的端头。
 	var wall:=Rect2(-35,-112,70,112)
 	c.draw_rect(wall.grow(4),IRON)
 	c.draw_texture_rect_region(Hull,wall,Rect2(765,259,214,243),Color("504e4b"))
-	c.draw_rect(Rect2(-26,-99,52,99),Color("080e13dc"))
-	Mark._glow(c,Vector2(0,-88 if higher else -13),Vector2(64,49),Color(light,.61))
-	for i in 9:
-		var v:=i/8.
-		var y:=lerpf(-73.,-4.,v) if higher else lerpf(-27.,-2.,v)
-		var width:=lerpf(13.,32.,v)
-		c.draw_rect(Rect2(-width,y,width*2,6 if higher else 2),Color("544a3f"))
-		c.draw_line(Vector2(-width,y),Vector2(width,y),light.darkened(.4-.25*v),1.4)
+	c.draw_texture_rect_region(Hull,Rect2(-28,-102,56,102),Rect2(336,523,289,226),Color("525960"))
+	c.draw_rect(Rect2(-28,-102,56,102),Color("080e1390"))
+	for side in [-1,1]:
+		c.draw_texture_rect_region(Hull,Rect2(-37 if side<0 else 28,-110,9,110),Rect2(952,262,40,244),trim)
+		Mark._bar(c,Vector2(side*29,-105),Vector2(side*29,-1),3.,trim)
+	var lamp:=Vector2(10,-91) if higher else Vector2(-12,-34)
+	Mark._glow(c,lamp,Vector2(60,53),Color(light,.38))
+	c.draw_circle(lamp,3.6,IRON,true,-1,true)
+	c.draw_circle(lamp,2.2,light,true,-1,true)
+	# 踏步在纵深处变窄。上行亮度来自顶端壁灯，下行则在近处留住门槛反光。
+	var height:=68. if higher else 29.
+	for i in 8:
+		var u:=pow(i/8.,1.32)
+		var v:=pow((i+1.)/8.,1.32)
+		var y:=height*(u-1.)
+		var h:=height*(v-u)
+		var width:=lerpf(13.,28.,v)
+		var shade:=lerpf(.71,.44,v) if higher else lerpf(.23,.68,v)
+		var step:=Rect2(-width,y,2.*width,h+.35)
+		c.draw_texture_rect_region(Hull,step,Rect2(925,534+i*16,203,15),trim*Color(shade,shade,shade))
+		c.draw_line(Vector2(-width,y),Vector2(width,y),Color(light,shade*.77),1.15)
+		c.draw_line(Vector2(-width,y+h-.5),Vector2(width,y+h-.5),Color("081118ce"),1.)
 	for side in [-1,1]:
 		var x:int=side*31
-		Mark._bar(c,Vector2(x,0),Vector2(x,-49),5.,trim)
-		Mark._bar(c,Vector2(x,-48),Vector2(side*14,-99 if higher else -24),4.,trim)
-		c.draw_circle(Vector2(x,-50),4.,trim)
-	c.draw_line(Vector2(-38,-113),Vector2(38,-113),trim,2.)
+		Mark._bar(c,Vector2(x,0),Vector2(x,-48),4.,trim)
+		Mark._bar(c,Vector2(x,-48),Vector2(side*14,-86 if higher else -25),3.4,trim)
+		c.draw_circle(Vector2(x,-49),3.3,trim,true,-1,true)
+		c.draw_circle(Vector2(x-.6,-50),1.3,trim.lightened(.26),true,-1,true)
+	c.draw_texture_rect_region(Hull,Rect2(-40,-115,80,10),Rect2(526,262,337,42),Color("998c81"))
+	c.draw_line(Vector2(-38,-107),Vector2(38,-107),trim,1.2)
 	c.draw_set_transform(Vector2.ZERO)

@@ -3,12 +3,27 @@ extends RefCounted
 const Equipment=preload("res://pack/field_gear.gd")
 const BULKY:=["metal","wood","turntable","desk_fan"]
 const PIPE_LOAD:=12000
+const MEAL_BONUS:=2000
+const GLOVE_BONUS:=3000
+const FULL_PENALTY:=.24
+
+static func burden(s) -> float:
+	if not s.harbor.roaming or not s.away(): return 0.
+	return smoothstep(.5,1.,s.inv.weight()/float(s.inv.limit()))
+
+static func pace(s) -> float:
+	return s.body.pace()*(1.-FULL_PENALTY*burden(s))
 
 static func overload(s) -> bool:
 	return s.inv.weight()>s.inv.limit()
 
+static func bare_limit(s) -> int:
+	if s.flow.modern and s.flow.stage=="trading" and s.body.food>=s.body.FOOD:
+		return PIPE_LOAD+MEAL_BONUS
+	return PIPE_LOAD
+
 static func pipe_limit(s) -> int:
-	return PIPE_LOAD+(3000 if Equipment.ready(s.inv,"手套","gloves") else 0)
+	return bare_limit(s)+(GLOVE_BONUS if Equipment.ready(s.inv,"手套","gloves") else 0)
 
 static func blocked_drain(s,extra:Dictionary={}) -> String:
 	for item in s.inv.items.values():

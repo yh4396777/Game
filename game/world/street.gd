@@ -1,4 +1,5 @@
 extends Node2D
+const NightFrame=preload("res://world/night_frame.gd")
 ## 旧港街。背景随相机缓慢漂移，栈桥、阶梯和地面实景与角色共用脚点。
 const Weather = preload("res://world/weather.gd")
 const Signs = preload("res://world/passage_signs.gd")
@@ -131,7 +132,7 @@ func _process(delta: float) -> void:
 	_age += delta
 	_grade()
 	_reflection_time += delta*_storm
-	var frame := get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
+	var frame := get_global_transform().affine_inverse()*NightFrame.rect(self)
 	var pan := frame.get_center().x-800.0
 	if trail_stage.visible: trail_stage.frame(pan,_age)
 	_building.position.x = 0.
@@ -491,7 +492,7 @@ func _flood(c: Node2D) -> void:
 
 func _weather() -> void:
 	var c := _rain
-	var area := get_global_transform_with_canvas().affine_inverse()*get_viewport_rect()
+	var area := get_global_transform().affine_inverse()*NightFrame.rect(self)
 	if trail_stage.visible:
 		if not trail_stage.inside:
 			_air.showers(c,area,Rect2(-360,-300,2348,1320),1180)

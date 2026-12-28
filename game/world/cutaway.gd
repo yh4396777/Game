@@ -69,7 +69,8 @@ static func _near(c:Node2D,m,p:Vector2,w:float,part:int,hanging:=false)->void:
 	var shift:float=(p.x-m.stage.to_local(Vector2(800,450)).x)*.086
 	var size:=Vector2(w,w*src.size.y/src.size.x)
 	var rect:=Rect2(p+Vector2(shift-w*.5,-size.y if not hanging else 0.),size)
-	if not Rect2(m.stage.to_local(Vector2.ZERO),Vector2(1600,900)/m.stage.scale).intersects(rect): return
+	var view:Rect2=m.stage.get_global_transform().affine_inverse()*preload("res://world/night_frame.gd").rect(m)
+	if not view.intersects(rect): return
 	# Never hide contact, an enemy or a floor-level pickup behind a prop.
 	var overlap:=0.
 	for person in [m.player,m.guest]+m.watchers:

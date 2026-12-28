@@ -3,11 +3,12 @@ extends RefCounted
 const DAYS:=3
 const COUNTS:=["miss","sold"]
 const Growth=preload("res://shop/growth.gd")
+const FindGrade=preload("res://raid/find_grade.gd")
 
 const ERRANDS:={
-	"porter":["meal","bread","water","gloves","screw","wood","wire","cell","flashlight","cup","cracker","soda","beef","kit","soup","tin","coil","spare_filter"],
-	"keeper":["cup","soap","meal","milk","water","tin","wood","cloth","apple","bottle","beef","soup","dinner","juice","packaging","bread","clock","lamp"],
-	"clerk":["bread","meal","soda","milk","water","umbrella","oilskin","raincoat","cup","cloth","screw","cracker","paste","packaging","cord","cell","gloves"],
+	"porter":["meal","bread","water","gloves","screw","wood","wire","cell","flashlight","cup","cracker","soda","beef","kit","soup","tin","coil","spare_filter","industrial_part","plank","fitting","pipe","boots","metal"],
+	"keeper":["cup","soap","meal","milk","water","tin","wood","cloth","apple","bottle","beef","soup","dinner","juice","packaging","bread","clock","lamp","filter","bulb","seal","insulation","pipe","kit"],
+	"clerk":["bread","meal","soda","milk","water","umbrella","oilskin","raincoat","cup","cloth","screw","cracker","paste","packaging","cord","cell","gloves","patch","wax","electronic","flashlight"],
 	"baker":["apple","grain","milk","water","cup","grape","wood","cloth","packaging","vegetable","bottle"],
 	"tailor":["cloth","patch","cord","metal","screw","umbrella","cup","water","spring","lens","gloves"],
 	"family":["water","cup"]
@@ -17,7 +18,18 @@ static func available(s)->bool:
 	return s.flow.modern and s.flow.stage=="trading" and Growth.sale_days(s)>0 and s.flow.acknowledged>=2
 
 static func pricing(s)->bool:
-	return available(s) and Growth.sale_days(s)>=2 and not s.away() and s.day.shop in ["fresh","closed"] and s.flow.report.is_empty()
+	if not available(s) or s.away() or s.day.shop not in ["fresh","closed"] or s.flow.report: return false
+	var book=s.flow.counter_book
+	return Growth.sale_days(s)>=2 or (book.night+1==next_day(s) and not book.arrivals.is_empty())
+
+static func wanted(s,kind:="")->String:
+	for who in s.trade.memories:
+		var memory:Dictionary=s.trade.memories[who]
+		if not memory.has("wanted") or not memory.get("asked",false) or memory.kind!=memory.wanted: continue
+		if kind!="" and kind!=memory.wanted: continue
+		if kind=="" and s.inv.count_kind(memory.wanted)>0: continue
+		return preload("res://core/cast.gd").name_for(who)+"在找"+s.inv.info(memory.wanted).name+"。"
+	return ""
 
 static func _row(s)->Dictionary:
 	var f:Dictionary=s.flow.flags
@@ -86,7 +98,16 @@ static func sold(s,goods:Array)->void:
 		_add(row.sold,liquid if liquid!="" else item.kind)
 
 static func gate_note(s)->String:
-	if not pricing(s) or s.day.shop!="fresh": return ""
+	if s.day.shop!="fresh": return ""
+	var book=s.flow.counter_book
+	for loc in ["shelf","bag"]:
+		for item in s.inv.list_at(loc):
+			var pay:int=book.premium(item,s.day.day)
+			if not pay or not _eligible(s,item): continue
+			var title:String=s.inv.info(item.kind).name
+			if loc=="bag": return "包里的%s摆主柜，今天散客多付 %d G。"%[title,pay]
+			return "主柜的%s，今天卖给散客多收 %d G。"%[title,pay]
+	if not pricing(s): return ""
 	var ad:=active(s,s.day.day)
 	if ad:
 		var mode:String={"sale":"九折","select":"精选加价 15%","feature":"新货原价"}[ad.mode]
@@ -107,7 +128,7 @@ static func closing_note(s,date:int)->String:
 			1:
 				var gifts:bool=s.local_trade.progress.keys().any(func(k):return not s.local_trade.claimed.has(k))
 				news="街坊给店里留了回礼。" if gifts else "街坊在收样，送到就结钱。"
-			2: news="夜里带回的货，次日放上主柜能挂新货牌。"
+			2: news="主柜能挂九折牌，品相好的货能挂精选牌。"
 	var rows:Array=s.flow.flags.get("turnover",[])
 	if not rows or rows[0].date!=date: return news
 	var missing:Dictionary=rows[0].miss
@@ -152,7 +173,7 @@ static func _eligible(s,item:Dictionary)->bool:
 	if s.trade.held_for(item.id)!="" or item.get("order_tags",[]) or item.get("marked",false): return false
 	var kind:=kind_of(s.inv,item)
 	if kind=="water" and s.inv.proof_floor(item)<60: return false
-	return ERRANDS.values().any(func(goods):return kind in goods)
+	return FindGrade.is_red(kind) or ERRANDS.values().any(func(goods):return kind in goods)
 
 static func grade(inv,item:Dictionary)->bool:
 	return inv.proof_floor(item)>=75 if inv.liquid(item)=="water" else item.q>=60
@@ -169,8 +190,9 @@ static func sign(s,mode:String,id:String,day:int)->String:
 		s.flow.flags.erase("placard")
 		return ""
 	if mode not in ["sale","select","feature"] or not can_tag(s,item): return "选一件没留给别人的现货。"
+	if mode!="feature" and Growth.sale_days(s)<2: return "先给昨夜带回的货挂牌。"
 	if mode=="feature" and not feature(s,item,day): return "这张牌只挂刚带回的那件货。"
-	if mode=="select" and not grade(s.inv,item): return "精选水要验到 75。" if kind=="water" else "精选货要品质 60 以上。"
+	if mode=="select" and not grade(s.inv,item): return "精选水要验到 75。" if kind=="water" else "精选货要品相 60 以上。"
 	s.flow.flags.placard={"day":day,"mode":mode,"kind":kind}
 	if mode=="feature":
 		s.flow.flags.placard.uid=id

@@ -36,7 +36,7 @@ func _roof(g,states:Array,cycles:Array)->void:
 		var before:float=hall.gait
 		for j in 30: g.step(1./60.,1)
 		var distance:float=hall.place-start
-		var cycle:float=hall.CYCLE*cycles[i]/cycles[2]
+		var cycle:float=hall.RUN_CYCLE*cycles[i]/cycles[2]
 		var height:float=435.*1.7/hall.CAMERA_SIZE
 		verify(absf(distance-159.*[.6,.8,1.][i])<.01,"roof speed")
 		verify(absf((hall.gait-before)*cycle-distance)<.01,"roof footfall")

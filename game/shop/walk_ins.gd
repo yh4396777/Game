@@ -3,11 +3,12 @@ extends RefCounted
 const Growth=preload("res://shop/growth.gd")
 const Cast=preload("res://core/cast.gd")
 const Prices=preload("res://shop/street_prices.gd")
+const FindGrade=preload("res://raid/find_grade.gd")
 const Dialogue=preload("res://shop/visitor_dialogue.gd")
 const ERRANDS=Prices.ERRANDS
 # 询价不是订单。带回实物后，同一个人优先回店，按更好的价钱收货。
 const INQUIRIES:=[
-	["tailor","cloth","有结实的布料吗？有件工装的袖子都磨透了。","旧帆布成吗？","成。晾衣巷那栋公寓的旧衣柜里兴许还有。你碰见了，我照厚布的价收。","去晾衣巷公寓看看旧衣柜。","这块料子正好补袖子。说好了，按厚布算。"],
+	["tailor","cloth","有结实的布料吗？有件工装的袖子都磨透了。","旧帆布成吗？","成。晾衣巷那栋公寓的旧衣柜里兴许还有。你碰见了，我照厚布的价收。","去晾衣巷公寓看看旧衣柜。","这块料子正好补袖子。我按厚布的价收。"],
 	["baker","apple","我想烤一炉苹果派，你这儿有苹果吗？","换口味了？","我闺女过生日。晾衣巷公寓还有台通电的冰箱，兴许能找到。","去晾衣巷公寓看看冰箱。","真找着苹果了？我连烤盘都刷好了。"],
 	["clerk","screw","有螺丝吗？车铃颠得快掉了。","就为个破铃铛？","巷尾的老太太眼神不好，认得我的铃声。晾衣巷公寓的工具箱里应该还有。","留意晾衣巷公寓的工具箱。","这下好了，车铃终于能装牢了。"],
 	["porter","gloves","老雷，有手套吗？麻绳快把手掌磨穿了。","工头连手套都省了？","他说领一双扣半天工钱。旧街制衣那头有便宜的，能进点吗？","旧街制衣有手套。","我瞧见你进的手套了。给我来一双。"],
@@ -34,6 +35,10 @@ static func _take(s,pool:Array,g:Dictionary) -> bool:
 
 static func _buyer(s,id:String,kind:String) -> Dictionary:
 	var profile:=Cast.person(id)
+	if id=="collector":
+		return {"id":id,"name":profile.name,"kind":kind,"min_q":int(profile.minimum),"qty":1,"priority":5,"story":false,
+			"offers":[],"seller":false,"regular":Growth.allows(s,"regulars"),"local_pick":true,"no_booking":true,"budget":int(profile.budget),
+			"line":"有%s吗？"%s.inv.info(kind).name,"more":profile.more}
 	var roll:=posmod(hash([s.draw_seed,s.day.day,id]),12)
 	return {"id":id,"name":profile.name,"kind":kind,"min_q":1,"qty":1,"priority":6,"story":false,
 		"offers":[],"seller":false,"local_pick":true,"budget":130+roll*3,"rate":97+roll,
@@ -57,11 +62,30 @@ static func _inquiry(s,job:Array,again:bool) -> Dictionary:
 		g.offer_label="我翻翻柜子。"
 	return g
 
+# 看主柜夜货或旧港藏品的人，按当天挂牌与行情备好一件的钱。
+static func _prepare_cash(s,item:Dictionary,g:Dictionary)->void:
+	if item.loc!="shelf": return
+	if s.trade.night_bonus(item,g)<=0 and (not FindGrade.is_red(item.kind) or not Prices.can_tag(s,item)): return
+	var preview:=g.duplicate()
+	if Prices.available(s):
+		preview.market_delta=Prices.demand(s,s.day.day)
+		preview.placard=Prices.active(s,s.day.day)
+	g.budget=maxi(g.budget,maxi(int(s.trade.price_for(s.inv,item.id,g)),int(s.trade.price_for(s.inv,item.id,preview))))
+
 static func _match(s,pool:Array,used:Dictionary,prefer_known:=false) -> Dictionary:
 	var ids:=ERRANDS.keys()
 	var offset:=posmod(hash([s.draw_seed,s.day.day,used.size()]),ids.size())
 	for item in pool:
 		var kind:=_key(s,item)
+		# 藏品只在摆上主柜后招来收藏家，沿用他的单件报价，不拿普通货凑单。
+		if FindGrade.is_red(kind):
+			if used.has("collector") or not Prices.can_tag(s,item): continue
+			var visitor:=_buyer(s,"collector",kind)
+			_prepare_cash(s,item,visitor)
+			if s.trade.price_for(s.inv,item.id,visitor)<=0: continue
+			Dialogue.prepare(visitor,s.trade.memories.get("collector",{}),s.day.day,s.market.flags.get("city_events",{}),s.trade._catalog())
+			pool.erase(item)
+			return visitor
 		var known:=""
 		if prefer_known:
 			for id in ids:
@@ -75,6 +99,7 @@ static func _match(s,pool:Array,used:Dictionary,prefer_known:=false) -> Dictiona
 				var utility:bool=s.inv.proof_floor(item)<60
 				if utility and id not in ["porter","tailor"]: continue
 				g.water_min=-1 if utility else 60
+			_prepare_cash(s,item,g)
 			var price:=floori(s.trade.price_for(s.inv,item.id,g)+1e-8)
 			if price<=0 or price>g.budget: continue
 			Dialogue.prepare(g,s.trade.memories.get(id,{}),s.day.day,s.market.flags.get("city_events",{}),s.trade._catalog())
@@ -106,8 +131,8 @@ static func _introduction(s,pool:Array,used:Dictionary) -> Dictionary:
 				"min_q":1,"budget":130,"story":true,"seller":false,"offers":[],"priority":4,"local_pick":true,
 				"line":person.hello%s.inv.info(kind).name,"ask_label":person.question,"more":person.answer,"offer_label":person.offer}
 			if job=="foley" and (s.day.day>2 or s.market.flags.get("sent",false) or s.market.flags.get("canteen",false)):
-				g.line="雷老板，我是食堂的小满。开张那天的饭是我送的，卡住的门也垫过了。替值夜的问一句，有%s吗？"%s.inv.info(kind).name
-				if s.market.flags.get("sent",false): g.line="雷老板，多亏您那回给我捎了爹的口信。开张那天我垫过的门还好使吗？值夜的想买%s。"%s.inv.info(kind).name
+				var hello:="多亏您给我捎了爹的口信。" if s.market.flags.get("sent",false) else "我是食堂的小满。"
+				g.line="雷老板，%s刚进门看它卡着，顺手给您垫好了。值夜的想买%s，您有吗？"%[hello,s.inv.info(kind).name]
 			if _take(s,pool,g): return g
 	return {}
 
@@ -119,20 +144,46 @@ static func prepare(s) -> void:
 		t.total=t.queue.size()
 		t.buyers=t.total-int(t.vendor)
 	_roster(s)
+	_radio_visit(s)
 	_advertise(s)
-	if t.level>=3 or Growth.sale_days(s)>=2: _bridge(s)
+	var book=s.flow.counter_book
+	if t.level>=3 or (book.night==s.day.day-1 and not book.arrivals.is_empty()): _bridge(s)
 	for guest in t.queue:
 		if guest.get("local_pick",false) and not guest.story and not guest.has("lead") and not guest.has("lead_return"):
 			_repeat(s,guest)
+
+# 工棚只派一个人来。看得见的真机才招客，营业后仍按柜台上实际交出的频率和试音验收。
+static func _radio_visit(s)->void:
+	var t=s.trade
+	if t.queue.size()>=10 or t.queue.any(func(g):return g.id=="porter" or g.get("kind","")=="receiver"): return
+	for item in s.inv.list_at("shelf"):
+		if item.kind!="receiver" or not item.has("device") or not t.Device.tuned(item.device): continue
+		if item.get("personal",false) or item.get("marked",false) or item.get("order_tags",[]) or item.get("order","")!="" or t.held_for(item.id)!="": continue
+		var g:=_buyer(s,"porter","receiver")
+		g.purpose="港务台广播"
+		g.shop_visit=true
+		g.no_booking=true
+		g.line="柜上那台手摇的，能收港务台吗？夜班得听货号。"
+		g.more="九十三点六。绞盘那儿有三条索，听准了再拉，省得拖错箱。"
+		g.rate=100
+		var value:int=int(t.price_for(s.inv,item.id,g))
+		if value<=0: continue
+		g.budget=maxi(84,value)
+		t.queue.append(g)
+		t.total=t.queue.size()
+		t.buyers=t.total-int(t.vendor)
+		return
 
 static func _advertise(s)->void:
 	var t=s.trade
 	var ad:=Prices.active(s,s.day.day)
 	if not ad or t.queue.size()>=10 or not Prices.available(s): return
 	var kind:String=ad.kind
-	var candidates:=ERRANDS.keys().filter(func(id):return kind in ERRANDS[id] and not t.queue.any(func(g):return g.id==id))
+	var collectible:=FindGrade.is_red(kind)
+	var candidates:=["collector"] if collectible else ERRANDS.keys().filter(func(id):return kind in ERRANDS[id])
+	candidates=candidates.filter(func(id):return not t.queue.any(func(g):return g.id==id))
 	if candidates.is_empty(): return
-	# 精选价只吸引在意品质的回头客，折扣可以吸引陌生街坊。
+	# 精选价只吸引在意品相的回头客，折扣可以吸引陌生街坊。
 	if ad.mode=="select":
 		candidates=candidates.filter(func(id):
 			var prior:Dictionary=t.memories.get(id,{})
@@ -149,15 +200,20 @@ static func _advertise(s)->void:
 	guest.no_booking=true
 	guest.more=""
 	if ad.mode=="sale":
-		guest.line="门口写着%s打九折，我来捎一份。"%label
+		guest.line=("牌上写着九折。那件%s能让我看看吗？" if collectible else "门口写着%s打九折，我来捎一份。")%label
 	elif ad.mode=="feature":
-		guest.line="看见门口的新货牌了。那批%s还有吗？"%label
+		guest.line=("看见门口的新货牌了。那件%s还在吗？" if collectible else "看见门口的新货牌了。那批%s还有吗？")%label
 		guest.budget=maxi(guest.budget,200)
+		_prepare_cash(s,s.inv.items[ad.uid],guest)
 	else:
 		guest.min_q=60
 		if kind=="water": guest.water_min=75
 		guest.line="上回的水喝着好，给我挑瓶验过的，要 75 往上。" if kind=="water" else "看见牌上写着精选%s。上回买的就不错，今天也挑件好的。"%label
+		if collectible: guest.line="上回那件已经入柜了。今天的精选%s，能看看吗？"%label
 	guest.placard=ad.duplicate()
+	if ad.mode!="feature" and collectible:
+		for item in spare:
+			if item.kind==kind and Prices.can_tag(s,item): _prepare_cash(s,item,guest)
 	if not _take(s,spare.filter(func(item):return Prices.can_tag(s,item)),guest): return
 	t.queue.append(guest)
 	t.total=t.queue.size()
@@ -180,9 +236,11 @@ static func _repeat(s,g:Dictionary)->void:
 static func _score(s,item:Dictionary)->int:
 	var v:int=mini(90,s.trade.suggested(s.inv,item))
 	if item.loc=="shelf": v+=40
+	if item.loc=="shelf" and FindGrade.is_red(item.kind): v+=100
 	# 先让玩家卖上架的实物，别让找饮水的路人挤掉一整批可以出手的货。
 	if s.inv.liquid(item)!="" or item.kind=="meal" and item.loc!="shelf": v-=110
 	if s.flow.counter_book.new_stock(item,s.day.day): v+=75
+	if item.loc=="shelf" and s.flow.counter_book.premium(item,s.day.day)>0: v+=100
 	if item.has("material"): v+=60
 	return v
 
@@ -220,6 +278,7 @@ static func _bridge(s)->void:
 	while ready.size()<target and (t.queue.size()<10 or flexible):
 		var blocked:=used.duplicate()
 		if t.queue.size()>=10:
+			blocked.collector=true
 			for id in ERRANDS:
 				if not flexible.has(id): blocked[id]=true
 		var buyer:=_match(s,pool,blocked,true)
@@ -251,6 +310,11 @@ static func _roster(s) -> void:
 		return
 	var days:=Growth.sale_days(s)
 	var pool:=stock(s)
+	# 主柜这件货若已能在普通名额里成交，就不用再挤进第二位同类买家。
+	var book=s.flow.counter_book
+	if book.night==s.day.day-1 and book.sources:
+		var front:=pool.filter(func(i):return i.loc=="shelf" and book.premium(i,s.day.day)>0 and s.trade.held_for(i.id)=="")
+		pool=front+pool.filter(func(i):return i not in front)
 	var used:={}
 	var planned:=[]
 	var ready:=0
@@ -291,6 +355,16 @@ static func _roster(s) -> void:
 		if intro:
 			planned.append(intro)
 			used[intro.id]=true
+			ready+=1
+	# 先让摆出来的夜货找到买家。否则同一位裁缝会先被排去打听已经裁掉的布。
+	if planned.size()<limit and book.night==s.day.day-1 and book.sources:
+		var night_goods:=pool.filter(func(i):return i.loc=="shelf" and book.premium(i,s.day.day)>0 and t.held_for(i.id)=="")
+		night_goods.sort_custom(func(a,b):return _score(s,a)>_score(s,b))
+		var buyer:=_match(s,night_goods,used,true)
+		if buyer:
+			pool=pool.filter(func(i):return i.kind!=buyer.kind)
+			planned.append(buyer)
+			used[buyer.id]=true
 			ready+=1
 	for g in optional:
 		if planned.size()>=limit or used.has(g.id): continue

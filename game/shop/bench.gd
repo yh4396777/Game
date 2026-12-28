@@ -3,6 +3,7 @@ const Relative=preload("res://core/relative_time.gd")
 ## The rack holds whole machines, each with a small private tray.
 ## Entries in the personal box and outside holders are the actual parts, not rewards.
 const D = preload("res://shop/device.gd")
+const RadioDeal=preload("res://shop/radio_deal.gd")
 const RACK := 5
 const BOX := 12
 const CLIENTS := {"bar":"酒吧老板","keeper":"旅店掌柜","engineer":"退休工程师","porter":"仓库领班","collector":"收藏家"}
@@ -35,11 +36,12 @@ var last_fan:=0
 var serial:=0
 var festival:={}
 var handmade:=false
+var radio_refused:=0
 
 func dump() -> Dictionary:
 	return {"rack":rack,"box":box,"sold":sold,"outside":outside,"jobs":jobs,"bought":bought,
 		"trust":trust,"sample":sample,"playing":playing,"history":history,
-		"last_intake":last_intake,"last_fan":last_fan,"serial":serial,"festival":festival,"handmade":handmade}.duplicate(true)
+		"last_intake":last_intake,"last_fan":last_fan,"serial":serial,"festival":festival,"handmade":handmade,"radio_refused":radio_refused}.duplicate(true)
 
 func restore(data:Dictionary,s) -> bool:
 	var sample_data:=dump()
@@ -53,6 +55,7 @@ func restore(data:Dictionary,s) -> bool:
 			if typeof(sample_data[k])!=typeof(data[k]): return false
 			set(k,data[k].duplicate(true) if data[k] is Dictionary or data[k] is Array else data[k])
 	if rack.size()>RACK or box.size()>BOX: return false
+	if radio_refused>s.day.day or radio_refused>0 and bought.get("radio",0)==radio_refused: return false
 	if not festival.is_empty():
 		if not (festival.get("day") is int or festival.get("day") is float) or festival.day<1 or int(festival.day)!=festival.day: return false
 		if festival.get("track") not in ["","choir","solo","waltz"]: return false
@@ -262,7 +265,15 @@ func offer_name(s,key:String) -> String:
 	var row:Array=OFFERS[key]
 	return D.label(row[0],key) if row[0] in D.SLOTS else s.inv.info(row[0]).name
 
+func offer_price(s,key:String)->int:
+	return RadioDeal.lot(s).ask if s.flow.modern and key=="radio" else OFFERS[key][1]
+
+func in_stock(s,key:String)->bool:
+	if s.flow.modern and key=="radio": return RadioDeal.available(s)
+	return bought.get(key,0)!=s.day.day
+
 func buy(s,key:String,received:Array=[]) -> String:
+	if s.flow.modern and key=="radio": return RadioDeal.buy(s)
 	if not available(s): return _closed_reason(s)
 	if not OFFERS.has(key) or bought.get(key,0)==s.day.day: return "今天这件卖完了，明天再来看看。"
 	var row:Array=OFFERS[key]

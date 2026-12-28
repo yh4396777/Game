@@ -1,6 +1,7 @@
 extends RefCounted
 ## 建筑剖面。按房间用途决定墙面分带、通高、窗外标高与挑台，最后才铺可行走的前沿。
 const Hall = preload("res://art/galleries.png")
+const Mark = preload("res://world/waymarks.gd")
 const Wall = preload("res://art/cutaways.png")
 const Hull = preload("res://art/below_deck.png")
 const Bed = preload("res://art/room.png")
@@ -58,13 +59,13 @@ static func draw(t,span:Vector2,high:float,top:float) -> void:
 	var depth:=Color("5c727d") if row.wing in ["tower","sewer","mill"] else Color("70605a")
 	if row.wing=="tower" and int(row.get("floor",1))>0:
 		# 塔身两边留出真实的海天，越高的层看到越多海面。
-		c.draw_texture_rect_region(Harbor,Rect2(20,y-640,1610,880),Rect2(0,50,1672,725),Color("334958"))
+		c.draw_texture_rect_region(Harbor,Rect2(-367,y-832,2384,1298),Rect2(0,50,1672,725),Color("334958"))
 	else:
 		c.draw_rect(Rect2(-700,-650,3450,2530),DARK)
 	if row.id!="dorm_roof":
-		c.draw_texture_rect_region(Mill,Rect2(x0,top-198,x1-x0,198),Rect2(1,0,1665,267),depth.darkened(.47))
-	c.draw_texture_rect_region(Bed if row.wing in ["villa","dorm","salon"] else Mill,
-		Rect2(x0,y,x1-x0,165),Rect2(0,714,1670,214),depth)
+		Mark.feather(c,Mill,Rect2(x0,top-198,x1-x0,198),Rect2(1,0,1665,267),depth.darkened(.47),.13,.13,.76)
+	Mark.feather(c,Bed if row.wing in ["villa","dorm","salon"] else Mill,
+		Rect2(x0,y,x1-x0,165),Rect2(0,714,1670,214),depth,.08,.08,0.,.62)
 	if row.id in OPEN_AIR:
 		_sky(t,room)
 	elif high<y and row.id not in ["villa_hall","villa_store","salon_hall","mill_hall","mill_watch","sewer_hall","salon_gallery"]:
@@ -90,8 +91,9 @@ static func draw(t,span:Vector2,high:float,top:float) -> void:
 			if row.id in ["salon_stage","salon_roof","salon_gallery","salon_hall","salon_secret"]: _velvet(c,room,row.id)
 	for side in [x0,x1]:
 		var edge:float=side+(108. if side==x0 else -108.)
-		c.draw_polygon(PackedVector2Array([Vector2(side,y),Vector2(side,top),Vector2(edge,top),Vector2(edge,y)]),
-			PackedColorArray([Color(DARK,.91),Color(DARK,.84),Color(DARK,0.),Color(DARK,0.)]))
+		if row.id!="dorm_roof":
+			c.draw_polygon(PackedVector2Array([Vector2(side,y),Vector2(side,top),Vector2(edge,top),Vector2(edge,y)]),
+				PackedColorArray([Color(DARK,.91),Color(DARK,.84),Color(DARK,0.),Color(DARK,0.)]))
 		pillar(c,side,top,y+17)
 	if row.id!="dorm_roof":
 		c.draw_texture_rect_region(Mill,Rect2(x0-12,top-14,x1-x0+24,20),Rect2(25,4,1600,27),Color("859098"))
@@ -153,7 +155,7 @@ static func _sky(t,r:Rect2) -> void:
 	var art:=Harbor if coast else Hills
 	var horizon:=clampf(165.+height*29.,180.,397.) if coast else 197.
 	if row.id=="dorm_roof":
-		c.draw_texture_rect_region(Hills,Rect2(r.position.x,r.end.y-345,r.size.x,345),Rect2(9,65,1633,652),tint)
+		Mark.feather(c,Hills,Rect2(r.position.x-350,r.end.y-555,r.size.x+700,555),Rect2(9,65,1633,652),tint,.21,.21,.34)
 		c.draw_texture_rect_region(Grill,Rect2(r.position.x,r.end.y-44,r.size.x,46),Rect2(12,106,1510,236),Color("9babb7"))
 		return
 	c.draw_texture_rect_region(art,r,Rect2(7,horizon,1650,376),tint.lerp(t.scheme.ambient,.16))
@@ -164,8 +166,7 @@ static func _sky(t,r:Rect2) -> void:
 		var p:=Vector2(x,r.position.y)
 		c.draw_line(p,Vector2(x,r.end.y),DARK,7.)
 		c.draw_line(p+Vector2.RIGHT*3.,Vector2(x+3.,r.end.y),Color("99b5c271"),1.1)
-		c.draw_polygon(PackedVector2Array([p+Vector2(4,0),p+Vector2(16,0),p+Vector2(45,r.size.y),p+Vector2(10,r.size.y)]),
-			PackedColorArray([Color("d6ecff16"),Color("bfd7e013"),Color("dff3fc00"),Color("dff3fc00")]))
+		Mark.shaft(c,p+Vector2(11.,0.),p+Vector2(28.,r.size.y),10.,31.,Color("d6ecff14"))
 	for y in [r.position.y+39.,r.end.y-48.]:
 		c.draw_line(Vector2(r.position.x,y),Vector2(r.end.x,y),DARK,5.)
 		c.draw_line(Vector2(r.position.x,y-2.),Vector2(r.end.x,y-2.),Color("8d9c95"),1.)
@@ -236,7 +237,7 @@ static func _waterway(c:Node2D,r:Rect2,id:String) -> void:
 	if id=="sewer_roof": return
 	var y:=r.end.y
 	var x0:=r.position.x
-	c.draw_texture_rect_region(Hills,Rect2(x0,y+8.,r.size.x,139),Rect2(17,718,1619,201),Color("437e7e"))
+	Mark.feather(c,Hills,Rect2(x0,y+8.,r.size.x,139),Rect2(17,718,1619,201),Color("437e7e"),.09,.09,0.,.72)
 	c.draw_texture_rect_region(Grill,Rect2(x0,y-3,r.size.x,18),Rect2(14,299,1501,79),Color("89a8aa"))
 	if id in ["sewer_verdict","sewer_evidence","sewer_store","sewer_listen"]: return
 	var rail:=r.position.y+24.
@@ -262,9 +263,15 @@ static func _waterway(c:Node2D,r:Rect2,id:String) -> void:
 	c.draw_texture_rect_region(Hills,Rect2(center.x-radius,y-18.,radius*2,17.),Rect2(333,779,794,124),Color("477c78"))
 	for j in 14:
 		var theta:=PI+j*PI/14.
-		var stone:=Color("455757").darkened(.13*(j%3))
-		c.draw_arc(center,radius+7.,theta,theta+.212,7,stone,13.,true)
-		c.draw_arc(center,radius+14.,theta,theta+.212,7,Color("7f9287"),1.3,true)
+		var stone:=Color("93aaa8").darkened(.10*(j%3))
+		var u:=Vector2.from_angle(theta)
+		var v:=Vector2.from_angle(theta+.212)
+		var a:=center+u*(radius+14.)
+		var b:=center+v*(radius+14.)
+		var d:=center+v*radius
+		var e:=center+u*radius
+		Mark._panel(c,Hull,Rect2(948+27*(j%5),349+17*(j%4),91,51),[a.x,a.y,b.x,b.y,d.x,d.y,e.x,e.y],stone)
+		c.draw_arc(center,radius+14.,theta,theta+.212,7,Color("72847ac5"),1.1,true)
 	for side in [-1,1]:
 		pillar(c,center.x+side*(radius+7.),center.y,y)
 	if id in ["sewer_entry","sewer_watch","sewer_cellar"]:

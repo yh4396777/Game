@@ -2,6 +2,7 @@ extends RefCounted
 ## 所有坐标都是世界脚点。玩家走近时就锁定路线，途经单向口时不会临时改道。
 const SPAN := {"steps":76,"heap":76,"escalator":76,"pipe":0,"lift":0,"spiral":52,"drop":36}
 const DROP_REACH := 65
+const Locomotion = preload("res://world/locomotion.gd")
 
 static func point(s,dir:int,force:String="") -> Dictionary:
 	if dir not in [-1,1] or force not in ["","normal","drop"]: return {}
@@ -29,11 +30,11 @@ static func point(s,dir:int,force:String="") -> Dictionary:
 		kind=row.climb
 	return {"kind":kind,"x":x,"entry":x+dir*SPAN[kind],"exit":x-dir*SPAN[kind]}
 
-static func flight(m,dt:float,quiet:bool) -> void:
+static func flight(m,dt:float,quiet:bool,mode:=Locomotion.RUN) -> void:
 	var s=m.s
 	var actor=m.player
 	var dir:int=m.stair if m.stair else m.destination-s.level
-	var pace:float=s.body.pace()
+	var pace:float=preload("res://pack/return_load.gd").pace(s)
 	if not m.stair:
 		var route:=point(s,dir,m.vertical_choice)
 		if route.is_empty():
@@ -43,7 +44,7 @@ static func flight(m,dt:float,quiet:bool) -> void:
 			return
 		m.vertical_choice="drop" if route.kind=="drop" else "normal"
 		var feet:Vector2=actor.position
-		feet.x=move_toward(feet.x,route.entry,dt*(138. if quiet else 332.)*pace)
+		feet.x=move_toward(feet.x,route.entry,dt*Locomotion.speed(mode,quiet)*pace)
 		_pose(m,feet,"walk")
 		s.feet=feet
 		if feet.x!=route.entry: return

@@ -248,8 +248,10 @@ func _take(group:String, key:String, focus:String) -> void:
 		_check(Roads.valid(r,t.seen) and Route.Decks.valid(s) and Roads.name_of(r)!="",id+" 路面数据")
 		_check(stage.avenue.visible and stage.avenue._line==r.line and stage.avenue._index==r.index and
 			stage.avenue._y==s.feet.y and stage.device.visible==(marker in [17,49]),id+" 街景状态")
+		var box:="waybox_%d_%d"%[r.line,r.index]
 		_check(w.places.has("road_stop")==(marker==Roads.PLATFORM) and
-			w.places.has(Roads.bin_id(r))==(marker in [7,27,46]),id+" 站台与货箱")
+			w.places.has(box)==Roads.BINS.has(box) and
+			(marker not in Route.StreetLife.BERTHS or w.places.has(box)),id+" 站台与货箱")
 	elif group=="trail":
 		var row:Dictionary=Route.Layout.sections[key]
 		_check(t.at==key and stage._row.id==key and s.level>=row.base and s.level<=row.top,id+" 街面剖面")

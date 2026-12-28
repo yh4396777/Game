@@ -118,7 +118,7 @@ func setup(host) -> void:
 	p.set_meta("handset_shown",true)
 
 func _draw() -> void:
-	draw_rect(Rect2(0,0,1600,900),Color(T.DEEP,.72 if T.deep else .37))
+	draw_rect(preload("res://world/night_frame.gd").backdrop(self),Color(T.DEEP,.72 if T.deep else .37))
 
 func _actions()->Array:
 	var entries:=[]
@@ -562,9 +562,9 @@ func _messages() -> void:
 	if p.arg!="notices":
 		_headline("阿莫斯",EDGE,TOOL_Y,162)
 	if p.arg=="opening":
-		var at:=_bubble("昨晚打你电话，一直关机。旧街口那家店清仓，老板说废井后头的木箱随你挑。",128)
-		at=_bubble("带个包，别又拿外套兜着。",at)
-		_text("老雷　「就那一回，你倒记得牢。\n旧包缝好了，在二楼柜里。」",20,at+15,445,118,body_px,SUN)
+		var at:=_bubble("昨晚打你电话，一直关机。\n老雷，别急着卖房。",122)
+		at=_bubble("旧街口那家店清仓了。\n老板说废井后的木箱归你。\n带包，别又拿外套兜。",at)
+		_text("老雷　「就那一回。\n　　　　旧包还在二楼柜里。」",20,at+8,445,130,body_px,SUN)
 		return
 	if p.arg=="notices":
 		_headline("通知")
@@ -780,10 +780,12 @@ func _rank() -> void:
 			_text("扩店要 %s　还差 %s"%[T.money(cost),T.money(cost-s.day.cash)],EDGE,291,WIDTH,69,body_px,INK)
 	screen.draw.connect(_rule.bind(370))
 	var offer:Dictionary=s.inv.bag_offer()
-	_text("随身包   ·   上限 %d kg"%(s.inv.limit()/1000),EDGE,378,WIDTH,48,detail_px,SEA)
+	var lining:="防潮内衬，旧料品相不减" if Landed.lined(s.inv.bag_tier) else "换包防潮，保住一成品相"
+	_text("现用 %d kg　%s"%[s.inv.limit()/1000,lining],EDGE,378,WIDTH,48,detail_px,SEA)
 	if not offer.is_empty():
 		if s.day.cash>=offer.price:
-			_button("%s   %d kg   −%s"%[offer.name,offer.kg,T.money(offer.price)],"upgrade_pack/"+str(s.inv.bag_tier),Rect2(17,434,454,65))
+			var upgrade:=_button("%s   %d kg   −%s"%[offer.name,offer.kg,T.money(offer.price)],"upgrade_pack/"+str(s.inv.bag_tier),Rect2(17,434,454,65))
+			upgrade.accessibility_description=lining
 		else:
 			_text("%s · %d kg　要 %s"%[offer.name,offer.kg,T.money(offer.price)],EDGE,431,WIDTH,69,body_px)
 	if not local and s.coast.available(s): _button(("取回程货" if s.coast.receipt else "沿海货运") if f.rank>=3 else "街坊生意","coast",Rect2(17,525,454,63),f.rank>=3)
@@ -941,6 +943,7 @@ func _merchant_sign(b:Button,i:int) -> void:
 func _shop() -> void:
 	if f.stage!="trading":
 		_headline("阿莫斯")
+		_text("旧铺拆下的，照这两张装。",22,103,445,51,detail_px,SEA)
 		for i in 2:
 			var y:=146+i*130
 			_item_icon("plank",23,y+20,59)

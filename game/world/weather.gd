@@ -2,6 +2,7 @@ extends Node2D
 ## 地图节点负责远处港口的视差。近岸地面与建筑同层，雨幕留在建筑后。
 
 const PORT := preload("res://art/far.png")
+const NightFrame = preload("res://world/night_frame.gd")
 const Climate = preload("res://world/climate.gd")
 const OUTER := Rect2(-1500, -900, 4600, 2700)
 
@@ -120,7 +121,7 @@ func _draw() -> void:
 
 
 func _rain() -> void:
-	var view := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+	var view := get_global_transform_with_canvas().affine_inverse() * NightFrame.rect(self)
 	var fog := Color("62758725") if _dark else Color("c1c9cf2d")
 	fog.a *= .16+(1.-visibility)*1.54
 	for i in 6:

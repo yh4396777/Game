@@ -20,7 +20,7 @@ static func _names(s,tab: String) -> Array:
 	if LISTS.has(tab): return LISTS[tab]
 	if tab=="fit": return S.FITTINGS.keys()
 	var ids := []
-	for item in s.skills.available(s,S.SALVAGE+S.PARTS+S.GOODS):
+	for item in s.skills.available(s,S.SALVAGE+S.PARTS+S.GOODS,false,true):
 		ids.append(item.id)
 	return ids
 
@@ -59,6 +59,7 @@ static func render(p) -> void:
 		var key: String = entries[i]
 		var kind: String = s.inv.items[key].kind if tab=="strip" else a.output(key)
 		var label: String = s.inv.info(kind).name
+		if tab=="strip": label=S.Landed.title(s.inv.items[key],label)
 		var y := 187+row*73
 		if key=="repair": label = "翻新收音机"
 		var row_button:=L.button(p,"",_path(tab,key,best,page),43,y,348,false,61,22)
@@ -163,7 +164,7 @@ static func _assembly(p,tab: String,key: String,best: bool) -> Dictionary:
 static func _strip(p,id: String) -> Dictionary:
 	var s = p.s
 	var item: Dictionary = s.inv.items[id]
-	var product: String = s.inv.info(item.kind).name
+	var product:=S.Landed.title(item,s.inv.info(item.kind).name)
 	_heading(p,item.kind,product,_details(item))
 	L.label(p,"拆了就装不回去，只能拿回",449,303,580,42,22,T.RUST)
 	var y := 376
