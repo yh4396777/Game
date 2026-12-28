@@ -1,0 +1,28 @@
+# 工位与夜探炭笔图集
+
+用内置 imagegen 生成[透明原图](../game/art/workbench_studies.png)，1254 × 1254，保留原始透明通道。[取样表](../game/ui/workbench_studies.gd)按轮廓逐件取样。夜探用肺、靴、心脏区分呼吸、体力和健康，物件细节由[共享绘制](../game/ui/charcoal.gd)处理。
+
+## 生成时的完整提示
+
+```text
+Create a single square, cleanly aligned 4 by 4 (four columns, four rows, sixteen equal cells) TRANSPARENT game sprite atlas, 16 cut-out graphite charcoal illustrations, each self contained, proportions realistic. Spacing is mandatory: each object centered in the middle of its own square, filling 74 percent of that individual cell with an empty margin all around. All on transparent background. No outlines separating cells, absolutely no layout graphics, paper sheet, UI, text, numerals, lettering or frame. A matching set of finely observed, very tactile, finely cross-hatched naturalistic charcoal and worn pale cream chalk observational sketches by a single accomplished artist at a 1930s dockyard. Monochrome ivory to soot black with slightly aged parchment warmth, high-key pale opaque cream surfaces with deep jet charcoal shadows, engraved linework and clear coherent silhouette for legibility at thumbnail size on dark UI. Not color, not clip-art, no geometric simplified shapes, no render glow or cast shadows. Every object readable, distinct.
+ROW 1 left to right: a pair of overlapping worn knitted fingered work gloves with ribbed cuffs, a broad squat cylindrical threaded metal respirator filter cartridge with a round hose neck on top and small circular front valve and pleats on sides, a square of ragged woven cloth with contrasting visible basting stitches near its perimeter, a coiled hank of soft braided rope bound in its middle.
+ROW 2 left to right: a coil of thin shiny bare copper wire on a small spool with a short trailing end, a single round convex glass lens with diagonal white reflected bands and no handle, a single upright vintage dry-cell battery with raised positive terminal, one closed workman's rectangular metal repair toolbox with handle latch and wrench on top.
+ROW 3 left to right: a narrow cylindrical pleated paper filter element with metal caps at either end; a beautiful closed long rectangular old harbor keepsake box with brass corners and a large compass rose dial in the center of the lid; that same rectangular keepsake box with the same large compass rose but a tied ribbon and prominent round embossed wax seal at one side of the lid; that same rectangular keepsake box with the same large compass rose but a small circular glass navigation light and cable mounted at one side of the lid. All three boxes shown at the same slight 3/4 angle predominantly showing their lids, identical dimensions, visually related.
+ROW 4 left to right: anatomically drawn human heart, one lace-up leather working boot in profile slightly angled toe down, a pair of anatomical human lungs with windpipe, a stick of sealing wax next to a round wax impression.
+Produce exactly four rows of four as specified on true transparent background. No additional items, no overlap between cells, no letters or numbers, no backdrops.
+```
+
+## 分料动作
+
+用内置 imagegen 生成[分料动作原图](../game/art/sort_choices.png)，1254 × 1254，保留透明通道。按行从左到右依次为钱币、壁炉、蓄电池和维修工具。每格 627 × 627，按实物轮廓居中等比取样。
+
+```text
+Create ONE SQUARE TRANSPARENT GAME SPRITE SHEET precisely aligned as TWO COLUMNS by TWO ROWS of FOUR isolated hand-drawn illustrations for four actions in a foggy steam-era port town. Transparent alpha background, no sheet, no backdrop at all. Each drawing centered at the center of its own quadrant (25%,25%), (75%,25%), (25%,75%), (75%,75%); keep a clear generous empty margin on every side of each object. All four silhouettes remain completely separate from each other with transparent gutters between rows and columns. Similar total visual weight and size for each single vignette. Every icon must read immediately at 68 by 68 pixels in a game on a near-black surface.
+Style of a master dockyard illustrator working on dark ground: bold warm ivory white chalk, scraped off-white pencil highlights and broad coarse charcoal strokes, broken hatching and chiseled edge highlights crisply defining solid volume, deep nearly black opaque shadow planes inside the silhouettes. Strong contrast, weathered and tactile, no middle gray fog. Materials old, battered and used. Cream-white and near-black monochrome only. Each object has well lit pale detailed contours for a dark background. No frames, no circular medallions behind icons, no outlines dividing the grid, no exterior cast shadows, no lettering, no numerals, no words, no logos, no glows and no halos.
+UPPER LEFT: Several battered antique coins with prominent ridged rims in two short overlapping stacks, and one large tilted coin leaning against them showing a simple embossed ship anchor. Selling scrap.
+UPPER RIGHT: One compact rough riveted tin-and-iron wood-burning stove with short stovepipe, seen almost front on. Firebox has an open door, two logs and a clearly recognizable bright chalk-white flame silhouette visible inside the dark firebox. No smoke and no colored fire. Heating.
+LOWER LEFT: One vintage boxy lead-acid storage battery, with three old cell caps visible across its top, heavy terminal posts, thick insulated cables connected to the posts, looping down over one side. No writing, no lightning symbol. Charging.
+LOWER RIGHT: One iron hammer with wooden handle crossing a single heavy open-ended spanner, forming a clear X. Both the hammer head and the wrench jaws at the top are distinct, clearly separated, handles at the bottom. Repair.
+Exactly those four distinct illustrated icons in a strict square 2 by 2 atlas. No caption whatsoever. Preserve real transparency.
+```

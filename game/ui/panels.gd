@@ -17,6 +17,7 @@ var page := ""
 var arg := ""
 var card: Control
 var shortcuts := {}
+var salvage:Control
 var pack
 var pins
 var sale_ids:=[]
@@ -172,6 +173,9 @@ func setup(session, audio) -> void:
 		pins.bind(self)
 
 func clear(switching:=false) -> void:
+	if salvage:
+		salvage.cancel()
+		salvage=null
 	if not switching and is_instance_valid(pack): pack.retire_crate()
 	if pins: pins.detach()
 	_motion=null
@@ -283,6 +287,9 @@ func _notification(what:int) -> void:
 		_motion.cancel(self)
 
 func _input(ev: InputEvent) -> void:
+	if salvage and salvage.handle(ev):
+		get_viewport().set_input_as_handled()
+		return
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index==MOUSE_BUTTON_LEFT: _last_hit=ev.position
 	if ev is InputEventKey and ev.pressed: _last_hit=Vector2.INF
 	if not visible: return
@@ -424,8 +431,19 @@ func _render(id: String, value: String) -> void:
 	arg = value
 	show()
 	queue_redraw()
+	if id=="chain_grip":
+		_choice("锚链暗门","铁闩在另一头。抓住湿链，可以从门边攀过去。\n系缆手套会磨掉 1 点耐久。","攀过锚链","chain_cross","先不走")
+		return
 	if id=="barrier":
 		preload("res://ui/gate_detail.gd").open(self,arg)
+		return
+	if id=="salvage":
+		salvage=preload("res://ui/salvage.gd").new()
+		add_child(salvage)
+		salvage.setup(self,arg)
+		return
+	if id=="stall_talk":
+		preload("res://ui/street_talk.gd").stall(self,arg=="price")
 		return
 	if id=="street_talk":
 		preload("res://ui/street_talk.gd").render(self,arg)

@@ -172,6 +172,8 @@ func stations() -> void:
 	var copy=clone(s)
 	check(copy.harbor.trail.road==t.road and air<343.,"跨街区和续玩不补气")
 	approach("road_stop")
+	check(s.away() and g.panel.arg=="station","等车时仍在街上")
+	press("board_home")
 	check(not s.away() and s.harbor.last_return.success and s.run.remaining<air,"站台成功回店")
 	check(not t.platform.is_empty() and s.run.air_capacity==0.,"结算后不再有活动滤罐")
 

@@ -3,6 +3,7 @@ extends RefCounted
 const ATLAS := preload("res://art/fixtures.png")
 const ECHO := preload("res://art/echo.png")
 const Grid := preload("res://pack/grid.gd")
+const Charcoal:=preload("res://ui/charcoal.gd")
 const BRASS := preload("res://art/brass.png")
 const POCKET=preload("res://art/pocket.png")
 const WET_GOODS=preload("res://art/wet_goods.png")
@@ -50,17 +51,14 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 	var center:=origin+Vector2(bounds)*step*0.5
 	var cells:=Grid.cells(shape)
 	var size:=Grid.bounds(shape)
+	# 刻痕只落在真实占格内。台扇两侧可以搁小件，凹口不能被纸纹盖住。
+	if tone.r>.2:
+		var grade:=Charcoal.rarity(kind)
+		var dust:=Color(Charcoal.INK,(.22 if cells.size()>1 else .13)*tone.a)
+		for cell in Grid.cells(shape,rot):
+			Charcoal.grain(c,Rect2(origin+Vector2(cell)*step,Vector2.ONE*step).grow(-4),grade,dust)
 	if kind in ["raw","water@empty_jug"] and shape=="10/11":
-		c.draw_set_transform(center,PI*0.5*quarter,Vector2(-1 if reflected else 1,1)*(step/65.0))
-		# The webbing occupies the vertical leg, leaving the upper corner open.
-		var rope:=PackedVector2Array([Vector2(-52,9),Vector2(-54,-38),Vector2(-50,-49),
-			Vector2(-44,-54),Vector2(-32,-55),Vector2(-26,-50),Vector2(-18,-37),Vector2(-19,9)])
-		c.draw_polyline(rope,Color("614536")*tone,6,true)
-		c.draw_polyline(rope,Color("c7ae83")*tone,2,true)
-		c.draw_texture_rect_region(ATLAS,Rect2(-57,3,114,57),CROPS.raw,tone)
-		for j in 4:
-			c.draw_line(Vector2(-51,5+j*3),Vector2(-16,6+j*3),Color("aa986c")*tone,2,true)
-		c.draw_set_transform(Vector2.ZERO,0)
+		Charcoal.item(c,"raw",Rect2(origin,Vector2(bounds)*step),tone,reflected,quarter)
 		return
 	var block:=Rect2i(Vector2i.ZERO,size)
 	if cells.size()<size.x*size.y:
@@ -71,10 +69,24 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 					if w*h<=block.get_area(): continue
 					var trial:=Rect2i(cell,Vector2i(w,h))
 					if cells.filter(func(v):return trial.has_point(v)).size()==w*h: block=trial
+		if kind=="desk_fan" and shape=="111/010/111":
+			block=Rect2i(1,0,1,3)
 		if reflected: block.position.x=size.x-block.end.x
 		center+=(Vector2(block.position)+Vector2(block.size)*0.5-Vector2(size)*0.5).rotated(PI*0.5*quarter)*step
 	var extent:=Vector2(block.size)*step-Vector2.ONE*9
-	draw_item(c,kind,Rect2(center-extent*0.5,extent),tone,reflected,quarter)
+	Charcoal.item(c,kind,Rect2(center-extent*0.5,extent),tone,reflected,quarter)
+
+# 提带留在竖边，右上方的空格仍可放进另一件。
+static func draw_jug(c:CanvasItem,area:Rect2,tone:Color,mirror:bool,quarter:int) -> void:
+	c.draw_set_transform(area.get_center(),PI*.5*quarter,Vector2(-1 if mirror else 1,1)*(area.size.x/130.))
+	var rope:=PackedVector2Array([Vector2(-52,9),Vector2(-54,-38),Vector2(-50,-49),
+		Vector2(-44,-54),Vector2(-32,-55),Vector2(-26,-50),Vector2(-18,-37),Vector2(-19,9)])
+	c.draw_polyline(rope,Charcoal.INK*tone,6,true)
+	c.draw_polyline(rope,Charcoal.SHEET*tone,2,true)
+	c.draw_texture_rect_region(ATLAS,Rect2(-57,3,114,57),CROPS.raw,tone)
+	for j in 4:
+		c.draw_line(Vector2(-51,5+j*3),Vector2(-16,6+j*3),Color("929c9c")*tone,2,true)
+	c.draw_set_transform(Vector2.ZERO,0)
 
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0, on_shelf:=false) -> void:
 	if not rect.has_area(): return

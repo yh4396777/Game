@@ -39,11 +39,11 @@ float sole_contact(vec2 p){
 		vec2 b=(soles[i+1].xy-soles[i].xy)/scale;
 		float t=clamp(dot(a,b)/max(dot(b,b),.001),0.,1.);
 		float pressure=mix(soles[i].z,soles[i+1].z,t);
-		float cover=1.-smoothstep(.65,6.-2.25*pressure,length(a-b*t));
+		float cover=1.-smoothstep(.91,6.6-2.55*pressure,length(a-b*t));
 		coverage=max(coverage,pressure*cover);
 	}
 	// 阴雨路面的湿反光需要被鞋底压住，抬脚仍由各自的压力衰减。
-	return .72*weight*coverage;
+	return .85*weight*coverage;
 }
 
 float shadow(vec2 p){
@@ -61,7 +61,10 @@ float shadow(vec2 p){
 		float occlusion=(1.-smoothstep(-penumbra*.57,penumbra,gap))*(1.-far_end*.48);
 		d=min(d,1.-occlusion);
 	}
-	return (1.-d)*shade.z;
+	// 地面吃色沿木纹断开，压痕与路面一起移动，抬脚时不留下贴在鞋跟上的黑边。
+	float tooth=grain((p+origin)*vec2(.14,.75));
+	float wash=(1.-d)*(1.12+.28*(tooth-.5));
+	return min(.86,wash*shade.z);
 }
 
 vec4 reflection(vec2 p){

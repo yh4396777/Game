@@ -20,6 +20,7 @@ const Pages = preload("res://art/terminal.png")
 const People = preload("res://art/people.png")
 const Residents = preload("res://art/residents.png")
 const Layout = preload("res://raid/trail_layout.gd")
+const Portals=preload("res://world/street_portals.gd")
 const CaseArt = preload("res://world/case_props.gd")
 const Props = preload("res://world/receptacle_props.gd")
 const DARK := Color("080e15")
@@ -612,6 +613,15 @@ static func portal(t,gate:Dictionary,y:float,wing:String) -> void:
 		c.draw_line(Vector2(x-32,y-2),Vector2(x+12,y-2),Color(lamp(wing),.48),1.5)
 		c.draw_arc(Vector2(x+34,y),53.,2.93,PI,12,Color("a28e673d"),2.,true)
 		return
+	var dest:Dictionary=t._s.harbor.trail.SEGMENTS[gate.dest]
+	if Portals.outside(t._row,dest):
+		Portals.front(c,Vector2(x,y),wing,t._row.has("wing"),gate.latch!="",gate.open)
+		if not t._row.has("wing"):
+			t._picture(Furniture,Rect2(27,334,426,337),x+45,y-91.,34.,27.,lamp(wing))
+		return
+	if gate.kind=="stair" and dest.floor!=t._row.floor:
+		Portals.stairs(c,Vector2(x,y),dest.floor>t._row.floor,wing)
+		return
 	var ceiling:=y-114.
 	var trim:=SOCKET if wing in ["villa","salon"] else Color("587577")
 	c.draw_rect(Rect2(x-37,ceiling-4,74,118),DARK)
@@ -621,8 +631,6 @@ static func portal(t,gate:Dictionary,y:float,wing:String) -> void:
 	t._door(x,y,gate.open,gate.usable)
 	c.draw_line(Vector2(x-42,ceiling-3),Vector2(x+42,ceiling-3),IRON,6.)
 	c.draw_line(Vector2(x-42,ceiling-6),Vector2(x+42,ceiling-6),trim,1.3)
-	if not t._row.has("wing"):
-		t._picture(Furniture,Rect2(27,334,426,337),x+45,y-91.,34.,27.,lamp(wing))
 	# 铰链投下斜光，朝向同一根立柱。
 	if gate.open:
 		c.draw_polygon(PackedVector2Array([Vector2(x+16,y),Vector2(x+24,y),Vector2(x+47,y+15),Vector2(x+28,y+16)]),

@@ -47,9 +47,11 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 	var landed:=false
 	var motion := "walk"
 	var arrived := ""
+	# 走近井沿或水摊按下交互后，继续按右仍能走完最后几步。反向照常取消。
+	if axis>0 and s.flow.stage=="walk" and m.goal in ["well","stall"] and m.nearby()==m.goal:
+		axis=0
 	if axis:
-		m.goal = ""
-		m.destination = -1
+		m.cancel_walk()
 	if m.stair:
 		motion = "up" if m.stair>0 else "down"
 		var top := float(m.stair_phase)
@@ -59,9 +61,9 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 	elif axis:
 		var x := clampf(p.x+speed*axis,245,1500)
 		# The opening barricade and stall are physical stops on the way east.
-		if s.flow.modern and s.flow.stage=="walk" and axis>0:
-			if not s.flow.flags.has("lost"): x=minf(x,460.)
-			elif not s.flow.flags.has("plan"): x=minf(x,670.)
+		if s.flow.stage=="walk" and axis>0:
+			for stop in ["well","stall"]:
+				if m.places.has(stop): x=minf(x,maxf(p.x,m.places[stop][0]))
 		if s.level==1 and _blocked(flood,p.x,x):
 			x = flood.x if p.x<=flood.x else flood.y
 		p.x = x
@@ -80,8 +82,7 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 			p.x = move_toward(p.x,target,speed)
 			if p.x==target:
 				arrived = m.goal
-				m.destination = -1
-				m.goal = ""
+				if arrived=="": m.cancel_walk()
 	var distance: float = m.player.position.distance_to(p)
 	if distance>0.0: m.facing = 1 if p.x>m.player.position.x else -1
 	m.player.position = p
@@ -93,4 +94,4 @@ static func move(m, delta: float, axis: int, sneak: bool) -> void:
 		m.stair = 0
 		m.stair_phase = ""
 	if not m.stair: s.feet = p
-	if arrived!="": m.arrived.emit(arrived)
+	if arrived!="": m.arrive(arrived)

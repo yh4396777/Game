@@ -143,6 +143,7 @@ func _residents_at(m) -> void:
 			resident._guest_id = ids[i]
 		resident.position = spec[1]
 		resident.pose(spec[2],false)
+		if ids[i]=="stallholder" and m.lens.speaker=="stall": resident.pose(1,false)
 		if harbor.area=="street" and harbor.roaming:
 			var gap_x:float=m.player.position.x-resident.position.x
 			if absf(gap_x)<172.:
@@ -159,20 +160,6 @@ func _residents_at(m) -> void:
 				if m.s.run.carrying(): resident.travel("reach",0)
 		if ids[i] in ["dealer","steward"] and harbor.city.preview!="":
 			resident.travel("reach",0)
-		# Only the stationary witness gives way. Patrol hit positions remain
-		# at the real simulation coordinates, even in a narrow galley.
-		var shift:=0.
-		for guard in m.watchers:
-			if not guard.visible or absf(guard.position.y-resident.position.y)>50.: continue
-			var gap:float=guard.position.x-resident.position.x
-			shift=maxf(shift,1.-smoothstep(5.,80.,absf(gap)))
-		if not m.s.run.carrying() and absf(m.player.position.y-resident.position.y)<50.:
-			shift=maxf(shift,1.-smoothstep(7.,49.,absf(m.player.position.x-resident.position.x)))
-		if shift>0.:
-			var step:=1. if resident.position.x<800. else -1.
-			if absf(m.player.position.y-resident.position.y)<35. and m.player.position.x>resident.position.x: step=-1.
-			resident.position.x+=shift*step*38.
-			resident.travel("reach",0.)
 		resident.update_light(m)
 
 func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
@@ -213,7 +200,9 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	var passing:float=(1.-smoothstep(18.,72.,absf(gap.x)))*(1.-smoothstep(45.,115.,absf(gap.y)))
 	# A walker yields towards the back landing before the keeper turns
 	# onto a stair. One foot plane is retained at both ends of the change.
-	var depth:=lerpf(-30.,-119.,passing*float(m.stair_depth))
+	# 摊主和街坊站在通道后排。绕行走前排，不能带着街坊左右滑动或缩放。
+	var fixed:=actor._guest_id in RESIDENTS or actor._guest_id.begins_with("road_")
+	var depth:=lerpf(-72. if fixed else -30.,-132. if fixed else -119.,passing*float(m.stair_depth))
 	var k := 1.-depth/FOCAL
 	var x := MID.x+(feet.x-MID.x)*k-camera.position.x/UNIT*(k-1.)
 	# Downstairs the floor's upper face is visible. Stand on the rear edge,
@@ -225,7 +214,7 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	var height := 103.
 	if actor._guest_id in RESIDENTS:
 		height = RESIDENTS[actor._guest_id][3]
-	height*=1.-.07*passing
+	if not fixed: height*=1.-.07*passing
 	model.basis = Basis(Vector3.UP,yaw).scaled_local(Vector3(cos(yaw),1,1)*height*UNIT*k/1.7)
 	var reach := .67 if actor._phase=="reach" else 0.
 	if actor._phase=="hurt": reach=.92
@@ -345,7 +334,7 @@ func _keeper(m, chamber: bool) -> void:
 			_handover=preload("res://world/station_pose.gd").new()
 			_handover.action="crate"
 			_handover.plane=self
-			m.facing=-1
+			m.facing=1 # 小满在配餐台右手边，面向她递箱。
 			look=m.facing
 			_handover.facing=m.facing
 			_handover.pixel=108./461.
@@ -401,7 +390,7 @@ func _keeper(m, chamber: bool) -> void:
 		if opening.scene in opening.gear.SPAN:
 			var t:float=opening.seconds
 			lean=.54*smoothstep(.04,.41,t)*(1.-smoothstep(.43,.78,t))
-		if opening.scene=="well": lean=.38*sin(PI*clampf(opening.seconds/2.12,0.,1.))
+		if opening.scene=="well": lean=.29*opening.bend()
 	keeper.perform(phase,stride,look,lean,m.s.lit(),actor._rain,m.phase)
 	if m.vertical_kind!="" or m.landing_impact>0.: _vertical.align(self,m)
 	opening.pose(self,m)

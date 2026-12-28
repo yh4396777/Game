@@ -25,12 +25,13 @@ const Fittings = preload("res://world/access_props.gd")
 const ThemeArt = preload("res://ui/theme.gd")
 const Signs = preload("res://world/passage_signs.gd")
 const WingArt = preload("res://world/wing_art.gd")
+const Edge = preload("res://world/trail_edges.gd")
+const Marks=preload("res://world/waymarks.gd")
 const DOCK = preload("res://art/pier.png")
 const HULL = preload("res://art/below_deck.png")
 const MILL = preload("res://art/mill.png")
 const LOFT = preload("res://art/cutaways.png")
 const FAR = preload("res://art/far.png")
-const SHOP = preload("res://art/thresholds.png")
 const BITS = preload("res://art/apron.png")
 const PAPER = preload("res://art/wardrobe.png")
 const ECHO = preload("res://art/echo.png")
@@ -44,6 +45,8 @@ var _tint: Color
 var _floor: float
 var _props: Dictionary
 var _gates: Dictionary
+var _access: Dictionary
+var _edges: Array[RefCounted]=[]
 var _age := 0.
 var _far := Node2D.new()
 var avenue:=preload("res://world/avenue.gd").new()
@@ -75,6 +78,7 @@ func bind(street,s) -> void:
 	dressing.clear()
 	blackout=false
 	_tracks.clear()
+	_edges.clear()
 	_transit.queue_redraw()
 	_handrail.queue_redraw()
 	var trail=s.harbor.trail
@@ -120,7 +124,11 @@ func bind(street,s) -> void:
 		for id in points:
 			var spot:Array=points[id]
 			if id in Roads.SPURS: continue
-			if id.begins_with("waybox_"): _add(spot[0]+79,_floor,scheme.lamp,172,.74,true)
+			if id in ["road_east","road_west"]:
+				var edge=Edge.road_end(Vector2(spot[0],_floor),1 if id=="road_east" else -1,trail.road.line)
+				_edges.append(edge)
+				_add(edge.lamp_x(),_floor,edge.lantern,156,.8)
+			elif id.begins_with("waybox_"): _add(spot[0]+79,_floor,scheme.lamp,172,.74,true)
 			else: _add(spot[0],_floor,scheme.lamp,136,.71)
 		_scene.queue_redraw()
 		_spill.queue_redraw()
@@ -135,26 +143,32 @@ func bind(street,s) -> void:
 		if _profile.has("drop"): _track("drop",_profile.drop,_floor)
 	_props=trail.stories.props(s)
 	_gates=trail.gates()
+	_access=s.harbor.TrailRun.Access.routes(s)
 	lights.clear()
 	if _row.has("wing"):
 		WingArt.sources(self)
 		for node in get_children(): node.queue_redraw()
 		return
+	_edges=Edge.section(_row,_gates,_access)
+	for edge in _edges:
+		if edge.passage!=Edge.Passage.END:
+			_add(edge.lamp_x(),edge.foot.y,edge.lantern,156,.8)
 	# 光来自有支撑的灯和窗，而不是每封信或箱子本身。邻近物共享灯池。
 	if trail.at==trail.HOME:
-		_add(358,_floor,scheme.lamp,217,.81)
+		_add(trail.HOME_X,_floor,scheme.lamp,217,.91)
 		_add(873,_floor,scheme.lamp,173,.84)
 		_add(1096,_floor,COLD,164,.59)
 	if _row.site!="": _add(_row.door,_floor,scheme.lamp,163,.82)
 	for gate in _gates.values():
 		var at_y:=765.-150.*Layout.floor_at(trail.at,gate)
 		if WingArt.entrance(gate): _add(gate.x+33,at_y,WingArt.lamp(gate.dest.get_slice("_",0)),155,.82)
-		elif gate.axis: _add(gate.x+gate.axis*34,at_y,_tint.lerp(COLD,.54),145,.56)
-		elif gate.kind!="stair": _add(gate.x,at_y,COLD if gate.open else Color("fa8354"),104,.36)
+		elif not gate.axis and gate.kind!="stair": _add(gate.x,at_y,COLD if gate.open else Color("fa8354"),104,.36)
 	if _row.bin!="": _add(_row.box+83,765.-150.*_profile.box,scheme.lamp,201,.85,true)
-	for point in _props.values():
+	for id in _props:
+		var point:Dictionary=_props[id]
 		var level_y:float=765.-150.*point.level
-		if point.kind=="lamp": _add(point.x,level_y,scheme.lamp,137,.71)
+		if id=="story_coat": _add(point.x+30,level_y,scheme.lamp,132,.88)
+		elif point.kind=="lamp": _add(point.x,level_y,scheme.lamp,137,.71)
 		elif inside: _add(point.x-94,level_y,scheme.lamp,206,.65,true)
 	if _profile.top>_profile.base: _add(_profile.stair-103,_floor-150,COLD,176,.56,true)
 	for node in get_children(): node.queue_redraw()
@@ -226,7 +240,15 @@ func pose(kind:String,x:float,height:float,clock:float) -> void:
 		_transit.queue_redraw()
 		_handrail.queue_redraw()
 
+# 离开站台结算时可能先清空道路，下一帧才切回铺子。已排队的旧街绘制不可读新场景。
+func _current() -> bool:
+	if not _s or not _s.harbor.roaming or _s.harbor.area!="street": return false
+	var t=_s.harbor.trail
+	if not avenue.visible: return t.road.is_empty() and _row.get("id")==t.at
+	return not t.road.is_empty() and avenue._line==t.road.line and avenue._index==t.road.index
+
 func _connections(front:bool) -> void:
+	if not _current(): return
 	for way in _tracks:
 		var at:Vector2=way.foot
 		var aboard:bool=_riding==way.kind and is_equal_approx(_shaft,at.x)
@@ -242,6 +264,7 @@ func _connections(front:bool) -> void:
 		if aboard==front: Ways.foreground(_handrail if front else _transit,way.kind,at,light,height)
 
 func _backdrop() -> void:
+	if not _current(): return
 	var art:Texture2D=FAR if _profile.scene=="roof" else _street.PORT
 	var tint:=Color("607d96").lerp(_tint,.12)
 	_far.draw_texture_rect(art,Rect2(-430,_floor-759,2584,1190),false,tint)
@@ -251,11 +274,13 @@ func _picture(art:Texture2D,source:Rect2,x:float,y:float,w:float,h:float,tint:=C
 	_scene.draw_texture_rect_region(art,Rect2(x-w*.5,y-h,w,h),source,tint)
 
 func _stage() -> void:
+	if not _current(): return
 	var c:=_scene
 	var y:=_floor
 	var t=_s.harbor.trail
 	if avenue.visible:
 		_s.harbor.TrailRun.Decks.draw(c,t.road,y)
+		for edge in _edges: edge.draw(c)
 		for row in dressing:
 			var sole:=Vector2(row.x,765.-150.*row.level)
 			SetDress.furnish(c,sole,row,light_at(sole),row.dim,row.lit)
@@ -269,8 +294,6 @@ func _stage() -> void:
 			var foot:=Vector2(spots[id][0],y)
 			if id=="road_stop": _station(foot,Roads.name_of(t.road))
 			elif id.begins_with("waybox_"): Props.draw(c,id,foot,not _s.inv.list_at(id).is_empty(),light_at(foot))
-			elif id in Roads.SPURS: continue
-			else: _post(foot.x,y)
 		for shift in [-1,0,1]:
 			var index:int=t.road.index+shift
 			var doors:=Roads.portals(t.road.line,index)
@@ -301,21 +324,25 @@ func _stage() -> void:
 				_picture(_street.STREET,Rect2(1192,142,479,600),x,y,243,206,Color("63717a"))
 			_guard(120,1532,y)
 		"tenement":
-			for x in [109,1244,1605]:
-				_picture(_street.STREET,Rect2(1189,0,483,741),x,y,363,520,hue.darkened(.2))
-			_picture(_street.STREET,Rect2(0,0,532,741),573,y,617,620,hue)
+			# 墙体的旧门洞对齐楼下唯一的公寓入口，门房的承重点在水渠两边。
+			_picture(_street.STREET,Rect2(0,0,532,441),_row.door-12,y,604,411,hue)
+			_picture(_street.STREET,Rect2(1189,0,483,741),1290,y,456,548,hue.darkened(.29))
+			_picture(LOFT,Rect2(688,47,431,191),948,y,251,136,Color("6d8587"))
+			for x in [835,1071]: Marks._bar(c,Vector2(x,y),Vector2(x,y-141),9.)
 		"market":
-			for i in 6:
-				var index:int=(i+key.length())%6
-				_picture(SHOP,Rect2(512*(index%3)+2,512*floori(index/3.)+3,506,505),93+i*295,y+1,296,317,hue)
+			Marks.market(c,key,y)
 		"quay":
 			if key=="shop":
-				_picture(_street.STREET,Rect2(0,0,1672,742),288,y,1070,475,hue)
-				_picture(_street.STREET,Rect2(1190,100,482,642),905,y,328,426,hue)
-				_picture(_street.STREET,Rect2(0,0,532,742),1450,y,398,510,hue.darkened(.12))
-				_guard(1053,1256,y)
+				_picture(_street.STREET,Rect2(0,0,532,420),288,y-253,350,323,hue)
+				Marks.porch(c,Vector2(t.HOME_X,y))
+				_guard(455,736,y)
+				_picture(LOFT,Rect2(3,772,1524,229),910,y,382,196,hue.darkened(.18))
+				_picture(Marks.Shop,Rect2(921,219,739,82),910,y-169,421,37,hue)
+				for x in [722,1098]: Marks._bar(c,Vector2(x,y),Vector2(x,y-177),10.)
+				_guard(1096,1406,y)
 			else:
-				_picture(DOCK,Rect2(0,0,1672,746),813,y,1826,647,Color("8398a6"))
+				# 仓门只在实际可穿行处出现。用码头窗和系船桩框出作业面。
+				Marks.quay(c,key,y)
 	_landmark(y,key)
 	if inside:
 		_picture(MILL,Rect2(74,718,1503,215),817,y+180,1842,180,Color("666e7a"))
@@ -330,35 +357,36 @@ func _stage() -> void:
 		var crown:=y-150.
 		for xx in [-42,395,832,1269]:
 			_balcony(xx,xx+438,crown)
+	for edge in _edges:
+		if key!=t.HOME or edge.side>0: edge.draw(c)
 	if _row.site!="":
-		_door(_row.door,y,_s.harbor.open_site(_s,_row.site),false)
-		if Signs.PLAQUES.has(_row.site): Signs.fixture(c,_row.site,Vector2(_row.door,y-126),92,.32+light_at(Vector2(_row.door,y)).strength*.46)
+		preload("res://world/street_portals.gd").site(c,Vector2(_row.door,y),_row.site,_s.harbor.open_site(_s,_row.site),false)
 	if key=="laundry" and not t.platform.is_empty(): _station(Vector2(Roads.BOARD,y),Roads.name_of(t.platform))
 	if key=="shop":
 		c.draw_line(Vector2(t.HOME_X-32,y),Vector2(t.HOME_X+32,y),WARM,2)
-		_picture(preload("res://art/opening_objects.png"),Rect2(635,6,622,599),879,y,118,100)
-		_picture(ECHO,Rect2(180,150,1242,568),998,y-53,58,29)
-		_picture(BITS,Rect2(5,25,481,476),992,y,77,73)
+		_picture(preload("res://art/opening_objects.png"),Rect2(635,6,622,599),831,y,104,87)
+		_picture(ECHO,Rect2(180,150,1242,568),1024,y-53,58,29)
+		_picture(BITS,Rect2(5,25,481,476),1018,y,77,73)
 		if _s.harbor.tide(_s.day.day)=="low":
 			_picture(_street.FRONT,Rect2(901,737,323,327),_s.harbor.FORESHORE,y,64,62,hue)
 	for gate in _gates.values():
+		if gate.axis or gate.hidden: continue
 		var at_y:=765.-150.*Layout.floor_at(key,gate)
 		var x:float=gate.x
 		if WingArt.entrance(gate):
 			WingArt.portal(self,gate,at_y,gate.dest.get_slice("_",0))
-		elif gate.axis:
-			# 无通路的另一层止于横栏。通路侧的檐灯始终亮着。
-			_post(x+gate.axis*34,at_y)
 		elif gate.kind=="stair":
 			var foot:=Vector2(x,at_y)
 			Ways.gate(c,foot,Layout.base(gate.dest)>_profile.base,light_at(foot))
-		else: _door(x,at_y,gate.open,gate.usable)
+		else:
+			_door(x,at_y,gate.open,gate.usable or _s.harbor.trail.Routes.available(_s,gate))
+			preload("res://world/street_portals.gd").shortcut(c,Vector2(x,at_y),gate.latch)
 	_fixtures()
-	for route in _s.harbor.TrailRun.Access.routes(_s).values():
+	for route in _access.values():
 		var state:String=route.state
 		if route.kind=="drain" and _s.harbor.tide(_s.day.day)=="east": state="flood"
 		var at:=Vector2(route.x,765-150*route.level)
-		Fittings.draw(c,at,route.kind,state,light_at(at))
+		Fittings.draw(c,at,route.kind,state,light_at(at),route.front)
 	if _row.bin!="":
 		var full:bool=not _s.inv.list_at(_row.bin).is_empty()
 		var box:=Vector2(_row.box,765-150*_profile.box)
@@ -386,7 +414,7 @@ func _landmark(y:float,key:String) -> void:
 	var c:=_scene
 	var x:float=514+posmod(key.hash(),637)
 	var top:=y-(150 if _profile.top>_profile.base else 0)
-	if preload("res://world/waymarks.gd").paint(c,key,y,top): return
+	if Marks.paint(c,key,y,top): return
 	var ink:=Color("172027")
 	match _row.landmark:
 		"mast","crane":
@@ -398,10 +426,12 @@ func _landmark(y:float,key:String) -> void:
 				c.draw_line(at-Vector2(53,0),at+Vector2(53,0),ink,3)
 			if _row.landmark=="crane":
 				_picture(Signs.FITTINGS,Rect2(1051,345,479,346),x+89,top-50,237,172)
-			else:
-				_picture(_street.QUAY,Rect2(677,480,481,530),x,top-68,66,75)
+			elif key=="relay":
+				for dy in [32,49,66]:
+					Marks._glow(c,Vector2(x,top-dy),Vector2(29,20),Color("ffa37979"))
+					c.draw_circle(Vector2(x,top-dy),4.,Color("ffcc98"))
 		"awning":
-			if key=="shop" or key=="laundry": return
+			if key in ["shop","laundry","fish","loom"]: return
 			var cord:=PackedVector2Array()
 			for i in 49: cord.append(Vector2(x-319+i*13,top-177+66*sin(i*PI/48.)))
 			c.draw_polyline(cord,ink,2,true)
@@ -429,7 +459,21 @@ func _spur_door(foot:Vector2,east:bool,back:bool) -> void:
 	var light:=light_at(foot)
 	var iron:Color=light.tint(Color("475157"),"metal")
 	var lamp:Color=WARM if back or not east else COLD
-	_door(foot.x,foot.y,true,true)
+	light.shade(c,foot,89,128,"metal")
+	c.draw_rect(Rect2(foot.x-41,foot.y-119,82,119),Color("141e24"))
+	# 西巷穿过雨棚，东巷钻过铆钉梁。到支巷后从同一框架望回直街。
+	_picture(_street.PORT if back else (HULL if east else DOCK),
+		Rect2(622,370,202,329) if back else (Rect2(47,8,139,225) if east else Rect2(1106,309,164,374)),
+		foot.x,foot.y,74,115,Color("97bac6") if back else Color("85959b"))
+	if not east: _picture(Marks.Shop,Rect2(932,216,664,76),foot.x,foot.y-115,115,23)
+	for side in [-1,1]:
+		var base:=foot+Vector2(side*40,0)
+		Marks._bar(c,base,base-Vector2(0,123),9.,iron)
+		if east:
+			Marks._bar(c,base-Vector2(0,75),head+Vector2(side*6,4),7.,iron)
+			for dy in [8,76,105]: c.draw_circle(base-Vector2(0,dy),2.,Color("c3a775"))
+		else:
+			_picture(Marks.Quay,Rect2(691,444,311,578),base.x,base.y,33,61,Color("d4c3ab"))
 	var band:=Rect2(head-Vector2(39,9),Vector2(78,18))
 	c.draw_texture_rect_region(HULL,band,Rect2(359,269,625,167))
 	c.draw_rect(band,iron,false,1.5)
@@ -440,13 +484,6 @@ func _spur_door(foot:Vector2,east:bool,back:bool) -> void:
 		c.draw_circle(at,4,lamp)
 		_street._glow(c,at,39,38,Color(lamp,.50))
 	c.draw_line(foot-Vector2(33,2),foot+Vector2(33,-2),iron.lightened(.18),3)
-
-func _post(x:float,y:float) -> void:
-	var pole:=Vector2(x,y-117)
-	_scene.draw_line(Vector2(x,y),pole,Color("111a21"),6)
-	_scene.draw_line(Vector2(x+2,y),pole+Vector2(2,0),Color("596972"),1)
-	_scene.draw_circle(pole,3,_tint)
-	_street._glow(_scene,pole,51,51,Color(_tint,.76))
 
 func _door(x:float,y:float,opened:bool,usable:bool) -> void:
 	var src:=Rect2(928,810,239,440) if opened else (Rect2(512,5,230,410) if usable else Rect2(907,3,278,414))
@@ -481,6 +518,13 @@ func _relic(obj:Dictionary) -> void:
 	var x:float=obj.x
 	var y:float=765.-150.*obj.level
 	var c:=_scene
+	if is_same(obj,_props.get("story_coat")):
+		Marks.linen(c,Vector2(x,y),obj.paper,obj.done)
+		_picture(preload("res://art/harbor_furniture.png"),Rect2(560,342,418,335),x+30,y-107,33,28)
+		return
+	if is_same(obj,_props.get("story_gauge")):
+		Marks.pressure(c,Vector2(x,y))
+		return
 	var foot:=Vector2(x-8,y)
 	var light:=light_at(foot)
 	light.shade(c,foot,58,55)
@@ -509,6 +553,12 @@ func _relic(obj:Dictionary) -> void:
 		c.draw_set_transform(Vector2.ZERO,0)
 
 func _lighting() -> void:
+	if not _current(): return
+	if not avenue.visible and _props.has("story_gauge"):
+		var gauge:=Vector2(_props.story_gauge.x,_floor-76)
+		var pulse:=0. if ThemeArt.reduced else pow(maxf(sin(_age*2.2),0.),28.)
+		_spill.draw_line(gauge,gauge+Vector2.from_angle(-1.91+pulse*.78)*16,Color("a33219"),2.,true)
+		_spill.draw_circle(gauge,2.9,Color("35231d"),true,-1,true)
 	if not avenue.visible and _row.has("wing"):
 		WingArt.ambient(self,0. if ThemeArt.reduced else _age)
 	if avenue.visible:
@@ -548,6 +598,7 @@ func _vapor(origin:Vector2,wind:float,size:float) -> void:
 		_street._glow(_spill,origin+haze,size*(26.+208.*t),size*(24.+68.*t),Color("d4dfdc",.29*sin(PI*t)))
 
 func _foreground() -> void:
+	if not _current(): return
 	if inside or _profile.scene in ["roof","market","tenement"]: return
 	for x in [-224,418,1060,1702]:
 		var at:=Rect2(x,_floor+41,643,156)

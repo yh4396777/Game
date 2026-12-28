@@ -1,8 +1,9 @@
 extends RefCounted
 ## 同一段街的通行方式。门的破损永久保留，水管与暗渠只改变本次落点。
 const Equipment=preload("res://pack/field_gear.gd")
+const ReturnLoad=preload("res://pack/return_load.gd")
 const FORCE := 12
-const LOAD := 12000
+const LOAD := ReturnLoad.PIPE_LOAD
 # 起点、终点各有实体可摸。明门在街尽头，绕路在门前的墙或地沟。
 const DOORS := {
 	"laundry":{"to":"pump","kind":"plank","name":"钉板门","pipe":[1135,391],"drain":[905,555]},
@@ -40,7 +41,7 @@ static func routes(s) -> Dictionary:
 		for way in ["pipe","drain"]:
 			if not d.has(way): continue
 			var up:bool=way=="pipe"
-			var info:="攀过水管 · 限重 %d kg"%(15 if Equipment.ready(s.inv,"手套","gloves") else 12) if up else "钻过排水渠"
+			var info:="攀过水管 · 限重 %d kg"%int(ReturnLoad.pipe_limit(s)/1000.) if up else "钻过排水渠"
 			if not up and h.tide(s.day.day)=="east": info="潮水封住了井口"
 			result["bypass_"+way]={"id":id,"front":front,"dest":dest,"kind":way,"state":"",
 				"x":d[way][0 if front else 1],"level":here.top if up else here.base,
@@ -54,10 +55,10 @@ static func tool(s) -> String:
 
 static func blocked(s, route:Dictionary, action:String) -> String:
 	if action=="pipe":
-		var kg:=15 if Equipment.ready(s.inv,"手套","gloves") else 12
-		return "背包超过 %d kg，抓不稳管箍。"%kg if s.inv.weight()>kg*1000 else ""
+		var limit:=ReturnLoad.pipe_limit(s)
+		return "背包超过 %d kg，抓不稳管箍。"%int(limit/1000.) if s.inv.weight()>limit else ""
 	if action=="drain":
-		return "东潮淹到井盖了。" if s.harbor.tide(s.day.day)=="east" else ""
+		return "东潮淹到井盖了。" if s.harbor.tide(s.day.day)=="east" else ReturnLoad.blocked_drain(s)
 	if not route.front: return "" if action=="bolt" else "门闩就在手边。"
 	if action=="pry": return "需要随身带金属板、金属零件或短木板。" if tool(s)=="" else ""
 	if action=="smash": return "体力不足，没法撞开门。" if s.body.stamina<FORCE else ""

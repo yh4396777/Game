@@ -15,6 +15,7 @@ var captions := false
 var _condition:=""
 var _left:=0.
 var _unread:=false
+var _phone_task:=""
 var reserves:=preload("res://ui/field_reserves.gd").new()
 
 func setup(session, map) -> void:
@@ -45,10 +46,10 @@ func _app_icon(b:Button,kind:String) -> void:
 	var hot:=b.is_hovered() or b.has_focus()
 	T.shade(b,Rect2(-19,-15,118,94),Vector2(.5,.5),.84)
 	Pocket.draw(b,kind,hot,_unread and kind=="mobile")
-	var fresh:bool=kind=="mobile" and _unread and s.flow.guiding(s)
-	if s.away() or (not hot and not fresh and not (kind=="bag" and s.flow.stage=="intro")): return
+	var task:=_phone_task if kind=="mobile" else ""
+	if s.away() or (not hot and task==""): return
 	var key:=Keys.label(KEY_P if kind=="mobile" else KEY_TAB)
-	var label:=b.accessibility_name+("   "+key if T.hints else "")
+	var label:=(task if task!="" else b.accessibility_name)+("   "+key if T.hints else "")
 	var px:=T.px(T.CAPTION)
 	var w:=T.FONT.get_string_size(label,0,-1,px).x
 	var x:float=(-w-98 if kind=="bag" else -w-7) if s.away() else (-w-7 if kind=="mobile" else b.size.x+7)
@@ -69,8 +70,10 @@ func refresh(blocked: bool, active_page := "") -> void:
 		_condition=s.body.status()
 		_left=5. if _condition!="" else 0.
 	var pending:bool=s.flow.unread(s) or s.flow.plans_waiting()
-	if _unread!=pending:
+	var task:String=s.flow.phone_task() if world.markers else ""
+	if _unread!=pending or _phone_task!=task:
 		_unread=pending
+		_phone_task=task
 		if has_node("mobile"): get_node("mobile").queue_redraw()
 	for key in ["mobile","bag"]:
 		var button=get_node_or_null(key)
@@ -176,7 +179,7 @@ func _needle() -> void:
 			break
 	if not equipped: return
 	var index:int=s.harbor.trail.road.index
-	var offset:float=(index%Roads.SPAN-Roads.PLATFORM)*Roads.WIDTH+s.feet.x-827.
+	var offset:float=(index%Roads.SPAN-Roads.PLATFORM)*Roads.WIDTH+s.feet.x-Roads.STOP_X
 	var period:float=Roads.SPAN*Roads.WIDTH
 	if offset<-.5*period and index>=Roads.SPAN: offset+=period
 	if offset>.5*period and index<Roads.COUNT-Roads.SPAN: offset-=period

@@ -17,6 +17,10 @@ func _process(_delta:float) -> void:
 	if not visible: return
 	var e=s.run.encounter
 	var state: String=str(s.harbor.searched.get("handed",0))+str(s.records.flags.has("turned"))+e.cargo
+	if e.receipt!="":
+		if not game.notice.visible: game.toast(e.receipt)
+		e.receipt=""
+		game.world.refresh()
 	if state!=prior:
 		prior=state
 		game.world.fixtures.queue_redraw()
@@ -27,14 +31,30 @@ func _process(_delta:float) -> void:
 		reminder=false
 		queue_redraw()
 
-func interact() -> bool:
-	if not game or not visible or game.world.stair or not game.s.away(): return false
-	if game.s.records.counter.near(game.s): return false # 交给场景中的旧货摊，和鼠标走同一个入口。
+func review() -> void:
+	if game.panel.visible or game.world.stair or game.world.nearby()!="handover": return
 	var run=game.s.run
-	if not run.untimed or not run.encounter.interact(run): return false
+	if run.encounter.cycle!="" or run.shaken>0 or run.slip>0: return
+	var offer:Dictionary=run.encounter.handover(game.s)
+	if not offer: return
+	if absf(game.s.feet.x-offer.x)>offer.reach:
+		game.world.request("handover")
+		return
+	game.world.facing=1
+	game.show_page("handover",offer.item.id)
+
+func confirm(uid:String) -> void:
+	var p=game.panel
+	if not p.visible or p.page!="handover" or p.arg!=uid or game.focus_lost or game.paused: return
+	var run=game.s.run
+	p.clear()
+	if game.world.stair or not run.encounter.interact(run,uid):
+		game.toast("没交出去，再到跟前看看。")
+	else:
+		game.s.changed()
+		if not run.carrying(): game.toast(run.encounter.label)
+	game._sync()
 	game.checkpoint()
-	queue_redraw()
-	return true
 
 func _caption(p:Vector2,caption:String,tint:Color) -> void:
 	var px:=T.px(21)

@@ -8,7 +8,7 @@ const EFFECT:={
 	"boots":"侧闪少耗 2 点体力。",
 	"cap":"受撞时少损失 5 点体力，伤势不减。",
 	"raincoat":"雨夜在街上侧闪再省 1 点体力。",
-	"gloves":"攀水管绕门时可多背 3 kg。只有负重超过 12 kg 才磨损。",
+	"gloves":"攀水管多背 3 kg。超过徒手限重才磨损（平时 12 kg，吃饱 14 kg）。",
 	"compass":"长街上指针偏向最近的返程站台。",
 	"flashlight":"照清暗处。巡逻也更容易发现灯光。"
 }
@@ -40,6 +40,7 @@ static func spend(inv,slot:String,kind:String) -> bool:
 static func detail(it:Dictionary) -> String:
 	if not EFFECT.has(it.kind): return ""
 	var effect:String=EFFECT[it.kind]
+	if it.get("braided",false): effect="能抓牢湿锚链，每次磨损 1 点。攀水管时可多背 3 kg。"
 	if not LIMIT.has(it.kind): return effect
 	var mod:=Mods.detail(it)
 	var state:="耐久 %d/%d　%s"%[left(it),LIMIT[it.kind],effect if left(it)>0 else "已损坏，回店后在背包里修理。"]

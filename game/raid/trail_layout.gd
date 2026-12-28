@@ -86,18 +86,19 @@ static func move(m,dt:float,axis:int,sneak:bool) -> void:
 		Vertical.flight(m,dt,sneak)
 		return
 	if axis:
-		m.goal=""
-		m.destination=-1
+		m.cancel_walk()
 		var bounds:Dictionary=s.harbor.trail.current()
 		var left:int=Trail.HOME_X if s.harbor.trail.at==Trail.HOME else bounds.left
 		p.x=clampf(p.x+axis*speed,left,bounds.right)
 	elif m.destination>=0:
 		var x:float=m.places[m.goal][0] if m.goal!="" else p.x
+		if m.goal.begins_with("street_contact_"):
+			# 交谈的落脚点留在来路一侧，邮差脚下的格子始终归邮差。
+			x+=-46. if p.x<x or (p.x==x and m.facing>0) else 46.
 		p.x=move_toward(p.x,x,speed)
 		if p.x==x:
 			arrived=m.goal
-			m.goal=""
-			m.destination=-1
+			if arrived=="": m.cancel_walk()
 	var distance:=p.distance_to(m.player.position)
 	if distance>0.: m.facing=1 if p.x>m.player.position.x else -1
 	m.player.position=p
@@ -105,7 +106,4 @@ static func move(m,dt:float,axis:int,sneak:bool) -> void:
 	m.player.pose(m.facing,m._moving)
 	if m._moving: m.player.travel(motion,distance)
 	s.feet=p
-	if arrived!="":
-		m._arriving=arrived
-		m.arrived.emit(arrived)
-		m._arriving=""
+	if arrived!="": m.arrive(arrived)

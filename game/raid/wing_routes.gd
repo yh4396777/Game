@@ -21,9 +21,12 @@ static func catch_at(s) -> Dictionary:
 	return {"key":CART,"x":gate.x,"level":floor_id} if s.level==floor_id else {}
 
 static func available(s,gate:Dictionary) -> bool:
-	if gate.hidden or gate.usable or not PAIRS.has(gate.latch): return false
+	if gate.hidden or gate.usable: return false
 	var h=s.harbor
 	var t=h.trail
+	if gate.latch=="anchor":
+		return t.at=="pump" and gate.dest=="chain" and h.area=="street" and h.roaming and not t.road and Gear.ready(s.inv,"手套","gloves") and Gear.worn(s.inv,"手套").get("braided",false)
+	if not PAIRS.has(gate.latch): return false
 	var ends:Array=PAIRS[gate.latch]
 	if t.at!=ends[1] or gate.dest!=ends[0] or h.area!="street" or not h.roaming or t.road: return false
 	match gate.latch:
@@ -44,7 +47,7 @@ static func pass_once(s,gate:Dictionary) -> bool:
 	var h=s.harbor
 	if not h._close(s,gate.x,h.TrailRun.Layout.floor_at(h.trail.at,gate)): return false
 	match gate.latch:
-		"dorm_inside": return Gear.spend(s.inv,"手套","gloves")
+		"dorm_inside","anchor": return Gear.spend(s.inv,"手套","gloves")
 		"sewer_inside":
 			if h.tide(s.day.day)!="low": return Gear.spend(s.inv,"脚部","boots")
 	return true

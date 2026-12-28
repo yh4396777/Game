@@ -44,6 +44,7 @@ const OBJECTS := {
 
 static func object_rect(s, id: String) -> Rect2:
 	if s.flow.stage=="walk": return preload("res://world/threshold.gd").WALK_OBJECTS.get(id,Rect2())
+	if id=="handover": return Rect2(582,498,52,111) if s.harbor.area=="ferry" else Rect2(699,508,48,48)
 	if id=="roof_access": return s.facilities.Catalog.LADDER
 	if s.away() and s.harbor.roaming and s.harbor.area=="street":
 		var tr = s.harbor.trail
@@ -55,8 +56,9 @@ static func object_rect(s, id: String) -> Rect2:
 			if not controls.has(id): return Rect2()
 			return Rect2(controls[id][0]-38,665-150*s.level,76,100)
 		if id=="street_fixture":
-			var fixture:Array=s.harbor.TrailRun.StreetLife.point(s)
-			if fixture: return Rect2(fixture[0]-30,668-150*s.level,60,97)
+			var fixture:Dictionary=s.harbor.TrailRun.StreetLife.fixture(s)
+			if fixture.get("kind")=="haul": return Rect2(fixture.x-52,653-150*s.level,104,112)
+			if fixture: return Rect2(fixture.x-30,668-150*s.level,60,97)
 			return Rect2()
 		if id=="road_folk":
 			var person:=preload("res://raid/road_folk.gd").point(s)
@@ -79,7 +81,7 @@ static func object_rect(s, id: String) -> Rect2:
 		if id.begins_with("waybox_"):
 			var at:float=tr.Roads.spots(tr.road,s.level)[id][0]
 			return preload("res://raid/receptacles.gd").bounds(id,Vector2(at,765-150*s.level))
-		if id in ["road_board","road_stop"]: return Rect2((tr.Roads.BOARD if id=="road_board" else 827)-42,629-150*s.level,84,136)
+		if id in ["road_board","road_stop"]: return Rect2((tr.Roads.BOARD if id=="road_board" else tr.Roads.STOP_X)-63,618-150*s.level,126,147)
 		if id in tr.Roads.SPURS and tr.road:
 			var portal:Dictionary=tr.Roads.portals(tr.road.line,tr.road.index)
 			if portal.has(id): return Rect2(portal[id]-38,633-150*s.level,76,132)
@@ -163,6 +165,8 @@ static func get_map(s) -> Dictionary:
 				if City.SITES.has(s.harbor.area): map = City.places(s)
 				elif s.day.day>7: map.erase("relief")
 		var area: String = s.harbor.area
+		var offer:Dictionary=s.run.encounter.handover(s)
+		if offer: map.handover=[offer.x,1,offer.name]
 		if area!="street":
 			if s.flow.modern:
 				map.erase("exit")

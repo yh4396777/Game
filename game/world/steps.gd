@@ -191,7 +191,8 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 			forward[i]-=m.guard_ready*lift[i]*55.
 			var measured:float=m.gait.frame[7 if i==1 else 10]
 			up[i]*=lerpf(.41,.83,measured)*(1.+m.gait.run*.89)*(1.-.38*m.guard_ready)
-			up[i]*=1.-_toe_drag
+			# 只改变摆腿离地高度，支撑脚、周期和实际位移都保持不变。
+			up[i]*=(1.-_toe_drag)*m.strain.clearance[i]
 		if stairs: up[i]-=back*riser
 		if pivot>=0:
 			pins[i]=_pin(m,i,hip_yaw)

@@ -26,8 +26,10 @@ func resume(data:Dictionary) -> void:
 
 func opening_day(s,suffix:String) -> void:
 	steps(195)
+	check(Main.Threshold.approach(g.world,"bedside")==["拿起手机",KEY_E],"床头只提示取手机")
 	key(KEY_E)
 	steps(170)
+	check(g.hud._phone_task=="读短信" and g.world.opening_target=="","未读信时只有手机有引导")
 	key(KEY_P)
 	await process_frame
 	key(KEY_ENTER)
@@ -35,10 +37,13 @@ func opening_day(s,suffix:String) -> void:
 	key(KEY_ESCAPE)
 	key(KEY_E)
 	steps(180)
+	check(Main.Threshold.approach(g.world,"door")==["下楼",KEY_S] and g.hud._phone_task=="","背包上肩后目标在楼下")
+	await shot("stairs"+suffix)
 	key(KEY_E)
 	steps(600)
 	check(s.flow.stage=="walk" and not g.hud.has_node("OpeningStep") and g.world.nearby()=="","旧街不在角落教人走路")
 	check(g.world.facing==1 and g.world._on_screen(g.world.pin("well")),"出门朝着可见的路障")
+	check(Main.Threshold.approach(g.world,"well")[1]==KEY_D,"从来路向右，不提示隔空操作")
 	await shot("walk"+suffix)
 	var start:Vector2=s.feet
 	key(KEY_E)
@@ -49,21 +54,36 @@ func opening_day(s,suffix:String) -> void:
 	key(KEY_E)
 	check(s.away() and s.flow.stage=="walk","没拿开店物资不能回家")
 	if suffix=="":
-		steps(80,1)
-		check(g.world.nearby()=="well" and not g.hud.has_node("OpeningStep"),"走近路障")
+		g._apply_access({"quiet_motion":false})
+		steps(33,1)
+		check(g.world.nearby()=="well" and s.feet.x<g.world.places.well[0] and not g.hud.has_node("OpeningStep"),"走近路障")
 		await shot("well")
 		key(KEY_E)
+		steps(1,-1)
+		check(g.world.goal=="" and not s.flow.flags.has("lost"),"按反方向可以取消最后几步")
+		var initial_scale:float=g.world.stage.scale.x
+		key(KEY_E)
+		for i in 12:
+			steps(1,1)
+			if g.world.goal=="": break
+		check(g.world.building.opening.scene=="well" and s.feet.x==460.,"边向前走边按 E 仍能停在井沿")
+		await drop_glasses(s,initial_scale)
+		g._apply_access({"quiet_motion":true})
 	else: click(g.world.stage.to_global(Vector2(447,561)))
 	steps(180)
 	check(s.flow.flags.has("lost") and not g.hud.has_node("OpeningStep"),"就近交互或点路障")
+	g.command("stall_ask")
+	g.command("stall_decide")
+	check(not g.panel.visible and s.flow.guide(s)=="stall","没走到摊前不能隔空说话")
 	if suffix=="":
-		steps(80,1)
+		await pass_stall(1)
 		check(g.world.nearby()=="stall","走近水摊")
 		await shot("stall")
 		key(KEY_E)
 	else: click(g.world.stage.to_global(Vector2(664,544)))
 	steps(260)
-	check(s.flow.flags.has("plan") and not g.hud.has_node("OpeningStep"),"就近交互或点水摊")
+	await stall_talk(s,suffix)
+	steps(60)
 	await shot("box"+suffix)
 	steps(60,1)
 	start=s.feet
@@ -77,9 +97,16 @@ func opening_day(s,suffix:String) -> void:
 	steps(8)
 	key(KEY_E)
 	check(g.panel.page=="pack" and not s.flow.complete(s),"未拿够时仍开箱")
+	check("短木板×2" in s.flow.missing_parts(s) and "营业牌" in s.flow.missing_parts(s),"两块木板和招牌都算在内")
+	check(Main.T.FONT.get_string_size("开店还缺"+s.flow.missing_parts(s),0,-1,Main.T.px(20)).x<=738,"缺件信息在背包底栏内")
+	await shot("opening-crate"+suffix)
 	for it in s.inv.list_at("opening_box"):
 		if it.kind in ["plank","fitting","electronic","open_plate"]:
 			check(s.inv.move(it.id,"bag")=="","拿走建材 "+it.kind)
+	var piece:Dictionary=s.inv.list_at("bag").filter(func(item):return item.kind=="fitting").front()
+	check(s.inv.move(piece.id,"opening_box")=="" and s.flow.missing_parts(s)=="金属零件","放回物件后重新计算缺件")
+	check("金属零件" in s.flow.return_home(s) and s.away() and s.flow.guide(s)=="opening_box","报出没拿走的那件货")
+	check(s.inv.move(piece.id,"bag")=="" and s.flow.guide(s)=="exit","带齐建材后能自行选择是否再拿商品")
 	key(KEY_ESCAPE)
 	steps(8)
 	check(s.flow.complete(s) and not s.inv.list_at("opening_box").is_empty(),"有建材但箱中还有东西")
@@ -109,7 +136,8 @@ func opening_day(s,suffix:String) -> void:
 	steps(15)
 	check(s.away() and s.feet==start and g.world.goal=="","途中按 E 不代走")
 	if suffix=="":
-		steps(110,-1)
+		await pass_stall(-1)
+		steps(30,-1)
 		check(g.world.nearby()=="exit" and s.away(),"走到街口再互动")
 		await shot("entrance")
 		key(KEY_E)
@@ -117,8 +145,112 @@ func opening_day(s,suffix:String) -> void:
 	steps(230)
 	check(s.flow.stage=="setup" and not s.away(),"街口见到灯才能回家")
 
+func drop_glasses(s,initial_scale:float) -> void:
+	var clip=g.world.building.opening
+	var keeper=g.world.building.keeper
+	var start:Vector2=s.feet
+	steps(34,1)
+	check(clip.scene=="well" and keeper._frames.visible and not clip._glasses.visible and not g.notice.visible,"探身时镜架还在脸上，台词不抢先")
+	check(s.feet==start and g.world.stage.scale.x>initial_scale*1.5,"按住移动键也站在井沿，推近看清手和眼镜")
+	await shot("well-lean")
+	key(KEY_E)
+	click(g.world.stage.to_global(g.world.pin("stall")))
+	steps(15,1)
+	check(g.world.goal=="" and not keeper._frames.visible and clip._glasses.visible and s.feet==start,"只有一个镜架脱落，重复输入不能跳去水摊")
+	var falling:Vector3=clip._glasses.to_global(clip.LENS)
+	await shot("well-fall")
+	var held:float=clip.seconds
+	g._background(true)
+	steps(40,1)
+	g._background(false)
+	check(clip.seconds==held and s.feet==start and g.paused,"失焦冻结演出")
+	key(KEY_ESCAPE)
+	steps(15)
+	check(clip._glasses.visible and clip._glasses.to_global(clip.LENS).y<falling.y and not g.notice.visible,"回到原进度继续下落")
+	steps(12)
+	check(not clip._glasses.visible and g.notice.visible and "眼镜" in g.notice.text and s.inv.field.state("shades")=="well","入水后才出对白，物品只有一份")
+	await shot("well-water")
+	g._apply_access({"auto_zoom":false})
+	steps(4)
+	check(clip.scene=="well" and is_equal_approx(g.world.stage.scale.x,initial_scale),"关闭镜头推近可保留原有视野")
+	steps(53)
+	check(clip.scene=="" and s.feet==start and s.flow.guide(s)=="stall","回到井沿再认水摊")
+
+func stall_text() -> String:
+	var text:=""
+	if g.panel.card:
+		for label in g.panel.card.find_children("*","Label",true,false):
+			if label.is_visible_in_tree(): text+=label.text
+	return text
+
+func stall_talk(s,suffix:String) -> void:
+	var p=g.panel
+	var mouse:=suffix!=""
+	var log_before:Array=s.day.log.duplicate()
+	var feet:Vector2=s.feet
+	check(p.page=="stall_talk" and p.arg=="" and is_equal_approx(feet.x,g.world.places.stall[0]),"到摊前站定才听报价")
+	check(p._choices.size()==2 and button("stall_ask") and button("stall_ask").has_focus() and button("back"),"可追问或离开，默认选中追问")
+	var text:=stall_text()
+	check("卖水人" in text and "一瓶八十" in text and "锈水" not in text and "老雷" not in text,"先报水价，不提前说出缘由或老雷的回答")
+	await shot("stall-offer"+suffix)
+	g.command("stall_decide")
+	check(p.page=="stall_talk" and p.arg=="" and not s.flow.flags.has("plan"),"不能跳过追问")
+	if mouse: press("back")
+	else:
+		key(KEY_DOWN)
+		check(button("back") and button("back").has_focus(),"方向键选中我就看看")
+		key(KEY_ENTER)
+	g.command("stall_ask")
+	check(not p.visible and s.feet==feet and s.flow.guide(s)=="stall" and s.day.log==log_before,"我就看看，留在摊前且旧回应无效")
+	key(KEY_E)
+	key(KEY_1)
+	g.command("stall_ask")
+	var held:=InputEventKey.new()
+	held.keycode=KEY_1
+	held.pressed=true
+	held.echo=true
+	root.push_input(held,true)
+	check(p.page=="stall_talk" and p.arg=="price" and s.day.hour==11 and not s.flow.flags.has("plan"),"重复追问和按键连发不能替老雷回应")
+	check(p._choices.size()==1 and button("stall_decide") and button("stall_decide").has_focus(),"解释后只有老雷的回应")
+	text=stall_text()
+	check("老雷" in text and "八十？就这一瓶？" in text and "锈水" in text and "北岸" in text,"追问后才显示问句和卖水人的解释")
+	steps(36)
+	await shot("stall-price"+suffix)
+	if mouse:
+		g._background(true)
+		g.command("stall_decide")
+		steps(60)
+		g._background(false)
+		check(s.day.log==log_before and not s.flow.flags.has("plan"),"失焦不能作决定")
+	key(KEY_ESCAPE)
+	g.command("stall_decide")
+	check(not p.visible and s.feet==feet and s.day.hour==11 and s.day.log==log_before and not g.world.places.has("opening_box"),"中断追问后仍在原地，不开木箱也不记账")
+	key(KEY_E)
+	check(p.page=="stall_talk" and p.arg=="" and not button("stall_decide"),"再来先听报价")
+	if mouse:
+		press("stall_ask")
+		press("stall_decide")
+	else:
+		key(KEY_E)
+		key(KEY_ENTER)
+	g.command("stall_decide")
+	check(not p.visible and s.flow.flags.has("plan") and s.day.hour==13 and s.flow.guide(s)=="opening_box" and not g.hud.has_node("OpeningStep"),"亲口回应后才去找木箱")
+	check(s.day.log.size()==log_before.size()+1 and "八十" in s.day.log.back() and "杂货铺" in s.day.log.back(),"重复回应只记下一次开店打算")
+
+func pass_stall(direction:int) -> void:
+	var b=g.world.building
+	var stable:=true
+	for i in 80:
+		steps(1,direction)
+		for actor in b._residents:
+			if actor._guest_id in ["stallholder","neighbour"]:
+				stable=stable and actor.visible and actor.position==b.RESIDENTS[actor._guest_id][1]
+		if i==23 and direction>0: await shot("pass-stall")
+	check(stable,"来回穿过水摊，摊主和客人不被拖走")
+
 func first_shop(s,suffix:String) -> void:
 	check(not g.hud.has_node("OpeningStep") and g.hud._unread,"回店仅在手机标出图纸")
+	check(g.hud._phone_task=="看图纸" and s.flow.guide(s)=="","收好图纸前不引导施工")
 	key(KEY_P)
 	g.command("page/supply_log")
 	g.command("lesson/prints")
@@ -129,6 +261,7 @@ func first_shop(s,suffix:String) -> void:
 	g.command("lesson/till")
 	travel("shelf")
 	g.command("lesson/shelf")
+	check(Main.Threshold.approach(g.world,"shelf")==["摆第一件货",KEY_E],"架起薄柜后留在原地摆货")
 	travel("shelf")
 	key(KEY_E)
 	key(KEY_ESCAPE)
@@ -159,6 +292,7 @@ func first_shop(s,suffix:String) -> void:
 	steps(180)
 	check(g.panel.page=="report" and s.trade.served>0,"首份打烊报告")
 	g.command("ack")
+	check(not s.flow.guiding(s) and s.flow.guide(s)=="" and Main.Threshold.approach(g.world,"door")==["",0],"确认报告后不再主动指路")
 	travel("door")
 	key(KEY_E)
 	steps(4)
@@ -364,6 +498,8 @@ func review(large:bool) -> void:
 	g.s.feet=Vector2(827,765-g.s.level*150)
 	g._sync(true)
 	key(KEY_E)
+	check(g.s.away() and button("board_home")!=null and not g.s.flow.flags.has("hand_hint"),"站台上车前仍在街上")
+	press("board_home")
 	check(note(g.s),"站台回店也能认出带回的材料")
 	await check_transition("platform-cut"+suffix)
 	check(g.s.finish(true)=="" and note(g.s),"重复结算不再登记")

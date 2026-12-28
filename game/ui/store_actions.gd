@@ -16,6 +16,12 @@ static func done(g,reply:="",reset:=false) -> void:
 	if reply!="": g.toast(reply)
 	g.checkpoint()
 
+static func _at_stall(g)->bool:
+	var s=g.s
+	return not g.focus_lost and not g.paused and s.away() and s.harbor.area=="street" \
+		and s.flow.guide(s)=="stall" and g.world.nearby()=="stall" \
+		and absf(s.feet.x-g.world.places.stall[0])<=.1 and g.world.building.opening.scene==""
+
 static func interact(g,id:String) -> bool:
 	var s=g.s
 	var f=s.flow
@@ -25,6 +31,12 @@ static func interact(g,id:String) -> bool:
 			s.harbor.lines.interact(g,id.trim_prefix("rope_"))
 			return true
 		match id:
+			"handover":
+				g.beat_hud.review()
+				return true
+			"road_stop":
+				if s.harbor.TrailRun.at_stop(s): g.show_page("retreat","station")
+				return true
 			"listening":
 				if s.harbor.area!="ferry" or not s.harbor._close(s,794): return true
 				var event:String=s.neighbours.table(s)
@@ -51,9 +63,22 @@ static func interact(g,id:String) -> bool:
 					done(g,s.finish(true),true)
 				return true
 			"well","stall":
+				if not g.world.places.has(id) or g.world.building.opening.scene=="well": return true
+				if absf(s.feet.x-g.world.places[id][0])>.1:
+					g.world.request(id)
+					return true
+				g.world.facing=1 if id=="well" else -1
+				if id=="stall":
+					if not g.panel.visible and _at_stall(g):
+						g.notice.hide()
+						g.show_page("stall_talk")
+					return true
 				var response:String=f.do_step(s,id)
-				if id=="well" and not g.panel.quiet_motion: g.world.building.opening.begin("well")
-				done(g,response)
+				if not g.panel.quiet_motion:
+					g.notice.hide()
+					g.world.building.opening.begin("well",g.toast.bind(response))
+					done(g)
+				else: done(g,response)
 				return true
 			"opening_box": g.show_page("pack",id)
 			"broker":
@@ -138,6 +163,9 @@ static func back(g) -> bool:
 	if page=="coast": return preload("res://ui/coastal.gd").back(g)
 	if preload("res://ui/coastal.gd").resume(g): return true
 	if preload("res://ui/neighbourhood.gd").back(g): return true
+	if page=="desk" and g.panel.arg.begins_with("sort:") and g.panel.arg.count(":")==3:
+		g.show_page("desk",g.panel.arg.rsplit(":",true,1)[0])
+		return true
 	if page=="desk" and g.panel.has_meta("desk_origin"):
 		var source:Array=g.panel.get_meta("desk_origin")
 		g.panel.remove_meta("desk_origin")
@@ -239,6 +267,12 @@ static func command(g,op:String,param:String) -> bool:
 	if op=="coast" or page=="coast" and op=="voyage": return preload("res://ui/coastal.gd").act(g,param)
 	if preload("res://ui/neighbourhood.gd").act(g,op,param): return true
 	match op:
+		"stall_ask","stall_decide":
+			if page!="stall_talk" or param!="" or not _at_stall(g): return true
+			if not preload("res://ui/business_access.gd").offered(p,op): return true
+			if op=="stall_ask" and arg=="": g.show_page("stall_talk","price")
+			elif op=="stall_decide" and arg=="price": done(g,f.do_step(s,"stall"))
+			return true
 		"industry","skills","desk","build":
 			if op=="desk" and page in ["mobile","shop_rank","bulletin","management"]:
 				var access=preload("res://ui/business_access.gd")
@@ -444,6 +478,21 @@ static func command(g,op:String,param:String) -> bool:
 			s.trade.dismiss(d)
 			g._next_guest()
 			done(g,"港口工人　「好。下了工我来取。」")
+			return true
+		"handover":
+			g.beat_hud.confirm(param)
+			return true
+		"chain_cross":
+			if page=="chain_grip" and arg=="trail_chain" and not g.world.stair and g.world.nearby()==arg:
+				var t=s.harbor.trail
+				var gate:Dictionary=t.gates().get(arg,{})
+				g.panel.clear()
+				if gate and gate.latch=="anchor" and t.Routes.available(s,gate): g._crossing(arg,"grip")
+			return true
+		"board_home":
+			if page=="retreat" and arg=="station" and not g.world.stair and s.harbor.TrailRun.at_stop(s):
+				g.world.quiet=false
+				done(g,s.harbor.TrailRun.cross(s,"road_stop","board"),true)
 			return true
 		"finish_at_door":
 			if page=="retreat" and arg=="door" and g.world.still_at_door and g.world.at_night_door():

@@ -36,6 +36,7 @@ func methods() -> void:
 	place("laundry",905,1)
 	key(KEY_E)
 	check(t.at=="laundry" and t.doors.is_empty(),"涨潮封井")
+	check(g.notice.visible and "井盖" in g.notice.text,"看见井口被挡的原因")
 	approach("bypass_pipe")
 	check(t.at=="pump" and s.level==2 and t.doors.is_empty(),"水管高处落地，主门仍锁")
 	approach("bypass_pipe")
@@ -137,6 +138,13 @@ func long_street() -> void:
 	if not g.world.places.has("road_stop"): return
 	restore_probe("长街返程站")
 	approach("road_stop")
+	check(s.away() and t.platform.is_empty() and button("back") and button("back").has_focus(),"站牌先看回车去向，默认留在街上")
+	await shot("platform-review")
+	key(KEY_ESCAPE)
+	g.command("board_home")
+	check(s.away() and t.platform.is_empty(),"撤销后的确认无效")
+	key(KEY_E)
+	press("board_home")
 	check(not s.away() and t.road.is_empty() and t.platform=={"line":0,"index":Roads.PLATFORM},"车站结算")
 	s.day.day+=1
 	s.flow.acknowledged=s.day.day
@@ -148,6 +156,9 @@ func long_street() -> void:
 	approach("road_board")
 	check(t.road==t.platform and s.feet.x==827,"次夜只接上次回程站")
 	settle()
+	key(KEY_E)
+	key(KEY_ENTER)
+	check(s.away() and not g.panel.visible and t.road==t.platform,"下车后连按不消耗这一晚")
 	await shot("avenue-stop")
 	restore_probe("跨夜续走")
 	for n in Roads.LINKS.size():

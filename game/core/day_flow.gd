@@ -5,6 +5,7 @@ const Growth=preload("res://shop/growth.gd")
 const Prices=preload("res://shop/street_prices.gd")
 const COST := [0,0,390,1100,2800,6400,13600,28000]
 const KIT := ["plank","plank","fitting","electronic","beef","water","cup","open_plate"]
+const PARTS := {"till":["plank","electronic"],"shelf":["plank","fitting"],"sign":["open_plate"]}
 const AMOS := ["我以前也经常跟人谈生意。","只要他们肯付钱。","滚。"]
 const INTRO_LINE:="最后一根。操，这日子过得还真他妈精致。没酒，没烟，没钱。倒是还有一屁股账单。"
 const WALK_LINE:="废井后头，清仓的箱子……得赶在收废品的前头。"
@@ -55,13 +56,14 @@ func can_leave(s) -> String:
 func plans_waiting()->bool:
 	return stage=="setup" and not flags.has("prints")
 
+func phone_task()->String:
+	if stage=="intro" and flags.has("mobile") and not flags.has("read_tip"): return "读短信"
+	if plans_waiting(): return "看图纸"
+	return ""
+
 func objective_key()->int:
-	if stage=="intro":
-		if not flags.has("mobile"): return KEY_E
-		if not flags.has("read_tip"): return KEY_P
-		if not flags.has("bag"): return KEY_E
-	if plans_waiting(): return KEY_P
-	return 0
+	if phone_task()!="": return KEY_P
+	return KEY_E if stage=="intro" and not flags.has("bag") else 0
 
 func pocket(key:String) -> bool:
 	return not modern or stage!="intro" or flags.has(key)
@@ -83,24 +85,45 @@ func unread(s) -> bool:
 func guiding(s) -> bool:
 	return modern and (stage!="trading" or (s.day.day==2 and acknowledged<2))
 
-func objective(s) -> String:
+# 场景、日志和键鼠共用同一件正在等玩家处理的物件。手机和账单没有场景脚点。
+func guide(s) -> String:
+	if not guiding(s) or not report.is_empty() or phone_task()!="": return ""
 	match stage:
 		"intro":
-			if not flags.has("mobile"): return "手机还在床头充电。"
-			if not flags.has("read_tip"): return "阿莫斯发来了短信。"
-			if not flags.has("bag"): return "缝好的旧包在二楼柜里。"
-			return "一楼的门通往旧街。"
+			if not flags.has("mobile"): return "bedside"
+			return "closet_home" if not flags.has("bag") else "door"
 		"walk":
-			if not flags.has("lost"): return "清仓的箱子在废井后头。"
-			if not flags.has("plan"): return "街边那家店还开着。"
-			return "木箱里还有开店用的东西。" if not complete(s) else "开店的东西齐了。"
+			if not flags.has("lost"): return "well"
+			if not flags.has("plan"): return "stall"
+			return "exit" if complete(s) else "opening_box"
 		"setup":
-			if not flags.has("prints"): return "手机里有阿莫斯发来的图纸。"
-			if not flags.has("till"): return "一楼柜台还缺台收银机。"
-			if not flags.has("shelf"): return "柜台右边正好放得下薄柜。"
-			if not displayed(s): return "薄柜里还没摆货。" if s.inv.owned().any(opening_product) else "薄柜还空着，手边也没货。"
-			return "门边的挂钩还空着。"
-		"ready": return "店里收拾好了，明早开张。"
+			if not flags.has("till"): return "till"
+			return "sign" if flags.has("shelf") and displayed(s) else "shelf"
+		"ready": return "bed"
+	if s.day.shop=="fresh": return "sign"
+	if s.day.shop=="open": return "till"
+	return ""
+
+func objective(s) -> String:
+	if stage=="intro" and phone_task()!="": return "阿莫斯发来了短信。"
+	if plans_waiting(): return "手机里有阿莫斯发来的图纸。"
+	if stage!="trading":
+		match guide(s):
+			"bedside": return "手机还在床头充电。"
+			"closet_home": return "缝好的旧包挂在二楼柜门上。"
+			"door": return "一楼的门通往旧街。"
+			"well": return "废井边的路障挡着路。"
+			"stall": return "井边的摊子上有人在买水。"
+			"opening_box":
+				if s.inv.list_at("bag").is_empty(): return "清仓的木箱在水摊后头。"
+				return "木箱里还有%s没装进包。"%missing_parts(s)
+			"exit": return "开店的东西齐了，沿来路回家。"
+			"till": return "一楼柜台还缺台收银机。"
+			"shelf":
+				if not flags.has("shelf"): return "柜台右边正好放得下薄柜。"
+				return "薄柜里还没摆货。" if s.inv.owned().any(opening_product) else "手头没货，先看看薄柜。"
+			"sign": return "门边那对钩子正好挂营业牌。"
+			"bed": return "上楼睡一觉，明早开张。"
 	if not report.is_empty(): return "今天的账还没看过。"
 	if s.day.shop=="fresh": return "门上还挂着歇业牌。"
 	if s.day.shop=="open": return "柜台前有人在等。"
@@ -120,10 +143,25 @@ func walk(s) -> void:
 			s.inv.items[uid].quality=80.0
 			s.inv.items[uid].proof=2
 
-func complete(s) -> bool:
-	var left:=["plank","plank","fitting","electronic","open_plate"]
+func _needed(s) -> Array:
+	var left:Array=[]
+	for kinds in PARTS.values(): left.append_array(kinds)
 	for i in s.inv.list_at("bag"): left.erase(i.kind)
-	return left.is_empty()
+	return left
+
+func complete(s) -> bool:
+	return _needed(s).is_empty()
+
+func missing_parts(s) -> String:
+	var left:=_needed(s)
+	var parts:=PackedStringArray()
+	while left:
+		var kind:String=left[0]
+		var count:=left.count(kind)
+		var title:String={"open_plate":"营业牌","electronic":"旧电子零件"}.get(kind,s.inv.info(kind).name)
+		parts.append(title+("×%d"%count if count>1 else ""))
+		for i in count: left.erase(kind)
+	return "、".join(parts)
 
 func opening_product(item:Dictionary)->bool:
 	return item.kind in ["beef","cup"] or (item.kind=="water" and item.get("ml",0)>0)
@@ -168,19 +206,18 @@ func do_step(s,key:String) -> String:
 			if not flags.has("lost") or stage!="walk" or flags.has("plan"): return objective(s)
 			flags.plan=true
 			d.hour=13
-			var plan:="一瓶破水卖八十？这他妈比我以前干的活挣钱多了。有房子，有柜子，还有一张没被人打烂的脸。开个店得了。"
-			d.record(plan)
-			return plan
+			d.record("一瓶清水卖八十。家里还有柜子，我也能开个杂货铺。")
+			return "成，回去开店。"
 		"prints":
 			if stage!="setup" or flags.has(key): return objective(s)
 		"till","shelf":
 			if stage!="setup" or not flags.has("prints") or flags.has(key): return objective(s)
 			if key=="shelf" and not flags.has("till"): return objective(s)
-			if not _take(s,["plank","electronic" if key=="till" else "fitting"]): return "把木板和配件从柜里取回来。"
+			if not _take(s,PARTS[key]): return "把木板和配件从柜里取回来。"
 			d.hour=mini(20,d.hour+1)
 		"sign":
 			if stage!="setup" or not flags.has("till") or not flags.has("shelf") or not displayed(s): return objective(s)
-			if not _take(s,["open_plate"]): return "先取回营业牌。"
+			if not _take(s,PARTS[key]): return "先取回营业牌。"
 			s.inv.opening_kit=false
 			stage="ready"
 			d.hour=21

@@ -70,9 +70,8 @@ func stage(map) -> void:
 	_near=absf(gap.y)<12. and absf(gap.x)<150.
 	# 相邻街块会预先绘制这个人。折返时不续演上次对话的后半截。
 	if not _near: _start=-10.
-	# 在人行道背侧工作。交谈时留足两人间距，擦肩时往工作台一侧让半步。
-	var overlap:float=(1.-smoothstep(0.,43.,absf(gap.x)))*float(_near)
-	person.position=position+Vector2(28.*overlap,0.)
+	# 与工作台和交谈触点共用街坊的脚点，经过时由建筑的前后排分隔。
+	person.position=position
 	person.pose(1 if _near and gap.x>21. else -1,false)
 	person.update_light(map)
 

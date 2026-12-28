@@ -4,6 +4,7 @@ render_mode unshaded, cull_disabled;
 #include "res://world/anatomy.gdshaderinc"
 uniform sampler2D canvas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D hide_grain : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D paper_tooth : filter_linear_mipmap, repeat_enable;
 uniform sampler2D lei_skin : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D uncovered_eye : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool bare_eyes=false;
@@ -28,6 +29,21 @@ varying vec3 local;
 uniform vec4 body_frame=vec4(0.);
 uniform float grounded=0.;
 varying vec3 body;
+
+// 两层不等长的擦痕固定在关节局部，随衣袖一起转。远镜低于两像素的排线逐渐并入底色。
+vec2 rubbing(vec3 p) {
+	vec2 fiber=vec2(dot(p,vec3(.57,.77,.23)),dot(p,vec3(-.83,.29,.56)));
+	vec3 soft=texture(paper_tooth,fiber/vec2(254.,630.)).rgb;
+	vec3 tooth=texture(paper_tooth,vec2(fiber.y-.36*fiber.x,fiber.x+.83*p.z)/vec2(175.,317.)).rgb;
+	float grit=clamp(1.48*(soft.r-.31)+1.17*(tooth.b-.5)+.7*(soft.g-.5),-.5,.5);
+	float trace=fiber.x*.103+.24*soft.b+.03*sin(fiber.y*.45)+.05*tooth.g;
+	float stroke=1.-smoothstep(.017,.198,abs(fract(trace)-.5));
+	stroke=mix(stroke,.21,smoothstep(.25,.6,fwidth(trace)));
+	float fine=dot(fiber,vec2(.38,-.15))+.51*soft.b+.24*tooth.r;
+	float drag=1.-smoothstep(.035,.24,abs(fract(fine)-.5));
+	drag=mix(drag,.27,smoothstep(.20,.52,fwidth(fine)));
+	return vec2(grit,stroke*.79+drag*.55);
+}
 
 void vertex() {
 	if (UV.x>3.5) VERTEX=articulate(VERTEX,UV,NORMAL);
@@ -134,13 +150,21 @@ void fragment() {
 		cloth+=leather*vec3(.09,.046,.024)*smoothstep(.52,.94,wear);
 		polish=leather*(.45+.62*wear+.31*relief_grain);
 	}
+	// 先按主光、顶光和材质把明暗分组。近景的人脸留住眼眶、胡茬和颧骨的中间调。
+	vec2 rub=rubbing(local);
+	float skin=portrait_uv?.53:1.;
+	float light_plane=dot(n,normalize(key+vec3(.21,.23,-.07)))+.075*rub.x;
+	float wash=max(.065,fwidth(light_plane)*.59);
+	float lit_plane=smoothstep(.44-wash,.49+wash,light_plane);
+	float half_plane=smoothstep(.00-wash,.13+wash,light_plane);
+	float tone=.22*half_plane+.78*lit_plane;
 	// Low chroma in shadow. Source pigment remains visible on lit folds.
 	float luma=dot(cloth,vec3(.24,.67,.09));
 	cloth=mix(vec3(luma),cloth,.74+.16*ndl);
 	// Edge ink follows the mesh through a turn. Keep broad lit planes
 	// warm and reserve the strongest stroke for the shadow silhouette.
 	float grain=.5+.5*sin(local.x*.47+local.y*.61+1.73*sin(local.z*.27+local.y*.16));
-	float edge_ink=smoothstep(.4,.91,rim)*(.35+.15*grain);
+	float edge_ink=smoothstep(.34,.91,rim)*(.50+.18*grain);
 	float ink=1.-edge_ink*(1.-.6*ndl);
 	cloth*=ink;
 	float falloff=1.+placed*(.18-.69*(1.-height)*(1.-height));
@@ -148,7 +172,7 @@ void fragment() {
 	float puddle=floor_return.a*(1.-smoothstep(.04,.22,height))*grounded;
 	float moisture=max(puddle,wet*(.71+.29*shoulder));
 	if (!alloy) cloth*=1.-.19*moisture;
-	float halftone=mix(ndl,smoothstep(.29,.65,ndl+.015*grain),.33);
+	float halftone=mix(ndl,tone,.65*skin);
 	vec3 base=cloth*(skylight*(.68+.22*n.y)+lamp*(.16+.93*halftone)*falloff);
 	if(UV.x>5.5) base*=.984+.032*grain;
 	float floor_view=clamp(.34-.66*n.y,0.,1.);
@@ -193,6 +217,22 @@ void fragment() {
 	float pigment=dot(base,vec3(.23,.68,.09));
 	base=mix(base,vec3(pigment),.17);
 	base*=.88+.13*smoothstep(.16,.39,pigment);
+	// 背光面收进冷黑，向光面保留底料与雨水反射。在阴影边界留下断续的压笔。
+	float recess=placed*(1.-smoothstep(-.10,.04,body.z));
+	float shade=(1.-tone)*(.77+.23*recess);
+	float pressure=smoothstep(.01,.43,light_plane)*(1.-lit_plane);
+	float grain_value=rub.x*.25-rub.y*(.20+.43*pressure);
+	vec3 chalk=mix(vec3(.57,.62,.70),vec3(1.29,1.24,1.18),tone);
+	base*=mix(vec3(1.),chalk,skin)*(1.-.17*recess+skin*shade*grain_value);
+	// 衣袖、裤脚和墨镜的亮边取自现有天光与窗光，只在朝向光源的窄折面出现。
+	float lip=smoothstep(.095,.54,rim)*smoothstep(-.20,.65,n.y-.62*n.x);
+	float fold=smoothstep(.35,.85,n.y)*smoothstep(.08,.43,lit_plane);
+	vec3 reflected=skylight*vec3(.16,.22,.26)+window_light.rgb*.085;
+	base+=reflected*(lip+.40*fold)*(.85+rub.x*.6)*(.40+skin*.60);
+	float facing_lamp=smoothstep(-.19,.45,dot(n.xy,vec2(offset,.68)));
+	float key_edge=smoothstep(.055,.33,rim)*(1.-smoothstep(.48,.9,rim));
+	base+=(lamp*.145+skylight*.07)*key_edge*facing_lamp*(.85+.52*rub.x);
+	base+=vec3(.014,.022,.032)*shade*(1.-smoothstep(.04,.22,pigment));
 	// 地面对半球环境光的遮挡止于靴帮。抬脚时自然脱离遮挡，楼梯由踏板投影接管。
 	float contact=grounded*(1.-smoothstep(.0,.058,height));
 	base*=1.-contact*(.44-.18*n.y);

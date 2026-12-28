@@ -3,6 +3,9 @@ extends RefCounted
 const L=preload("res://ui/ledger.gd")
 const T=preload("res://ui/theme.gd")
 const Craft=preload("res://shop/handcraft.gd")
+const Charcoal=preload("res://ui/charcoal.gd")
+const Goods=preload("res://shop/landed_goods.gd")
+const Access=preload("res://ui/business_access.gd")
 
 static func view(kind:String,fine:=false)->String:
 	return "make:0:"+kind+(":fine" if fine else "")
@@ -23,16 +26,26 @@ static func _first(s)->String:
 			score=progress
 	return pick
 
+static func _sample(p,kind:String,x:int,y:int,side:int,missing:bool)->void:
+	var n:=Node2D.new()
+	p.card.add_child(n)
+	n.position=Vector2(L.col(p,x),y)
+	n.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	n.draw.connect(func():
+		var area:=Rect2(0,0,side,side)
+		T.carbon(n,area.grow(5),.66)
+		Charcoal.slot(n,area,not missing)
+		Charcoal.item(n,kind,area.grow(-side*.09),Color(1,1,1,.42 if missing else 1.))
+		if missing:
+			Charcoal.line(n,Vector2(6,side-6),Vector2(side-5,5),Charcoal.INK,2.6))
+
 static func _product(p,kind:String,y:int)->void:
-	L.icon(p,kind,484,y,104)
+	_sample(p,kind,484,y,104,false)
 	L.label(p,p.s.inv.info(kind).name,609,y,450,54,26).add_theme_font_override("font",T.story())
 	L.label(p,Craft.USE[kind],609,y+54,450,48,22,T.SOFT)
-	var rule:=ColorRect.new()
-	rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	rule.position=Vector2(L.col(p,483),y+121)
-	rule.size=Vector2(L.col(p,567),1)
-	rule.color=T.RULE
-	p.card.add_child(rule)
+	var a:=Vector2(L.col(p,483),y+121)
+	var b:=Vector2(L.col(p,1050),y+121)
+	p.card.draw.connect(Charcoal.line.bind(p.card,a,b,Color(T.SHEET,.46)))
 
 static func _action(p,title:String,cmd:String)->Button:
 	var b:=L.button(p,title,cmd,777,650,273,true,60)
@@ -68,11 +81,24 @@ static func _missing(s,part:String)->String:
 		if s.harbor.searched.has(source[0]): return "去%s找找"%source[1]
 	return "缺 1 件"
 
+static func _cord(s,plan:Dictionary)->String:
+	if "cord" not in plan.missing or not Access.desk(s,"sort"): return ""
+	for item in Goods.stock(s):
+		if Goods.special_cord(item): return item.id
+	return ""
+
 static func _materials(p,plan:Dictionary,y:int,preview:=false)->void:
 	var s=p.s
+	var cord:=_cord(s,plan)
 	for part in Craft.RECIPES[plan.kind]:
+		if part=="cord" and cord!="":
+			_sample(p,part,488,y+5,50,false)
+			L.label(p,"系缆绳",557,y,148,60,22,T.PAPER)
+			L.button(p,"引船桩 · 查看分料","desk/sort:0:"+cord,749,y,302,false,59,19)
+			y+=60
+			continue
 		var missing:bool=part in plan.missing
-		L.icon(p,part,488,y+6,48)
+		_sample(p,part,488,y+5,50,missing)
 		L.label(p,s.inv.info(part).name,557,y,148,60,22,T.PAPER)
 		if part in plan.held:
 			L.right(p,"已留用",729,y,316,60,19,T.RUST)
@@ -92,18 +118,25 @@ static func _recipe(p,plan:Dictionary,fine:bool,y:int,selected:bool)->void:
 	var key:String=plan.kind
 	var name:String=p.s.inv.info(key).name
 	var b:=L.button(p,"","desk/"+view(key,fine),38,y,395,false,70)
-	b.accessibility_name=name+("　缺 %d 样"%plan.missing.size() if plan.missing else "　料齐")
+	var pending:=_cord(p.s,plan)!=""
+	var absent:int=plan.missing.size()-int(pending)
+	b.accessibility_name=name+("　系缆绳待分料" if pending else "")
+	if absent: b.accessibility_name+="　缺 %d 样"%absent
+	elif not pending: b.accessibility_name+="　料齐"
 	b.set_meta("selected",selected)
 	b.set_meta("custom_focus",true)
 	if selected: b.set_meta("entry",true)
 	var x:=L.col(p,79)
 	b.draw.connect(func():
-		if selected: b.draw_rect(Rect2(Vector2.ZERO,b.size),Color(T.GOLD,.06))
+		if selected:
+			Charcoal.line(b,Vector2(2,8),Vector2(0,61),T.PAPER,3.)
+			Charcoal.line(b,Vector2(6,20),Vector2(4,55),Color(T.SHEET,.7))
+		Charcoal.item(b,key,Rect2(L.col(p,14),9,52,52))
 		if b.has_focus():
-			b.draw_line(Vector2(x,b.size.y-4),Vector2(x+44,b.size.y-4),T.GOLD,2.))
-	L.icon(p,key,52,y+10,50)
-	L.label(p,name,117,y,185,70,22,T.GOLD if selected else T.PAPER)
-	L.right(p,"%d / %d"%[plan.ids.size(),Craft.RECIPES[key].size()],303,y,110,70,19,T.SOFT if plan.missing else T.GOLD)
+			Charcoal.line(b,Vector2(x,b.size.y-4),Vector2(x+44,b.size.y-4),T.PAPER,2.))
+	L.label(p,name,117,y,185,70,22,T.FOCUS if selected else T.PAPER)
+	var count:="待分料" if pending else "%d / %d"%[plan.ids.size(),Craft.RECIPES[key].size()]
+	L.right(p,count,303,y,110,70,19,T.SOFT if plan.missing else T.PAPER)
 
 static func render(p)->void:
 	var s=p.s

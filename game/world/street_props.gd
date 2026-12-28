@@ -65,9 +65,30 @@ static func furnish(c:Node2D,foot:Vector2,row:Dictionary,light,dim:bool,on:bool)
 	var tint:=color.lerp(Color("82949a"),.22)
 	if row.kind!="drain": light.shade(c,foot,w*.83,58,"metal")
 	c.draw_set_transform(foot)
-	if interactive and row.kind not in ["tally","bell"]:
+	if interactive and row.kind not in ["tally","bell","haul"]:
 		_mount(c,row.kind,v,tint)
 	match row.kind:
+		"haul":
+			var source:Rect2=preload("res://raid/salvage.gd").PARTS.winch.src
+			var n:int=row.index%Detail.Roads.SPAN
+			var sign_x:=1 if Detail.CABLES[n]>n else -1
+			var post:=Vector2(43*sign_x,-106)
+			_post(c,post.x,114.)
+			c.draw_line(Vector2(0,-51),post,INK,4.,true)
+			var eye:=post+Vector2(84*sign_x,-34)
+			_post(c,eye.x,146.)
+			c.draw_line(post,eye,INK,4.,true)
+			c.draw_line(post+Vector2(0,-1),eye+Vector2(0,-1),METAL,1.,true)
+			c.draw_circle(eye,6.,INK)
+			c.draw_arc(eye,5.,0,TAU,20,METAL,2.,true)
+			c.draw_circle(post,9.,INK)
+			c.draw_arc(post,7.,0,TAU,24,METAL,3.,true)
+			c.draw_texture_rect_region(preload("res://art/harbor_salvage.png"),Rect2(-52,-90,104,91),source,color)
+			var slip:=Vector2(36*sign_x,-48)
+			c.draw_line(post,slip,METAL,1.)
+			c.draw_rect(Rect2(slip-Vector2(13,9),Vector2(26,19)),Color("bdb7a5"))
+			for i in 3: c.draw_line(slip+Vector2(-9,-4+4*i),slip+Vector2(7-i*2,-4+4*i),INK,1.)
+			c.draw_circle(post,3.6,Color("bad3c6") if row.active else RED)
 		"drain":
 			c.draw_texture_rect_region(Steel,Rect2(-47,1,94,9),Rect2(820,134,288,58),Color("5e645f"))
 			for x in range(-39,43,9): c.draw_line(Vector2(x,3),Vector2(x-3,8),INK,2.)

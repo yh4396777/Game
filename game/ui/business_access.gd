@@ -65,6 +65,7 @@ static func bench_offer(s,key:String)->bool:
 static func desk(s,arg:String)->bool:
 	var tab:=arg.get_slice(":",0)
 	match tab:
+		"sort": return not preload("res://shop/landed_goods.gd").stock(s).is_empty() and not s.flow.report and not s.ending
 		"make": return Craft.known(s) and (arg.get_slice_count(":")<3 or Craft.shown(s,arg.get_slice(":",2)))
 		"stock": return bench_offer(s,arg.get_slice(":",2) if arg.get_slice_count(":")>=3 else "cloth")
 		"parts": return not s.bench.box.is_empty() or not s.bench.sold.is_empty()

@@ -8,7 +8,9 @@ const KINDS:=[
 	["trolley","bench","chain","lathe","line","boiler"],
 	["mending","bench","loom","line","rack","garden"],
 	["net","chain","garden","boiler","line","rack"]]
-const LABEL:={"supply":"配电闸","steam":"排汽阀","bell":"牵索铃","lamp":"工作灯","glass":"观测镜","tally":"值班簿","wind":"风向袋","sound":"传声管"}
+const LABEL:={"supply":"配电闸","steam":"排汽阀","bell":"牵索铃","lamp":"工作灯","glass":"观测镜","tally":"值班簿","wind":"风向袋","sound":"传声管","haul":"货运绞盘"}
+# 三条货索通向本站原有货位。每条线上只有一件容器，货物、退还地址和日戳共用。
+const CABLES:={2:7,34:27,41:46,21:27}
 const ACTIONS:=["lamp","glass","tally","wind","sound"]
 const NAME:="street_fixture"
 
@@ -42,6 +44,7 @@ static func obscured(t) -> bool:
 static func _job(line:int,index:int,alt:bool) -> String:
 	var n:=index%Roads.SPAN
 	var zone:=floori(index/float(Roads.SPAN))
+	if (not alt and n in [2,34,41]) or (alt and n==21): return "haul"
 	if n in [30,37] and not alt: return "supply"
 	# 各岗两侧有一对旁通阀，既能从反方向靠近，也能在穿过后放回原位。
 	if not alt and n in [8,25,44,56]: return "steam"
@@ -91,7 +94,7 @@ static func groups(s,index:int) -> Array:
 			var kind:String=KINDS[line][pick]
 			if job!="" and j==1 and not blocked: kind=job
 			if blocked: kind="drain"
-			var width:=97 if kind=="drain" else (59 if LABEL.has(kind) else 93+seed_value%42)
+			var width:=97 if kind=="drain" else (103 if kind=="haul" else (59 if LABEL.has(kind) else 93+seed_value%42))
 			out.append({"level":level,"x":x,"width":width,"kind":kind,"variant":(seed_value+j)%5,
 				"active":steaming(t,index) if kind=="steam" else t.power.has(key(line,index)),"index":index})
 	return out
@@ -107,6 +110,17 @@ static func point(s) -> Array:
 	var row:=fixture(s)
 	if not row: return []
 	return [row.x,row.level,LABEL[row.kind]]
+
+static func cable(s) -> Dictionary:
+	var row:=fixture(s)
+	if row.get("kind")!="haul" or not s.run.active(s) or s.run.carrying() or s.run.shaken>0. or s.run.slip>0.: return {}
+	if not s.harbor._close(s,row.x,row.level): return {}
+	var road:Dictionary=s.harbor.trail.road
+	var n:int=road.index%Roads.SPAN
+	var dest:int=road.index-n+CABLES[n]
+	var loc:=Roads.bin_id({"line":road.line,"index":dest})
+	if loc=="": return {}
+	return {"loc":loc,"origin":road.index,"level":row.level,"east":dest>road.index,"powered":row.active}
 
 static func use(s,facing:=1) -> String:
 	var row:=fixture(s)

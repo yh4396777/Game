@@ -59,6 +59,8 @@ static func hint(s,source:="")->String:
 	if source=="": source=first_material(s)
 	if source not in DISCOVERY: return ""
 	var time:="明早" if s.day.hour>=22 else ""
+	if source=="cord" and preload("res://shop/landed_goods.gd").hawser(s)!="":
+		return time+"分料 · 系缆绳配布贴，能缝成系缆手套。"
 	var action:String={"cloth":"能裁成","cord":"配布料能扎成","patch":"配棉绳能缝成","filter":"配布料能做"}.get(source,"能做")
 	return time+"手作台 · "+s.inv.info(source).name+action+s.inv.info(DISCOVERY[source]).name+"。"
 
@@ -111,6 +113,8 @@ static func quote(s,kind:String,fine:=false)->Dictionary:
 		for item in all_items:
 			if item.kind!=part: continue
 			present=true
+			# 绞盘原绳须由玩家在分料页亲自点选，普通配方不自动取走。
+			if preload("res://shop/landed_goods.gd").special_cord(item): continue
 			if not _free(s,item) or _promised(s,item): continue
 			if chosen.is_empty() or (item.q>chosen.q if fine else item.q<chosen.q): chosen=item
 		if chosen.is_empty():

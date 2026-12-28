@@ -9,6 +9,7 @@ const Craft=preload("res://shop/handcraft.gd")
 const Access=preload("res://ui/business_access.gd")
 const Growth=preload("res://shop/growth.gd")
 const SmallGoods=preload("res://ui/handcraft.gd")
+const Table=preload("res://ui/bench_draw.gd")
 const Tabs={"rack":"工位","mail":"寄修","stock":"旧货行","parts":"零件盒","claims":"往来"}
 
 static func _tag(b,d:Dictionary)->String:
@@ -67,24 +68,31 @@ static func render(p) -> void:
 		if not Access.desk(s,"parts"): tabs.erase("parts")
 		if not Access.desk(s,"stock"): tabs.erase("stock")
 		if Access.desk(s,"make"): tabs.make="小件"
+		if Access.desk(s,"sort"): tabs["sort"]="分料"
 	if not tabs.has(tab): tab="rack"
+	if tab=="sort":
+		preload("res://ui/sort_goods.gd").render(p,tabs)
+		return
 	var rows:=_rows(s,tab)
 	var page:=clampi(int(p.arg.get_slice(":",1)),0,maxi(0,(rows.size()-1)/6)) if ":" in p.arg else 0
 	var id:String=p.arg.get_slice(":",2) if p.arg.count(":")>=2 else ""
 	if not rows.is_empty() and rows.all(func(a):return a[0]!=id): id=rows[page*6][0]
 	for i in rows.size():
 		if rows[i][0]==id: page=i/6
-	L.open(p,"手作台" if s.flow.modern or s.level==2 else "寄修簿",1110,746)
-	if tab in ["stock","parts"]: L.right(p,"%d G"%s.day.cash,714,27,281,52,24,T.GOLD)
-	elif not s.flow.modern and tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
-	L.tabs(p,tabs,tab,"desk/")
+	if s.flow.modern: Table.open(p,tabs,false,tab)
+	else:
+		L.open(p,"手作台" if s.level==2 else "寄修簿",1110,746)
+		if tab in ["stock","parts"]: L.right(p,"%d G"%s.day.cash,714,27,281,52,24,T.GOLD)
+		elif tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
+		L.tabs(p,tabs,tab,"desk/")
 	if tab=="make":
 		SmallGoods.render(p)
 		return
 	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
 	if tab=="rack" and not rows and tabs.has("make"):
-		p.paint(6,Rect2(34,202,409,394))
+		var c:Control=p.card
+		c.draw.connect(func():Table.on_table(c,"kit",Rect2(40,152,496,431),Color.WHITE,true))
 		SmallGoods.invite(p)
 		return
 	if rows.size()>6:
@@ -303,6 +311,9 @@ static func commit(game,param:String) -> void:
 	var page:="rack"
 	var received:=[]
 	if s.flow.modern and op in ["accept","rework","sell"]: return
+	if op=="sort":
+		preload("res://ui/sort_goods.gd").commit(game,param)
+		return
 	match op:
 		"accept": err=b.accept(s)
 		"make":

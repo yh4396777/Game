@@ -250,6 +250,7 @@ func enter(s, target: String) -> String:
 	if roaming:
 		s.feet=Vector2(trail.HOME_X,615)
 		s.level=1
+		TrailRun.populate(s)
 	s.run.forewarn = s.gear.in_bag(s)
 	return ""
 
@@ -553,6 +554,9 @@ func changed(s) -> void:
 
 func finish(s, success: bool) -> void:
 	lines.finish(s,success)
+	if success and roaming and s.flow.modern and s.flow.stage=="trading":
+		var count:=preload("res://shop/landed_goods.gd").land(s)
+		if count: s.day.record("%d 件旧料受潮，品相折去一成。明早到楼上分料。"%count)
 	if s.flow.modern and s.flow.stage=="trading": s.flow.counter_book.landed(s,success)
 	if s.run.untimed: s.run.encounter.cancel()
 	patrols[trail.Roads.key(trail) if roaming and area=="street" else area] = s.run.patrols.duplicate(true)

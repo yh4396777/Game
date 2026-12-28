@@ -102,7 +102,7 @@ func journey() -> void:
 	check(not g.world.places.has("vertical_apartment_1"),"folded ladder upstairs only")
 	if not stairs(2) or not walk("vertical_apartment_2"): return
 	key(KEY_E)
-	check(not Vertical.opened(s,"apartment") and not g.notice.visible,"apartment mechanism remains closed without a route prompt")
+	check(not Vertical.opened(s,"apartment") and g.notice.visible and "梯闩" in g.notice.text,"折梯被卡时能看出原因")
 	check(g.world._ladder_glint>0. and g.world.at_pointer(Vector2(305,387))=="vertical_apartment_2","卡住的折梯亮起，梯顶可点")
 	check(g.world.at_pointer(Vector2(408,403))=="closet","反光把手命中衣柜")
 	await shot("ladder-latch")
@@ -124,7 +124,7 @@ func journey() -> void:
 	if not stairs(1) or not stairs(0) or not walk("vertical_ferry_0"): return
 	await shot("lift-off")
 	key(KEY_E)
-	check(not Vertical.opened(s,"ferry") and not g.notice.visible,"ferry mechanism remains closed without a route prompt")
+	check(not Vertical.opened(s,"ferry") and g.notice.visible and s.inv.info("cell").name in g.notice.text,"没电的货梯说明缺什么")
 	var cell:=search("cold","cell")
 	if cell=="" or not walk("vertical_ferry_0"): return
 	s.inv.items[cell].marked=true
@@ -146,7 +146,7 @@ func journey() -> void:
 	check(s.harbor.searched.has("last:factory"),"feed the lathe")
 	if not stairs(1) or not walk("vertical_factory_1"): return
 	key(KEY_E)
-	check(not Vertical.opened(s,"factory") and not g.notice.visible,"factory mechanism remains closed without a route prompt")
+	check(not Vertical.opened(s,"factory") and g.notice.visible and s.inv.info("coil").name in g.notice.text,"修绞车前要备齐零件")
 	var coil:=search("lathe","coil")
 	if coil=="" or not walk("vertical_factory_1"): return
 	await shot("hoist-off")

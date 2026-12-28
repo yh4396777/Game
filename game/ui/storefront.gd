@@ -4,7 +4,7 @@ const Reading=preload("res://ui/reading.gd")
 const Growth=preload("res://shop/growth.gd")
 const WalkIns=preload("res://shop/walk_ins.gd")
 const Stock=preload("res://shop/supplies.gd")
-const PAGES:=["suppliers","cart","management","mobile","bulletin","mail","supply","delivery","supply_log","sleep","gate","shutter","report","retreat","shades","shop_rank","counter_stock","retail","tutorial_build"]
+const PAGES:=["suppliers","cart","management","mobile","bulletin","mail","supply","delivery","supply_log","sleep","gate","shutter","report","retreat","shades","shop_rank","counter_stock","retail","tutorial_build","handover"]
 const FEED:=["旧城的公交又改了线。站牌背后贴着手写的发车时刻。","港务处收购木板。运货的车开不进老街，司机们得自己扛。","夜班船提前靠岸。收音机里照例报错了船名。","楼里的水管总算接通了。楼下还有人在排队借桶。"]
 
 static func _card(p,title:String,w:int,h:int) -> void:
@@ -57,8 +57,21 @@ static func view(p,id:String,arg:String) -> void:
 		"shutter":
 			p._choice("提前打烊","今天不能再开门。已约好取货和专程来访的客人仍要接待。","确认打烊","shut")
 		"sleep": _sleep(p)
+		"handover":
+			var offer:Dictionary=s.run.encounter.handover(s)
+			if not offer or offer.item.id!=arg:
+				p._choice("没找到那件东西","回到原处再看看。","","back")
+			elif s.harbor.area=="apartment":
+				p._choice(offer.name,"两张票根上的红印对上了。\n冰箱里的口粮留一份给住户，交了就收不回。","留下口粮","handover/"+arg,"先不动")
+			else:
+				var goods:String=s.inv.info(offer.item.kind).name
+				p._choice("轮渡食堂 · 小满","「配餐台上这箱%s，搭把手？」\n搬箱时不能闪避，交给食堂就收不回了。"%goods,"交出一箱","handover/"+arg,"先不搬")
+			# 复核放在脚下，保留两张票根和递箱人的脸。
+			p.card.position.y=850.-p.card.size.y
 		"retreat":
 			if arg=="door": p._choice("现在回店？","回店就结束今晚的夜探。","回店","finish_at_door","继续夜探")
+			elif arg=="station":
+				p._choice(s.harbor.title()+"站","上车就结束今晚的夜探。下次可从晾衣巷乘车回到这里。","乘车回店","board_home","继续夜探")
 			else: p._choice("撤回店铺","归还未用的搜获物，买下的物品保留，不退款。今晚不能再出门。","确认撤回","return_now")
 		"shades": p._choice("那副墨镜",s.records.counter.shades_offer(s),"买回  −3,000 G","redeem")
 		"report": _report(p,f.report)

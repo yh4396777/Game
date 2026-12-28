@@ -91,6 +91,15 @@ func pickup_gear() -> void:
 	ok(h.get_node("bag").visible and f.can_leave(g.s)=="","bag usable after fitting")
 	await shot("both-pockets")
 
+func visit_stall() -> void:
+	travel("stall","stall_talk")
+	for i in 36: g.step(1./60.)
+	ok(g.panel.arg=="" and not g.s.flow.flags.has("plan"),"听到报价还没有开店打算")
+	key(KEY_E)
+	ok(g.panel.page=="stall_talk" and g.panel.arg=="price" and g.s.day.hour==11,"追问水价")
+	key(KEY_1)
+	ok(not g.panel.visible and g.s.flow.flags.has("plan") and g.s.flow.guide(g.s)=="opening_box","回应卖水人后去找木箱")
+
 func play() -> void:
 	bells=OS.get_cmdline_user_args().has("--bells")
 	snap=DisplayServer.get_name()!="headless"
@@ -136,8 +145,7 @@ func play() -> void:
 		if i==50: await shot("well016")
 		if i==82: savepoint("well")
 	ok(not s.wearing_glasses() and g.world.building.opening.scene=="","loss is committed before animation ends")
-	travel("stall")
-	for i in 36: g.step(1./60.)
+	visit_stall()
 	var neighbour:bool=false
 	for row in g.world.building._actors:
 		if row.actor._guest_id=="neighbour" and row.model:

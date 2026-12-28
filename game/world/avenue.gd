@@ -3,7 +3,6 @@ extends Node2D
 const PORT = preload("res://art/port.png")
 const FAR = preload("res://art/far.png")
 const ROW = preload("res://art/street.png")
-const FRONT = preload("res://art/thresholds.png")
 const PIER = preload("res://art/pier.png")
 const MILL = preload("res://art/mill.png")
 const HULL = preload("res://art/below_deck.png")
@@ -179,7 +178,7 @@ func _bay_front(kind: String, x: int, w: int, tint: Color) -> void:
 			_waterfront("堤",x,w,tone)
 			return
 		"宅","仓":
-			var src := Rect2(6,3,523,737) if kind=="宅" else Rect2(1194,23,475,717)
+			var src := Rect2(6,3,523,421) if kind=="宅" else Rect2(1194,23,475,717)
 			_wall(ROW,src,x,w,h,tone)
 			if kind=="宅":
 				if light%2: _laundry(x,w)
@@ -188,10 +187,14 @@ func _bay_front(kind: String, x: int, w: int, tint: Color) -> void:
 				_wall(HULL,Rect2(1033,775,472,246),x+23,w-46,131,tone.darkened(.23))
 				_pipe(x+14,-h*.64,0.)
 		"铺":
-			var sku: int = [1,2,3,5][_rng.randi_range(0,3)]
-			_wall(FRONT,Rect2(512*(sku%3)+3,512*floori(sku/3.)+2,505,507),x,w,mini(h,w+25),tone)
+			# 闭店的玻璃橱窗在柜台上方收口，街面只保留实际能穿行的巷口。
+			var sku:=_rng.randi_range(0,3)
+			var bay:=Rect2(27,389,332,297) if sku%2 else Rect2(710,387,304,300)
+			_wall(PIER,bay,x,w,mini(h,w+20),tone)
+			if sku>=2:
+				c.draw_texture_rect_region(Marks.Salvage,Rect2(x+13,-148,w-26,126),Rect2(1054,100,469,239),tone)
 			if light<4: _awning(x,w,160+light*11,tint)
-			elif sku==5: _window(mid,-151.,Color("bde3ea"),w*.45)
+			elif sku>=2: _window(mid,-100.,Color("bde3ea"),w*.45)
 		"厂","坊":
 			var source_w := mini(1630,w*3)
 			_wall(MILL,Rect2(_rng.randi_range(0,1660-source_w),12,source_w,679),x,w,272,tone)
@@ -225,7 +228,7 @@ func _bay_front(kind: String, x: int, w: int, tint: Color) -> void:
 				var plant := _rng.randi_range(43,89)
 				c.draw_texture_rect_region(PLANT,Rect2(j-plant*.5,-27-plant,plant,plant),Rect2(1106,338,344,341),tone)
 		"棚","帆":
-			_wall(PIER,Rect2(_rng.randi_range(0,295),347,747,398),x,w,186,tone)
+			_wall(PIER,Rect2(30 if _rng.randf()<.5 else 701,385,314,304),x,w,186,tone)
 			_stall(x,w,Color("488eae") if kind=="帆" else tint)
 	if light%3==0:
 		_cable(x,-202.,x+w,-216.,_rng.randf_range(13.,52.))

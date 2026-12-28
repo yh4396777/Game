@@ -1,0 +1,130 @@
+extends RefCounted
+## 只在手作台决定这一件旧料的去向。三种报价都带实物号，复核后同一件只能交割一次。
+const Goods=preload("res://shop/landed_goods.gd")
+const Craft=preload("res://shop/handcraft.gd")
+const Inventory=preload("res://pack/inventory.gd")
+const Advice=preload("res://shop/transfer_advice.gd")
+const USES:=["sell","pack","upkeep"]
+# 料名、配料和维修部位。第一件永远是亲自选中的，辅料优先用低品相的闲料。
+const WORK:={
+	"cloth":["patch",[],"糊窗缝"],
+	"cord":["gloves",["patch"],"捆紧风挡"],
+	"wood":["plank",["screw"],"补门板"],
+	"plank":["kit",["wire","screw"],"补门板"],
+	"metal":["fitting",["screw"],"补炉壁"],
+	"fitting":["kit",["cloth","wire"],"紧固窗框"],
+	"screw":["kit",["wire","cloth"],"紧固窗框"],
+	"spring":["kit",["wire","cloth"],"修回弹门闩"],
+	"wire":["kit",["screw","cloth"],"接好充电线"],
+	"lens":["flashlight",["tin","wire","cell"],"补窗玻璃"],
+	"tin":["flashlight",["lens","wire","cell"],"补炉管"],
+	"cell":["flashlight",["tin","wire","lens"],"接入备用电池"],
+	"bulb":["flashlight",["tin","lens","cell"],"修好充电灯"],
+	"coil":["kit",["screw","cloth"],"重绕发电线圈"],
+	"filter":["spare_filter",["cloth"],"清理炉头"],
+	"soap":["raincoat",["oilskin","cord"],"清洗炉网"],
+	"seal":["boots",["oilskin","cord"],"封窗缝"],
+	"insulation":["gloves",["cord"],"补屋顶隔热层"],
+	"wax":["raincoat",["cloth","cord"],"封窗缝"],
+	"oilskin":["raincoat",["cord"],"钉风挡"],
+	"electronic":["flashlight",["tin","lens","cell"],"修充电器"],
+	"industrial_part":["kit",["wire","cloth"],"修发电机"],
+	"pipe":["kit",["wire","screw"],"换炉管"]
+}
+const POWER:=["cell","coil","wire","bulb","electronic","industrial_part"]
+const WARM:=16
+
+static func quote(s,id:String,use:String) -> Dictionary:
+	var lot:Dictionary=s.inv.items.get(id,{})
+	if not lot.has("landed_from") or use not in USES or not WORK.has(lot.kind): return {}
+	if s.away() or not s.flow.modern or s.flow.stage!="trading" or not s.bench.available(s) or s.flow.report or s.ending: return {}
+	if not s.inv.is_owned_location(lot.loc) or lot.home!="": return {}
+	var job:Array=WORK[lot.kind]
+	var plan:={"id":id,"use":use,"kind":lot.kind,"parts":[lot.duplicate(true)],"error":"","detail":"","result":"","day":s.day.day}
+	if not Craft._free(s,lot) or Craft._promised(s,lot):
+		plan.error="已留用或许给客人。"
+	match use:
+		"sell":
+			var coins:=maxi(1,floori(s.inv.info(lot.kind).price*(.32+.003*lot.q)))
+			plan.coins=coins
+			plan.result="旧货行收料"
+			plan.detail="交货收 %d G"%coins
+		"pack":
+			var missing:=PackedStringArray()
+			var names:=PackedStringArray()
+			var sum:int=lot.q
+			var cost:int=lot.get("cost",0)
+			for kind in job[1]:
+				var extra:Dictionary={}
+				var name:String=s.inv.info(kind).name
+				for part in s.inv.items.values():
+					if Goods.special_cord(part): continue
+					if part.kind!=kind or not Craft._free(s,part) or Craft._promised(s,part): continue
+					if extra.is_empty() or part.q<extra.q or (part.q==extra.q and part.id<extra.id): extra=part
+				if not extra:
+					missing.append(name)
+					continue
+				plan.parts.append(extra.duplicate(true))
+				sum+=extra.q
+				cost+=int(extra.get("cost",0))
+				names.append(name)
+			plan.product=job[0]
+			plan.q=maxi(1,floori(float(sum)/plan.parts.size()))
+			plan.cost=cost
+			plan.braid=Goods.special_cord(lot)
+			plan.result=Goods.BRAID if plan.braid else s.inv.info(plan.product).name
+			plan.detail="另用"+"、".join(names) if names else "裁好后放进背包"
+			if plan.braid: plan.detail+="，掌心能抓牢湿锚链"
+			if missing and plan.error=="": plan.error="缺"+"、".join(missing)
+			if plan.error=="" and not Advice.gaps(s,plan.parts.map(func(i):return i.id)).is_empty(): plan.error="这批料还要交订单。"
+			if plan.error=="" and cost>2147483647: plan.error="成本太高，换些料。"
+		"upkeep":
+			plan.result=job[2]
+			plan.power=lot.kind in POWER
+			if plan.power:
+				plan.start=s.power.energy
+				plan.detail="铺内储能 %d → %d"%[plan.start,plan.start+1]
+			else:
+				plan.start=s.day.temperature
+				plan.finish=mini(WARM,plan.start+2)
+				plan.rest=minf(8.,100.-s.body.stamina)
+				plan.detail="室温 %d → %d °C"%[plan.start,plan.finish]
+				if plan.rest>=1.: plan.detail+="　体力 ＋%d"%floori(plan.rest)
+				if plan.start>=WARM: plan.error="店里够暖了。"
+	return plan
+
+static func commit(s,plan:Dictionary) -> String:
+	if not plan or plan!=quote(s,plan.get("id",""),plan.get("use","")): return "眼前的东西变了，重新选一次。"
+	if plan.error!="": return plan.error
+	var lot:Dictionary=plan.parts[0]
+	var material:String=s.inv.info(lot.kind).name
+	var text:String
+	match plan.use:
+		"pack":
+			var trial:=Inventory.new()
+			if not trial.restore(s.inv.dump()): return "先理一理背包。"
+			var names:=PackedStringArray()
+			for part in plan.parts:
+				names.append(s.inv.info(part.kind).name)
+				trial.remove(part.id)
+			var made:String=trial.add(plan.product,"bag",plan.q,Goods.BRAID if plan.braid else "手作台")
+			if made=="": return "背包装不下成品，原料还在。"
+			trial.items[made].cost=plan.cost
+			trial.items[made].material="、".join(names)
+			if plan.braid: trial.items[made].braided=true
+			if not s.inv.restore(trial.dump()): return "背包没理好，原料还在。"
+			s.bench.handmade=true
+			text="把"+"、".join(names)+"做成"+plan.result+"，放进背包。"
+		"upkeep":
+			s.inv.remove(lot.id)
+			if plan.power: s.power.energy+=1
+			else:
+				s.day.temperature=plan.finish
+				s.body.stamina+=plan.rest
+			text="用"+material+plan.result+"。"+plan.detail
+		"sell":
+			if not s.day.post(plan.coins,"回收","旧货行收料",lot.kind,1,int(lot.get("cost",0)),plan.coins): return "未能交割，原料还在。"
+			s.inv.remove(lot.id)
+			text="旧货行收走了%s，入账 %d G。"%[material,plan.coins]
+	s.bench._note(s,text)
+	return ""

@@ -83,10 +83,10 @@ func sync(m,actor,k,depth:float) -> void:
 	ink.set_shader_parameter("shade",Vector4(size,plane,strength,shadow_length))
 	ink.set_shader_parameter("surface",surface)
 	ink.set_shader_parameter("film",film*alpha)
+	ink.set_shader_parameter("origin",base)
 	if film>.012:
 		ink.set_shader_parameter("reach",length)
 		ink.set_shader_parameter("people",b.view.get_texture())
-		ink.set_shader_parameter("origin",base)
 		ink.set_shader_parameter("sample_uv",Vector4(base.x-top_left.x,base.y-top_left.y,1./(viewport_size.x*pixel),1./(viewport_size.y*pixel)))
 		ink.set_shader_parameter("weather",Vector3(m.phase,m.weather.wind,actor._damp))
 

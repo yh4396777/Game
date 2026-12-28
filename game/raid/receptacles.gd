@@ -5,6 +5,12 @@ const Trail = preload("res://raid/trail.gd")
 
 # 每项依次为开法、外形与颜色。用地段 ID 标注，和建筑里的同名货位（如 relay）分开。
 const STREET := {
+	"shop":["salvage","canvas","rust"], "photo":["salvage","camera","rust"],
+	"berth":["salvage","winch","blue"], "drydock":["salvage","saw","blue"],
+	"forge":["salvage","vise","rust"], "ridge":["salvage","sewing","honey"],
+	"booth":["salvage","punch","honey"], "vent":["salvage","fan","teal"],
+	"lobby":["salvage","cart","honey"], "trestle":["salvage","float","rust"],
+	"cable":["salvage","spool","rust"], "tower_hall":["salvage","cells","green"],
 	"laundry":["parcel","table","honey"], "pump":["locker","tall","teal"],
 	"kite":["parcel","flat","rust"], "rooftank":["bin","drum","blue"],
 	"fish":["crate","net","blue"], "silo":["crate","slats","honey"],
@@ -46,7 +52,8 @@ const OLD_NAMES := {
 	"tools":"工具箱", "fridge":"冰箱", "tank":"水箱", "closet":"衣柜",
 	"locker":"铁柜", "relief":"救济箱", "trunk":"旧车后备箱", "shore":"潮滩货箱", "shipment":"补给船"
 }
-const LABELS := {"crate":"木箱", "locker":"储物柜", "safe":"保险箱", "parcel":"快递盒", "bin":"垃圾箱"}
+const LABELS := {"crate":"木箱", "locker":"储物柜", "safe":"保险箱", "parcel":"快递盒", "bin":"垃圾箱","salvage":"旧料"}
+const Salvage=preload("res://raid/salvage.gd")
 const SIZE := {
 	"crate":Vector2(72,54), "locker":Vector2(54,98), "safe":Vector2(62,59),
 	"parcel":Vector2(60,42), "bin":Vector2(58,70)
@@ -84,11 +91,13 @@ static func style(loc: String) -> String:
 
 static func label(loc: String) -> String:
 	if ROOMS.has(loc): return Night.INDEX.rooms.get(loc,OLD_NAMES.get(loc,""))
+	if kind(loc)=="salvage": return Salvage.PARTS[style(loc)].name
 	return LABELS[kind(loc)]
 
 ## 街景绘制和鼠标命中都从脚点向上量，柜门上沿也能点到。
 static func bounds(loc: String, foot: Vector2) -> Rect2:
 	var variant := style(loc)
+	if kind(loc)=="salvage": return Salvage.bounds(variant,foot)
 	var size: Vector2 = SHAPES.get(variant,SIZE[kind(loc)])
 	size.y += LIFT.get(variant,0)
 	return Rect2(foot - Vector2(size.x * .5, size.y), size)

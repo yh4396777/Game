@@ -44,6 +44,12 @@ class World:
 	var _moving := false
 	var _arriving := ""
 	var road_seam := false
+	func cancel_walk() -> void:
+		goal=""
+		destination=-1
+	func arrive(id:String) -> void:
+		cancel_walk()
+		arrived.emit(id)
 	func refresh() -> void:
 		places = TrailRun.places(s)
 	func sync() -> void:

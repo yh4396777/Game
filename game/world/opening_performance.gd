@@ -9,26 +9,50 @@ var _glasses:MeshInstance3D
 var _start:=Transform3D.IDENTITY
 var _fallen:=false
 var gear=preload("res://world/opening_gear.gd").new()
+const Threshold=preload("res://world/threshold.gd")
+const SLIP:=.64
+const SPLASH:=1.12
+const END_WELL:=2.12
+const WATER:=Vector2(494.,600.)
+const LENS:=Vector3(-23.,36.,0.)
+var _impact:=Callable()
+var _stall:Sprite3D
 
-func begin(id:String)->void:
+func begin(id:String,impact:=Callable())->void:
 	stop()
 	scene=id
 	seconds=0.
 	_fallen=false
+	_impact=impact
 
 func stop()->void:
 	scene=""
+	_impact=Callable()
 	for item in [_ash,_cigar,_glasses]:
 		if is_instance_valid(item): item.hide()
 
 func tick(m,delta:float)->void:
 	if scene=="": return
+	if scene=="well":
+		if m.s.flow.stage!="walk" or not m.s.flow.flags.has("lost"):
+			stop()
+			return
+		if not m.active: return
+		if _impact.is_valid() and (seconds+delta>=SPLASH or m.T.reduced):
+			_impact.call()
+			_impact=Callable()
 	seconds+=delta
 	if scene in gear.SPAN and (m.s.flow.stage!="intro" or m.goal!="" or seconds>=gear.SPAN[scene]):
 		stop()
 		return
-	if m.T.reduced or (scene=="intro" and (m.s.flow.stage!="intro" or m.goal!="" or seconds>2.75)) or (scene=="well" and (m.s.flow.stage!="walk" or m.goal!="" or seconds>2.12)):
+	if m.T.reduced or (scene=="intro" and (m.s.flow.stage!="intro" or m.goal!="" or seconds>2.75)) or (scene=="well" and seconds>=END_WELL):
 		stop()
+
+func focus()->float:
+	return smoothstep(0.,.61,seconds)*(1.-smoothstep(1.32,END_WELL,seconds))
+
+func bend()->float:
+	return smoothstep(.03,.63,seconds)*(1.-smoothstep(1.52,END_WELL,seconds))
 
 func _stick(parent:Node,length:float,radius:float,hue:Color)->MeshInstance3D:
 	var node:=MeshInstance3D.new()
@@ -49,15 +73,12 @@ func prepare(b)->void:
 	var k=b.keeper
 	gear.restore(k)
 	k.seated=1.-smoothstep(1.92,2.72,seconds) if scene=="intro" else 0.
-	k.vault=sin(PI*clampf((seconds-.26)/.74,0.,1.)) if scene=="well" else 0.
-	if scene=="well":
-		k.wear_glasses(seconds<.66)
-		b.player_body.position.y+=b.UNIT*18.*k.vault
-		b.player_body.position.x+=b.UNIT*lerpf(-17.,15.,smoothstep(.24,1.07,seconds))*(1.-smoothstep(1.85,2.12,seconds))
+	if scene=="well": k.wear_glasses(seconds<SLIP)
 	if k.seated>0.: b.player_body.position.x-=b.UNIT*12.*k.seated
 
 func pose(b,m)->void:
 	gear.apply(b,m,scene,seconds)
+	_water_stall(b,m)
 	if scene=="": return
 	var k=b.keeper
 	var t:=seconds
@@ -85,25 +106,64 @@ func pose(b,m)->void:
 			_ash.rotation.z=d*6.
 		return
 	if scene=="well":
-		var look:=smoothstep(.72,1.12,t)*(1.-smoothstep(1.68,2.12,t))
-		k.head.rotation.z=k.glance+.52*look
+		# 双脚留在井沿。探身时镜架滑下，摸空才低头看水面。
+		k.spine.rotation.z+=.23*bend()
+		k.head.rotation.z+=.58*bend()+.21*smoothstep(.8,1.16,t)*(1.-smoothstep(1.48,2.,t))
+		var grasp:=smoothstep(.58,.87,t)*(1.-smoothstep(1.08,1.48,t))
+		if grasp>0.:
+			var target:Vector3=(k.head.transform*Vector3(-43.,18.,-12.)).lerp(Vector3(-137.,18.,-24.),smoothstep(.8,1.2,t))
+			k._rest_hand(target,grasp)
 		if not _glasses:
 			_glasses=k._frames.duplicate()
 			b.view.add_child(_glasses)
-		_glasses.visible=t>=.66 and t<1.13
-		if t<.66 or not _fallen:
+		_glasses.visible=t>=SLIP and t<SPLASH
+		if t<SLIP or not _fallen:
 			_start=k._frames.global_transform
 			_fallen=true
-		else:
-			var d:=t-.66
-			_glasses.global_transform=Transform3D(Basis(Vector3.FORWARD,d*7.)*_start.basis,_start.origin+Vector3(.19*d,-4.6*d*d,.065))
+		if _glasses.visible:
+			# 镜片中心沿抛物线落到井水，旋转轴通过镜架而非父节点的头颈。
+			var u:float=(t-SLIP)/(SPLASH-SLIP)
+			var origin:=_start*LENS
+			var landing:Vector3=b.point(WATER.x,WATER.y,0.)
+			var center:=origin.lerp(landing,u)
+			center.y=lerpf(origin.y,landing.y,u*u)
+			var spin:=Basis(Vector3.FORWARD,u*3.9)*Basis(Vector3.UP,u*1.75)*_start.basis
+			_glasses.global_transform=Transform3D(spin,center-spin*LENS)
+
+# 桌子处在行人和摊主之间，与两者共用偏轴相机和深度缓冲。
+func _water_stall(b,m)->void:
+	if m.s.flow.stage!="walk":
+		if _stall: _stall.hide()
+		return
+	if not _stall:
+		_stall=Sprite3D.new()
+		_stall.texture=Threshold.Props
+		_stall.region_enabled=true
+		_stall.region_rect=Rect2(644,15,604,578)
+		_stall.modulate=Color("bdaf95")
+		_stall.pixel_size=b.UNIT
+		_stall.alpha_cut=SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+		b.view.add_child(_stall)
+	const DEPTH:=-36.
+	var k:float=1.-DEPTH/b.FOCAL
+	var area:Rect2=Threshold.WALK_OBJECTS.stall
+	var anchor:Vector3=b.point(area.get_center().x,615.-area.size.y*.5,0.)
+	_stall.position=b.camera.position.lerp(anchor,k)
+	_stall.scale=Vector3(area.size.x/604.,area.size.y/578.,1.)*k
+	_stall.show()
 
 func foreground(c,m)->void:
 	if m.s.flow.stage!="walk" or not m.street.visible: return
-	var over:=preload("res://world/threshold.gd")
-	over._prop(c,Rect2(621,520,99,95),Rect2(644,15,604,578),Color("bdaf95"))
-	if scene=="well" and seconds>1.08 and seconds<1.6:
-		var progress:=clampf((seconds-1.08)*2.,0.,1.)
-		c.draw_set_transform(Vector2(497,599),.035,Vector2(1.,.17))
-		c.draw_arc(Vector2.ZERO,3.+progress*16.,0.,TAU,29,Color("d1dacf",1.-progress),1.6,true)
+	if scene!="well" or seconds<SPLASH: return
+	var since:=seconds-SPLASH
+	for i in 2:
+		var progress:=clampf((since-.13*i)/.59,0.,1.)
+		if progress<=0. or progress>=1.: continue
+		c.draw_set_transform(WATER,.035,Vector2(1.,.22))
+		c.draw_arc(Vector2.ZERO,2.+progress*17.,0.,TAU,29,Color("d1dacf",1.-progress),1.6,true)
 		c.draw_set_transform(Vector2.ZERO)
+	if since<.32:
+		for i in [-3,-2,-1,1,2,3]:
+			var drop:=WATER+Vector2(i*12.*since,245.*since*since-(78.-abs(i)*7.)*since)
+			if drop.y>WATER.y: continue
+			c.draw_circle(drop,.83,Color("c3d8d5",1.-since/.32))

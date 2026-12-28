@@ -25,7 +25,6 @@ var stage := Node2D.new()
 var closeup = preload("res://world/counter.gd").new()
 var at_desk := false
 var marks := Node2D.new()
-var _street_key:=T.keycap(Color("102129ef"),T.FOCUS)
 var desk_front := Node2D.new()
 var details:=Node2D.new()
 var fixtures := Node2D.new()
@@ -62,6 +61,7 @@ var _from_scale := 1.0
 var _elapsed := 1.0
 var _blend := 0.0
 var lens = preload("res://world/lens.gd").new()
+var bearings=preload("res://world/wayfinding.gd").new()
 var _curtain := ColorRect.new()
 var _place := ""
 var _fade := 0.0
@@ -187,7 +187,7 @@ func refresh(reset := false) -> void:
 		reach = 0.0
 		_ladder_glint=0.
 		at_desk = not s.away() and s.level == 1 and absf(s.feet.x-Places.SHOP.till[0])<50
-		goal = ""
+		cancel_walk()
 		stair = 0
 		stair_depth = 0.0
 		vertical_kind=""
@@ -195,7 +195,6 @@ func refresh(reset := false) -> void:
 		vertical_choice=""
 		vertical_progress=0.
 		stair_phase = ""
-		destination = -1
 		player.position = s.feet
 		if s.flow.stage=="walk" and not s.flow.flags.has("lost"): facing=1
 		player.pose(facing,false)
@@ -203,6 +202,7 @@ func refresh(reset := false) -> void:
 		lens.reset()
 	places = Places.get_map(s)
 	if s.flow.modern: preload("res://world/threshold.gd").places(self)
+	bearings.enter(self)
 	_objects.clear()
 	for id: String in places:
 		_objects[id] = Places.object_rect(s,id)
@@ -239,8 +239,7 @@ func refresh(reset := false) -> void:
 		_label_time = 0.0
 		_last_cursor = get_global_mouse_position()
 	if not places.has(goal) and goal!="":
-		goal = ""
-		destination = -1
+		cancel_walk()
 	if not places.has(_hover_id): _hover_id = ""
 	if not places.has(_focus_id):
 		_focus_id = ""
@@ -317,6 +316,7 @@ func _fit() -> void:
 		preload("res://ui/icons.gd").draw_item(fixtures,displayed[i].kind,Rect2(p,Vector2(24,24)))
 
 func stairs(dir: int, choice:="") -> void:
+	if s.run.carrying(): return
 	if stair or dir not in [-1,1]: return
 	if s.flow.modern and s.flow.stage=="walk": return
 	if not s.flow.floor_open(s,s.level+dir): return
@@ -426,7 +426,7 @@ func at_pointer(world_pos: Vector2) -> String:
 	if not Rect2(Vector2.ZERO,CENTER*2).has_point(screen): return ""
 	if closeup.visible:
 		return closeup.target(screen)
-	if ((not s.away() and markers) or s.harbor.city.preview!="") and active and _focus_id!="" and places.has(_focus_id) and _focus_rect.has_point(screen):
+	if ((markers and (not s.away() or s.flow.stage=="walk")) or s.harbor.city.preview!="") and active and _focus_id!="" and places.has(_focus_id) and _focus_rect.has_point(screen):
 		return _focus_id
 	var best := INF
 	var result := ""
@@ -448,6 +448,8 @@ func at_shutter_trial() -> bool:
 	return _arriving=="sign" and _shutter_walk
 
 func request(id: String,try_shutter:=false) -> void:
+	if s.run.carrying(): return
+	if building.opening.scene=="well": return
 	if not places.has(id) or (stair and street.visible and s.harbor.roaming): return
 	if s.away() and (s.run.shaken>0 or s.run.slip>0): return
 	_shutter_walk=try_shutter and id=="sign"
@@ -455,14 +457,35 @@ func request(id: String,try_shutter:=false) -> void:
 	goal = id
 	destination = places[id][1]
 
+# 取消的是落脚后的操作。已踏上楼梯时，仍走完这一段，避免停在两层中间。
+func cancel_walk() -> void:
+	goal=""
+	destination=-1
+	_shutter_walk=false
+	if not stair: vertical_choice=""
+
+# 到达信号可同步打开面板、换景或排入下一次行走。先取走这一次的意图。
+func arrive(id:String) -> void:
+	if id=="" or id!=goal: return
+	goal=""
+	destination=-1
+	_arriving=id
+	arrived.emit(id)
+	_arriving=""
+	if goal=="": _shutter_walk=false
+
 func evade() -> void:
 	if not s.away() or stair or not active: return
 	var axis := int(Input.is_action_pressed("harbor_right"))-int(Input.is_action_pressed("harbor_left"))
 	if not s.run.evade(player.position.x,s.level,axis if axis else facing): return
-	goal = ""
-	destination = -1
+	cancel_walk()
 
 func navigate(delta: float, axis: int, sneak: bool) -> void:
+	if s.harbor.roaming and not stair and preload("res://pack/return_load.gd").overload(s):
+		cancel_walk()
+		_moving=false
+		player.pose(facing,false)
+		return
 	if street.visible:
 		var dropping:=vertical_kind=="drop"
 		if s.harbor.roaming and not s.harbor.trail.road.is_empty(): s.harbor.trail.Roads.move(self,delta,axis,sneak)
@@ -483,8 +506,7 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 		movement = "evade"
 		axis = s.run.sway
 	if axis:
-		goal = ""
-		destination = -1
+		cancel_walk()
 	var pace:float=s.body.pace() if s.flow.modern else 1.
 	var speed := (138.0 if sneak else 332.0) * delta*pace
 	if dodge: speed = 520.0*minf(delta,s.run.slip)
@@ -527,14 +549,9 @@ func navigate(delta: float, axis: int, sneak: bool) -> void:
 			player.position.x = move_toward(player.position.x,x,speed)
 			if player.position.x == x:
 				var id := goal
-				destination = -1
-				goal = ""
 				s.feet = player.position
 				reach = 0.92
-				_arriving = id
-				arrived.emit(id)
-				_arriving = ""
-				_shutter_walk=false
+				arrive(id)
 				# 进旧街时已重置朝向，不把走到店门的最后一步带到室外。
 				if id=="door" and s.flow.stage=="walk": before=player.position
 		else:
@@ -591,9 +608,9 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	if accepts_input and street.visible and s.harbor.roaming:
 		street.trail_stage.life.frame(delta,player.position,quiet)
 		street.trail_stage.device.frame(delta,player.position,quiet)
+	active = accepts_input
 	building.opening.tick(self,delta)
 	reach = move_toward(reach,0.0,delta*3.4)
-	active = accepts_input
 	opening_target=""
 	if s.flow.guiding(s) and not s.away() and s.flow.report.is_empty():
 		var next:=preload("res://world/threshold.gd").guide(s)
@@ -623,6 +640,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 		var pan := stage.to_local(CENTER)-CENTER
 		_ferry.position = Vector2(1310,554+1.8*sin(phase*1.7))+pan*0.047
 	_update_focus(delta)
+	bearings.tick(self,delta)
 	machines.sync(self)
 	building.sync(self)
 	_cutaway.sync(self)
@@ -646,13 +664,15 @@ func _update_focus(delta: float) -> void:
 	var target := ""
 	if active and s.away() and s.harbor.city.preview!="":
 		target="district_event"
+	elif active and markers and s.flow.stage=="walk" and destination<0 and building.opening.scene=="":
+		target=s.flow.guide(s)
 	elif active and not s.away() and markers and not closeup.visible and not _placing:
 		target = _hover_id if _hover_id!="" else goal
 		if target=="" and destination<0:
 			if s.flow.guiding(s) and building.opening.scene=="":
 				target=opening_target
 			elif _label_time>0 and (here!="door" or not s.flow.modern or s.day.raid=="fresh"): target=here
-		if not _objects.has(target) or not _on_screen(pin(target)): target=""
+		if not _objects.has(target) or (target!=opening_target and not _on_screen(pin(target))): target=""
 	if on_board!=(_hover_id=="board"): details.queue_redraw()
 	if _focus_id!=target:
 		_focus_rect=Rect2()
@@ -724,7 +744,9 @@ func _symbols() -> void:
 			if stair and i in [s.level,s.level+stair]: shade*=1.-.78*stair_depth
 			if lit!="" and places.has(lit) and places[lit][1]==i: shade*=.32
 			if shade>0.0:
-				marks.draw_rect(Rect2(218,617-150*i,1094,150),Color("05080b",(0.17+(.65 if s.away() and s.flow.modern else .44)*emphasis)*shade))
+				var dim:=.65 if s.away() and s.flow.modern else .44
+				if s.harbor.roaming and absf(i-floor_focus)<=1.: dim=.39 if not T.deep else .50
+				marks.draw_rect(Rect2(218,617-150*i,1094,150),Color("05080b",(.17+dim*emphasis)*shade))
 		_atmosphere()
 		if lit in ["sign","door","bed"] and _objects.has(lit):
 			var area:Rect2=_objects[lit]
@@ -757,7 +779,8 @@ func _symbols() -> void:
 			marks.draw_line(nudge+Vector2(0,-26),nudge+Vector2(0,-17),CHALK,2.5,true)
 			marks.draw_set_transform(Vector2.ZERO,0)
 			return
-		if not stair and not s.flow.modern: _encounter()
+		if s.harbor.roaming: bearings.draw(self)
+		elif not stair and not s.flow.modern: _encounter()
 		return
 	if not markers: return
 	var here := nearby()
@@ -773,7 +796,7 @@ func _symbols() -> void:
 	if s.market.flags.get("prologue",false) and id in ["book","till","stairs_down","bed"]: return
 	var pos := pin(id)
 	if id=="bedside": pos.y-=15.
-	if not _on_screen(pos): return
+	if not _on_screen(pos) and id!=opening_target: return
 	var close_by := id==here and destination<0
 	var tint := Color(T.FOCUS,_focus_opacity)
 	var face := stage.to_global(player.position-Vector2(0,92))
@@ -782,6 +805,9 @@ func _symbols() -> void:
 		pos.x=player.position.x+38.
 	elif screen.distance_to(face)<46.0:
 		pos.x+=_focus_side*44.0/stage.scale.x
+	if id==opening_target and destination<0 and not stair and building.opening.scene=="":
+		_opening_hint(id,pos,tint)
+		return
 	marks.draw_set_transform(pos,0,Vector2.ONE/stage.scale.x)
 	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608",0.65*_focus_opacity),4.5,true)
 	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,tint,1.65,true)
@@ -789,6 +815,22 @@ func _symbols() -> void:
 	if not close_by: return
 	var label := _verb(id)
 	if label!="": _caption(pos,label,tint,Keys.label(KEY_E) if show_keys else "")
+
+func _opening_hint(id:String,at:Vector2,tint:Color) -> void:
+	var action:=preload("res://world/threshold.gd").approach(self,id)
+	if action[0]=="": return
+	var screen:=stage.to_global(at)
+	var anchor:=screen.clamp(Vector2(75,162),Vector2(1525,708))
+	marks.draw_set_transform(stage.to_local(anchor),0,Vector2.ONE/stage.scale.x)
+	if screen.distance_to(anchor)>12.:
+		var d:=anchor.direction_to(screen)
+		var arm:=d.orthogonal()*6.
+		marks.draw_polyline(PackedVector2Array([arm-d*5.,d*4.,-arm-d*5.]),tint,3.,true)
+	else:
+		marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608bb"),4.5,true)
+		marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,tint,1.65,true)
+	marks.draw_set_transform(Vector2.ZERO,0)
+	_caption(stage.to_local(anchor),action[0],tint,Keys.label(action[1]) if show_keys else "")
 
 func _old_street() -> void:
 	if building.opening.scene!="" or transitioning(): return
@@ -800,26 +842,7 @@ func _old_street() -> void:
 	street._glow(marks,at,103,78,Color(tint,.36))
 	street._glow(marks,Vector2(at.x,613),119,14,Color(tint,.45))
 	if not markers or destination>=0: return
-	var here:=nearby()
-	var close_by:bool=here==id or (here=="opening_box" and (_hover_id==here or not s.inv.list_at(here).is_empty()))
-	if close_by and show_keys:
-		# 按键只落在伸手可及的物件上，清空的箱子仍可重开。
-		var bounds:Rect2=_objects[here]
-		var side:=1 if player.position.x<=bounds.get_center().x else -1
-		var key_at:=bounds.get_center()+Vector2(side*(bounds.size.x*.5-12),-bounds.size.y*.3)
-		var key:=Keys.label(KEY_E)
-		var px:=T.px(T.CAPTION)
-		var width:=T.FONT.get_string_size(key,0,-1,px).x+21
-		var badge:=Rect2(-width*.5,-px*.5-7,width,px+14)
-		marks.draw_set_transform(key_at,0,Vector2.ONE/stage.scale.x)
-		marks.draw_style_box(_street_key,badge)
-		T.text(marks,key,badge.position.x,px*.36,px,T.FOCUS,width,HORIZONTAL_ALIGNMENT_CENTER)
-		marks.draw_set_transform(Vector2.ZERO)
-		if here==id: return
-	marks.draw_set_transform(at,0,Vector2.ONE/stage.scale.x)
-	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608bb"),4.5,true)
-	marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,tint,1.65,true)
-	marks.draw_set_transform(Vector2.ZERO)
+	_opening_hint(id,at,tint)
 
 func _offer() -> void:
 	var rows: PackedStringArray = s.harbor.city.preview.split("\n")

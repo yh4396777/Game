@@ -6,6 +6,9 @@ signal inspect_requested(id: String)
 signal message(text: String)
 
 const Equipment=preload("res://pack/field_gear.gd")
+const Landed=preload("res://shop/landed_goods.gd")
+const Charcoal=preload("res://ui/charcoal.gd")
+const ReturnLoad=preload("res://pack/return_load.gd")
 const Craft=preload("res://shop/handcraft.gd")
 const ReturnFilter=preload("res://shop/return_filter.gd")
 const Growth=preload("res://shop/growth.gd")
@@ -641,6 +644,7 @@ func _primary(id:String) -> String:
 	var verb:=_verb(id)
 	if verb!="": return verb
 	var item:Dictionary=_inv.items[id]
+	if _can_return(item): return "put_back"
 	if _loc!="bag":
 		if _loc=="opening_box" or not _can_quick(id): return ""
 		if _loc=="shelf" and _early() and item.loc=="bag":
@@ -663,6 +667,7 @@ func _primary(id:String) -> String:
 func _press_primary(id:String) -> void:
 	var op:=_primary(id)
 	if op in ["move","take","display"]: _quick(id)
+	elif op=="put_back": _put_back(id)
 	elif op in ["light","echo"]: _activate(id)
 	elif op=="filter": _toggle_filter(_inv.items[id])
 	elif op=="fit_cell": _use_item("cell",_empty_tester(),id)
@@ -873,8 +878,25 @@ func _drop(exchange := false) -> void:
 		_notice(reason, true)
 
 
+func _can_return(item:Dictionary) -> bool:
+	return _batch.size()<=1 and _windows.bag.open and _windows[_loc].open and ReturnLoad.can_return(_session,item,_loc)
+
+func _put_back(id:String) -> void:
+	if not _inv.items.has(id) or not _windows.bag.open or not _windows[_loc].open: return
+	var name:String=_inv.info(_inv.items[id].kind).name
+	var reason:=ReturnLoad.put_back(_session,id,_loc)
+	_clear()
+	if reason!="":
+		_notice(reason,true)
+		return
+	_notice(name+"已放回原处。")
+	changed.emit()
+
 func _quick(id: String) -> void:
 	_pinned=false
+	if _held=="" and _inv.items.has(id) and _can_return(_inv.items[id]):
+		_put_back(id)
+		return
 	if not _can_quick(id): return
 	var item: Dictionary = _inv.items[id]
 	var dest := _loc if item.loc == "bag" else "bag"
@@ -1310,7 +1332,9 @@ func _show_menu(id:String) -> void:
 	_menu_source=a.loc
 	if a.loc==_loc and not _cabinet_access(): return
 	if _session and _session.flow.modern and (_session.flow.report or _session.ending): return
-	if _can_quick(id):
+	if _can_return(a):
+		_menu.append(["put_back","放回原位"])
+	elif _can_quick(id):
 		var move:="拿取" if a.loc!="bag" else "移入容器"
 		if a.loc=="bag" and _loc=="opening_box": move="放回木箱"
 		if a.loc=="bag" and _loc=="shelf":
@@ -1357,6 +1381,11 @@ func _show_menu(id:String) -> void:
 
 
 func _menu_action(op:String) -> void:
+	if op=="put_back":
+		if _menu_source=="bag" and _batch==[_target] and _menu and _menu[0][0]==op:
+			_put_back(_target)
+		else: _clear()
+		return
 	if op=="replace":
 		_replace_gear()
 		return
@@ -1751,9 +1780,11 @@ func _draw() -> void:
 	# Even the tallest movable bag ends at y=749. Keep actions beyond its last row.
 	var compact:=_compact_actions()
 	var details:=false
-	if focus!="" and _held=="" and not _boxing and _menu.is_empty() and _pour_source.is_empty() and (_pinned or (_hover_id==focus and _hover_time>=.15)):
-		details=true
-		_draw_details(_inv.items[focus],compact)
+	if focus!="" and _held=="" and not _boxing and _menu.is_empty() and _pour_source.is_empty():
+		var current:Dictionary=_inv.items[focus]
+		# 取件后仍选中这件货。移向“放回”时也应看得到当前分与带回分。
+		details=_pinned or (_hover_id==focus and _hover_time>=.15) or _will_dampen(current)
+		if details: _draw_details(current,compact)
 	if not _menu.is_empty():
 		_draw_overlay()
 		return
@@ -1766,7 +1797,7 @@ func _draw() -> void:
 	var left:=911. if (action and not inline_action) or _held!="" or (focus!="" and not _early()) else edge-10
 	if not details and left<1300: T.carbon(self,Rect2(left,row-9,1546-left,72),.84)
 	if action:
-		var verb:String=ConsumptionDialog.TITLES.get(op,{"display":"上架","take":"拿取","move":"移出"}.get(op,""))
+		var verb:String=ConsumptionDialog.TITLES.get(op,{"display":"上架","take":"拿取","move":"移出","put_back":"放回原位"}.get(op,""))
 		if op=="light": verb="熄灯" if _session.lit() else "开灯"
 		elif op=="echo": verb="回声匣"
 		elif op=="cell" and not _inv.items[focus].has("battery"): verb="装入电池"
@@ -1849,17 +1880,18 @@ func _draw_window(key:String) -> void:
 	var pin:Vector2=win.pin_rect.get_center()
 	var tone:=VALID if win.pin_rect.has_point(_pointer) or win.pin else FAINT
 	draw_set_transform(pin,0. if win.pin else .52)
-	draw_colored_polygon(PackedVector2Array([Vector2(-5,-8),Vector2(5,-8),Vector2(5,-2),Vector2(8,2),Vector2(-8,2),Vector2(-5,-2)]),tone if win.pin else Color(tone,.23))
+	if win.pin:
+		for x in [-3,0,3]: Charcoal.line(self,Vector2(x,-7),Vector2(x,1),tone,2.6)
 	for d in [-1,1]:
 		draw_polyline(PackedVector2Array([Vector2(d*5,-8),Vector2(d*5,-2),Vector2(d*8,2)]),tone,1.4,true)
-	draw_line(Vector2(-7,-8),Vector2(7,-8),tone,2,true)
-	draw_line(Vector2(-8,2),Vector2(8,2),tone,1.5,true)
-	draw_line(Vector2(0,2),Vector2(0,12),tone,1.6,true)
+	Charcoal.line(self,Vector2(-7,-8),Vector2(7,-8),tone,2.)
+	Charcoal.line(self,Vector2(-8,2),Vector2(8,2),tone,1.5)
+	Charcoal.line(self,Vector2(0,2),Vector2(0,12),tone,1.6)
 	draw_set_transform(Vector2.ZERO,0)
 	var exit:Vector2=win.close.get_center()
 	for i in [-1,1]:
 		var vec:=Vector2(i*7,7)
-		draw_line(exit-vec,exit+vec,VALID if win.close.has_point(_pointer) else FAINT,2,true)
+		Charcoal.line(self,exit-vec,exit+vec,VALID if win.close.has_point(_pointer) else FAINT,2.)
 	# The corner hit targets stay available. Expose the grip only at the pointer.
 	for x in [-1,1]:
 		for y in [-1,1]:
@@ -1869,7 +1901,7 @@ func _draw_window(key:String) -> void:
 				draw_line(corner-Vector2(k*x,0),corner-Vector2(0,k*y),FAINT,1,true)
 	if key=="bag":
 		var w:=_inv.weight()
-		var mass:="%.2f / %d kg" % [w/1000.,_inv.limit()/1000.]
+		var mass:="%.2f/%d kg" % [w/1000.,_inv.limit()/1000.]
 		if w>_inv.limit(): mass="超出 %d 克"%(w-_inv.limit())
 		_text(box.position.x+128,box.position.y+31+T.px(18)*.36,mass,18,ERROR if w>_inv.limit()*.9 else FAINT,box.size.x-236,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif key=="shelf" and _session:
@@ -1883,30 +1915,8 @@ func _draw_window(key:String) -> void:
 	if sort_area.has_area(): _button(sort_area,"整理",false)
 
 
-# Empty slots use chalk contours. Only equipped objects receive full colour.
-func _empty_slot(index:int,at:Vector2,side:float,hot:bool) -> void:
-	var tone:=Color(PAPER,.72 if hot else .39)
-	draw_set_transform(at,0.,Vector2.ONE*side/40.)
-	match index:
-		0:
-			draw_polyline(PackedVector2Array([Vector2(-14,3),Vector2(-12,-7),Vector2(-7,-11),Vector2(4,-12),Vector2(10,-8),Vector2(13,2),Vector2(17,6),Vector2(15,8),Vector2(-14,6),Vector2(-14,3),Vector2(13,2)]),tone,1.6,true)
-			draw_line(Vector2(-3,-10),Vector2(1,2),tone,1.2,true)
-		1:
-			draw_polyline(PackedVector2Array([Vector2(-5,-14),Vector2(-14,-10),Vector2(-17,8),Vector2(-12,10),Vector2(-8,-3),Vector2(-9,14),Vector2(9,14),Vector2(8,-3),Vector2(12,10),Vector2(17,8),Vector2(14,-10),Vector2(5,-14),Vector2(0,-6),Vector2(-5,-14)]),tone,1.6,true)
-			draw_line(Vector2(0,-6),Vector2(0,12),tone,1.3,true)
-		2:
-			draw_polyline(PackedVector2Array([Vector2(-8,14),Vector2(-8,6),Vector2(-13,-2),Vector2(-12,-6),Vector2(-9,-6),Vector2(-6,-2),Vector2(-6,-13),Vector2(-2,-15),Vector2(7,-15),Vector2(11,-11),Vector2(11,1),Vector2(7,7),Vector2(7,14),Vector2(-8,14)]),tone,1.6,true)
-			draw_line(Vector2(-8,8),Vector2(7,8),tone,1.2,true)
-		3:
-			draw_polyline(PackedVector2Array([Vector2(-12,-13),Vector2(2,-13),Vector2(4,1),Vector2(13,5),Vector2(15,8),Vector2(15,12),Vector2(-12,12),Vector2(-12,-13)]),tone,1.6,true)
-			draw_line(Vector2(-12,8),Vector2(14,8),tone,1.2,true)
-		4,5,6,7:
-			draw_circle(Vector2(0,-9),4,tone,false,1.6,true)
-			draw_polyline(PackedVector2Array([Vector2(0,-5),Vector2(9,3),Vector2(0,14),Vector2(-9,3),Vector2(0,-5)]),tone,1.6,true)
-		8:
-			draw_polyline(PackedVector2Array([Vector2(-11,-4),Vector2(-11,-9),Vector2(-8,-12),Vector2(9,-12),Vector2(12,-9),Vector2(12,8),Vector2(9,11),Vector2(2,11)]),tone,1.6,true)
-			draw_polyline(PackedVector2Array([Vector2(-7,15),Vector2(-7,10),Vector2(-14,4),Vector2(-14,0),Vector2(-11,-1),Vector2(-7,2),Vector2(-7,-6),Vector2(-4,-8),Vector2(-1,-6),Vector2(-1,-2),Vector2(5,0),Vector2(6,4),Vector2(2,10),Vector2(2,15)]),tone,1.6,true)
-	draw_set_transform(Vector2.ZERO,0.)
+# 空位是擦过的印子，装备实物才用足墨。
+const SLOT_STUDIES:=["cap","raincoat","gloves","boots","memory_ring","memory_ring","memory_ring","memory_ring","fire_axe"]
 
 
 func _draw_gear() -> void:
@@ -1917,12 +1927,12 @@ func _draw_gear() -> void:
 		_text(box.position.x+20,box.end.y-25,need,18,PAPER,box.size.x-40)
 	var extent:=area.size/Vector2(2,5)
 	draw_style_box(_surface,area)
-	for n in 3:
-		var a:=area.position+Vector2(extent.x*n,0)
-		_rule(a,a+Vector2(0,area.size.y),T.RULE)
-	for n in 6:
-		var a:=area.position+Vector2(0,extent.y*n)
-		_rule(a,a+Vector2(area.size.x,0),T.RULE)
+	Charcoal.paper(self,area,Color("252c2e") if _dark else Color("323a3c"))
+	for row in 6:
+		var start:=area.position+Vector2(0,extent.y*row)
+		Charcoal.line(self,start,start+Vector2(area.size.x,0),Color(Charcoal.SHEET,.34),1.3)
+	var spine:=area.position+Vector2(extent.x,0)
+	Charcoal.line(self,spine,spine+Vector2(0,area.size.y),Color(Charcoal.SHEET,.34),1.3)
 	_slot_rects.clear()
 	for index in Inventory.SLOTS.size():
 		var label:String=Inventory.SLOTS[index]
@@ -1930,26 +1940,27 @@ func _draw_gear() -> void:
 		_slot_rects[label]=rect
 		var hot:=rect.has_point(_pointer) and _window_at()=="gear"
 		if hot:
-			draw_rect(rect.grow(-1),Color(VALID,.052))
-			draw_rect(rect.grow(-3),VALID,false,2.)
+			var left:=rect.position+Vector2(5,5)
+			Charcoal.line(self,left,left+Vector2(0,extent.y-10),Charcoal.SHEET,3.)
 		var id:String=_inv.held if label=="武器" and _inv.held!="" else _inv.equipped.get(label,"")
 		var caption:String="手部" if label=="手套" else label
 		var side:=minf(extent.y-14,extent.x*.34)
 		var at:=Vector2(rect.position.x+extent.x*.215,rect.get_center().y)
+		var study:=Rect2(at-Vector2.ONE*side*.5,Vector2.ONE*side)
+		if id!="" or label=="背包": Charcoal.paper(self,study.grow(2),Color("a5acaa"))
 		if label=="背包":
-			var dims:=Vector2(1.13,1.)*side
-			draw_texture_rect_region(preload("res://art/wardrobe.png"),Rect2(at-dims*.5,dims),Rect2(628,628,626,626))
+			Charcoal.item(self,"satchel",study)
 		elif id!="":
-			Icons.draw_item(self,_inv.items[id].kind,Rect2(at-Vector2.ONE*side*.5,Vector2.ONE*side))
 			var piece:Dictionary=_inv.items[id]
+			Charcoal.item(self,Charcoal.study(piece),study)
 			if Equipment.LIMIT.has(piece.kind):
 				var ratio:=Equipment.left(piece)/float(Equipment.LIMIT[piece.kind])
 				var left:=at+Vector2(-side*.49,side*.5+2)
-				draw_line(left,left+Vector2(side,0),T.RULE,2.)
-				if ratio>0.: draw_line(left,left+Vector2(side*ratio,0),T.GOLD if ratio>.2 else T.RUST,2.)
-				else: draw_line(at-Vector2.ONE*side*.32,at+Vector2.ONE*side*.32,T.RUST,3.)
+				Charcoal.line(self,left,left+Vector2(side,0),Color(Charcoal.INK,.32),2.)
+				if ratio>0.: Charcoal.line(self,left,left+Vector2(side*ratio,0),Charcoal.INK,2.8)
+				else: Charcoal.line(self,at-Vector2.ONE*side*.32,at+Vector2.ONE*side*.32,Color("782e18"),3.)
 		else:
-			_empty_slot(index,at,side*.83,hot)
+			Charcoal.item(self,SLOT_STUDIES[index],study.grow(-4),Color(1.,1.,1.,.65 if hot else .39))
 		var text_at:=rect.position.x+extent.x*.425
 		var tone:=PAPER if hot or id!="" or label=="背包" else FAINT
 		_text(text_at,at.y+T.px(19)*.35,caption,19,tone,rect.end.x-text_at-6)
@@ -1961,17 +1972,25 @@ func _item_bounds(item:Dictionary) -> Rect2:
 	return Rect2(start,Vector2(Grid.bounds(_inv.info(item.kind).shape,Grid.orientation(item)))*grid.step)
 
 
+func _will_dampen(item:Dictionary) -> bool:
+	return _session and _session.away() and item.loc=="bag" and item.home!="" and Inventory.Field.is_box(item.home) and Landed.kept_quality(item)<item.q
+
 func _detail_plan(item:Dictionary,compact:bool) -> Dictionary:
 	var info:=_inv.info(item.kind)
 	var count:=_inv.stack(item.id).size()
-	var title:String=info.name+("  × %d"%count if count>1 else "")
+	var title:String=Landed.BRAID if item.get("braided",false) else info.name
+	if Landed.special_cord(item): title="系缆绳"
+	if count>1: title+="  × %d"%count
 	var mass:=ItemText.weight(_inv.grams_of(item)*count)
 	var notes:=ItemText.facts(_inv,item)
 	if _session and item.kind==ReturnFilter.KIND and item.loc=="bag" and not _session.away():
 		if item.id==ReturnFilter.available(_session): notes.append("出门用这一只，夜探多 %d 秒"%ReturnFilter.EXTRA_SECONDS)
 		else: notes.append("出门不装这一只")
-	if Equipment.EFFECT.has(item.kind): notes.append(Equipment.detail(item))
-	if item.home!="": notes.append("待撤离")
+	if Equipment.EFFECT.has(item.kind):
+		for field in Equipment.detail(item).replace("　","\n").replace("。","。\n").split("\n",false):
+			notes.append(field)
+	if _will_dampen(item): notes.insert(1,"带回后 %d 分"%Landed.kept_quality(item))
+	elif item.home!="": notes.append("待撤离")
 	if _session:
 		notes.append_array(ItemText.order_notes(_session,item))
 		var familiar:String=_session.trade.held_for(item.id)
@@ -2017,13 +2036,24 @@ func _draw_details(item:Dictionary,compact:bool) -> void:
 				area.position.y+=height
 				break
 	area.size.y=864-area.position.y if compact else 823-area.position.y
+	# 大字时把短说明接在下方第二栏，保留两扇窗口的全部可见占格。
+	var left:=Rect2(276,622,635,126)
+	var wide:bool=not compact and not joined and plan.lines.size() in [1,2]
+	if wide:
+		for win in _windows.values():
+			if win.open and win.rect.intersects(left):
+				wide=false
+				break
+	var x:=left.position.x+23 if wide else 934.
 	T.carbon(self,area,.965)
+	if wide: T.carbon(self,left,.965)
 	var top:=area.position.y+(31 if compact else 40)
-	draw_string(T.face(plan.title,plan.width,plan.title_px),Vector2(934,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,VALID)
-	_text(934,top+T.px(20)*.35,plan.mass,20,FAINT,588,HORIZONTAL_ALIGNMENT_RIGHT)
-	if plan.first!="": draw_string(_font,Vector2(934,top+50+plan.px*.35),plan.first,0,588,plan.px,PAPER)
+	draw_string(T.face(plan.title,plan.width,plan.title_px),Vector2(x,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,PAPER)
+	_text(x,top+T.px(20)*.35,plan.mass,20,FAINT,588,HORIZONTAL_ALIGNMENT_RIGHT)
+	if plan.first!="": draw_string(_font,Vector2(x,top+50+plan.px*.35),plan.first,0,588,plan.px,PAPER)
 	var slip:Rect2=plan.slip
-	if not joined and not plan.lines.is_empty(): T.carbon(self,slip,.985)
+	if wide: slip.position=area.position+Vector2(0,5)
+	elif not joined and not plan.lines.is_empty(): T.carbon(self,slip,.985)
 	for i in plan.lines.size():
 		var at:=Vector2(934,top+50+plan.px*.35+(plan.px+9)*(i+1)) if joined else slip.position+Vector2(22,14+(plan.px+12)*(i+.79))
 		draw_string(_font,at,plan.lines[i],0,588,plan.px,FAINT if joined else PAPER)
@@ -2068,7 +2098,6 @@ func _draw_grid(loc: String,focus: String) -> void:
 		var other := _other_hold()
 		_button(_manifest,_container_title(other,NAMES.get(other,"箱边散落物")),true)
 	StockGrid.background(self,area,dims,step,_dark)
-	if _crate and loc==_loc: _crate.search_light(self,area,_pointer)
 	if loc=="bag" and _inv.extra_slots>0:
 		var n:=_inv.extra_slots
 		var corner:=area.position+Vector2(n*step,(dims.y-1)*step)
@@ -2076,7 +2105,7 @@ func _draw_grid(loc: String,focus: String) -> void:
 		_text(corner.x+17,corner.y+42,"临时格",18,FAINT)
 	if area.has_point(_pointer) and focus=="":
 		var here:=area.position+Vector2(_cell(loc)-_offset(loc))*step
-		draw_rect(Rect2(here,Vector2.ONE*step),Color("d5d7da18"))
+		Charcoal.slot(self,Rect2(here,Vector2.ONE*step).grow(-2),true)
 	var visible_ids:={}
 	for item: Dictionary in _inv.list_at(loc):
 		if loc=="store" and int(item.y)>>3!=_page: continue
@@ -2094,39 +2123,43 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	var style:=_inv.info(item.kind)
 	var origin: Vector2=grid.area.position+Vector2(Vector2i(item.x,item.y)-_offset(item.loc))*step
 	var cells:=Grid.cells(style.shape,orientation)
+	StockGrid.footprint(self,origin,cells,step,active)
 	if _crate and item.loc==_loc:
-		if active: StockGrid.outline(self,origin,cells,Color("e3cf9c"),step,1.65)
-		var lift := 4. if active and not T.reduced else 0.
-		Icons.draw_pack(self,item.kind,origin+Vector2(3,5+lift),style.shape,orientation,step,Color(0,0,0,.64))
+		var lift := 2. if active and not T.reduced else 0.
+		Icons.draw_pack(self,Charcoal.study(item),origin+Vector2(2,2+lift),style.shape,orientation,step,Color(0,0,0,.28))
 		origin.y -= lift
-	else:
-		StockGrid.footprint(self,origin,cells,step,active)
 	if picked and _exchange!="":
 		var other: Dictionary=_inv.items[_exchange]
 		var shape: String=_inv.info(other.kind).shape
-		StockGrid.outline(self,origin,Grid.cells(shape,Grid.orientation(other)),VALID,step,2.5)
-		Icons.draw_pack(self,other.kind,origin,shape,Grid.orientation(other),step,Color(1.,1.,1.,.78))
+		StockGrid.outline(self,origin,Grid.cells(shape,Grid.orientation(other)),Charcoal.INK,step,2.5)
+		Icons.draw_pack(self,Charcoal.study(other),origin,shape,Grid.orientation(other),step,Color(1.,1.,1.,.78))
 		return
 	var light:=StockGrid.light(active,focus!="")
-	if _held!="": light=0.2 if active or picked else 0.4
-	Icons.draw_pack(self,item.kind,origin,style.shape,orientation,step,Color(light,light,light))
+	var alpha:=1. if _held=="" else (.18 if active or picked else .54)
+	Icons.draw_pack(self,Charcoal.study(item),origin,style.shape,orientation,step,Color(light,light,light,alpha))
 	var quantity:=_inv.stack(item.id).size()
 	var first:=origin+Vector2(cells[0])*step
 	if _price_tag(item)!="":
 		_rule(first+Vector2(8,6),first+Vector2(step-8,6),T.GOLD,3.)
 	StockGrid.quantity(self,first,step,quantity)
 	if item.id in _batch and _batch.size()>1: StockGrid.selected(self,first,step)
-	if item.get("lock",false): draw_rect(Rect2(first+Vector2(step-13,4),Vector2(9,9)),FAINT)
+	if item.get("lock",false):
+		var at:=first+Vector2(step-11,11)
+		draw_arc(at,4,PI,TAU,12,Charcoal.INK,2.,true)
+		Charcoal.line(self,at-Vector2(5,-3),at+Vector2(5,3),Charcoal.INK,6.)
 	if _inv.held==item.id or item.get("personal",false) or item.get("marked",false):
-		draw_circle(first+Vector2(9,step-9),5,VALID if item.id==_inv.held else T.GOLD)
+		var at:=first+Vector2(10,step-10)
+		draw_circle(at,6,Charcoal.SHEET)
+		draw_circle(at,4,Charcoal.INK,item.id==_inv.held,-1. if item.id==_inv.held else 2.,true)
 	if item.get("order","")!="" or not item.get("order_tags",[]).is_empty():
 		var tag:=origin+Vector2(cells[0])*step+Vector2(4,4)
-		draw_colored_polygon(PackedVector2Array([tag,tag+Vector2(21,0),tag+Vector2(0,21)]),PAPER)
+		for n in [5,10,15]: Charcoal.line(self,tag+Vector2(n,0),tag+Vector2(0,n),Charcoal.INK,2.8)
 	elif _session and _session.trade.held_for(item.id)!="":
 		var tag:=origin+Vector2(cells[0])*step+Vector2(4,4)
-		draw_colored_polygon(PackedVector2Array([tag,tag+Vector2(12,0),tag+Vector2(12,21),tag+Vector2(6,16),tag+Vector2(0,21)]),T.GOLD)
+		Charcoal.line(self,tag+Vector2(3,0),tag+Vector2(3,18),Charcoal.INK,5.)
+		Charcoal.line(self,tag+Vector2(8,0),tag+Vector2(8,14),Charcoal.INK,5.)
 	elif _session and item.loc=="bag" and item.kind=="flashlight" and _session.lit() and _session.torch==item.id:
-		draw_circle(origin+Vector2(11,11),4,Color("fff0b1"))
+		draw_circle(origin+Vector2(11,11),5,Charcoal.INK,false,2.,true)
 
 
 func _hatch(area: Rect2) -> void:
@@ -2146,7 +2179,7 @@ func _preview() -> String:
 	var shape: String=_inv.info(item.kind).shape
 	if dest=="":
 		var pos:=_pointer-(Vector2(_grip)+Vector2.ONE*0.5)*step
-		if _pointer.y>116 and _pointer.y<745: Icons.draw_pack(self,item.kind,pos,shape,_rot,step,Color.WHITE)
+		if _pointer.y>116 and _pointer.y<745: Icons.draw_pack(self,Charcoal.study(item),pos,shape,_rot,step,Color.WHITE)
 		return ""
 	var plan:=_placement(dest)
 	var anchor:Vector2i=plan.anchor
@@ -2174,9 +2207,9 @@ func _preview() -> String:
 		elif occupied.has(point):
 			blocked.append(area)
 		else:
-			draw_rect(area,Color(PAPER,0.21))
-	StockGrid.outline(self,origin,mask,VALID if _valid_drop else Color(PAPER,.5),step,2.4)
-	Icons.draw_pack(self,item.kind,origin,shape,rotation,step,Color.WHITE if _valid_drop else Color(0.76,0.76,0.76,0.65))
+			Charcoal.paper(self,area,Color("acb3b3"))
+	StockGrid.outline(self,origin,mask,Charcoal.INK if _valid_drop else Color("782e18"),step,3.2)
+	Icons.draw_pack(self,Charcoal.study(item),origin,shape,rotation,step,Color.WHITE if _valid_drop else Color(0.76,0.76,0.76,0.65))
 	if exchange or _merge!="": return ""
 	for area in blocked: _hatch(area)
 	return reason
@@ -2184,6 +2217,12 @@ func _preview() -> String:
 
 func _footer(_focus:String,reason:String) -> void:
 	var note:=reason if reason!="" else _hint
+	if note=="" and _session and _session.harbor.roaming and _menu.is_empty() and not _boxing:
+		if _inv.items.has(_focus): note=ReturnLoad.preview(_session,_inv.items[_focus])
+		elif _can_take_all(): note=ReturnLoad.preview_all(_session,_page_items())
+	if note=="" and _loc=="opening_box" and _crate and _crate.phase==1. and _windows[_loc].open and _held=="" and _menu.is_empty():
+		var missing:String=_session.flow.missing_parts(_session)
+		note="开店还缺"+missing if missing!="" else "开店的东西齐了。"
 	if note=="" and _session and _loc=="shelf" and _held=="" and _menu.is_empty() and Prices.pricing(_session):
 		var item:Dictionary=_inv.items.get(_focus,{})
 		if Prices.can_tag(_session,item):

@@ -86,6 +86,8 @@ func _test() -> void:
 	_advance(34)
 	_check(s.run.patrols[0].points==1,"timed response")
 	_key(KEY_E)
+	_check(g.panel.page=="handover" and not s.run.carrying(),"review the actual box first")
+	g.command("handover/"+g.panel.arg)
 	_advance(22)
 	var clip=g.world.building._handover
 	_check(clip!=null and clip.cargo and clip.contact and clip.error_px<2.,"both hands on the crate")

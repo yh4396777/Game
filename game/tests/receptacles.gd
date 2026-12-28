@@ -26,7 +26,9 @@ func _catalog() -> void:
 		var kind := R.kind(loc)
 		check(R.STREET.has(id) and R.STREET[id][0] == kind and kind in R.LABELS, "显式指定容器 " + id)
 		check(kind != "safe" or Layout.sections[id].scene in ["works","loft","tunnel"], "仅室内保管箱 " + id)
-		check(R.label(loc) == R.LABELS[kind], "街边容器名称 " + id)
+		if kind=="salvage":
+			check(R.label(loc)==R.Salvage.PARTS[R.style(loc)].name and row.items.size()==1, "旧物和实物对应 "+id)
+		else: check(R.label(loc) == R.LABELS[kind], "街边容器名称 " + id)
 		var foot := Vector2(row.box,765-150*Layout.sections[id].box)
 		var rect := R.bounds(loc,foot)
 		check(rect.get_center().x == foot.x and rect.end.y == foot.y, "落在楼板上 " + id)
@@ -100,7 +102,8 @@ func _preview(c: Node2D) -> void:
 	for tier in 4:
 		var y := 185 + tier*222
 		c.draw_texture_rect_region(STREET,Rect2(0,y-184,1600,222),Rect2(0,558,1672,222),Color("85959d"))
-		var ids: Array = R.STREET.keys().slice(0,13) if tier%2 == 0 else R.STREET.keys().slice(13,26)
+		var bins:=R.STREET.keys().filter(func(key):return R.STREET[key][0]!="salvage")
+		var ids: Array = bins.slice(0,13) if tier%2 == 0 else bins.slice(13,26)
 		for i in ids.size():
 			var loc: String = Trail.SEGMENTS[ids[i]].bin
 			Props.draw(c,loc,Vector2(65+122*i,y),tier<2)

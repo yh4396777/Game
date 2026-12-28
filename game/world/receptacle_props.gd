@@ -9,11 +9,19 @@ const PAPER = preload("res://art/lunch.png")
 const INK := Color("10171c")
 const BRASS := Color("efc27e")
 const EDGE := Color("94a7a3")
+const MACHINES=preload("res://art/harbor_salvage.png")
 
 static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: PropLight.Light = null) -> void:
 	if light==null: light = PropLight.sample()
 	var kind := Receptacles.kind(loc)
 	var style := Receptacles.style(loc)
+	if kind=="salvage":
+		var rect:=Receptacles.bounds(loc,foot)
+		var tint:=light.tint(Color("ddd7d0"),"metal")
+		light.shade(c,foot,rect.size.x,rect.size.y,"metal")
+		c.draw_texture_rect_region(MACHINES,rect,Receptacles.Salvage.PARTS[style].src,tint if full else tint.darkened(.55))
+		if full: light.paint(c,foot,rect.size.x,rect.size.y,"metal")
+		return
 	var material := "wood" if kind=="crate" else ("paper" if kind=="parcel" else "metal")
 	var paint := light.tint(Receptacles.tint(loc),material)
 	if material=="paper":

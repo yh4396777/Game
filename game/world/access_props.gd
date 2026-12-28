@@ -10,7 +10,7 @@ const DARK := Color("0d1419")
 const EDGE := Color("8ba4ac")
 const BRASS := Color("ddad67")
 
-static func draw(c: CanvasItem, foot: Vector2, kind: String, state: String, light: PropLight.Light = null) -> void:
+static func draw(c: CanvasItem, foot: Vector2, kind: String, state: String, light: PropLight.Light = null, front:=true) -> void:
 	if kind not in ["pipe","drain","plank","mesh","shutter"]: return
 	if light==null: light = PropLight.sample()
 	var size := Vector2(20,134) if kind=="pipe" else Vector2(78,50 if kind=="drain" else 115)
@@ -20,7 +20,7 @@ static func draw(c: CanvasItem, foot: Vector2, kind: String, state: String, ligh
 	match kind:
 		"pipe": _pipe(c,light)
 		"drain": _drain(c,state=="flood",light)
-		"plank","mesh","shutter": _door(c,kind,state,light)
+		"plank","mesh","shutter": _door(c,kind,state,light,front)
 	c.draw_set_transform(Vector2.ZERO)
 	light.paint(c,foot,size.x,size.y,material)
 
@@ -75,7 +75,7 @@ static func _drain(c: CanvasItem, flooded: bool, light: PropLight.Light) -> void
 	c.draw_line(Vector2(-39,1),Vector2(39,1),Color("0a1319d9"),2.)
 	c.draw_line(Vector2(-33,-1),Vector2(32,-1),Color(light.ambient,.34),.85)
 
-static func _door(c: CanvasItem, kind: String, state: String, light: PropLight.Light) -> void:
+static func _door(c: CanvasItem, kind: String, state: String, light: PropLight.Light, front:bool) -> void:
 	var smashed := state == "smash"
 	var closed := state == ""
 	var tin := light.tint(Color.WHITE,"metal")
@@ -95,9 +95,20 @@ static func _door(c: CanvasItem, kind: String, state: String, light: PropLight.L
 	else:
 		if kind=="mesh": _mesh(c,closed,smashed,tin)
 		else: _plank(c,closed,smashed,light.tint(Color.WHITE,"wood"))
-		if closed:
+		if closed and front:
 			c.draw_texture_rect_region(STEEL,Rect2(10,-62,24,13),Rect2(346,260,1095,450),Color(1.6,1.5,1.35))
 			c.draw_line(Vector2(22,-56),Vector2(30,-56),BRASS,1.5)
+	if closed and not front:
+		# 绕行回到背面，横闩伸进右门框，手柄有反复推拉的磨痕。
+		c.draw_rect(Rect2(-36,-59,74,12),DARK)
+		c.draw_texture_rect_region(STEEL,Rect2(-35,-58,72,9),Rect2(366,389,514,127),Color("beab8b"))
+		for x in [-28,-9,31]:
+			c.draw_rect(Rect2(x-3,-63,7,18),Color("4b5854"))
+			c.draw_line(Vector2(x-3,-63),Vector2(x+3,-63),BRASS,1.4)
+			c.draw_circle(Vector2(x,-47),1.,EDGE)
+		c.draw_line(Vector2(12,-54),Vector2(12,-38),DARK,6.)
+		c.draw_line(Vector2(12,-54),Vector2(12,-38),BRASS,3.)
+		c.draw_circle(Vector2(12,-38),4.,Color("e6c785"),true,-1,true)
 	if not closed:
 		c.draw_line(Vector2(-19,-3),Vector2(21,-3),Color("f2c77eae"),1.5)
 		c.draw_texture_rect_region(STEEL,Rect2(29,-59,8,9),Rect2(852,344,295,252),Color(1.7,1.7,1.55))

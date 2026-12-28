@@ -2,12 +2,14 @@ extends Control
 const Relative=preload("res://core/relative_time.gd")
 ## 手机外壳与实物图标沿用店里的金属、木箱和电话。屏幕按当日状态排版。
 const T=preload("res://ui/theme.gd")
+const Keys=preload("res://ui/keymap.gd")
 const Icons=preload("res://ui/icons.gd")
 const Stock=preload("res://shop/supplies.gd")
 const Plan=preload("res://shop/order_planning.gd")
 const Growth=preload("res://shop/growth.gd")
 const Phone=preload("res://shop/terminal.gd")
 const Access=preload("res://ui/business_access.gd")
+const Landed=preload("res://shop/landed_goods.gd")
 const PORT_NUMBER:=Phone.PORT_NUMBER
 const Housing=preload("res://art/mobile.png")
 const Coast=preload("res://art/far.png")
@@ -58,13 +60,14 @@ var body_px:int
 var detail_px:int
 var bezel:Control
 var buttons:=[]
+var _call:Button
+var _journal_scroll:ScrollContainer
 var moving:=false
 var grab:=Vector2.ZERO
 const Motion=preload("res://ui/workspace_motion.gd")
 const DEFAULT_AT=Vector2(822,10)
 const MAX_AT=Vector2(964,18)
 var _original:=DEFAULT_AT
-var _slide:Tween
 
 func setup(host) -> void:
 	p=host
@@ -105,12 +108,9 @@ func setup(host) -> void:
 				choice.set_meta("entry",true)
 				break
 	if not p.quiet_motion and not p.get_meta("handset_shown",false):
-		var end:=bezel.position.y
-		bezel.position.y+=60
-		bezel.modulate.a=.2
-		_slide=create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_slide.tween_property(bezel,"position:y",end,.21)
-		_slide.tween_property(bezel,"modulate:a",1.,.16)
+		# 机身从第一帧就能按。亮屏过程中不要把按键从鼠标下移走。
+		bezel.modulate.a=.55
+		create_tween().tween_property(bezel,"modulate:a",1.,.16)
 	elif not p.quiet_motion and p.page=="mail":
 		# 亮起正文，保留外壳和三个物理按键的位置。
 		screen.modulate.a=.72
@@ -257,7 +257,9 @@ func _text(body:String,x:int,y:int,w:int,h:int,px:int,tint:=INK,align:=0) -> Lab
 func _wire(b:Button,cmd:String) -> void:
 	b.set_meta("intent",cmd)
 	b.focus_entered.connect(p._focus_tick)
-	b.mouse_entered.connect(p._hover.bind(b))
+	# 翻页时留在原处的鼠标不应接管新页的键盘选择。
+	b.gui_input.connect(func(ev:InputEvent):
+		if ev is InputEventMouseMotion and not moving and not b.has_focus(): p._hover(b))
 	p._choices.append(b)
 
 func _hardware_keys() -> void:
@@ -269,6 +271,9 @@ func _hardware_keys() -> void:
 		_wire(b,cmd)
 		b.set_meta("handset_key",true)
 		b.accessibility_name=["返回","主页","收起"][n]
+		# 开场读完唯一一封信后可以直接回卧室。返回仍只退到原通知。
+		if cmd=="phone_close" and f.stage=="intro" and p.page=="mail" and p.arg=="opening":
+			b.set_meta("entry",true)
 		b.draw.connect(_key_icon.bind(b,n))
 		b.set_meta("custom_focus",true)
 		for state in ["normal","hover","pressed","focus"]:
@@ -282,7 +287,7 @@ func _hardware_keys() -> void:
 			b.add_theme_stylebox_override(state,key)
 
 func _key_icon(b:Button,index:int) -> void:
-	var hot:=b.is_hovered() or b.has_focus()
+	var hot:=b.has_focus()
 	var ink:=T.GOLD if b.button_pressed else (T.FOCUS if hot else Color("dfd8bf"))
 	var lines:Array
 	match index:
@@ -298,12 +303,14 @@ func _key_icon(b:Button,index:int) -> void:
 			b.draw_polyline(PackedVector2Array(points),color,3.1,true)
 			for point in points: b.draw_circle(point,1.55,color,true,-1,true)
 	b.draw_set_transform(Vector2.ZERO)
-	if b.is_hovered() or (b.has_focus() and _key_hint):
+	if hot:
 		var size:=detail_px
-		T.shade(b,Rect2(-6,-40,94,46),Vector2(.5,.5),.94)
-		T.text(b,b.accessibility_name,0,-12,size,T.FOCUS,b.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-
-var _key_hint:=false
+		var hint:=b.accessibility_name
+		if p.show_keys: hint=["Esc","Home",Keys.label(KEY_P)][index]+"  "+hint
+		var width:=maxf(b.size.x,T.FONT.get_string_size(hint,0,-1,size).x+20.)
+		var left:=(b.size.x-width)*.5
+		T.shade(b,Rect2(left-17,-40,width+34,46),Vector2(.5,.5),.98)
+		T.text(b,hint,left,-11,size,T.FOCUS,width,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _button(title:String,cmd:String,rect:Rect2,accent:=false) -> Button:
 	var fn:Callable=_press.bind(cmd.substr(4)) if cmd.begins_with("pad:") else p.command.emit.bind(cmd)
@@ -321,9 +328,12 @@ func _button(title:String,cmd:String,rect:Rect2,accent:=false) -> Button:
 
 func _focus_band(b:Button,accent:bool)->void:
 	if b.disabled: return
-	var hot:=b.has_focus() or b.is_hovered()
-	if hot or accent:
-		T.action_bar(b,Rect2(Vector2.ZERO,b.size),hot,b.button_pressed)
+	if b.has_focus():
+		var area:=Rect2(Vector2.ZERO,b.size).grow(-2)
+		b.draw_rect(area,Color(T.MINT,.18 if b.button_pressed else .11))
+		b.draw_rect(area,T.GOLD if b.button_pressed else T.FOCUS,false,2.)
+	elif accent:
+		T.action_bar(b,Rect2(Vector2.ZERO,b.size),false)
 
 static func has_catalog(session) -> bool:
 	return Access.slip(session)
@@ -380,6 +390,8 @@ func _home() -> void:
 		_button("领取成品 · %d 批"%finished,"shop/owned",notice,true)
 	elif s.coast.available(s) and s.coast.receipt:
 		_button("领取回程货","coast",notice,true)
+	elif f.flags.get("hand_hint","")=="cord" and not s.bench.handmade and Landed.hawser(s)!="" and Access.allows(s,"desk","sort"):
+		_button("分料 · 系缆绳","desk/sort:0:"+Landed.hawser(s),notice,true)
 	elif f.flags.has("hand_hint") and not s.bench.handmade and Access.allows(s,"desk","make"):
 		# 首次带回材料，不强制跳页。第一次做成后，仍能从店铺找到同一个工位。
 		var product:=preload("res://shop/handcraft.gd").discovered(s)
@@ -391,8 +403,8 @@ func _home() -> void:
 
 func _notification_sms() -> void:
 	var fresh:bool=f.unread(s)
-	var notice:=_button("","page/mail:opening",Rect2(19,229,449,134))
-	var preview:="昨晚打你电话，一直关机。"
+	var notice:=_button("","page/mail:opening",Rect2(19,229,449,184))
+	var preview:="昨晚打你电话，一直关机"
 	var status:="未读短信" if fresh else "已读"
 	notice.accessibility_name="阿莫斯 · "+status+"　"+preview
 	notice.set_meta("entry",true)
@@ -404,6 +416,10 @@ func _notification_sms() -> void:
 	_text("阿莫斯",116,245,168,45,body_px,INK)
 	_text(status,286,246,145,45,detail_px,LIGHT,2)
 	_text(preview,116,294,335,44,body_px,SEA)
+	var action:="阅读" if fresh else "重读"
+	var read:=_text(action,37,352,401,45,body_px,SUN,2)
+	notice.focus_entered.connect(func(): read.text=Keys.hint(KEY_E,action,p.show_keys))
+	notice.focus_exited.connect(func(): read.text=action)
 	if fresh: notice.grab_focus()
 
 func _apps(ids:Array) -> void:
@@ -434,7 +450,7 @@ func _apps(ids:Array) -> void:
 		buttons.append(b)
 
 func _icon(b:Button,id:int) -> void:
-	var hot:=b.has_focus() or b.is_hovered()
+	var hot:=b.has_focus()
 	var tint:=Color.WHITE if hot else Color("d2d5d2")
 	if b.button_pressed: tint=Color("b2b4b3")
 	var offset:=Vector2((b.size.x-147.)*.5,0)
@@ -680,15 +696,23 @@ func _journal() -> void:
 	var message:=line.trim_prefix(stamp+" · ")
 	var headline:=message.get_slice(" · ",0)
 	var hand:bool=headline in ["明早手作台","手作台"] and f.flags.has("hand_hint")
+	var rope:bool=headline in ["明早分料","分料"]
 	if not " · " in message or headline.length()>9:
 		headline="丢失的墨镜" if message.begins_with("黑市那副墨镜") else ("最近记下" if index==0 else "旧事")
 	else: message=message.trim_prefix(headline+" · ")
 	_text(stamp,EDGE,TOOL_Y,285,TOOL_H,detail_px,SEA)
 	_text("%d / %d"%[index+1,entries.size()],320,TOOL_Y,147,TOOL_H,detail_px,FADED,2)
 	if headline=="明早手作台": headline="手作台　明早开工" if stamp=="第%d日"%s.day.day else "手作台"
+	if rope: headline="分料　明早开工" if stamp=="第%d日"%s.day.day else "分料"
 	_headline(headline,EDGE,112)
 	var product:=preload("res://shop/handcraft.gd").discovered(s) if hand else ""
-	if product!="":
+	if rope:
+		_item_icon("cord",EDGE,188,76)
+		_text(message,117,178,346,138,body_px)
+		var uid:=Landed.hawser(s)
+		if uid!="" and Access.allows(s,"desk","sort"):
+			_button("查看分料","desk/sort:0:"+uid,Rect2(EDGE,406,WIDTH,64),true)
+	elif product!="":
 		_item_icon(product,EDGE,188,76)
 		_text(message,117,178,346,115,body_px)
 		var plan:=preload("res://shop/handcraft.gd").quote(s,product)
@@ -708,6 +732,7 @@ func _journal() -> void:
 	else:
 		# 长记录在固定的正文区内滚动，不挤动翻页控件。
 		var scroll:=ScrollContainer.new()
+		_journal_scroll=scroll
 		screen.add_child(scroll)
 		scroll.position=Vector2(EDGE,184)
 		scroll.size=Vector2(WIDTH,299)
@@ -1200,7 +1225,7 @@ func _dial() -> void:
 		var wide:bool=f.rank<2
 		var b:=_button(key,"pad:"+key,Rect2((20 if wide else 286)+(152 if wide else 64)*(i%3),127+floori(i/3.)*94,142 if wide else 59,86))
 		b.add_theme_stylebox_override("normal",T.box(Color(INK,.068)))
-	_button("拨打","pad:#",Rect2(EDGE,530,215,60),true)
+	_call=_button("拨打","pad:#",Rect2(EDGE,530,215,60),true)
 	_button("清空","pad:clear",Rect2(249,530,218,60))
 
 func _press(value:String) -> void:
@@ -1211,7 +1236,9 @@ func _press(value:String) -> void:
 		return
 	if value=="clear": digits=""
 	elif value=="*": digits=digits.left(-1)
-	elif value.length()>1: digits=value
+	elif value.length()>1:
+		digits=value
+		_call.grab_focus()
 	else: digits=("" if digits.length()>=7 else digits)+value
 	number.text=digits+"  _" if digits else "输入号码"
 
@@ -1222,10 +1249,39 @@ func _cancel_move() -> void:
 func _notification(what:int) -> void:
 	if moving and what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]: _cancel_move()
 
+# 机身和屏幕位于不同父节点，统一用画面中的位置找下一键。
+func _navigate(k:int,focus:Control)->void:
+	var horizontal:=k in [KEY_LEFT,KEY_RIGHT]
+	var sign_dir:=-1 if k in [KEY_LEFT,KEY_UP] else 1
+	var nearest:Button
+	var best:=INF
+	for choice:Button in p._choices:
+		if choice==focus or choice.disabled or not choice.is_visible_in_tree() or choice.focus_mode==FOCUS_NONE: continue
+		if not focus:
+			nearest=choice
+			break
+		var delta:=choice.get_global_rect().get_center()-focus.get_global_rect().get_center()
+		var same_row:=absf(delta.y)<minf(choice.size.y,focus.size.y)*.75
+		if horizontal!=same_row: continue
+		var step:float=(delta.x if horizontal else delta.y)*sign_dir
+		if step<=0: continue
+		var score:=step+absf(delta.y if horizontal else delta.x)*.6
+		if score<best:
+			best=score
+			nearest=choice
+	if nearest: nearest.grab_focus()
+
+func _turn_page(direction:int)->bool:
+	if p.page not in ["supply","supply_log","cart","bulletin"]: return false
+	var cmd:="page/%s:%d"%[p.page,int(p.arg)+direction]
+	for b:Button in p._choices:
+		if not b.disabled and b.get_meta("intent","")==cmd:
+			b.pressed.emit()
+			return true
+	return false
+
 func _input(ev:InputEvent) -> void:
 	if not is_visible_in_tree(): return
-	if ev is InputEventKey and ev.pressed: _key_hint=true
-	elif ev is InputEventMouseMotion: _key_hint=false
 	if moving and ev is InputEventKey and ev.pressed:
 		if ev.keycode==KEY_ESCAPE: _cancel_move()
 		get_viewport().set_input_as_handled()
@@ -1237,14 +1293,17 @@ func _input(ev:InputEvent) -> void:
 			return
 		p.command.emit("back")
 		return
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if moving or not screen.get_global_rect().has_point(ev.position): return
+		if _journal_scroll and _journal_scroll.get_global_rect().has_point(ev.position) and _journal_scroll.get_v_scroll_bar().visible: return
+		var wheel_viewport:=get_viewport()
+		if _turn_page(1 if ev.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1): wheel_viewport.set_input_as_handled()
+		return
 	if ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
 		if p.page=="local_stock" and ev.pressed and ev.double_click and screen.get_global_rect().has_point(ev.position):
 			get_viewport().set_input_as_handled()
 			return
 		if ev.pressed and Rect2(80,27,453,70).has_point(ev.position-bezel.position):
-			if _slide and _slide.is_running():
-				_slide.kill()
-				bezel.modulate.a=1.
 			if ev.double_click:
 				bezel.position=DEFAULT_AT
 				Motion.store(s.inv.window_layout,"phone/body",bezel)
@@ -1266,34 +1325,24 @@ func _input(ev:InputEvent) -> void:
 	if not ev is InputEventKey or not ev.pressed or ev.echo: return
 	var viewport:=get_viewport()
 	var k:int=ev.keycode
-	if p.page=="mobile" and k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN] and not buttons.is_empty():
-		# 从末行继续向下能到撤回、唱片匣和机身按键。离开图标区后沿用面板导航。
-		var focus:=viewport.gui_get_focus_owner()
-		var index:=buttons.find(focus)
-		if not focus: buttons.front().grab_focus()
-		elif index<0: return
-		elif k==KEY_DOWN or k==KEY_UP:
-			var at:=focus.get_global_rect().get_center()
-			var nearest:Button
-			var best:=INF
-			for choice:Button in p._choices:
-				if choice.disabled: continue
-				var delta:=choice.get_global_rect().get_center()-at
-				if (delta.y if k==KEY_DOWN else -delta.y)<45.: continue
-				var score:=absf(delta.y)+absf(delta.x)*.38
-				if score<best:
-					nearest=choice
-					best=score
-			if nearest: nearest.grab_focus()
-		else: buttons[posmod(index+(-1 if k==KEY_LEFT else 1),buttons.size())].grab_focus()
-	elif p.page=="phone" and number:
-		if k in [KEY_ENTER,KEY_KP_ENTER] and viewport.gui_get_focus_owner() in bezel.get_children(): return
+	var focus:=viewport.gui_get_focus_owner()
+	if k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+		if focus and not focus is Button: return
+		_navigate(k,focus)
+	elif k in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		if not _turn_page(1 if k==KEY_PAGEDOWN else -1): return
+	elif number and (k>=KEY_0 and k<=KEY_9 or k>=KEY_KP_0 and k<=KEY_KP_9 or k in [KEY_BACKSPACE,KEY_ASTERISK,KEY_KP_MULTIPLY,KEY_NUMBERSIGN] or ev.unicode in [35,42]):
+		# 键盘直接输入号码后回车拨出。方向键移开后，回车始终按下选中的键。
+		_call.grab_focus()
 		if ev.unicode==35: _press("#")
 		elif ev.unicode==42: _press("*")
 		elif k>=KEY_0 and k<=KEY_9: _press(str(k-KEY_0))
 		elif k>=KEY_KP_0 and k<=KEY_KP_9: _press(str(k-KEY_KP_0))
 		elif k in [KEY_BACKSPACE,KEY_ASTERISK,KEY_KP_MULTIPLY]: _press("*")
-		elif k in [KEY_NUMBERSIGN,KEY_KP_ENTER,KEY_ENTER] and not digits.is_empty(): _press("#")
-		else: return
+		else: _press("#")
+	elif k==Keys.key(KEY_P): p.command.emit("phone_close")
+	elif k==KEY_HOME: p.command.emit("page/mobile")
+	elif k==Keys.key(KEY_E) and focus is Button and (p.page=="mobile" or focus.get_meta("handset_key",false)):
+		focus.pressed.emit()
 	else: return
 	viewport.set_input_as_handled()

@@ -1,6 +1,7 @@
 extends RefCounted
 ## The pack, counter and delivery windows share the same grid and silhouette.
 const T=preload("res://ui/theme.gd")
+const Charcoal=preload("res://ui/charcoal.gd")
 const CELL:=65
 static var _surfaces:={}
 
@@ -30,33 +31,40 @@ static func rule(c:CanvasItem, scale_px:float, a: Vector2, b: Vector2, tone: Col
 
 
 static func background(c:CanvasItem,area:Rect2,dims:Vector2i,step:int,dark:bool) -> void:
-	var scale_px:=scale_factor(c)
-	c.draw_style_box(surface(dark),area)
-	var grid_colour:=Color(T.SOFT,.22 if dark else .14)
+	Charcoal.paper(c,area,Color("272f32") if dark else Color("384043"))
+	var grid_colour:=Color(Charcoal.SHEET,.34 if dark else .29)
 	for col in dims.x+1:
 		var pos:=area.position+Vector2(col*step,0)
-		rule(c,scale_px,pos,pos+Vector2(0,area.size.y),grid_colour)
+		Charcoal.line(c,pos,pos+Vector2(0,area.size.y),grid_colour,1.15)
 	for row in dims.y+1:
 		var pos:=area.position+Vector2(0,row*step)
-		rule(c,scale_px,pos,pos+Vector2(area.size.x,0),grid_colour)
+		Charcoal.line(c,pos,pos+Vector2(area.size.x,0),grid_colour,1.15)
 
 static func footprint(c:CanvasItem,origin:Vector2,cells:Array[Vector2i],step:int,active:bool) -> void:
-	var fill:=T.INK.lerp(T.MINT,.21 if active else .045)
+	var fill:=Color("c1c7c5") if active else Color("969f9f")
 	for cell in cells:
 		var pos:=origin+Vector2(cell)*step
 		var block:=Rect2(pos,Vector2.ONE*step).grow(-1)
-		c.draw_rect(block,fill)
+		Charcoal.paper(c,block,fill)
 		for side in [Vector2i.RIGHT,Vector2i.DOWN]:
-			if cells.has(cell+side): c.draw_rect(Rect2(block.position+Vector2(side)*step/2.0,block.size),fill)
-	if active: outline(c,origin,cells,T.FOCUS,step,2.)
+			if cells.has(cell+side):
+				var joint:=pos+Vector2(side)*(step-2)
+				var size:=Vector2(4,step) if side==Vector2i.RIGHT else Vector2(step,4)
+				c.draw_rect(Rect2(joint,size),fill.darkened(.10))
+	outline(c,origin,cells,Color(Charcoal.INK,1. if active else .54),step,3.25 if active else 1.2)
+	if active:
+		var mark:=origin+Vector2(cells[0])*step+Vector2(7,7)
+		Charcoal.line(c,mark,mark+Vector2(18,0),Charcoal.INK,2.)
+		Charcoal.line(c,mark,mark+Vector2(0,13),Charcoal.INK,2.)
 
 static func light(active:bool,focused:bool) -> float:
-	return 1.08 if active else (.83 if focused else .95)
+	return .93 if focused and not active else 1.
 
 static func selected(c:CanvasItem,origin:Vector2,step:int) -> void:
 	var center:=origin+Vector2(step-12,12)
-	c.draw_circle(center,9.,T.PAPER,true,-1,true)
-	c.draw_polyline(PackedVector2Array([center+Vector2(-5,0),center+Vector2(-1,4),center+Vector2(5,-4)]),T.INK,2.5,true)
+	c.draw_circle(center,9.,Charcoal.SHEET,true,-1,true)
+	Charcoal.line(c,center+Vector2(-6,0),center+Vector2(-1,4),Charcoal.INK,2.6)
+	Charcoal.line(c,center+Vector2(-1,4),center+Vector2(7,-6),Charcoal.INK,2.6)
 
 # 数量靠右下，对比底与货物分开，白色包装上也能读。
 static func quantity(c:CanvasItem,origin:Vector2,step:int,count:int,picked:=0) -> void:
@@ -71,7 +79,6 @@ static func quantity(c:CanvasItem,origin:Vector2,step:int,count:int,picked:=0) -
 	c.draw_string(T.FONT,pos+Vector2(3,px),caption,0,w,px,T.PAPER)
 
 static func outline(c:CanvasItem, origin: Vector2,cells: Array[Vector2i],tone: Color,step:int,weight:=2.0) -> void:
-	var scale_px:=scale_factor(c)
 	for offset in cells:
 		var center:=origin+Vector2(offset)*step+Vector2.ONE*step/2
 		for d: Vector2i in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
@@ -80,7 +87,7 @@ static func outline(c:CanvasItem, origin: Vector2,cells: Array[Vector2i],tone: C
 			var normal:=Vector2i(d.y,-d.x)
 			var a:=_span(cells,offset,d,-normal,step)
 			var b:=_span(cells,offset,d,normal,step)
-			rule(c,scale_px,mid-Vector2(normal)*a,mid+Vector2(normal)*b,tone,weight)
+			Charcoal.line(c,mid-Vector2(normal)*a,mid+Vector2(normal)*b,tone,weight)
 
 
 static func _span(cells: Array[Vector2i], origin: Vector2i, side: Vector2i,

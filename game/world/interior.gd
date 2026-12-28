@@ -329,7 +329,7 @@ func _evidence(c: CanvasItem,s) -> void:
 	if District.City.SITES.has(_area): District.fittings(c,s,_lighting)
 	if not s.flow.modern: Annex.exit_door(c,s,_lighting)
 	_alley(c,s)
-	if s.flow.modern: preload("res://world/passage_signs.gd").paint(c,s)
+	if s.flow.modern and not s.harbor.roaming: preload("res://world/passage_signs.gd").paint(c,s)
 	VerticalFixtures.paint(c,s,_lighting)
 	match _area:
 		"apartment":
@@ -341,6 +341,11 @@ func _evidence(c: CanvasItem,s) -> void:
 			if s.inv.list_at("tools").is_empty(): c.draw_rect(Rect2(439,723,55,8),Color("101318e6"))
 			if not s.inv.list_at("fridge").is_empty():
 				c.draw_texture_rect_region(Decor.PROPS,Rect2(482,526,15,9),Rect2(49,166,91,42),Color("a99f89"))
+			if s.run.encounter.handover(s):
+				# 两张票根用同一枚红印。靠近台面核对时避开老雷的肩膀。
+				c.draw_texture_rect_region(Decor.PROPS,Rect2(713,526,20,12),Rect2(49,166,91,42),Color("ebd8ac"))
+				c.draw_arc(Vector2(715,532),4.,-1.57,1.57,10,Color("8a342b"),1.,true)
+				c.draw_arc(Vector2(496,531),3.,1.57,4.71,10,Color("8a342b"),1.,true)
 		"ferry":
 			_waiting_room(c,s)
 			if not s.inv.list_at("office").filter(func(it): return it.kind=="ledger").is_empty():
@@ -379,6 +384,10 @@ func _evidence(c: CanvasItem,s) -> void:
 
 func _alley(c:CanvasItem,s) -> void:
 	var door: int = s.harbor.BACK_DOORS[_area]
+	if s.harbor.roaming:
+		# 沿街进楼只走原路。旧行程的跨楼门、桥和近路在这一层没有入口。
+		preload("res://world/street_portals.gd").site(c,Vector2(door,615),_area,true,true)
+		return
 	var open: bool = s.harbor.Passages.street(s,_area)
 	Decor.doors(c,_lighting,_area,door,s.harbor.BRIDGES[_area],open,s.harbor.can_start(_area))
 

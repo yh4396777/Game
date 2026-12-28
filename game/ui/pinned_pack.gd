@@ -206,6 +206,6 @@ func _draw() -> void:
 		if key=="gear": _draw_gear()
 		else: _draw_grid(key,_hover_id)
 	if _source!="" and _inv.items.has(_source) and _pointer.distance_to(_down)>5.:
-		Icons.draw_item(self,_inv.items[_source].kind,Rect2(_pointer-Vector2.ONE*29,Vector2.ONE*58))
+		Charcoal.item(self,Charcoal.study(_inv.items[_source]),Rect2(_pointer-Vector2.ONE*29,Vector2.ONE*58))
 	elif _hover_time>=.15 and _hover_id!="" and _moving=="" and _inv.items.get(_hover_id,{}).get("loc")=="bag":
 		_draw_details(_inv.items[_hover_id],true)

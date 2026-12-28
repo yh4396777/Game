@@ -2,7 +2,7 @@ extends RefCounted
 const BOARD:=Rect2(360,466,32,61)
 const WALK_OBJECTS:={
 	"exit":Rect2(201,526,78,89), "well":Rect2(440,551,89,70),
-	"stall":Rect2(622,508,96,107), "opening_box":Rect2(829,565,75,50),
+	"stall":Rect2(621,520,99,95), "opening_box":Rect2(829,565,75,50),
 }
 const Stock=preload("res://shop/supplies.gd")
 const Growth=preload("res://shop/growth.gd")
@@ -18,9 +18,10 @@ static func places(m) -> void:
 		if f.stage=="walk":
 			a.clear()
 			a.exit=[245,1,"回家"]
-			if not f.flags.has("lost"): a.well=[486,1,"废井边的路障"]
-			elif not f.flags.has("plan"): a.stall=[694,1,"街边小店"]
-			else: a.opening_box=[870,1,"旧街木箱"]
+			match f.guide(s):
+				"well": a.well=[460,1,"废井边的路障"]
+				"stall": a.stall=[745,1,"街边水摊"]
+				_: a.opening_box=[870,1,"旧街木箱"]
 		elif s.harbor.area=="subway":
 			a.broker=[760,0,"旧货商 · 买卖与回购"]
 			if f.flags.has("lost") and s.inv.field.state("shades")=="market":
@@ -32,10 +33,10 @@ static func places(m) -> void:
 		if not f.floor_open(s,a[id][1]): a.erase(id)
 	if f.stage=="intro":
 		a.clear()
-		if not f.flags.has("mobile"): a.bedside=[343,2,"床头的手机"]
-		elif not f.flags.has("read_tip"): return
-		elif not f.flags.has("bag"): a.closet_home=[403,2,"旧背包"]
-		else: a.door=[305,1,"临街门"]
+		match f.guide(s):
+			"bedside": a.bedside=[343,2,"床头的手机"]
+			"closet_home": a.closet_home=[403,2,"旧背包"]
+			"door": a.door=[305,1,"临街门"]
 		return
 	if f.stage in ["setup","ready"]:
 		for key in a.keys():
@@ -63,24 +64,32 @@ static func places(m) -> void:
 		a.till[2]="收银台" if s.day.shop=="open" else "理货台"
 
 static func guide(s) -> String:
-	var f=s.flow
-	match f.stage:
-		"intro":
-			if not f.flags.has("mobile"): return "bedside"
-			if not f.flags.has("read_tip"): return ""
-			return "closet_home" if not f.flags.has("bag") else "door"
-		"walk":
-			if not f.flags.has("lost"): return "well"
-			if not f.flags.has("plan"): return "stall"
-			return "exit" if f.complete(s) else "opening_box"
-		"setup":
-			if not f.flags.has("prints"): return ""
-			if not f.flags.has("till"): return "till"
-			return "sign" if f.displayed(s) and f.flags.has("shelf") else "shelf"
-		"ready": return "bed"
-	if s.day.shop=="fresh": return "sign"
-	if s.day.shop=="open": return "till"
-	return ""
+	return s.flow.guide(s)
+
+# 鼠标点的是实物，键盘只说眼前这一步。远处不显示会作用于另一件物品的 E。
+const APPROACH := {
+	"bedside":["走到床头","拿起手机"],"closet_home":["走到柜边","背上旧包"],
+	"door":["走到临街门","去旧街"],"well":["走到废井边","查看路障"],
+	"stall":["走到水摊","看看水价"],"opening_box":["走到木箱旁","翻开木箱"],
+	"exit":["回到街灯下","带货回家"],"till":["走到柜台","装收银机"],
+	"shelf":["走到柜台右侧","架起薄柜"],"sign":["走到门边","挂营业牌"],
+	"bed":["走到床边","休息"]
+}
+
+static func approach(m,id:String) -> Array:
+	var s=m.s
+	if not APPROACH.has(id) or not m.places.has(id) or id!=guide(s): return ["",0]
+	var spot:Array=m.places[id]
+	if spot[1]>s.level: return ["上楼",KEY_W]
+	if spot[1]<s.level: return ["下楼",KEY_S]
+	if m.nearby()!=id:
+		return [APPROACH[id][0],KEY_A if spot[0]<m.player.position.x else KEY_D]
+	if id=="shelf" and s.flow.flags.has("shelf"):
+		return ["摆第一件货" if s.inv.owned().any(s.flow.opening_product) else "查看薄柜",KEY_E]
+	if s.flow.stage=="trading":
+		if id=="till": return ["接待",KEY_E]
+		if id=="sign": return ["翻牌",KEY_E]
+	return [APPROACH[id][1],KEY_E]
 
 static func draw(c:Node2D,m) -> void:
 	const SIGNS:=preload("res://art/shop_signs.png")

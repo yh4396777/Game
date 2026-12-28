@@ -33,8 +33,7 @@ func play() -> void:
 	travel("door")
 	travel("well")
 	for i in 134: g.step(1./60.)
-	travel("stall")
-	for i in 36: g.step(1./60.)
+	visit_stall()
 	travel("opening_box","pack")
 	var p = g.panel.pack
 	p.set_process(false)
@@ -93,7 +92,10 @@ func play() -> void:
 	key(KEY_TAB)
 	ok(g.panel.page=="","Tab 返回")
 	g.panel.quiet_motion=false
-	var roadside: String = inv.Field.Trail.BINS.keys().front()
+	g.show_page("pack","trail_box_shop")
+	ok(not g.panel.visible,"篷布辊不能按箱子打开")
+	var roadside := "trail_box_fish"
+	ok(Crate.Receptacles.kind(roadside)=="crate","鱼行后街保留木箱开法")
 	var torch: String = inv.add("flashlight","bag",45,"夜探")
 	var cargo: String = inv.add("screw",roadside,45,"路边")
 	ok(g.s.away() and torch != "" and cargo != "", "野外箱子和手电筒")

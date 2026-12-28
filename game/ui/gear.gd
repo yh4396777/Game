@@ -4,7 +4,8 @@ const Relative=preload("res://core/relative_time.gd")
 const T = preload("res://ui/theme.gd")
 const Gear = preload("res://raid/gear.gd")
 const GRID = preload("res://pack/grid.gd")
-const Icons = preload("res://ui/icons.gd")
+const Studies=preload("res://ui/workbench_studies.gd")
+const Charcoal=preload("res://ui/charcoal.gd")
 
 static func render(p) -> void:
 	var s = p.s
@@ -20,9 +21,9 @@ static func render(p) -> void:
 	p._card("星潮",w,h)
 	var sketch := Node2D.new()
 	p.card.add_child(sketch)
-	var magnification:=1.55 if p.large_type else 1.32
-	sketch.position=Vector2(w*.25+15,h*.38)-Vector2(244,231)*magnification
-	sketch.scale=Vector2.ONE*magnification
+	sketch.position=Vector2(w*.25+15,h*.38)
+	sketch.scale=Vector2.ONE*(1.56 if p.large_type else 1.32)
+	sketch.rotation=-.034
 	sketch.draw.connect(_case.bind(sketch,choice if current!="" else "base",current==""))
 	if current=="":
 		p._label(plan.error,split,278,w-split-54,64,T.px(24),T.PAPER)
@@ -37,7 +38,7 @@ static func render(p) -> void:
 		if choice==edition:
 			b.draw.connect(func():
 				var mid:=Vector2(b.size.x*.5,b.size.y-3)
-				b.draw_line(mid-Vector2(28,0),mid+Vector2(28,0),T.PAPER,2,true))
+				Charcoal.line(b,mid-Vector2(28,0),mid+Vector2(28,0),T.PAPER,2.))
 		p.shortcuts[KEY_1+i] = "gear/"+edition
 	var first:=split+112
 	var second:=w-217
@@ -72,45 +73,33 @@ static func render(p) -> void:
 	if plan.error!="":
 		p._label(plan.error,split,h-109,w-split-44,65,px,T.SOFT if current==choice else T.RUST)
 		return
-	var part: String = Gear.PART[choice]
+	var part:String=Gear.PART[choice]
+	if item.has("inlay"):
+		_part(p,item.inlay.kind,split,h-(159 if part!="" else 99),false)
 	if part!="":
-		p._icon(part,split,h-99,47)
-		p._label(s.inv.info(part).name+" ×1",split+62,h-107,182,62,px,T.PAPER)
-		p._label("余 %d G"%plan.balance,w-235,h-174,185,54,T.px(20),T.SOFT)
+		_part(p,part,split,h-99,true)
+		p._label("付后余 %d G"%plan.balance,w-258,h-166,234,54,T.px(20),T.SOFT)
 	var action := "拆下饰件" if choice=="base" else "装配　%d G" % plan.cost
 	p._btn(action,"gear_commit/"+choice,w-280,h-108,236,true,66,T.px(24))
 
-static func _case(c: Node2D, choice: String, missing: bool) -> void:
-	var ink := Color("121719")
-	var trim := Color("ae9366") if choice!="night" else Color("80aeb1")
-	var band := Color("944132") if choice=="legacy" else Color("426267")
-	var center := Vector2(244,231)
-	c.draw_set_transform(center,-0.064)
-	for i in range(6,0,-1):
-		c.draw_rect(Rect2(-142,-85+i*3,284,170),Color("03070958"))
-	c.draw_rect(Rect2(-142,-85,284,170),Color("342d26"))
-	for border in [0,4,13,19]:
-		c.draw_rect(Rect2(-142,-85,284,170).grow(-border),trim if border in [4,19] else ink,false,2.0)
-	c.draw_rect(Rect2(-120,-62,240,124),Color("242727"))
-	for y in 18:
-		var pt := Vector2(-120,-61+y*7)
-		c.draw_line(pt,pt+Vector2(239,0),Color("a08c7138"),1.0,true)
-	for x in [-130,130]:
-		for y in [-74,74]: c.draw_circle(Vector2(x,y),3.1,trim)
-	if choice!="base":
-		c.draw_rect(Rect2(-139,-25,278,50),band)
-		for h in [-19,19]: c.draw_line(Vector2(-139,h),Vector2(139,h),trim,1.3,true)
-	c.draw_circle(Vector2.ZERO,69,ink)
-	c.draw_circle(Vector2.ZERO,67,trim,false,3,true)
-	c.draw_circle(Vector2.ZERO,60,trim,false,1.1,true)
-	for i in 36:
-		var p := Vector2.UP.rotated(i*TAU/36)
-		c.draw_line(p*50,p*(57 if i%3==0 else 53),trim,1.2,true)
-	for i in 8:
-		var p := Vector2.UP.rotated(i*TAU/8)
-		c.draw_colored_polygon(PackedVector2Array([p*45,p.rotated(0.71)*10,Vector2.ZERO]),trim)
-		c.draw_colored_polygon(PackedVector2Array([p*45,p.rotated(-0.71)*10,Vector2.ZERO]),trim.darkened(0.48))
-	c.draw_circle(Vector2.ZERO,8,band)
-	c.draw_circle(Vector2.ZERO,3,trim)
-	c.draw_set_transform(Vector2.ZERO,0)
-	if missing: c.modulate.a=0.4
+static func _part(p,kind:String,x:int,y:int,installing:bool)->void:
+	var sheet:=Rect2(x,y,49,49)
+	var card:Control=p.card
+	card.draw.connect(func():
+		Charcoal.slot(card,sheet,installing)
+		Charcoal.item(card,kind,sheet.grow(-5)))
+	var verb:="装入" if installing else "取回"
+	p._label(verb+p.s.inv.info(kind).name+" ×1",x+62,y-7,card.size.x-x-350,62,T.px(22),T.PAPER)
+
+static func _case(c:Node2D,choice:String,missing:bool) -> void:
+	var body:=Rect2(-164,-113,328,226)
+	var kind:String=Gear.TYPES[choice]
+	T.carbon(c,body.grow(12),.74)
+	Charcoal.paper(c,body,Color("9ca5a6"))
+	Charcoal.grain(c,body,Charcoal.rarity(kind),Color(Charcoal.INK,.18))
+	# 留住原画的封蜡、航灯和罗盘。缺件时仅留下淡印。
+	var area:=body.grow(-12)
+	Studies.draw(c,kind,Rect2(area.position+Vector2(-3,5),area.size),Color(.10,.08,.05,.50))
+	Studies.draw(c,kind,area,Color(.91,.96,1.))
+	Charcoal.line(c,Vector2(-158,103),Vector2(157,103),Color(Charcoal.INK,.62))
+	if missing: c.modulate.a=.40

@@ -36,5 +36,5 @@ void fragment() {
 	// Quarter marks stay fixed to the scale.
 	float tick=abs(fract(4.*x+.5)-.5);
 	if(x>.1 && x<.9 && tick<.012 && y>1.4) v*=.20;
-	COLOR=vec4(vec3(v),edge);
+	COLOR=vec4(vec3(v)*mix(vec3(1.),vec3(1.,.95,.85),body),edge);
 }

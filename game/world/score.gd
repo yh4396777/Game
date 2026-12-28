@@ -220,8 +220,11 @@ func sync(audio, s, map, page: String) -> void:
 		# The first walk is a daylight errand. Once the glasses fall into
 		# the well the street is allowed to carry the scene on its own.
 		if s.flow.flags.has("lost"):
-			if not _well: audio.cue("well")
-			_well=true
+			if not _well:
+				var clip=map.building.opening if map is Node else null
+				if not clip or clip.scene!="well" or clip.seconds>=clip.SPLASH:
+					audio.cue("well")
+					_well=true
 			_play("")
 		elif _last_stage=="intro": _play("quay",.45)
 	elif s.flow.stage=="setup":

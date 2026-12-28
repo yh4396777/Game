@@ -7,6 +7,7 @@ var _last := Vector2.ZERO
 var _aim := 0.0
 var _look_down := 0.0
 var _street_mix := -1.
+var _hall_mix := -1.
 var _velocity := Vector2.ZERO
 var _focus_x := INF
 var _protected := []
@@ -14,6 +15,10 @@ var _front: Node2D
 var _shop
 var _dark := 0.0
 var _previous := false
+var speaker:=""
+var dialogue_left:=true
+var _pair:=Vector2.ZERO
+var _conversation:=0.
 var _enable := true
 var _foreground := 0.0
 var _texture: GradientTexture2D
@@ -22,6 +27,7 @@ var _planes := ShaderMaterial.new()
 func reset() -> void:
 	_last = Vector2.ZERO
 	_street_mix = -1.
+	_hall_mix = -1.
 	_still = 0.
 
 # 同一楼层两人对话时给双方留出空间，远处的路人与巡逻不会把镜头拖走。
@@ -96,6 +102,7 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 		lead = m.facing*19.
 	if reset:
 		_aim = lead if together else 0.
+		if m.s.harbor.roaming and not together: _aim=m.facing*74.
 		_velocity = Vector2.ZERO
 	else:
 		var ease := 6.2 if walking or m.stair or together else 2.9
@@ -108,6 +115,13 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	if on_path and m.vertical_kind=="spiral":
 		cx=lerpf(cx,feet.x+lead,sin(m.vertical_progress*PI))
 	var target := Vector2(clampf(cx,398.,1340.),feet.y-headroom+_look_down)
+	if m.s.harbor.roaming and m.street.visible:
+		# 留出前进方向，走到街尽头仍能看见门楣，调头时不把人物甩出画框。
+		target.x=clampf(cx,359.,1376.)
+		if not m.stair and m.auto_zoom:
+			var section:Dictionary=m.s.harbor.TrailRun.Layout.sections[m.s.harbor.trail.at]
+			if not m.s.harbor.trail.road and section.top>section.base:
+				target.y+=(-1. if m.s.level==section.base else 1.)*32.*_establish(m)
 	if m.s.harbor.roaming and not m.s.harbor.trail.road.is_empty(): target.x=cx
 	# 开张前，尽量让人物和能亲手操作的物件同框。楼梯移动沿用跟拍。
 	var frame:bool=m.follow and not m.stair and m.destination<0 and m.opening_target in ["door","bed","sign"]
@@ -150,7 +164,22 @@ func _street_shot(m, delta:float, feet:Vector2) -> float:
 	# 不因视野边缘进出短促抽动，拉远比推近快。
 	if _street_mix<0.: _street_mix=near
 	else: _street_mix=lerpf(_street_mix,near,1.-exp(-delta*(8. if near<_street_mix else 3.2)))
-	return lerpf(m.FOLLOW_SCALE,m.STREET_SCALE,_street_mix)
+	var travel:=lerpf(m.FOLLOW_SCALE,m.STREET_SCALE,_street_mix)
+	return lerpf(travel,2.03,_establish(m))
+
+# 进门先看剖面，留出第一眼辨认来路的时间。手动取景和减弱动态不做这次推镜。
+func _establish(m) -> float:
+	if not m.auto_zoom or not m.follow or m.T.reduced or not m.s.harbor.roaming: return 0.
+	return 1.-smoothstep(.42,1.95,m.bearings.age)
+
+func _hall_shot(m,delta:float) -> float:
+	# 跑动与攀梯时留住相邻楼板。停步靠近居民、容器才收近。
+	if not m.s.harbor.roaming: return m.FOLLOW_SCALE*1.34
+	var close:=1. if not m.stair and _still>.28 and (m.nearby()!="" or not is_inf(_focus_x)) else 0.
+	if m.T.reduced: return m.FOLLOW_SCALE
+	if _hall_mix<0.: _hall_mix=0.
+	_hall_mix=lerpf(_hall_mix,close,1.-exp(-delta*(5. if close==0. else 2.7)))
+	return lerpf(lerpf(2.24,2.84,_hall_mix),1.96,_establish(m))
 
 func track(m, delta: float, accepts_input: bool) -> void:
 	if not _front:
@@ -181,10 +210,27 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		shot=1.88*m.zoom
 		center.x=minf(center.x,maxf(560.,feet.x-582./shot))
 		center.y=minf(center.y,734.-450./shot)
+		if m.auto_zoom and m.building.opening.scene=="well":
+			var look:float=m.building.opening.focus()
+			center=center.lerp(Vector2(488.,557.),look)
+			shot*=1.+.76*look
 	if m.s.flow.modern and m.follow and m.auto_zoom and m.s.away() and m.house.visible:
-		# Hold the same lens across adjacent landings. Manual zoom remains available.
-		shot*=1.34
+		shot=m.zoom*_hall_shot(m,delta)
 	if chamber and m.auto_zoom: shot = maxf(2.38,shot*1.18)
+	# 让出正在说话的半边，把视线落在两人之间。交谈不改变世界脚点。
+	if not m.follow or not m.auto_zoom or not m.street.visible or m.T.reduced:
+		_conversation=0.
+	else:
+		var talking:bool=speaker!="" and m.places.has(speaker)
+		if talking:
+			var other:float=643. if speaker=="stall" else m.places[speaker][0]
+			_pair=Vector2((feet.x+other)*.5,feet.y-66.)
+		_conversation=move_toward(_conversation,float(talking),delta*(2.25 if talking else 2.9))
+		if _conversation>0.:
+			var blend:=smoothstep(0.,1.,_conversation)
+			var two_shot:float=3.05*m.zoom
+			center=center.lerp(_pair-Vector2(320. if dialogue_left else -320.,0.)/two_shot,blend)
+			shot=lerpf(shot,two_shot,blend)
 	var z := exp(lerpf(log(m._from_scale),log(shot),t))
 	if chamber:
 		center.y = 225.

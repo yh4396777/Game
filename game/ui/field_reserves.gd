@@ -3,6 +3,7 @@ extends Control
 const T=preload("res://ui/theme.gd")
 const Air=preload("res://raid/air.gd")
 const Brush=preload("res://ui/ink_reserve.gdshader")
+const Studies=preload("res://ui/workbench_studies.gd")
 var _bars:Array[ShaderMaterial]=[]
 var _amount:=[-1.,-1.]
 var _settle:=[1.,1.]
@@ -15,6 +16,7 @@ var _stamina:=-1
 func _init() -> void:
 	name="FieldReserves"
 	mouse_filter=MOUSE_FILTER_IGNORE
+	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hide()
 	for i in 2:
 		var bar:=ColorRect.new()
@@ -62,8 +64,8 @@ func sync(s,blocked:bool) -> void:
 		size=Vector2(570,107) if T.large else Vector2(469,82)
 		for i in 2:
 			var bar:ColorRect=get_child(i)
-			bar.position=Vector2(86 if T.large else 67,(58 if T.large else 42)*i)
-			bar.size=Vector2(374,48 if i==0 else 40) if T.large else Vector2(318,40 if i==0 else 34)
+			bar.position=Vector2(115 if T.large else 90,(58 if T.large else 42)*i)
+			bar.size=Vector2(344,48 if i==0 else 40) if T.large else Vector2(291,40 if i==0 else 34)
 			_bars[i].set_shader_parameter("deep",T.deep)
 			if T.reduced:
 				_settle[i]=1.
@@ -81,19 +83,24 @@ func sync(s,blocked:bool) -> void:
 	accessibility_name="滤罐 "+_time+"，体力 %d，健康 %d"%[_stamina,_health]
 	queue_redraw()
 
+func _symbol(kind:String,at:Vector2,side:int)->void:
+	var area:=Rect2(at-Vector2.ONE*side*.5,Vector2.ONE*side)
+	Studies.draw(self,kind,Rect2(area.position+Vector2(-1,2),area.size),Color(.04,.04,.03,.93))
+	Studies.draw(self,kind,area,Color(1.19,1.2,1.2))
+
 func _draw() -> void:
 	var px:=T.px(19)
 	var y:=31 if T.large else 27
 	var gap:=54 if T.large else 40
 	T.shade(self,Rect2(Vector2.ZERO,size).grow_individual(60,42,49,37),Vector2(.38,.52),.93)
 	if T.deep: T.carbon(self,Rect2(Vector2.ZERO,size).grow(9),.94)
-	T.text(self,"滤罐",9,y,px,T.PAPER)
-	T.text(self,"体力",9,y+gap,px,T.PAPER)
+	var side:=44 if T.large else 34
+	var center:=Vector2(7+side*.5,y-px*.37)
+	_symbol("lungs",center,side)
+	_symbol("boots",center+Vector2(0,gap),side)
+	T.text(self,"滤罐",side+13,y,px,T.PAPER)
+	T.text(self,"体力",side+13,y+gap,px,T.PAPER)
 	var start:=size.x-(98 if T.large else 76)
 	T.text(self,_time,start,y,px,T.FOCUS)
-	for i in 3:
-		var x:=start+7+i*(29 if T.large else 22)
-		var a:=Vector2(x,y+gap-px*.38)
-		var ink:=T.PAPER if i<_health else Color("6b6a67")
-		draw_colored_polygon(PackedVector2Array([a+Vector2(-7,8),a+Vector2(-3,-6),a+Vector2(7,-10),a+Vector2(3,4)]),ink)
-		if i>=_health: draw_line(a+Vector2(-7,-7),a+Vector2(6,6),Color("111111"),3,true)
+	_symbol("heart",Vector2(start+side*.32,center.y+gap),side)
+	T.text(self,"%d/3"%_health,start+side*.86,y+gap,px,T.PAPER)

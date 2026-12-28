@@ -15,6 +15,7 @@ var time:=0.
 var landed:=false
 var queued:=""
 var cargo:=""
+var receipt:=""
 var label:=""
 var linger:=0.
 var ambush_room:=""
@@ -38,6 +39,7 @@ func _reset() -> void:
 	cargo=""
 
 func cancel() -> void:
+	receipt=""
 	if not target.is_empty():
 		target.points=0
 		target.live=false
@@ -274,40 +276,36 @@ func freight(s) -> Array:
 		if it.kind in ["grain","grain_seed","raw","cup","leaf_seed"]: goods.append(it)
 	return goods
 
-func opportunity(s) -> String:
-	if s.records.counter.near(s): return "E  旧货商   ·   出售与回购"
-	if not s.run.active(s) or s.level!=1: return ""
-	if s.harbor.area=="ferry" and absf(s.feet.x-556.)<=11:
-		var n:=freight(s).size()
-		if n>0: return "E  帮小满交一箱    余 %d 箱"%n
-	if s.harbor.area=="apartment" and absf(s.feet.x-692.)<=47 and not s.harbor.searched.has("returned_parcel"):
-		for it in s.inv.list_at("fridge"):
-			if it.kind=="meal": return "E  核对半票 · 给住户留一份口粮"
-	return ""
-
-func interact(run) -> bool:
-	var s=session()
-	if not s or opportunity(s)=="": return false
-	if cycle!="" or run.shaken>0 or run.slip>0: return true
-	if s.harbor.area=="apartment":
-		for it in s.inv.list_at("fridge"):
-			if it.kind!="meal": continue
-			s.harbor.searched.returned_parcel=it.id
-			s.inv.remove(it.id)
-			_say("两半票对上了。住户收下了口粮。")
-			for actor in run.patrols:
-				if actor.floor!=1 or actor.gone: continue
-				actor.gone=true
-				actor.state="leave"
-				actor.delay=run.FADE
-				actor.live=false
-			_enter({})
-			s.day.record("雨巷公寓 · 把"+s.inv.info(it.kind).name+"留给原主。")
-			break
-	else:
+# 地图可以从远处指向半票或小满。走到跟前才出示实物，确认时仍须是这一件。
+func handover(s) -> Dictionary:
+	if not s.run.untimed or not s.run.active(s): return {}
+	if s.harbor.area=="ferry":
 		var goods:=freight(s)
-		if goods.is_empty(): return false
-		cargo=goods.back().id
+		if goods: return {"x":556,"reach":11,"name":"食堂 · 小满","item":goods.back()}
+	if s.harbor.area=="apartment" and not s.harbor.searched.has("returned_parcel"):
+		for it in s.inv.list_at("fridge"):
+			if it.kind=="meal": return {"x":692,"reach":47,"name":"住户的半票","item":it}
+	return {}
+
+func interact(run,uid:String) -> bool:
+	var s=session()
+	if not s or run!=s.run or s.level!=1 or cycle!="" or run.shaken>0 or run.slip>0: return false
+	var offer:=handover(s)
+	if not offer or offer.item.id!=uid or absf(s.feet.x-offer.x)>offer.reach: return false
+	if s.harbor.area=="apartment":
+		s.harbor.searched.returned_parcel=uid
+		s.inv.remove(uid)
+		_say("住户收下了口粮。")
+		for actor in run.patrols:
+			if actor.floor!=1 or actor.gone: continue
+			actor.gone=true
+			actor.state="leave"
+			actor.delay=run.FADE
+			actor.live=false
+		_enter({})
+		s.day.record("雨巷公寓 · 把一份口粮留给原主。")
+	else:
+		cargo=uid
 		cycle="carry"
 		landed=false
 		time=0.
@@ -327,6 +325,7 @@ func _handover(interrupted:bool) -> bool:
 	s.harbor.searched.handed=int(s.harbor.searched.get("handed",0))+1
 	s.market.flags.canteen=true
 	s.day.record("小满往食堂送了一箱%s。"%goods)
+	receipt="小满收下了一箱%s。"%goods
 	cargo=""
 	if not interrupted: _say("交货  ·  立即回身" if fast else "交给食堂一箱")
 	if fast: _reset()

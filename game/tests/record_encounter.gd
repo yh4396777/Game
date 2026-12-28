@@ -42,31 +42,41 @@ func _initialize() -> void:
 	run.tick(.56,556,1,false)
 	_check(run.patrols[0].points==1 and run.patrols[0].marks==1,"reply")
 	var n:int=s.inv.items.size()
-	_check(e.interact(run),"handover")
-	run.tick(.71,556,1,false)
+	var cargo:String=e.handover(s).item.id
+	_check(e.interact(run,cargo) and not e.interact(run,cargo),"handover once")
+	run.tick(.31,556,1,false)
+	var mid=Session.new()
+	_check(mid.restore(JSON.parse_string(JSON.stringify(s.dump()))),"save a handover in progress")
+	_check(mid.run.carrying() and mid.run.encounter.cargo==cargo and mid.inv.items.has(cargo),"the same box stays in hand")
+	mid.run.tick(.4,556,1,false)
+	_check(not mid.inv.items.has(cargo) and mid.harbor.searched.get("handed")==1,"one box after resume")
+	_check(not mid.run.encounter.interact(mid.run,cargo),"no duplicate on resume")
+	run.tick(.40,556,1,false)
 	_check(s.inv.items.size()==n-1 and int(s.harbor.searched.get("handed",0))==1,"one box")
 	s.finish(false)
 	_check(s.inv.items.size()==n-1,"delivered box stays delivered")
 	s=_create("apartment")
 	var meals:int=s.inv.list_at("fridge").size()
 	s.feet.x=692
-	_check(s.run.encounter.interact(s.run),"return other person's crate")
+	var meal:String=s.run.encounter.handover(s).item.id
+	_check(s.run.encounter.interact(s.run,meal),"return other person's crate")
 	_check(s.run.patrols[0].gone and s.inv.list_at("fridge").size()==meals-1,"peaceful end")
-	_check(not s.run.encounter.interact(s.run),"no duplicated return")
+	_check(not s.run.encounter.interact(s.run,meal),"no duplicated return")
 	s=_create("ferry")
 	run=s.run
 	e=run.encounter
 	run.tick(.04,556,1,false)
 	e.target.tracks=["night","seat"]
 	e.target.points=1
-	e.interact(run)
+	_check(e.interact(run,e.handover(s).item.id),"start protected handover")
 	run._bump(run.patrols[0])
 	_check(run.health==2 and not run.carrying() and s.harbor.searched.get("handed")==1,"protect once but lose health")
 	e.target.points=1
-	e.interact(run)
+	var second:String=e.handover(s).item.id
+	_check(e.interact(run,second),"start second handover")
 	run.grace=0.
 	run._bump(run.patrols[0])
-	_check(run.health==1 and not run.carrying() and s.harbor.searched.get("handed")==1,"second interruption")
+	_check(run.health==1 and not run.carrying() and s.harbor.searched.get("handed")==1 and s.inv.items[second].loc=="galley","second interruption")
 	s=_create("subway")
 	s.level=0
 	s.feet.x=760

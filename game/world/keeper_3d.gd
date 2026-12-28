@@ -33,6 +33,7 @@ var playing_echo := false
 var study_kind := ""
 var torch_pitch := .09
 var steps := preload("res://world/steps.gd").new()
+var strain:=preload("res://world/keeper_strain.gd").new()
 var gait := preload("res://world/gait_capture.gd").new()
 var step_phase := .25
 var burden := 0.
@@ -77,6 +78,7 @@ func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
 	if role!="": return
 	if s.flow.modern and not attitude: attitude=Attitude.new()
 	if attitude: attitude.observe(s,sneak)
+	strain.observe(s)
 	tools.observe(s)
 	var carried:bool=s.flow.modern and (s.flow.stage!="intro" or s.flow.flags.has("bag"))
 	satchel.visible=carried or not s.flow.modern
@@ -138,6 +140,8 @@ func as_guest(id: String,identity:="",look:="") -> void:
 
 func _redress(id: String) -> void:
 	attitude=null
+	_rest_arm.clear()
+	_gesture_release=0.
 	role=id
 	parcel=null
 	rucksack=null
@@ -157,6 +161,8 @@ func _init(initial_role:="") -> void:
 	finish.set_shader_parameter("canvas",preload("res://art/wardrobe.png"))
 	complexion.shader=surface.shader
 	complexion.set_shader_parameter("canvas",preload("res://art/vic.png"))
+	for mat in [surface,finish,complexion]:
+		mat.set_shader_parameter("paper_tooth",preload("res://art/anatomy/oiled_hide.png"))
 	root = Node3D.new()
 	add_child(root)
 	root.scale = Vector3.ONE*UNIT
@@ -273,6 +279,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	var lean:=0. if phase in ["evade","hurt","call","pulse"] else clampf(reach,0.,1.)
 	var study:=float(examining and not walking and lean<=0. and phase=="idle")
 	var held_tool:=tools.use(self,phase,lean)
+	strain.sample(self,phase,reach,dt)
 	var free_hands:bool=held_tool=="" and not tools.lamp and role=="" and not station and transit=="" and phase=="idle" and not speaking and not examining and reach<=0. and not lit
 	_idle_time=_idle_time+dt if free_hands and (_hungry or _dry) else 0.
 	var quiet:=fposmod(_idle_time,26.)
@@ -330,6 +337,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	satchel.scale=Vector3(1.+.12*burden,1.+.20*burden,1.+.26*burden)
 	if rucksack: rucksack.rotation.z=.34*satchel.rotation.z
 	_breathe(recoil)
+	height-=strain.pose(self,lit or tools.lamp or held_tool!="")
 	steps.place(self,phase,step_phase,pace,height,burden)
 	if airborne>0.:
 		for side in [-1,1]:
@@ -390,6 +398,10 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		var warm:=chill*relaxed*(.48+.35*sin(clock*1.7))
 		arm-=.22*warm
 		elbow-=1.06*warm
+		if strain.tired>0. and not light_hand and not equipped:
+			# 喘气时双臂下垂，只有迈步时还保留一点对侧摆臂。
+			arm=lerpf(arm,-spine.rotation.z+.12*a,strain.tired)
+			elbow=lerpf(elbow,-.09-.12*step,strain.tired)
 		if study:
 			arm=-.18-.16*sign_id
 			elbow=-1.84+.13*sign_id
@@ -463,6 +475,9 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	if station:
 		_gesture_release=0.
 		station.apply(self)
+	elif strain.guard>0.:
+		_gesture_release=0.
+		strain.protect(self,lit or tools.lamp,held_tool!="",lips,quiet)
 	elif stomach>0. or lips>0.:
 		_gesture_release=stomach+lips
 		_hand_target=Vector3(-48.,30.+2.*sin(quiet*5.),-16.)
@@ -470,17 +485,19 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 			var across:=lerpf(-20.,11.,smoothstep(11.53,12.29,quiet))
 			_hand_target=head.transform*Vector3(-37.,11.,across)
 		_rest_hand(_hand_target,_gesture_release)
+	elif not hand_free or torch_on or tools.lamp or held_tool!="" or phase not in ["walk","idle"]:
+		_gesture_release=0.
 	elif _gesture_release>0.:
 		_gesture_release=move_toward(_gesture_release,0.,dt*5.)
 		if _gesture_release>0.: _rest_hand(_hand_target,_gesture_release)
-	if attitude: attitude.pose(self,phase,reach,lit or held_tool!="" or tools.lamp,dt)
+	if attitude: attitude.pose(self,phase,reach,lit or held_tool!="" or tools.lamp or strain.guard>0. or strain.tired>.1,dt)
 
 # Right palm follows the breathing torso, or wipes across the lower lip.
 # Solve in chest space so turning never reverses which hand is used.
-func _rest_hand(target:Vector3,weight:float) -> void:
-	var arm:Node3D=joints["Arm-1"]
-	var sleeve:Node3D=joints["Sleeve-1"]
-	var palm:Node3D=joints["Hand-1"]
+func _rest_hand(target:Vector3,weight:float,side:=-1) -> void:
+	var arm:Node3D=joints["Arm"+str(side)]
+	var sleeve:Node3D=joints["Sleeve"+str(side)]
+	var palm:Node3D=joints["Hand"+str(side)]
 	_rest_arm={arm:arm.basis,sleeve:sleeve.basis,palm:palm.basis}
 	var upper:=sleeve.position.length()
 	var lower:=palm.position.length()+17.
@@ -488,7 +505,7 @@ func _rest_hand(target:Vector3,weight:float) -> void:
 	var axis:=delta.normalized()
 	var d:=clampf(delta.length(),absf(upper-lower)+.1,upper+lower-.1)
 	var along:=(upper*upper-lower*lower+d*d)/ (2.*d)
-	var pole:=Vector3(.16,-1.,-.75).slide(axis).normalized()
+	var pole:=Vector3(.16,-1.,.75*side).slide(axis).normalized()
 	var elbow:=axis*along+pole*sqrt(maxf(0.,upper*upper-along*along))
 	var a:=Basis(Quaternion(sleeve.position.normalized(),elbow.normalized()))
 	var b:=Basis(Quaternion(palm.position.normalized(),(a.inverse()*(delta-elbow)).normalized()))

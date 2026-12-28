@@ -30,6 +30,7 @@ const WIDTH := 1040
 const BASE := 305
 const PLATFORM := 29
 const BOARD := 340
+const STOP_X := 827
 static var BINS:=_index()
 
 static func _index() -> Dictionary:
@@ -90,7 +91,7 @@ static func spots(road:Dictionary,level:int) -> Dictionary:
 	if box!="":
 		var x:=450+posmod(box.hash(),730)
 		points[box]=[x,level,""]
-	if road.index%SPAN==PLATFORM: points.road_stop=[827,level,"乘车回店 · 结束今夜"]
+	if road.index%SPAN==PLATFORM: points.road_stop=[STOP_X,level,"乘车回店 · 结束今夜"]
 	if end_at(road,-1): points.road_west=[BASE,level,"离开"+NAMES[road.line]]
 	if end_at(road,1): points.road_east=[BASE+WIDTH,level,"离开"+NAMES[road.line]]
 	var doors:=portals(road.line,road.index)
@@ -127,7 +128,7 @@ static func enter(s,line:int,forward:bool,station:=false) -> void:
 	_leave(s)
 	t.road=t.platform.duplicate() if station else {"line":line,"index":hub(line,WEST if forward else EAST)}
 	s.level=h.TrailRun.Layout.sections[LINKS[line][0]].east
-	s.feet=Vector2(827 if station else (BASE+2 if forward else BASE+WIDTH-2),765-150*s.level)
+	s.feet=Vector2(STOP_X if station else (BASE+2 if forward else BASE+WIDTH-2),765-150*s.level)
 	_arrive(s)
 
 static func take_spur(s,id:String) -> void:
@@ -173,16 +174,13 @@ static func move(m,dt:float,axis:int,sneak:bool) -> void:
 		axis=s.run.sway
 		stride=520.*minf(dt,s.run.slip)
 	if axis:
-		m.goal=""
-		m.destination=-1
+		m.cancel_walk()
 		p.x+=axis*stride
 	elif m.goal!="":
 		var x:float=m.places[m.goal][0]
 		p.x=move_toward(old,x,stride)
 		if p.x==x:
 			id=m.goal
-			m.goal=""
-			m.destination=-1
 	var seam:=0
 	if s.level!=s.harbor.TrailRun.Decks.street(s):
 		var ledge:Dictionary=s.harbor.TrailRun.Decks.profile(r,r.index)
@@ -209,4 +207,4 @@ static func move(m,dt:float,axis:int,sneak:bool) -> void:
 		_arrive(s)
 		m.refresh()
 		m.road_seam=true
-	if id!="": m.arrived.emit(id)
+	if id!="": m.arrive(id)

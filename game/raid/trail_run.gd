@@ -77,10 +77,18 @@ static func places(s) -> Dictionary:
 	return points
 
 static func populate(s) -> void:
-	var h = s.harbor
-	var trail = h.trail
-	var row: Dictionary = trail.current()
-	var bin_id: String = row.bin if trail.road.is_empty() else Roads.bin_id(trail.road)
+	var trail=s.harbor.trail
+	_fill(s,trail.current().bin if trail.road.is_empty() else Roads.bin_id(trail.road))
+
+static func haul(s,cable:Dictionary) -> bool:
+	if not cable or StreetLife.cable(s)!=cable: return false
+	_fill(s,cable.loc)
+	return true
+
+static func _fill(s,bin_id:String) -> void:
+	var h=s.harbor
+	var trail=h.trail
+	var row:Dictionary=trail.current()
 	if bin_id == "" or not trail.due(bin_id, s.day.day): return
 	# 夜里只换掉这只箱里变质的原装鲜货。玩家留下的物件、在途货和装备继续占位。
 	var origin: String = h.title() + " · " + Receptacles.label(bin_id)
@@ -123,6 +131,12 @@ static func through(m, axis: int) -> String:
 			return id
 	return ""
 
+static func at_stop(s) -> bool:
+	var h=s.harbor
+	if not h.roaming or h.area!="street" or not s.run.active(s) or s.run.carrying(): return false
+	var road:Dictionary=h.trail.road
+	return not road.is_empty() and road.index%Roads.SPAN==Roads.PLATFORM and h._close(s,Roads.STOP_X,Decks.street(s))
+
 static func cross(s, id: String, action := "") -> String:
 	var h = s.harbor
 	var trail = h.trail
@@ -136,6 +150,7 @@ static func cross(s, id: String, action := "") -> String:
 				Roads.take_spur(s,id)
 				return ""
 			if id=="road_stop":
+				if action!="board" or not at_stop(s): return ""
 				trail.platform=trail.road.duplicate()
 				return s.finish(true)
 			if id in ["road_west","road_east"]: Roads.exit_to(s,1 if id=="road_east" else -1)
@@ -173,7 +188,11 @@ static func cross(s, id: String, action := "") -> String:
 			s.day.record({"pry":"撬开了","bolt":"从内侧拉开了","smash":"撞破了"}[action]+Access.DOORS[route.id].name+"。")
 		var gate: Dictionary = trail.gates().get(id, {})
 		if gate.is_empty() or not h._close(s, gate.x, Layout.floor_at(trail.at, gate)): return ""
-		if not gate.usable and not trail.Routes.available(s,gate): return "门闩在另一侧。"
+		if not gate.usable:
+			if gate.latch=="anchor":
+				if not trail.Routes.available(s,gate): return "湿链抓不住。得把系缆绳缝在手套掌心。"
+				if action!="grip": return ""
+			elif not trail.Routes.available(s,gate): return "门闩在另一侧。"
 		var prior: String = trail.at
 		var line:=Roads.between(prior,gate.dest)
 		if line>=0:

@@ -1084,6 +1084,7 @@ func restore(data: Dictionary) -> bool:
 			return false
 		if not item.get("origin") is String or not item.get("home") is String:
 			return false
+		if not preload("res://shop/landed_goods.gd").valid(item,Field): return false
 		if not data.built and item.loc == "store":
 			return false
 		for key in ["x", "y", "rot", "q"]:

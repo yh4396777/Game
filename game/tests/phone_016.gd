@@ -95,6 +95,96 @@ func key(code:Key) -> void:
 		e.pressed=state
 		root.push_input(e,true)
 
+func focus_intent()->String:
+	var owner:=root.gui_get_focus_owner()
+	return str(owner.get_meta("intent","")) if owner else ""
+
+func _opening_controls()->void:
+	var f=g.s.flow
+	f.do_step(g.s,"mobile")
+	g._sync()
+	key(KEY_P)
+	key(KEY_DOWN)
+	check(focus_intent()=="page/mobile","从居中的短信向下到机身中键")
+	key(KEY_UP)
+	check(focus_intent()=="page/mail:opening","按上回通知，不沿机身横跳")
+	key(KEY_E)
+	check(g.panel.page=="mail" and f.flags.has("read_tip"),"互动键读未读短信")
+	check(focus_intent()=="phone_close","读完唯一的短信，直接选中回卧室的收起键")
+	key(KEY_E)
+	check(not g.panel.visible and not f.flags.has("bag"),"再次确认回到卧室，不循环重读")
+	key(KEY_P)
+	key(KEY_ENTER)
+	key(KEY_P)
+	check(not g.panel.visible and not f.flags.has("bag"),"从短信正文直接收起，不替玩家取包")
+	g.panel.clear()
+	g.panel.large_type=true
+	g.panel.deep_ink=true
+	key(KEY_P)
+	await shot("opening-notice-deep")
+	click(Handset.DEFAULT_AT+Handset.DISPLAY.position+Vector2(227,313))
+	check(g.panel.page=="mail" and g.panel.arg=="opening","直接点预览文字打开短信")
+	await shot("opening-message-deep")
+	key(KEY_HOME)
+	check(g.panel.page=="mobile" and focus_intent()=="page/mail:opening","主页快捷键回到原通知")
+	key(KEY_ENTER)
+	key(KEY_LEFT)
+	key(KEY_LEFT)
+	key(KEY_LEFT)
+	check(focus_intent()=="back","机身最左按钮不绕回收起键")
+	key(KEY_RIGHT)
+	check(focus_intent()=="page/mobile","机身键左右按实物方向移动")
+	key(KEY_RIGHT)
+	check(focus_intent()=="phone_close","方向键选中收起")
+	await shot("opening-fold-deep")
+	key(KEY_ENTER)
+	check(not g.panel.visible and not f.flags.has("bag"),"回车执行当前机身键")
+	g.panel.clear()
+	g.panel.large_type=false
+	g.panel.deep_ink=false
+	g.panel.quiet_motion=false
+	var saved:=Handset.Keys.dump()
+	check(Handset.Keys.rebind(KEY_P,KEY_O)=="" and Handset.Keys.rebind(KEY_E,KEY_U)=="","改绑手机和互动键")
+	key(KEY_O)
+	check(on_screen("U  重读"),"通知随改键更新")
+	_key_center(0)
+	key(KEY_U)
+	check(g.panel.page=="mail","新互动键重读")
+	key(KEY_P)
+	check(g.panel.page=="mail","旧手机键失效")
+	key(KEY_O)
+	check(not g.panel.visible,"改键后仍可从正文收起")
+	Handset.Keys.restore(saved)
+	g.panel.quiet_motion=true
+	g.panel.show_keys=false
+	key(KEY_P)
+	check(on_screen("重读") and not on_screen("E  重读"),"隐藏按键后保留操作")
+	click(Handset.DEFAULT_AT+Handset.DISPLAY.position+Vector2(300,364))
+	check(g.panel.page=="mail","点击重读指示也能打开")
+	click(Vector2(180,280),MOUSE_BUTTON_RIGHT)
+	check(g.panel.page=="mobile" and not f.flags.has("bag"),"右键只退一层")
+	key(KEY_ESCAPE)
+	g.panel.show_keys=true
+
+func _keypad_controls()->void:
+	var one:Button=g.panel._choices.filter(func(b):return b.get_meta("intent","")=="pad:1").front()
+	one.grab_focus()
+	key(KEY_DOWN)
+	check(focus_intent()=="pad:4","按下从 1 到 4")
+	key(KEY_RIGHT)
+	check(focus_intent()=="pad:5","按右从 4 到 5")
+	key(KEY_ENTER)
+	key(KEY_DOWN)
+	key(KEY_ENTER)
+	check(on_screen("58  _") and g.panel.arg=="","回车按所选数字，未擅自拨出")
+	key(KEY_DOWN)
+	key(KEY_RIGHT)
+	key(KEY_DOWN)
+	check(focus_intent()=="pad:clear","从井号向下到清空")
+	key(KEY_ENTER)
+	check(on_screen("输入号码"),"清空不触发拨号")
+	hit("pad:clear")
+
 func shot(label:String) -> void:
 	var leak:=preload("res://tests/visible_copy.gd").leak(g.panel)
 	check(leak.is_empty(),label+" 暴露内部编号 "+leak)
@@ -108,6 +198,8 @@ func shot(label:String) -> void:
 			if not l.is_visible_in_tree() or l.text.is_empty(): continue
 			if g.panel.page=="local_stock" and l.text.begins_with("今日余"):
 				check(l.get_line_count()==1,label+" 数量和补给值同一行 "+l.text)
+			if g.panel.page=="mobile" and l.text.begins_with("昨晚打你电话"):
+				check(l.get_line_count()==1,label+" 短信预览不挤入操作行")
 			if g.panel.page=="cart":
 				var area:=l.get_rect()
 				var height:=l.get_minimum_size().y
@@ -352,6 +444,9 @@ func _exercise_handset() -> void:
 	await _opening_message()
 	g.command("new")
 	g.panel.quiet_motion=true
+	await _opening_controls()
+	g.command("new")
+	g.panel.quiet_motion=true
 	var s=g.s
 	s.flow.stage="trading"
 	s.flow.rank=1
@@ -373,6 +468,7 @@ func _exercise_handset() -> void:
 	check(g.panel.page=="mobile","P opens handset")
 	hit("phone")
 	check(g.panel._choices.all(func(b):return b.get_meta("intent","")!="pad:06"),"现代手机没有旧版座机的未知联系人")
+	_keypad_controls()
 	g.command("phone/06")
 	check(g.panel.page=="phone" and g.panel.arg=="" and not on_screen("未知联系人"),"旧座机号码不能绕过现代手机的通讯录")
 	hit("pad:0")
@@ -455,6 +551,10 @@ func _exercise_handset() -> void:
 	await shot("suppliers-normal")
 	hit("supplier/0")
 	await shot("goods-normal")
+	key(KEY_PAGEDOWN)
+	check(g.panel.page=="supply" and g.panel.arg=="1","键盘翻到下一页商品")
+	click(Handset.DEFAULT_AT+Handset.DISPLAY.get_center(),MOUSE_BUTTON_WHEEL_UP)
+	check(g.panel.page=="supply" and int(g.panel.arg)==0 and g.panel.get_meta("cart",[]).is_empty(),"滚轮回到首屏，未加购")
 	hit("add_cart/meal")
 	hit("add_cart/water")
 	hit("page/cart")

@@ -337,6 +337,15 @@ func _deck() -> void:
 	if _supplies: c.draw_texture_rect_region(QUAY,Rect2(843,565,67,52),CARGO,Color("979794"))
 	if _boat: c.draw_texture_rect_region(QUAY,Rect2(195,428,49,38),CARGO,Color("778595"))
 	for x in STEPS: _stairs(c,x)
+	if _session.flow.stage=="walk":
+		# 水摊搭在两段码头之间，后排的人和前排路过的鞋底各有一条踏面。
+		for y in [602,609]:
+			c.draw_texture_rect_region(STREET,Rect2(523,y,225,7),Rect2(92,753,342,14),Color("808589"))
+			_line(c,523,y,748,y,INK,1.)
+			_line(c,524,y+1,747,y+1,Color("b1b5ad84"),.8)
+			for x in [531,570,659,740]:
+				c.draw_circle(Vector2(x,y+3),1.,INK)
+		_glow(c,Vector2(668,614),130,12,Color("050b12d8"))
 	for n in 3:
 		var x: int = DOORS[n]
 		if not _session.flow.modern and _session.harbor.next_gate(_session)=="to_"+["apartment","ferry","depot"][n]:
@@ -422,6 +431,7 @@ func _guard() -> void:
 	var c := _rail
 	for section in [[125,300],[428,535],[625,718],[834,935],[1162,1324],[1462,1583]]:
 		var left: int = section[0]
+		if _session.flow.stage=="walk" and left in [428,834]: continue
 		var right: int = section[1]
 		var width := (right-left)*4.5
 		c.draw_texture_rect_region(CATWALK,Rect2(left,578,right-left,55),Rect2(16,96,width,266),Color("6f808a"))

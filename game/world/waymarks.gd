@@ -9,6 +9,9 @@ const Garden = preload("res://art/garden.png")
 const Quay = preload("res://art/foreshore.png")
 const Walk = preload("res://art/gangway.png")
 const Icons = preload("res://ui/icons.gd")
+const Shop = preload("res://art/opening.png")
+const Front = preload("res://art/thresholds.png")
+const Pier = preload("res://art/pier.png")
 const OXIDE := Rect2(908,263,489,213)
 const PAINT := Rect2(886,516,355,173)
 const FABRIC := Rect2(84,665,343,451)
@@ -16,6 +19,126 @@ const DARK := Color("10191d")
 const RIM := Color("857966")
 const RUST := Color("c85f3a")
 static var _bloom: GradientTexture2D
+
+# 门灯、绿漆门和红雨沿沿用开场店面。只取无人的门窗部分，左边沿墙收口。
+static func porch(c:CanvasItem,at:Vector2) -> void:
+	c.draw_set_transform(at)
+	c.draw_texture_rect_region(Shop,Rect2(-38,-261,196,262),Rect2(1129,0,542,714),Color("cdc6b8"))
+	c.draw_texture_rect_region(Shop,Rect2(-179,-261,142,262),Rect2(889,0,140,714),Color("788693"))
+	for x in [-40,157]:
+		_bar(c,Vector2(x,0),Vector2(x,-263),6.,Color("636e6d"))
+	_bar(c,Vector2(-166,-263),Vector2(164,-263),12.)
+	c.draw_rect(Rect2(-40,-3,77,4),Color("f8cd83"))
+	_glow(c,Vector2(0,-136),Vector2(128,101),Color("ffb84a60"))
+	_glow(c,Vector2(5,2),Vector2(135,13),Color("ffb156ad"))
+	c.draw_set_transform(Vector2.ZERO)
+
+static func linen(c:CanvasItem,at:Vector2,paper:bool,done:bool) -> void:
+	c.draw_set_transform(at)
+	for side in [-1,1]:
+		_bar(c,Vector2(side*118,0),Vector2(side*118,-138),5.)
+		_bar(c,Vector2(side*118,-100),Vector2(side*91,-132),3.)
+	var cord:=PackedVector2Array()
+	for i in 25: cord.append(Vector2((i-12)*10,-125+29*sin(i*PI/24.)))
+	c.draw_polyline(cord,DARK,2.7,true)
+	c.draw_polyline(cord,Color("ad9271"),1.,true)
+	for j in [3,7,17,21]:
+		var p:=cord[j]
+		var length:=61.+8.*sin(j)
+		var tint:Color=Color(.67,1.07,1.44) if j in [3,17] else Color(1.71,1.27,1.05)
+		for dx in [-13,0]:
+			var x:float=p.x+dx
+			_panel(c,Cloth,FABRIC,[x,p.y,x+14,p.y,x+11,p.y+length,x+1,p.y+length-2],tint)
+		_panel(c,Cloth,Rect2(74,47,412,232),[p.x-13,p.y,p.x+14,p.y,p.x+13,p.y+19,p.x-13,p.y+19],tint)
+		for dx in [-9,9]: c.draw_rect(Rect2(p.x+dx,p.y-5,2,9),RIM)
+	# 晒衣夹、相片、背面的图纸都落在故事物件的交互框内。取走后留下第二只空夹。
+	c.draw_set_transform(at+Vector2(-3,-97),-.09)
+	c.draw_rect(Rect2(-18,0,36,29),Color("b8aa92") if done else Color("ffe7b9"))
+	c.draw_texture_rect_region(preload("res://art/port.png"),Rect2(-16,2,32,21),Rect2(385,235,662,419),Color("bcb4a9"))
+	c.draw_set_transform(at+Vector2(23,-98),.16)
+	if paper:
+		c.draw_rect(Rect2(-8,0,18,32),Color("e9ca91"))
+		c.draw_line(Vector2(1,1),Vector2(1,30),Color("b4815a"))
+		for i in 3: c.draw_line(Vector2(-6,7+i*6),Vector2(8,6+i*6),RIM,.6)
+	c.draw_set_transform(at)
+	for x in [-6,24]:
+		c.draw_rect(Rect2(x-2,-103,4,13),RUST)
+		c.draw_circle(Vector2(x,-98),1.,Color("e8c886"))
+	c.draw_set_transform(Vector2.ZERO)
+
+static func pressure(c:CanvasItem,at:Vector2) -> void:
+	c.draw_set_transform(at)
+	var blue:=Color("4689a3")
+	_bar(c,Vector2(-59,-33),Vector2(161,-33),24.,blue)
+	_bar(c,Vector2(151,-32),Vector2(151,0),22.,blue)
+	c.draw_texture_rect_region(Deck,Rect2(-66,-43,227,21),Rect2(493,358,432,100),Color("5688ab"))
+	_bar(c,Vector2(-54,-30),Vector2(-54,-129),24.,blue)
+	for x in [-37,28,105,114,123]:
+		c.draw_texture_rect_region(Deck,Rect2(x,-50,8,34),Rect2(957,262,62,210),Color("78888d"))
+	_bar(c,Vector2(0,-39),Vector2(0,-69),10.,RIM)
+	var p:=Vector2(0,-76)
+	c.draw_circle(p,24.,DARK,true,-1,true)
+	c.draw_circle(p,19.,Color("b7ad8c"),true,-1,true)
+	for i in 17:
+		var angle:=PI*.72+i*PI*.097
+		var tick:=Vector2.from_angle(angle)
+		c.draw_line(p+tick*13,p+tick*18,RUST if i>12 else DARK,1.)
+	c.draw_arc(p,22.,PI*.9,PI*2.,25,Color("e4c184"),2.,true)
+	c.draw_set_transform(Vector2.ZERO)
+
+static func quay(c:CanvasItem,id:String,y:float) -> void:
+	var tint:=Color("8faab9")
+	match id:
+		"berth":
+			c.draw_texture_rect_region(Pier,Rect2(-95,y-580,1826,581),Rect2(768,0,904,688),tint)
+		"trestle":
+			for x in range(95,1642,312):
+				_bar(c,Vector2(x,y),Vector2(x,y-270),14.)
+				_bar(c,Vector2(x,y-209),Vector2(x+76,y-268),10.)
+				_bar(c,Vector2(x+236,y-268),Vector2(x+312,y-209),10.)
+				c.draw_texture_rect_region(Quay,Rect2(x-7,y-89,328,91),Rect2(0,0,1536,427),tint)
+			_bar(c,Vector2(78,y-268),Vector2(1698,y-268),12.)
+		"crane":
+			for x in [70,1271]:
+				c.draw_texture_rect_region(Pier,Rect2(x,y-286,328,286),Rect2(28,386,328,302),tint)
+				_bar(c,Vector2(x,y-288),Vector2(x+329,y-288),9.)
+		"relay":
+			c.draw_texture_rect_region(Pier,Rect2(290,y-253,505,253),Rect2(691,386,318,302),tint)
+			_bar(c,Vector2(281,y-253),Vector2(813,y-253),10.)
+	if id!="berth":
+		for x in range(-72,1611,436):
+			c.draw_texture_rect_region(Walk,Rect2(x,y-54,437,56),Rect2(12,106,1510,236),tint)
+
+static func market(c:CanvasItem,id:String,y:float) -> void:
+	# 不把六张入口原画当墙纸。只有实际会通往另一处的门才在行动层出现。
+	var back:Texture2D=Windows
+	var slice:=Rect2(6,772,1518,236)
+	match id:
+		"fish": back=Pier; slice=Rect2(716,363,297,320)
+		"booth": back=Deck; slice=Rect2(8,256,1520,237)
+		"loom": slice=Rect2(4,509,1522,245)
+		"plaza": back=preload("res://art/galleries.png"); slice=Rect2(2,5,1522,243)
+	var tint:=Color("718698")
+	if id!="fish": c.draw_texture_rect_region(back,Rect2(-60,y-320,1730,320),slice,tint)
+	var high:=y-174. if id!="plaza" else y-292.
+	for x in range(-62,1640,336):
+		if id=="fish":
+			var glass:=slice if (x+62)%672 else Rect2(28,360,328,323)
+			c.draw_texture_rect_region(Pier,Rect2(x,y-297,337,297),glass,tint)
+			c.draw_texture_rect_region(Pier,Rect2(x,y-327,337,73),Rect2(614,355,444,65),tint)
+		_bar(c,Vector2(x,y),Vector2(x,high),11.)
+		if id=="loom":
+			for i in 6:
+				var a:=x+16+i*50
+				var bottom:=high+70+14*sin(i*2.)
+				_panel(c,Cloth,FABRIC,[a,high,a+43,high,a+40,bottom,a+2,bottom-6],
+					[Color(.82,1.78,2.66),Color(2.,1.,.78),Color(2.,1.8,1.67)][i%3])
+		elif id=="fish":
+			c.draw_texture_rect_region(Front,Rect2(x-4,high-49,344,57),Rect2(1339,4,191,133),Color("6986ac"))
+		elif id=="booth":
+			c.draw_texture_rect_region(Windows,Rect2(x+23,high+32,290,80),Rect2(314,514,160,187),Color("998979"))
+			for j in 9: _bar(c,Vector2(x+28+j*34,high+32),Vector2(x+28+j*34,high+113),4.)
+	_bar(c,Vector2(-61,high),Vector2(1663,high),11.)
 
 static func paint(c: CanvasItem, id: String, floor_y: float, top_y: float) -> bool:
 	match id:
