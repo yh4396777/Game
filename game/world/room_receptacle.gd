@@ -3,6 +3,7 @@ extends RefCounted
 const WALNUT = preload("res://art/walnut_case.png")
 const METAL = preload("res://art/locker.png")
 const STOCK = preload("res://art/trunk.png")
+const SCRAP = preload("res://art/salvage.png")
 const BOARD := Rect2(42,804,337,105)
 const PLATE := Rect2(516,0,830,268)
 const WET := Rect2(184,308,536,496)
@@ -54,11 +55,11 @@ static func draw(c:CanvasItem,style:String,r:Rect2,full:bool,tint:Color) -> void
 	if full:
 		cover(c,style,r,0.,tint,true)
 	elif hanging:
-		cover(c,style,r,.71,tint.darkened(.12),true)
+		cover(c,style,r,.71,tint.darkened(.12),true,false)
 	else:
 		cover(c,style,r,.82,tint.darkened(.12),true)
 
-static func cover(c:CanvasItem,style:String,r:Rect2,f:float,tint:Color,small:=false) -> void:
+static func cover(c:CanvasItem,style:String,r:Rect2,f:float,tint:Color,small:=false,stocked:=true) -> void:
 	if f>=.997: return
 	var rise:=1.-_travel(f)
 	var scale:=r.size/FACE
@@ -85,7 +86,7 @@ static func cover(c:CanvasItem,style:String,r:Rect2,f:float,tint:Color,small:=fa
 	var origin:=r.position+Vector2(0,r.size.y*(1.-rise) if style=="catch_basket" else 0.)
 	c.draw_set_transform(origin,0,scale*Vector2(1,rise))
 	match style:
-		"hanging_net": _net(c,tint,small)
+		"hanging_net": _net(c,tint,small,stocked)
 		"catch_basket": _basket(c,tint)
 		"cold": _cold(c,tint)
 	c.draw_set_transform(Vector2.ZERO)
@@ -154,7 +155,7 @@ static func _door(c:CanvasItem,style:String,tint:Color,index:int) -> void:
 		c.draw_rect(Rect2(51,73,66,27),INK)
 		c.draw_rect(Rect2(54,75,60,21),Color("d1c098")*tint)
 		for j in 2: c.draw_line(Vector2(60,81+j*8),Vector2(94+j*12,81+j*8),Color("55422f")*tint,2.)
-	_pull(c,Vector2(170,206),Vector2(0,49),GILT*tint)
+	_pull(c,Vector2(170,206),Vector2(0,49),Color("c29867")*tint.lerp(Color.WHITE,.65))
 
 static func _fridge(c:CanvasItem,tint:Color) -> void:
 	c.draw_rect(Rect2(0,0,400,400),INK)
@@ -183,14 +184,17 @@ static func _fridge(c:CanvasItem,tint:Color) -> void:
 	_pull(c,Vector2(346,216),Vector2(0,53),SILVER*tint)
 
 static func _cold(c:CanvasItem,tint:Color) -> void:
-	for i in 9:
+	c.draw_texture_rect_region(METAL,Rect2(0,0,400,400),PLATE,Color(1.41,1.85,2.16)*tint)
+	for i in 10:
 		var y:=i*40.
-		var panel:=Rect2(0,y,400,40)
-		c.draw_texture_rect_region(METAL,panel,PLATE,Color(1.53,2.05,2.32)*tint)
 		c.draw_rect(Rect2(0,y,400,4),INK)
 		c.draw_rect(Rect2(0,y+4,400,3),Color("aec7cc96")*tint)
-		for x in [22,378]: _bolt(c,Vector2(x,y+21),5.,SILVER*tint)
-	c.draw_texture_rect_region(METAL,Rect2(0,360,400,40),PLATE,tint)
+		c.draw_rect(Rect2(0,y+33,400,7),Color("06171850"))
+	for x in [0,379]:
+		c.draw_rect(Rect2(x,0,21,400),INK)
+		c.draw_texture_rect_region(METAL,Rect2(x+3,0,15,400),Rect2(690+x,17,46,238),Color(1.27,1.43,1.6)*tint)
+		for y in [17,133,277,382]: _bolt(c,Vector2(x+10,y),4.,SILVER*tint)
+	c.draw_rect(Rect2(0,392,400,8),INK)
 	_pull(c,Vector2(200,280),Vector2(66,0),SILVER*tint)
 
 # 挂网的网眼在两端收口，底部被潮湿的旧料坠出弧度。绳结在两束斜线交点上。
@@ -199,12 +203,39 @@ static func _knot(u:float,v:float) -> Vector2:
 	var belly:=1.-k*k
 	return Vector2(200.+k*(177.-v*16.+sin(v*PI)*12.),20.+v*289.+belly*(23.+v*54.)+k*6.)
 
-static func _net(c:CanvasItem,tint:Color,small:bool) -> void:
+static func _rag(c:CanvasItem,points:PackedVector2Array,offset:Vector2,tint:Color) -> void:
+	var uv:=PackedVector2Array()
+	for point in points: uv.append((offset+point)/SCRAP.get_size())
+	c.draw_polygon(points,PackedColorArray([tint]),uv,SCRAP)
+	points.append(points[0])
+	c.draw_polyline(points,Color("100e0da8"),3.,true)
+
+static func _debris(c:CanvasItem,tint:Color) -> void:
+	# 断木、缠在网底的旧缆和铁皮遮住细碎的东西，随网兜一同收起。
+	for i in 3:
+		var ring:=Vector2(137,222)+Vector2(9*i,-4*i)
+		c.draw_arc(ring,64.,0.,TAU,47,INK,18.,true)
+		c.draw_arc(ring,64.,0.,TAU,47,Color("714834")*tint,11.,true)
+		c.draw_arc(ring,67.,PI,TAU,26,Color("b39568")*tint,2.,true)
+	_rag(c,PackedVector2Array([Vector2(163,289),Vector2(306,115),Vector2(305,137),Vector2(333,117),
+		Vector2(314,152),Vector2(344,143),Vector2(244,327)]),Vector2(90,19),Color("927456")*tint)
+	_rag(c,PackedVector2Array([Vector2(52,225),Vector2(94,199),Vector2(134,211),Vector2(237,178),
+		Vector2(288,319),Vector2(119,356)]),Vector2(912,338),Color("877565")*tint)
+	_rag(c,PackedVector2Array([Vector2(67,289),Vector2(324,227),Vector2(342,294),
+		Vector2(327,316),Vector2(144,364),Vector2(70,322)]),Vector2(271,-66),Color("b8966a")*tint)
+	for i in 9:
+		var x:=92.+i*25.
+		var point:=Vector2(x,331.+(i%3)*3.-.0026*(x-200.)*(x-200.))
+		c.draw_circle(point,18.,INK)
+		c.draw_circle(point,14.,Color("614831")*tint,false,6.,true)
+
+static func _net(c:CanvasItem,tint:Color,small:bool,full:bool) -> void:
 	# 避免盖住可拿取物品的位置提示，透过网眼能看见翻找中的格子。
 	c.draw_rect(Rect2(0,0,400,24),INK)
 	c.draw_texture_rect_region(METAL,Rect2(1,1,398,19),PLATE,Color(1.64,1.8,1.96)*tint)
 	for x in [15,88,204,312,381]:
 		_bolt(c,Vector2(x,12),6.,BRASS*tint)
+	if full: _debris(c,tint)
 	for i in 7:
 		var anchor:=_knot(i/6.,0.)
 		var at:=Vector2(anchor.x,16)
@@ -221,7 +252,7 @@ static func _net(c:CanvasItem,tint:Color,small:bool) -> void:
 					cord.append(_knot(n/float(cols),j/float(rows)))
 			if cord.size()<2: continue
 			c.draw_polyline(cord,Color("121919"),6. if small else 5.,true)
-			c.draw_polyline(cord,(Color("cba36e") if side==1 else Color("988464"))*tint,3.5 if small else 2.6,true)
+			c.draw_polyline(cord,(Color("b99065") if side==1 else Color("88795f"))*tint.lerp(Color.WHITE,.58),3.5 if small else 2.6,true)
 	for j in [0,rows]:
 		var line:=PackedVector2Array()
 		for i in cols+1: line.append(_knot(i/float(cols),j/float(rows)))
@@ -252,10 +283,10 @@ static func _basket(c:CanvasItem,tint:Color) -> void:
 		c.draw_line(Vector2(x,41),Vector2(x*.9+20,379),Color("506265")*tint,10.,true)
 		c.draw_line(Vector2(x-3,41),Vector2(x*.9+17,379),Color("93a399")*tint,2.,true)
 	for y in [0,133,241,352]:
-		c.draw_texture_rect_region(METAL,Rect2(0,y,400,48),PLATE,Color(1.52,1.38,1.16)*tint)
+		c.draw_texture_rect_region(METAL,Rect2(0,y,400,48),Rect2(534,y*.52,774,78),Color(1.38,1.28,1.18)*tint)
 		c.draw_rect(Rect2(0,y+1,400,4),Color("b79c7e")*tint)
 		c.draw_rect(Rect2(0,y+44,400,5),INK)
 		for x in [24,376]: _bolt(c,Vector2(x,y+22),7.,BRASS*tint)
 	c.draw_texture_rect_region(METAL,Rect2(97,54,206,72),PLATE,tint)
 	c.draw_rect(Rect2(97,54,206,72),INK,false,5.)
-	_pull(c,Vector2(200,92),Vector2(61,0),GILT*tint)
+	_pull(c,Vector2(200,92),Vector2(61,0),Color("c69b69")*tint.lerp(Color.WHITE,.7))

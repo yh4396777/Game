@@ -1,10 +1,10 @@
 # 雾港杂货铺 · 试玩指南
 
-## Windows 试玩版 0.6.1
+## Windows 试玩版 0.7.0
 
-登录有仓库访问权限的 GitHub 账号，下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.6.1-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.6.1-win64/SHA256SUMS.txt) 核对文件。
+下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.7.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.7.0-win64/SHA256SUMS.txt) 核对文件。
 
-进度保存在 `%APPDATA%\FogHarborGrocer`。本次更新没有改变存档格式。若提示存档版本不兼容，原文件会保留，请另开新局。版本与恢复规则见[存档说明](operations.md#存档与续玩)。
+进度保存在 `%APPDATA%\FogHarborGrocer`。0.7.0 更新了夜探货位和补货表，旧版存档无法续玩。原文件会保留，请另开新局。版本与恢复规则见[存档说明](operations.md#存档与续玩)。
 
 ## 从第一天开始
 
@@ -13,6 +13,7 @@
 - 物品可以在打开的容器间拖动。靠边会贴齐，窄缝里会试着转向。R 手动旋转。吃喝由你决定，睡前还能回去补给。
 - 打烊后每晚可以夜探一次。滤罐初始余量为 1 分 45 秒，跑得越快越费气，翻箱也耗气。整理个人背包时滤罐暂停。滤罐耗尽会撤回，这趟未消耗的新物拿不回来。
 - 手作台用过滤组件和布料做备用滤芯，带在包里出门会装一只，多 60 秒。自留和已许给客人的留在包里。做过买卖、带着滤罐夜探过一次后，包里没有可用滤芯时，可以在临街门花 28 G 换芯。
+- 搜索时可以按 F 先拿已经认出的货，按 V 检视选中的物品，按 Esc 停手。同一晚再来能接着找。
 - 进楼、换区都沿用本趟余量。回到铺门或从长街站牌乘车收工。捡到旧纸图后按 M 翻阅。更多见[夜探路线](trail.md)。
 - 遇到撬锁时，移动鼠标或用左右键摆探针，按住左键或 E 试转。卡住就松开再调。锁芯转到底后还要压下把手，开柜后自己挑要带的东西。
 

@@ -1,7 +1,7 @@
 extends "res://tests/loot_variants.gd"
 ## 沙盒进入实景，用真实窗口坐标操作。-- --shots 将对照图保存至隔离的 APPDATA。
 const Locations=preload("res://world/locations.gd")
-const STYLES:={"fridge":"fridge","closet":"wardrobe","cold":"cold","galley":"cupboard",
+const STYLES:={"fridge":"fridge","pantry":"cupboard","closet":"wardrobe","cold":"cold","galley":"cupboard",
 	"villa_store":"greenhouse","salon_store":"drinks","dorm_store":"wardrobe","sewer_store":"hanging_net",
 	"sewer_secret":"catch_basket","waybox_0_28":"manhole"}
 const HANDS:={"hanging_net":Vector2(.5,.78),"catch_basket":Vector2(.5,.23),"manhole":Vector2(.3,.5),
@@ -56,6 +56,51 @@ func _dismiss() -> void:
 	for child in g.overlay.get_children():
 		if child is Crate.Closing and not child.is_queued_for_deletion(): child._process(.30)
 
+func _kitchen(loc:String) -> void:
+	var w=g.world
+	ok(w.nearby()==loc,loc+" 靠近正确实物")
+	for id in ["fridge","pantry"]:
+		var bounds:Rect2=Locations.OBJECTS[id]
+		for x in [bounds.position.x+2.,bounds.get_center().x,bounds.end.x-2.]:
+			ok(w.at_pointer(Vector2(x,580))==id,"厨房柜门可点 "+id)
+	key(KEY_E)
+	ok(g.panel.page=="pack" and g.panel.arg==loc,"E 键打开 "+loc)
+	_dismiss()
+	var other:="fridge" if loc=="pantry" else "pantry"
+	mouse(w.stage.to_global(w.pin(other)))
+	for frame in 120:
+		g.step(1./60.)
+		if w.goal=="": break
+	ok(g.panel.page=="pack" and g.panel.arg==other,"隔柜点开 "+other)
+	_dismiss()
+	mouse(w.stage.to_global(w.pin(loc)))
+	for frame in 120:
+		g.step(1./60.)
+		if w.goal=="": break
+	ok(g.panel.page=="pack" and g.panel.arg==loc,"点回 "+loc)
+	_dismiss()
+
+func _empty_net(loc:String) -> void:
+	var inv=g.s.inv
+	g.interact(loc)
+	var p=g.panel.pack
+	p.set_process(false)
+	var shell=p._crate
+	ok(shell.stocked,loc+" 网中有货")
+	for item in inv.list_at(loc): inv.remove(item.id)
+	_dismiss()
+	ok(not shell.stocked,loc+" 取空后原网收拢")
+	g.interact(loc)
+	p=g.panel.pack
+	p.set_process(false)
+	ok(not p._crate.stocked and inv.list_at(loc).is_empty(),loc+" 空网复访不重生")
+	await shot("sewer_store-empty")
+	_dismiss()
+	var id:String=inv.add("screw",loc,45,"测试")
+	g.interact(loc)
+	ok(id!="" and g.panel.pack._crate.stocked,loc+" 存回后恢复网兜")
+	_dismiss()
+
 func _try(id:String) -> void:
 	var loc:=_place(id)
 	var style:String=STYLES[id]
@@ -69,11 +114,14 @@ func _try(id:String) -> void:
 		await shot(id+"-site")
 		s.feet=at
 		g._sync(true)
+	if loc in ["fridge","pantry"]: _kitchen(loc)
 	travel(loc,"pack")
 	if g.panel.page!="pack": return
 	var p=g.panel.pack
 	p.set_process(false)
 	ok(p._crate.style==style and p._crate.phase==0.,loc+" 原样式")
+	var title:String=p._container_title(loc,p.NAMES.get(loc,"箱边散落物"))
+	ok(title==TrailRun.Receptacles.label(loc),loc+" 箱内标题和现场一致")
 	await shot(id+"-closed")
 	var r:Rect2=p._windows[loc].rect.grow(7)
 	var center:Vector2=r.position+r.size*HANDS.get(style,Vector2(.425,.515))
@@ -81,6 +129,12 @@ func _try(id:String) -> void:
 	point(center,true)
 	p._process(.26)
 	ok(p._crate.pulling and p._crate.phase==0.,id+" 拉手可抓")
+	if id=="pantry" and p.search:
+		var left:float=s.run.remaining
+		var prior:Dictionary=s.inv.field.examined.duplicate()
+		g.step(.33)
+		ok(is_equal_approx(left-s.run.remaining,.33) and s.inv.field.examined==prior,"抓住柜门还没拉开时只耗气，不隔门翻找")
+		ok(p.search._heard=="","柜门没拉开，巡逻听不到翻找声")
 	_motion(center-delta)
 	ok(p._crate.phase==0.,id+" 反向不误开")
 	_motion(center+delta)
@@ -89,6 +143,9 @@ func _try(id:String) -> void:
 	point(center+delta,false)
 	p._process(1.)
 	ok(p._crate.phase==1. and not p._crate.pulling and p._held=="",id+" 松开不拿物")
+	if id=="pantry" and p.search:
+		g.step(.05)
+		ok(p.search._heard!="" and p.search._heard==p.search.current(s.inv),"松开柜门开始翻找才惊动巡逻")
 	await shot(id+"-open")
 	_dismiss()
 	ok(g.panel.page=="" and stock==s.inv.list_at(loc),loc+" 键盘返回")
@@ -122,6 +179,7 @@ func _try(id:String) -> void:
 	ok(g.panel.pack._crate.phase==1.,loc+" 减弱动态")
 	_dismiss()
 	g._apply_access({})
+	if style=="hanging_net": await _empty_net(loc)
 	if id in ["closet","galley"]: TrailRun._change(s,"street",s.harbor.trail.current().door)
 
 func play() -> void:

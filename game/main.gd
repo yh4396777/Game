@@ -504,7 +504,10 @@ func step(delta: float, axis := 0, mode:=Locomotion.RUN) -> void:
 			world.quiet=false
 			Actions.done(self,s.finish(false),true)
 			return
-		if searching: panel.pack.search.rustle(s,world.quiet)
+		if searching:
+			var lid=panel.pack._crate
+			panel.pack.search.holding_lid=lid!=null and lid.pulling and lid.phase<1.
+			panel.pack.search.rustle(s,world.quiet)
 		var outcome: String = s.run.tick(elapsed,world.player.position.x,s.level if not world.stair else -1,world.quiet,false)
 		if s.run.last_alert:
 			audio.cue("warn")

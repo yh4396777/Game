@@ -111,7 +111,7 @@ func _restore_focus(key: String) -> void:
 			b.grab_focus()
 			return
 
-func _present(from: String, origin: Vector2) -> void:
+func _present(from: String, origin: Vector2, returning_to_case:bool) -> void:
 	var key:=_category(page,arg)
 	var first:=not _opened.has(key)
 	_opened[key]=true
@@ -139,8 +139,8 @@ func _present(from: String, origin: Vector2) -> void:
 		card.modulate.a=.44
 		_fade=create_tween()
 		_fade.tween_property(card,"modulate:a",1.,minf(.105,duration)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	if sound and page=="pack" and pack and pack.search:
-		if pack.search.kind!="" and from not in ["inspect","settings","pause","radio","echo","lock"]:
+	if sound and page=="pack" and pack and (pack.search or pack._crate):
+		if pack._crate and not returning_to_case and arg!="freight" and from not in ["inspect","settings","pause","radio","echo","trunk"]:
 			sound.cue(sound.SearchSound.opening(arg))
 	elif sound and page=="inspect" and fresh:
 		sound.SearchSound.inspect(sound,s.inv.items.get(arg,{}).get("kind",""))
@@ -199,7 +199,7 @@ func clear(switching:=false) -> void:
 		_outgoing.reparent(get_parent(),false)
 		get_parent().move_child(_outgoing,get_index())
 		_outgoing.retire()
-	if sound and page=="pack" and is_instance_valid(pack) and pack.search: sound.SearchSound.stop_case(sound)
+	if sound and page=="pack" and is_instance_valid(pack) and (pack.search or pack._crate): sound.SearchSound.stop_case(sound)
 	elif sound and page=="inspect": sound.SearchSound.stop_inspect(sound)
 	elif not switching and visible and sound: sound.page_turn(-1,true)
 	_wash=null
@@ -416,13 +416,15 @@ func _choice(title: String, body: String, confirm: String, id: String, cancel_te
 
 func view(id: String, value := "") -> void:
 	var from:=_category(page,arg)
+	# 退回已经打开的外箱时静音。首次解开铁柜时还要听到柜门响。
+	var returning_to_case:=page=="lock" and arg!="" and id=="pack" and value==arg
 	var owner_control:=get_viewport().gui_get_focus_owner()
 	var origin:=_last_hit
 	if not origin.is_finite():
 		origin=owner_control.get_global_rect().get_center() if owner_control else entry_point
 	_building=true
 	_render(id,value)
-	_present(from,origin)
+	_present(from,origin,returning_to_case)
 	if id=="facilities" and s.flow.modern and card:
 		_motion=WorkspaceMotion.new()
 		_motion.attach(self)

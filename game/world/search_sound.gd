@@ -19,7 +19,7 @@ const INSPECT:={"tide_chronometer":"clockwork","pilot_lantern":"beacon_wick","ha
 const VOICES:={"manhole":"manhole","fridge":"fridge","cold":"fridge","cupboard":"cupboard",
 	"wardrobe":"cupboard","greenhouse":"cupboard","drinks":"fridge","hanging_net":"net","catch_basket":"net"}
 const GAIN:={"open_crate":-12.,"open_parcel":-13.,"open_locker":-8.,"open_safe":-11.,
-	"open_bin":-9.,"open_manhole":-11.,"open_fridge":-12.,"open_net":-12.,"open_cupboard":-12.,"rummage":-11.}
+	"open_bin":-9.,"open_manhole":-11.,"open_fridge":-12.,"open_net":-12.,"open_cupboard":-12.,"rummage":-15.}
 
 static func opening(loc:String) -> String:
 	if loc=="trunk": return "trunk"
@@ -41,6 +41,9 @@ static func step(sound,search,s,delta:float,quiet:bool,found:bool) -> void:
 	if danger:
 		stop_case(sound)
 		return
+	if search.holding_lid:
+		sound._players.rummage.stop()
+		return
 	if found:
 		sound._players.rummage.stop()
 		sound.cue(REVEAL[Grade.rank_of(s.inv.items[search.latest])])
@@ -50,4 +53,4 @@ static func step(sound,search,s,delta:float,quiet:bool,found:bool) -> void:
 		if search.next_sound<=0.:
 			sound._players.rummage.volume_db=GAIN.rummage-(7. if quiet else 0.)
 			sound.cue("rummage")
-			search.next_sound=2.4
+			search.next_sound=2.24+.19*posmod(Time.get_ticks_msec(),5)

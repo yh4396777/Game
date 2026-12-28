@@ -168,6 +168,7 @@ func connect_actions(session, dispatch: Callable) -> void:
 	_session = session
 	if session.away() and not Inventory.Field.ground(_loc) and (Inventory.Field.is_box(_loc) or _loc in ["opening_box","freight"]):
 		_crate = LootCrate.new(_loc,session.lit())
+		if _crate.style=="hanging_net": _crate.stocked=not _inv.list_at(_loc).is_empty()
 	if _crate or Inventory.Field.ground(_loc):
 		var probe:=CaseSearch.new()
 		if probe.begin(session,_loc,_crate.kind if _crate else ""): search=probe
@@ -461,6 +462,7 @@ func retire_crate() -> void:
 	var panel := get_parent()
 	if not panel or not panel.get_parent() is CanvasLayer: return
 	var closing := LootCrate.Closing.new()
+	if _crate.style=="hanging_net": _crate.stocked=not _inv.list_at(_loc).is_empty()
 	closing.shell = _crate
 	closing.box = _windows[_loc].rect
 	closing.area = _grids[_loc].area
@@ -1798,7 +1800,10 @@ func _draw() -> void:
 		if loc==_loc and _can_take_all():
 			var action:="先拿走" if search and search.current(_inv)!="" else "全取"
 			_button(_take,_action(KeyMap.label(KEY_F),action),loc=="opening_box")
-		if _crate and loc==_loc: _crate.paint_lid(self,win.rect)
+		if _crate and loc==_loc:
+			if _crate.style=="hanging_net" and _crate.phase<1.:
+				_crate.stocked=not _inv.list_at(_loc).is_empty()
+			_crate.paint_lid(self,win.rect)
 	if _crate and _windows.bag.open: _crate.paint_transfers(self,_inv,_grids.bag)
 	if in_container():
 		var time:="滤罐  "+Reserves.clock(_session.run.remaining)
@@ -1858,7 +1863,7 @@ func _action(key: String,verb: String) -> String:
 
 func _container_title(key: String, fallback: String) -> String:
 	if Inventory.Field.ground(key): return "散落物"
-	if Inventory.Field.is_box(key) and not Inventory.Field.ROOMS.has(key):
+	if Inventory.Field.is_box(key) and not NAMES.has(key):
 		return LootCrate.Receptacles.label(key)
 	return fallback
 

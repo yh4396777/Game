@@ -32,7 +32,7 @@
       "exit": [320, 1],
       "entry": [388, 1],
       "door": "1F 临街门",
-      "hint": "1F 冰箱、救济箱　B1 工具箱、水箱",
+      "hint": "1F 冰箱、碗橱、救济箱　B1 工具箱、水箱",
       "street_x": 362,
       "back_x": 1250,
       "bridge_x": 641,
@@ -391,6 +391,12 @@
       "weights": {"spirits": 1, "cloth": 2, "glass_ship": 1},
       "fixed": ["spirits"],
       "supply": ["wine", "cup", "cloth"]
+    },
+    "pantry": {
+      "area": "apartment",
+      "name": "碗橱",
+      "fixed": ["cup"],
+      "chance": ["cracker", "coffee", "empty_can"]
     }
   }
 }

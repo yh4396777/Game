@@ -24,5 +24,6 @@ export_credentials.cfg
 /dist/
 /tmp/factory_ui_shots/
 /tmp/harbor_econ_check/
+/tmp/**/shader_cache/
 *.tmp
 *.log

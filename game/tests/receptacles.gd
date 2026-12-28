@@ -57,6 +57,9 @@ func _roads() -> void:
 			var kind := R.kind(loc)
 			check(kind in ["locker","bin","parcel","crate"] and R.style(loc) != "", "露天长街 " + loc)
 			if not Trail.Roads.BINS.has(loc): continue
+			if Trail.Roads._curbs.has(loc) and loc not in Trail.Roads.MANHOLES:
+				var table:=Trail.Roads.curb(loc)
+				check(not table.is_empty() and R.STREET.has(table[1]),"街边货位匹配旧用途 "+loc)
 			var colors: Dictionary = variants.get_or_add(kind,{})
 			colors[R.tint(loc)] = true
 		check(variants.size() > 1,"长街包含多种容器 " + str(line))

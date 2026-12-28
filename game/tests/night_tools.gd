@@ -178,6 +178,12 @@ func check_lock(pointer:bool) -> void:
 	var goods:Dictionary=s.inv.dump()
 	g.command("unbolt/pick")
 	check(s.unlocked and g.panel.page=="pack" and s.inv.list_at("bag").size()==bag and s.skills.progress==earned and s.inv.dump()==goods,"只解锁一次，不自动收取")
+	check(g.audio._last.has("open_locker"),"外柜首次解锁有开门声")
+	g.panel.clear()
+	g.panel.view("lock","office")
+	g.audio._last.erase("open_safe")
+	g.panel.view("pack","office")
+	check(not g.audio._last.has("open_safe"),"从内锁退回原柜不重播开门声")
 	g.panel.clear()
 
 func run() -> void:

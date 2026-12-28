@@ -249,7 +249,7 @@ func deal(s,id:String,amount:int,revision:=-1,shown:Dictionary={}) -> String:
 	s.day.record("旧货商 · %s%s　%+d G"%[action,label,amount])
 	if id.begins_with("coffee-"): return "咖啡装好了，摊上还剩 %d 袋。"%coffee_left(s)
 	if amount>0:
-		return "卖出%s　+%d G。回条夹在港区日志里。买回要 %d G，%s。"%[label,amount,buyback(s,match_row),expiry(s.day.day,s.day.day)]
+		return "卖出%s　+%d G。\n买回要 %d G，%s。\n回条夹在港区日志里。"%[label,amount,buyback(s,match_row),expiry(s.day.day,s.day.day)]
 	if reclaiming: return "原来的%s拿回来了　%d G。回条结清。"%[label,amount]
 	return "%s已装进背包　%d G。撤回时也能保留。"%[label,amount]
 

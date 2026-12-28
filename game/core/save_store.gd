@@ -3,7 +3,7 @@ extends RefCounted
 ## checksum and still describe an impossible transaction or a broken grid.
 const Session = preload("res://core/session.gd")
 const SCHEMA := 16
-const CONTENT := 19
+const CONTENT := 20
 const RULES := 17
 const DESIGN := "0.23.0"
 const FORMAT := {"schema":SCHEMA,"content":CONTENT,"rules":RULES,"design":DESIGN}

@@ -110,6 +110,7 @@ func _reject_versions() -> bool:
 		{"schema":11},{"content":15},{"rules":12},
 		{"schema":12},{"rules":13},{"schema":13},{"content":16},{"rules":14},
 		{"schema":14},{"content":17},{"rules":15},{"schema":15},{"content":18},{"rules":16},
+		{"content":19},
 		{"rules":Store.RULES+1},{"content":Store.CONTENT+1},{"design":"0.18.0"}]
 	for field in Store.FORMAT:
 		variants.append({field:null})

@@ -344,6 +344,7 @@ func _evidence(c: CanvasItem,s) -> void:
 			if not s.inv.list_at("locker").is_empty(): Art.draw_item(c,"clue",Rect2(711,365,26,13))
 			if s.inv.list_at("tools").is_empty(): c.draw_rect(Rect2(439,723,55,8),Color("101318e6"))
 			_storage(c,s,"fridge",Rect2(460,504,67,108))
+			_storage(c,s,"pantry",Rect2(534,560,61,48))
 			_storage(c,s,"closet",Rect2(356,349,110,113))
 			if not s.inv.list_at("fridge").is_empty():
 				c.draw_texture_rect_region(Decor.PROPS,Rect2(482,526,15,9),Rect2(49,166,91,42),Color("a99f89"))

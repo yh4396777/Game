@@ -129,6 +129,8 @@ func cargo(bin: String, day: int, seed_value: int) -> Array[String]:
 		return result
 	var pool: Array = Roads.STOCK[Roads.BINS[bin]] if Roads.BINS.has(bin) else SEGMENTS[BINS[bin]].items
 	if bin in Roads.MANHOLES: pool=["wire","metal","screw","seal"]
+	var curb:=Roads.curb(bin)
+	if curb: pool=curb[2]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("街箱/%s/%s/%s" % [seed_value,bin,day])
 	var first := rng.randi_range(0, pool.size() - 1)

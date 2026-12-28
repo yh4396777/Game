@@ -71,6 +71,23 @@ func routes() -> void:
 	s.finish(false)
 	check(s.inv.items[item.id]==item,"retreat returns same tray")
 
+func pantry_supply() -> void:
+	var s=make()
+	advance(s,1,"apartment")
+	var cups:Array=s.inv.list_at("pantry").filter(func(item):return item.kind=="cup")
+	check(cups.size()==1,"公寓碗橱首访有一只杯子")
+	if cups.size()!=1: return
+	var uid:String=cups[0].id
+	check(s.inv.move(uid,"bag")=="","从碗橱拿到原杯")
+	advance(s,3,"apartment")
+	check(not s.inv.list_at("pantry").any(func(item):return item.kind=="cup"),"未到补货日不补杯")
+	var saved=copy(s)
+	advance(s,4,"apartment")
+	advance(saved,4,"apartment")
+	cups=s.inv.list_at("pantry").filter(func(item):return item.kind=="cup")
+	check(cups.size()==1 and cups[0].id!=uid and s.inv.items.has(uid),"碗橱补货不影响原件")
+	check(s.inv.dump()==saved.inv.dump(),"同版续玩碗橱补货一致")
+
 func district_supply() -> void:
 	for area in make().harbor.SUPPLIES:
 		var s=make()
@@ -241,6 +258,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	routes()
+	pantry_supply()
 	district_supply()
 	tide()
 	coffee()

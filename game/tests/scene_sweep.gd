@@ -131,8 +131,10 @@ func _run() -> void:
 			for fresh in ["street_fixture","road_folk","work_west","road_work","work_east"]:
 				points.erase(fresh)
 			var focus:String=points.keys().front() if points else ""
+			if points.has("road_stop"): focus="road_stop"
 			await _take("road","%d-%03d"%[line,index],focus)
-	var expected:=16 if mode=="quick" else 49+Roads.LINKS.size()*(Roads.COUNT if mode=="full" else 16)
+	# 旧街、床头、铺面、十处室内和全部街区（含翼楼）。
+	var expected:=16 if mode=="quick" else 13+Trail.SEGMENTS.size()+Roads.LINKS.size()*(Roads.COUNT if mode=="full" else 16)
 	await _finish(expected)
 
 func _finish(expected:int) -> void:
@@ -252,6 +254,7 @@ func _take(group:String, key:String, focus:String) -> void:
 		_check(w.places.has("road_stop")==(marker==Roads.PLATFORM) and
 			w.places.has(box)==Roads.BINS.has(box) and
 			(marker not in Route.StreetLife.BERTHS or w.places.has(box)),id+" 站台与货箱")
+		if w.places.has(box): _check(w.at_pointer(w.pin(box))==box,id+" 容器点击中心")
 	elif group=="trail":
 		var row:Dictionary=Route.Layout.sections[key]
 		_check(t.at==key and stage._row.id==key and s.level>=row.base and s.level<=row.top,id+" 街面剖面")

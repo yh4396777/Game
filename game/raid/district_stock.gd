@@ -17,12 +17,12 @@ const LOCAL:={
 }
 const USE:={"parcel":45,"bin":12,"crate":80,"locker":115,"safe":220}
 const PURPOSE:={
-	"closet":65,"tools":30,"locker":95,"galley":30,"vault":280,"office":210,"sealed":245,
+	"locker":95,"vault":280,"office":210,"sealed":245,
 	"trail_box_villa_secret":500,"trail_box_salon_secret":260,"trail_box_tower_secret":230,
 	"trail_box_sewer_store":16,"trail_box_sewer_secret":80,"trail_box_dorm_secret":110,
 	"trail_box_mill_secret":175
 }
-const EXCLUDED:=["fridge","cold","relief","tank","shipment","manifest","trunk","shore","trail_box_laundry","waybox_0_46","trail_box_berth"]
+const EXCLUDED:=["fridge","cold","pantry","relief","tank","shipment","manifest","trunk","shore","trail_box_laundry","waybox_0_46","trail_box_berth"]
 const DRAIN:=["spring","wire","coil","fitting"]
 const CONTENTS:={
 	"galley":["cup","flask","coffee"],"closet":["cloth","gloves","umbrella"],"tools":["spring","coil","fitting"],

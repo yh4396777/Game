@@ -25,6 +25,7 @@ var tint := Color.WHITE
 var opening_time := OPEN_TIME
 var retiring := false
 var pulling := false
+var stocked := true
 var _start := Vector2.ZERO
 var _progress := 0.
 var _hover_left := .45
@@ -213,7 +214,7 @@ func paint_lid(c: CanvasItem, box: Rect2) -> void:
 		preload("res://ui/manhole_lid.gd").cover(c,r,phase,retiring,tint)
 		return
 	if style in Local.DURATION:
-		Local.cover(c,style,r,phase,tint)
+		Local.cover(c,style,r,phase,tint,false,stocked)
 		return
 	if kind!="crate":
 		Lids.cover(c,kind,r,phase,retiring,tint,style)

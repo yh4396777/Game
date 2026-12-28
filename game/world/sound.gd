@@ -524,7 +524,10 @@ func cue(key: String) -> void:
 	if player.stream == null:
 		player.stream = _contact(key) if CONTACTS.has(key) else _chime(NOTES[key])
 	player.pitch_scale = 0.97 + (now % 7) * 0.01 if key in ["click","skid","impact","drip","ratchet","glass"] else 1.0
-	player.play()
+	if key=="rummage":
+		player.pitch_scale=.91+.036*posmod(now,6)
+		player.play(.17*posmod(now,4))
+	else: player.play()
 
 
 func tune(frequency: int) -> void:

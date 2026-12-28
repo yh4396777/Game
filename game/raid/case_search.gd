@@ -18,6 +18,7 @@ var _heard:=""
 var latest:=""
 var highlight:=0.
 var next_sound:=.84
+var holding_lid:=false
 
 func begin(s,place:String,style:String) -> bool:
 	var field=s.inv.field
@@ -45,6 +46,7 @@ func current(inv) -> String:
 	return ""
 
 func rustle(s,quiet:bool) -> void:
+	if holding_lid: return
 	var id:=current(s.inv)
 	if id=="" or _heard==id: return
 	_heard=id
@@ -56,6 +58,7 @@ func duration_for(inv,item:Dictionary) -> float:
 	return base+minf(.9,.22*(cells-1))+Grade.EXTRA[Grade.rank_of(item)]
 
 func advance(s,delta:float,quiet:bool) -> bool:
+	if holding_lid: return false
 	var found:=false
 	highlight=maxf(0.,highlight-delta)
 	var left:=delta/(1.38 if quiet else 1.)

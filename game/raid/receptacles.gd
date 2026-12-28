@@ -42,6 +42,7 @@ const LINES := [
 	["beacon","relay","signboard","court","rooftank"]
 ]
 const ROOMS := {
+	"pantry":"crate",
 	"tools":"crate", "fridge":"locker", "tank":"crate", "closet":"locker",
 	"locker":"locker", "relief":"parcel", "trunk":"crate", "shore":"crate",
 	"cold":"locker", "office":"safe", "galley":"crate", "unload":"crate",
@@ -53,7 +54,7 @@ const OLD_NAMES := {
 	"locker":"铁柜", "relief":"救济箱", "trunk":"旧车后备箱", "shore":"潮滩货箱", "shipment":"补给船"
 }
 const LABELS := {"crate":"木箱", "locker":"储物柜", "safe":"保险箱", "parcel":"快递盒", "bin":"垃圾箱","salvage":"旧料"}
-const ROOM_STYLES := {"fridge":"fridge","cold":"cold","galley":"cupboard","closet":"wardrobe"}
+const ROOM_STYLES := {"fridge":"fridge","cold":"cold","galley":"cupboard","pantry":"cupboard","closet":"wardrobe"}
 const LOCAL_NAMES := {
 	"greenhouse":"花房养护柜", "wardrobe":"衣柜", "hanging_net":"污渠挂网",
 	"catch_basket":"拦污筐", "drinks":"饮品柜", "manhole":"检修井盖"
@@ -74,6 +75,8 @@ const LIFT := {"table":39, "recess":24}
 static func _entry(loc: String) -> Array:
 	if loc in preload("res://raid/avenues.gd").MANHOLES: return ["bin","manhole","teal"]
 	if loc.begins_with("waybox_"):
+		var curb:=Trail.Roads.curb(loc)
+		if curb: return STREET[curb[1]]
 		var fields := loc.split("_")
 		if fields.size() == 3 and fields[1].is_valid_int() and fields[2].is_valid_int():
 			var line := fields[1].to_int()

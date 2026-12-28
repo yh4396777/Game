@@ -5,7 +5,7 @@ const LineBells = preload("res://raid/line_bells.gd")
 # v0.19 存档用这些 ID 定位玩家、原物和已开门闩。新内容可以追加，移除已存标识时同步提升版本。
 const SAVED_PLACES := ["street","pier","apartment","ferry","depot","factory","office","subway","scrapyard","fringe","club"]
 const SAVED_BINS := ["tools","fridge","tank","closet","locker","relief","trunk","shore","cold","office","galley",
-	"unload","sealed","manifest","shipment","lathe","counterfeit","barter","circuit","relay","vault"]
+	"unload","sealed","manifest","shipment","lathe","counterfeit","barter","circuit","relay","vault","pantry"]
 const SAVED_LATCHES := ["washline","rail","pipes","scrap","relay"]
 
 static func _whole(v: Variant, low: int, high := 2147483647) -> bool:

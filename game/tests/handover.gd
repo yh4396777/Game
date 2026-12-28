@@ -5,6 +5,24 @@ func frames(n:int) -> void:
 	for i in n: g.step(1./60.)
 	g.beat_hud._process(0.)
 
+func kitchen(uid:String) -> void:
+	var world=g.world
+	var s=g.s
+	for id in ["fridge","pantry"]:
+		check(world.at_pointer(world.pin(id))==id,"半票在场时能单独点中 "+id)
+	# x611 是碗橱的最右交互点。先检查这里的 E，再往半票方向走到两者都够不到的地方。
+	check(world.nearby()=="pantry","碗橱边界仍可操作")
+	key(KEY_E)
+	check(g.panel.page=="pack" and g.panel.arg=="pantry","半票旁按 E 只开碗橱")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and s.inv.items.has(uid) and s.run.encounter.handover(s).item.id==uid,"收起碗橱不变更待交物件")
+	var midpoint:float=(world.places.pantry[0]+world.places.handover[0])*.5
+	for i in 30:
+		if s.feet.x>=midpoint: break
+		g.step(1./60.,1)
+	frames(6)
+	check(world.nearby()=="","走到碗橱和半票之间的空处")
+
 func visit(site:String,large:bool) -> void:
 	g=Main.new()
 	g.sandbox=true
@@ -31,6 +49,7 @@ func visit(site:String,large:bool) -> void:
 	var uid:String=offer.item.id
 	var title:String=s.inv.info(offer.item.kind).name
 	var verb:="handover/"+uid
+	if not ferry: kitchen(uid)
 	var pin:Vector2=g.world.pin("handover")
 	check(g.world.at_pointer(pin)=="handover","半票或小满可点击")
 	if ferry: check(g.world.at_pointer(g.world.pin("galley"))=="galley","配餐台仍可单独打开")
@@ -111,6 +130,10 @@ func visit(site:String,large:bool) -> void:
 		check(not g.world.places.has("handover") and not e.handover(s),"交还之后不再出现半票")
 		frames(24)
 		await shot(suffix+"-returned")
+		click(g.world.stage.to_global(g.world.pin("fridge")))
+		frames(90)
+		check(g.panel.page=="pack" and g.panel.arg=="fridge","交还后仍能走过碗橱打开冰箱")
+		key(KEY_ESCAPE)
 	g.queue_free()
 	await process_frame
 

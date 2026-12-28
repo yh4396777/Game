@@ -12,6 +12,7 @@ const SHOP := {
 }
 const RAID := {
 	"exit":[320,1,"撤离"], "fridge":[496,1,"冰箱"], "relief":[808,1,"救济箱"],
+	"pantry":[564,1,"碗橱"],
 	"tools":[469,0,"工具箱"], "tank":[764,0,"水箱"], "closet":[411,2,"衣柜"],
 	"locker":[725,2,"铁柜"], "radio":[576,2,"收音机"], "trunk":[1365,1,"旧车后备箱"]
 }
@@ -31,6 +32,7 @@ const OBJECTS := {
 	"stairs_down":Rect2(850,169,89,145),
 	"closet_home":Rect2(346,335,116,129), "build":Rect2(511,334,300,129),
 	"store":Rect2(457,677,145,88), "fridge":Rect2(460,504,67,108),
+	"pantry":Rect2(534,560,61,48),
 	"relief":Rect2(755,549,108,60), "tank":Rect2(660,646,200,108),
 	"tools":Rect2(430,704,79,57), "closet":Rect2(356,349,110,113),
 	"locker":Rect2(697,365,58,97), "radio":Rect2(551,379,50,41),
