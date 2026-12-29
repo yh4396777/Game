@@ -24,6 +24,7 @@ static func _load() -> Dictionary:
 		return {"arcs":{}, "objects":{}, "near":{}, "needs":{}, "papers":{}}
 	book.near = {}
 	book.needs = {}
+	book.other = {}
 	for id in book.objects:
 		var obj: Dictionary = book.objects[id]
 		obj.x = int(obj.x)
@@ -45,6 +46,9 @@ static func _load() -> Dictionary:
 				book.objects[id].arc = key
 				book.needs[id] = previous
 			previous = stage
+		if book.arcs[key].get("choose_last",false):
+			book.other[previous[0]]=previous[1]
+			book.other[previous[1]]=previous[0]
 	Content.freeze(book)
 	return book
 
@@ -65,11 +69,15 @@ func map_ids() -> Array[String]:
 
 static func _meets(id: String, found: Dictionary, locks: Dictionary) -> bool:
 	if not found.has_all(_book.needs.get(id, [])): return false
+	if _book.other.has(id) and found.has(_book.other[id]): return false
 	var rule: Dictionary = _book.objects[id].get("when", {})
 	# 彩蛋只依赖明确列出的门闩。将来追加捷径，不会让旧进度失效。
 	if not locks.has_all(rule.get("latches", [])): return false
 	for key in rule.get("finished", []):
-		if not found.has_all(_book.arcs[key].stages.back()): return false
+		var last:Array=_book.arcs[key].stages.back()
+		if _book.arcs[key].get("choose_last",false):
+			if not found.has(last[0]) and not found.has(last[1]): return false
+		elif not found.has_all(last): return false
 	return true
 
 func _ready(s, id: String) -> bool:
@@ -83,8 +91,11 @@ func props(s,segment:="") -> Dictionary:
 	for id in _book.near.get(s.harbor.trail.at if segment=="" else segment, []):
 		var obj: Dictionary = _book.objects[id]
 		var paper: bool = obj.has("paper") and not has_map(obj.paper)
+		var done:bool=read.has(id) or (_book.other.has(id) and read.has(_book.other[id]))
 		result[PREFIX+id] = {"x":obj.x, "level":obj.level, "kind":obj.kind, "label":obj.label,
-			"paper":paper, "done":read.has(id) and not paper, "ready":paper or (not read.has(id) and _ready(s,id))}
+			"paper":paper, "done":done and not paper, "ready":paper or (not done and _ready(s,id))}
+		if _book.other.has(id) and result[PREFIX+id].ready:
+			result[PREFIX+id].confirm=obj.confirm
 	return result
 
 func places(s) -> Dictionary:
@@ -101,12 +112,26 @@ func bounds(s, key: String, level := -1) -> Rect2:
 	if level == -1: level = obj.level
 	return Rect2(obj.x-38, 765-150*level-100, 76, 100)
 
-func interact(s, key: String) -> String:
+func _within_reach(s, key: String) -> String:
 	if not s.run.active(s) or not s.harbor.roaming or s.harbor.area != "street" or not s.harbor.trail.road.is_empty(): return ""
 	if not key.begins_with(PREFIX): return ""
 	var id := key.trim_prefix(PREFIX)
 	var obj: Dictionary = _book.objects.get(id,{})
 	if obj.is_empty() or obj.segment != s.harbor.trail.at or obj.level != s.level or absf(s.feet.x-obj.x)>47: return ""
+	return id
+
+## 同一张票只记实际交给哪一边。预览后可以先走，回到现场再选。
+func confirm(s,key:String) -> String:
+	var id:=_within_reach(s,key)
+	if not _book.other.has(id) or read.has(id) or not _ready(s,id): return ""
+	read[id]=true
+	return _book.objects[id].line
+
+func interact(s, key: String) -> String:
+	var id:=_within_reach(s,key)
+	if id=="": return ""
+	var obj:Dictionary=_book.objects[id]
+	if _book.other.has(id) and read.has(_book.other[id]): return obj.closed
 	if id == "cat":
 		bell_count += 1
 		if fresh_fish(s):
@@ -117,8 +142,13 @@ func interact(s, key: String) -> String:
 	if obj.has("paper") and not has_map(obj.paper):
 		_papers.append(obj.paper)
 		pickup = "收下《%s》\n" % _book.papers[obj.paper].title
-	if read.has(id): return pickup + obj.get("after", obj.line)
+	if read.has(id):
+		if obj.arc=="waybill" and s.flow.modern:
+			var later:String=s.water_book.revisit(s,id)
+			if later!="": return pickup+later
+		return pickup + obj.get("after", obj.line)
 	if not _ready(s,id): return pickup + obj.before
+	if _book.other.has(id): return obj.preview
 	read[id] = true
 	return pickup + obj.line
 
@@ -133,13 +163,15 @@ func entries(_s) -> Array[Dictionary]:
 			for id in stage:
 				var obj: Dictionary = _book.objects[id]
 				if read.has(id): notes.append(obj.line)
+				elif _book.other.has(id) and read.has(_book.other[id]): continue
 				else:
 					hints.append(obj.where + "　" + obj.label)
 					if next == "": next = obj.segment
 			if not hints.is_empty(): break
 		if notes.is_empty(): continue
-		if not hints.is_empty(): notes.append("还得去看看\n" + "\n".join(hints))
-		rows.append({"id":"trail_" + key, "title":arc.title, "group":"支线", "art":arc.art,
+		if not hints.is_empty() and not arc.get("choose_last",false):
+			notes.append("还得去看看\n" + "\n".join(hints))
+		rows.append({"id":"trail_" + key, "title":arc.title, "group":arc.get("group","支线"), "art":arc.art,
 			"place":"", "where":"", "body":"\n\n".join(notes), "segment":next})
 	var scraps := PackedStringArray()
 	var secrets := PackedStringArray()
@@ -194,21 +226,31 @@ static func validate(book: Dictionary, trail: Dictionary, items: Dictionary) -> 
 		taken[edge.a].append(edge.ax)
 		taken[edge.b].append(edge.bx)
 	var assigned := {}
+	var choices := {}
 	for key in book.arcs:
 		var arc: Variant = book.arcs[key]
 		if not arc is Dictionary or not _text(arc.get("title")) or not items.has(arc.get("art")): return "检查支线名称和插图 " + key
 		if not arc.get("stages") is Array or arc.stages.is_empty(): return "缺少剧情阶段 " + key
+		if not arc.get("choose_last",false) is bool: return "结局选择格式有误 " + key
 		for i in arc.stages.size():
 			var stage: Variant = arc.stages[i]
 			if not stage is Array or stage.is_empty(): return "空阶段 " + key
 			for id in stage:
 				if not book.objects.has(id) or assigned.has(id): return "物件不存在或重复分配 " + str(id)
 				assigned[id] = i
+		if arc.get("choose_last",false):
+			if arc.stages.size()<2 or arc.stages.back().size()!=2: return "末段需要两处互斥去向 " + key
+			for id in arc.stages.back(): choices[id]=true
 	for id in book.objects:
 		var obj: Variant = book.objects[id]
 		if not _text(id) or not id.is_valid_ascii_identifier() or not obj is Dictionary or not taken.has(obj.get("segment")): return "无效物件或地段 " + str(id)
 		if obj.get("kind") not in KINDS or not _text(obj.get("label")) or not _text(obj.get("line")): return "检查物件、操作与文案 " + id
 		if obj.has("after") and not _text(obj.after): return "重访文案无效 " + id
+		if choices.has(id):
+			for field in ["preview","confirm","closed","after"]:
+				if not _text(obj.get(field)): return "缺少选择或后果 " + id
+		elif obj.has("preview") or obj.has("confirm") or obj.has("closed"):
+			return "只有互斥结局可以要求确认 " + id
 		if id == "cat" and (not _text(obj.get("fish_before")) or not _text(obj.get("fish_after"))): return "缺少花猫闻到鱼的回应"
 		if (assigned.get(id,0) > 0 or obj.has("when")) and not _text(obj.get("before")): return "缺少提前到达文案 " + id
 		if not (obj.get("x") is int or obj.get("x") is float) or obj.x < 245 or obj.x > 1405 or int(obj.x)!=obj.x: return "无效脚点 " + id
@@ -231,6 +273,7 @@ static func validate(book: Dictionary, trail: Dictionary, items: Dictionary) -> 
 	for zone in book.papers:
 		var page: Variant = book.papers[zone]
 		if not page is Dictionary or not book.objects.has(page.get("object")): return "纸图来源无效 " + zone
+		if choices.has(page.object): return "纸图不能夹在互斥去向上 " + zone
 		var segment: String = book.objects[page.object].segment
 		if segment == "shop" or trail.segments[segment].zone != zone: return "纸图须放在对应街区且不能放在铺门 " + zone
 		for field in ["title","source","motif","note"]:

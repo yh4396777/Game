@@ -143,14 +143,77 @@ static func prepare(s) -> void:
 		t.queue.pop_back()
 		t.total=t.queue.size()
 		t.buyers=t.total-int(t.vendor)
+	# 大店有时沿用原来的散客名额。开门前若撤了这批货，同一人仍可按单件询价。
+	for i in t.queue.size():
+		var old:Dictionary=t.queue[i]
+		if not old.has("shift_limit"): continue
+		var visitor:=_buyer(s,old.id,old.kind)
+		Dialogue.prepare(visitor,t.memories.get(old.id,{}),s.day.day,s.market.flags.get("city_events",{}),t._catalog())
+		t.queue[i]=visitor
 	_roster(s)
+	# 身份与成色对得上的老机先给收藏家看。错过这位，仍可按普通手摇机卖给码头客。
+	preload("res://shop/till_antique.gd").collector(s)
 	_radio_visit(s)
 	_advertise(s)
 	var book=s.flow.counter_book
 	if t.level>=3 or (book.night==s.day.day-1 and not book.arrivals.is_empty()): _bridge(s)
+	if Prices.available(s): _shift_visit(s)
 	for guest in t.queue:
-		if guest.get("local_pick",false) and not guest.story and not guest.has("lead") and not guest.has("lead_return"):
+		if guest.get("local_pick",false) and not guest.story and not guest.has("lead") and not guest.has("lead_return") and not guest.has("shift_limit"):
 			_repeat(s,guest)
+	preload("res://shop/till_antique.gd").add_visitor(s)
+
+# 先排约访、故事和收藏家。主柜上数量最多的一批招一人，已有看中同款的散客就由他代买。
+static func _shift_visit(s)->void:
+	var t=s.trade
+	var groups:={}
+	for item in Prices.batch_stock(s).values():
+		groups.get_or_add(item.kind,[]).append(item)
+	var kinds:=groups.keys()
+	kinds.sort_custom(func(a,b):return groups[a].size()>groups[b].size() if groups[a].size()!=groups[b].size() else a<b)
+	for kind in kinds:
+		var items:Array=groups[kind]
+		if items.size()<2: break
+		# 只改开门前会随主柜重排的名额。不碰固定来客、挂价牌招来的人或另有口信的街坊。
+		var index:int=t.queue.find_custom(func(g):
+			return g.get("kind")==kind and g.get("local_pick",false) and kind in ERRANDS.get(g.id,[]) \
+				and not g.get("advert",false) and not g.has("lead") and Prices.regular(g))
+		var who:=""
+		if index>=0: who=t.queue[index].id
+		elif t.queue.size()<10:
+			for id in ERRANDS:
+				if kind in ERRANDS[id] and not t.queue.any(func(g):return g.id==id):
+					who=id
+					break
+		if who=="": continue
+		var guest:=_buyer(s,who,kind)
+		guest.shop_visit=index<0 or t.queue[index].get("shop_visit",false)
+		guest.no_booking=true
+		guest.shift_limit=mini(Prices.SHIFT_MAX,items.size())
+		var bakery=s.facilities.production.bakery
+		if kind=="bread" and bakery.source!="":
+			guest.shift_limit=mini(guest.shift_limit,bakery.demand(s))
+		Dialogue.shift(guest,s.inv.info(kind).name,Prices.SHIFT_GOODS[kind],Prices.SHIFT_PAY[2])
+		if kind=="bread":
+			if bakery.source=="":
+				guest.line="码头伙房找人烤面包。我带两个去，多付 12 G，再给你留张收货票。"
+				guest.more="今天最多带 %d 个。票收在炉边，往后能叫脚夫替你送货。"%guest.shift_limit
+			else:
+				guest.line="我替街坊带面包，最多 %d 个。两个多付 12 G。"%guest.shift_limit
+				guest.more=["船还没进港，今天人少。","一条船卸了货，有人得留到天黑。","船都靠岸了，夜里还要再换一班。"][int(bakery.demand(s)/2)-1]
+		# 带够当前牌价下最贵的一批，仍由店主选择具体的货。单件也按原来的散客价收。
+		var preview:=guest.duplicate()
+		preview.market_delta=Prices.demand(s,s.day.day)
+		preview.placard=Prices.active(s,s.day.day)
+		var quotes:Array=items.map(func(it):return int(t.price_for(s.inv,it.id,preview)))
+		quotes.sort()
+		guest.budget=Prices.batch_pay(guest.shift_limit)
+		for i in guest.shift_limit: guest.budget+=quotes[-i-1]
+		if index<0: t.queue.append(guest)
+		else: t.queue[index]=guest
+		t.total=t.queue.size()
+		t.buyers=t.total-int(t.vendor)
+		return
 
 # 工棚只派一个人来。看得见的真机才招客，营业后仍按柜台上实际交出的频率和试音验收。
 static func _radio_visit(s)->void:

@@ -153,8 +153,9 @@ static func _help(p) -> void:
 				if inv.count_kind("echo")==0:
 					keys[3][1]="接话"
 					keys.remove_at(2)
-				if inv.count_kind("flashlight")==0: keys.remove_at(1)
-			if inv.held!="" or inv.equipped.has("武器") or inv.list_at("bag").any(func(it):return it.kind in preload("res://ui/field_wheel.gd").KINDS):
+				if inv.count_kind("flashlight")+inv.count_kind("lamp_oil")==0: keys.remove_at(1)
+				elif inv.count_kind("lamp_oil")>0: keys[1][1]="开灯 / 熄灯"
+			if inv.held!="" or inv.equipped.has("武器") or inv.list_at("bag").any(func(it):return it.kind=="lamp_oil" or it.kind in preload("res://ui/field_wheel.gd").KINDS):
 				keys.append([KeyMap.label(KEY_1)+" / 右键","按住换手持，松开选定"])
 			if not p.s.harbor.trail.stories.maps().is_empty(): keys.append([KeyMap.label(KEY_M),"翻看旧纸图"])
 			if p.s.Air.active(p.s):

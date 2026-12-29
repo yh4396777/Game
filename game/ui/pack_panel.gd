@@ -4,6 +4,7 @@ signal closed
 signal changed
 signal inspect_requested(id: String)
 signal message(text: String)
+signal hardware(cue: String)
 
 const Equipment=preload("res://pack/field_gear.gd")
 const Landed=preload("res://shop/landed_goods.gd")
@@ -94,6 +95,8 @@ var _menu_source:=""
 var _stash:={}
 var _replacement:={}
 const STASH_NOTE:="这里的东西会定期被清走，你放进去的也一样。"
+const STASH_RISK:="这件只有一份，清走就再也找不回来了。"
+const STASH_WIDTH:=680.
 var _hover_id:=""
 var _hover_time:=0.
 var _boxing:=false
@@ -152,7 +155,6 @@ func setup(inv: Inventory, loc: String, heading: String, font: Font) -> void:
 	if loc=="bag": _set_grid("gear",204)
 	_layout_windows()
 	var area: Rect2 = _grids[loc].area
-	_manifest=Rect2(area.end.x-176,GRID_TOP-66,176,54)
 	if loc != "bag" and area.has_area():
 		_prev=Rect2(area.position+Vector2(194,-65),Vector2(126,56))
 		_next=Rect2(area.position+Vector2(448,-65),Vector2(126,56))
@@ -167,7 +169,7 @@ func setup(inv: Inventory, loc: String, heading: String, font: Font) -> void:
 func connect_actions(session, dispatch: Callable) -> void:
 	_session = session
 	if session.away() and not Inventory.Field.ground(_loc) and (Inventory.Field.is_box(_loc) or _loc in ["opening_box","freight"]):
-		_crate = LootCrate.new(_loc,session.lit())
+		_new_crate()
 		if _crate.style=="hanging_net": _crate.stocked=not _inv.list_at(_loc).is_empty()
 	if _crate or Inventory.Field.ground(_loc):
 		var probe:=CaseSearch.new()
@@ -300,6 +302,16 @@ func _layout_windows() -> void:
 		var step:=clampi(roundi(CELL*win.scale),39,limit)
 		var extent:=Vector2(dims*step)
 		var span:=Vector2(maxf(408,extent.x+40),maxf(384 if key in ["gear","bag"] else 230,extent.y+138))
+		# 柜名、切换处和图钉各自留位。捡完最后一件散落物也不移动格子。
+		var switch_width:=0.
+		if key==_loc and (Inventory.Field.is_box(key) or key=="freight"):
+			var title:=_container_title(key,NAMES.get(key,"箱边散落物"))
+			var room:=Inventory.Field.room(key)
+			var other:="补给船" if key=="freight" else "散落物"
+			if Inventory.Field.ground(key): other=_container_title(room,NAMES.get(room,"箱边散落物"))
+			switch_width=_font.get_string_size(other,0,-1,T.px(T.ACTION)).x+26
+			var title_width:=T.display().get_string_size(title,0,-1,T.px(23)).x
+			span.x=maxf(span.x,33+title_width+16+switch_width+111)
 		win.origin=win.origin.clamp(Vector2(12,22),Vector2(1588,749)-span)
 		win.rect=Rect2(win.origin,span)
 		win.close=Rect2(win.origin+Vector2(span.x-60,12),Vector2(43,43))
@@ -308,7 +320,7 @@ func _layout_windows() -> void:
 			var area:=Rect2(win.origin+Vector2(floorf((span.x-extent.x)*.5),64),extent)
 			_grids[key]={"area":area,"step":step}
 			if key!="bag":
-				_manifest=Rect2(win.origin+Vector2(140,4),Vector2(156,54))
+				_manifest=Rect2(win.origin+Vector2(span.x-111-switch_width,6),Vector2(switch_width,54))
 				_prev=Rect2(win.origin+Vector2(126,4),Vector2(91,54))
 				_next=Rect2(win.origin+Vector2(323,4),Vector2(91,54))
 				_inner.position=win.origin+Vector2(8,span.y-66)
@@ -366,7 +378,9 @@ func _window_input(event:InputEventMouse) -> bool:
 	for tab in _tabs:
 		if _tabs[tab].has_point(_pointer):
 			_windows[tab].open=true
-			if tab==_loc and _crate: _crate.phase=1. if T.reduced else 0.
+			if tab==_loc and _crate:
+				if _crate.manual: _new_crate()
+				else: _crate.phase=1. if T.reduced else 0.
 			_layers.erase(tab)
 			_layers.append(tab)
 			_remember()
@@ -434,7 +448,10 @@ func _turn(direction: int) -> void:
 	queue_redraw()
 
 func _has_case() -> bool:
-	return _held=="" and _session!=null and _dispatch.is_valid() and _session.case_available(_loc)
+	if _held!="" or not _session or not _dispatch.is_valid() or not _windows[_loc].open: return false
+	if _session.harbor.TrailRun.Bottom.eligible(_loc):
+		if not search or not _crate or _crate.phase<1. or _crate.pulling or search.current(_inv)!="": return false
+	return _session.case_available(_loc)
 
 func _other_hold() -> String:
 	if _loc=="freight": return "shipment"
@@ -457,6 +474,13 @@ func _swap_hold() -> void:
 	else: setup(_inv,dest,_heading,_font)
 
 
+func _new_crate() -> void:
+	_crate = LootCrate.new(_loc,_session.lit())
+	if _crate.manual: _crate.hardware.connect(hardware.emit)
+
+func _at_lid() -> bool:
+	return _crate and _crate.manual and _crate.phase<1. and _windows[_loc].open
+
 func retire_crate() -> void:
 	if not _crate or T.reduced or not _windows[_loc].open or not _session.away(): return
 	var panel := get_parent()
@@ -464,11 +488,11 @@ func retire_crate() -> void:
 	var closing := LootCrate.Closing.new()
 	if _crate.style=="hanging_net": _crate.stocked=not _inv.list_at(_loc).is_empty()
 	closing.shell = _crate
-	closing.box = _windows[_loc].rect
-	closing.area = _grids[_loc].area
+	closing.box = _crate.face(_windows[_loc].rect)
+	closing.area = _lid_grid(closing.box).area if _at_lid() else _grids[_loc].area
 	panel.get_parent().add_child(closing)
 	panel.get_parent().move_child(closing,panel.get_index())
-	_crate = LootCrate.new(_loc,_session.lit())
+	_new_crate()
 
 func in_container() -> bool:
 	return search!=null and _windows[_loc].open and is_visible_in_tree()
@@ -478,6 +502,10 @@ func search_step(delta:float,quiet:bool) -> bool:
 	var found:=search.advance(_session,delta,quiet)
 	var status:="翻找中，" if search.current(_inv)!="" else ""
 	var line:=status+"滤罐 "+Reserves.clock(_session.run.remaining)
+	if search.highlight>0. and _inv.items.has(search.latest):
+		var item:Dictionary=_inv.items[search.latest]
+		if item.loc==_loc: line+="，找到"+CaseSearch.Grade.name_of(item)+_inv.info(item.kind).name
+	if _has_case() and _loc not in _session.CASES: line+="，箱底有铅封。"+KeyMap.label(KEY_C)+" 查看锁眼。"
 	if animate or line!=accessibility_name: queue_redraw()
 	if line!=accessibility_name: accessibility_name=line
 	return found
@@ -592,6 +620,12 @@ func _compact_actions() -> bool:
 	return false
 
 
+func _tab_caption(key:String) -> String:
+	if _inv.is_bin(key): return _inv.bin_name(key).left(3)
+	var caption:String={"gear":"装备","store":"仓库","counterfeit":"样品柜","barter":"寄存柜","relay":"工具柜","vault":"酒柜"}.get(key,NAMES.get(key,""))
+	return _container_title(key,caption)
+
+
 # Input can arrive before the first draw, including when large type changes.
 # Reserve a slot for each folded container before positioning the actions.
 func _position_inspect(id:String) -> void:
@@ -602,14 +636,16 @@ func _position_inspect(id:String) -> void:
 	_tabs.clear()
 	for key in _layers:
 		if not _windows[key].open:
-			edge-=129
-			_tabs[key]=Rect2(edge,row,129,54)
+			var width:=maxf(100.,_font.get_string_size(_tab_caption(key),0,-1,T.px(T.BODY)).x+26)
+			edge-=width
+			_tabs[key]=Rect2(edge,row,width,54)
 	_inspect=Rect2()
 	if id!="" and not _early() and _held=="" and not _boxing and _batch.size()<=1 and _menu.is_empty() and _pour_source.is_empty() and not is_instance_valid(_consumption):
 		var width:=127 if folded else 174
 		_inspect=Rect2(edge-width-4,row,width,54)
 		edge=_inspect.position.x
-	_use=Rect2(919,row,minf(260,edge-923),54)
+	var start:=minf(919.,edge-164)
+	_use=Rect2(start,row,minf(260,edge-start-4),54)
 	if _early() and _primary(id)=="display":
 		var bag:Rect2=_windows.bag.rect
 		var button:=Rect2(bag.end-Vector2(171,65),Vector2(159,58))
@@ -649,7 +685,7 @@ func _verb(id: String) -> String:
 	var item: Dictionary = _inv.items.get(id,{})
 	if item.get("loc")!="bag" or (not _session.flow.modern and item.get("order","")!=""): return ""
 	match item.kind:
-		"flashlight": return "light"
+		"flashlight","lamp_oil": return "light"
 		"echo": return "echo"
 	return ""
 
@@ -658,6 +694,7 @@ func _activate(id: String) -> void:
 	var op := _verb(id)
 	if op=="": return
 	_selected = id
+	if op=="light" and _session.carried_light()!=id: op+="/"+id
 	_dispatch.call(op)
 	queue_redraw()
 
@@ -946,6 +983,7 @@ func _quick(id: String) -> void:
 
 
 func _can_take_all() -> bool:
+	if _crate and _crate.sealed(): return false
 	return _loc!="bag" and _held=="" and _windows[_loc].open and _windows.bag.open and _cabinet_access() and not _page_items().is_empty()
 
 
@@ -1014,6 +1052,18 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event.pressed or event.echo: return
 	var key:=KeyMap.resolve(event.keycode)
+	if _at_lid() and _crate.sealed():
+		if key in [KEY_ESCAPE,KEY_TAB,KEY_B]:
+			if not _crate.pulling: return
+			cancel_move()
+		elif key in [KEY_E,KEY_ENTER,KEY_KP_ENTER] and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+			_crate.engage()
+			queue_redraw()
+		get_viewport().set_input_as_handled()
+		return
+	if key==KEY_C and _crate and _crate.phase<1. and _session.harbor.TrailRun.Bottom.eligible(_loc):
+		get_viewport().set_input_as_handled()
+		return
 	if _crate and key not in [KEY_ESCAPE,KEY_TAB,KEY_B]:
 		_crate.interrupt()
 		queue_redraw()
@@ -1094,7 +1144,7 @@ func _input(event: InputEvent) -> void:
 	elif key==KEY_E and _primary(_focus_id())!="":
 		_press_primary(_focus_id())
 	elif key==KEY_L and _held=="" and _session and _dispatch.is_valid():
-		_activate(_session.carried("flashlight").get("id",""))
+		_activate(_session.carried_light())
 	elif event.keycode == KEY_V:
 		_inspect_item()
 	elif event.keycode == KEY_X and _held!="" and _hover()!="":
@@ -1673,6 +1723,14 @@ func _gui_input(event: InputEvent) -> void:
 	_pointer = event.position
 	_swap_armed=event.shift_pressed
 	queue_redraw()
+	if _at_lid():
+		if not _crate.pulling and event is InputEventMouseButton and event.pressed:
+			if event.button_index==MOUSE_BUTTON_RIGHT or (event.button_index==MOUSE_BUTTON_LEFT and _close.has_point(_pointer)):
+				closed.emit()
+				return
+		if _crate.sealed(): _crate.handle(event)
+		mouse_default_cursor_shape=CURSOR_DRAG if _crate.pulling else (CURSOR_POINTING_HAND if _crate.grip_at(_pointer) or _close.has_point(_pointer) else CURSOR_ARROW)
+		return
 	var over := _hover()
 	if _crate:
 		# 只在空格或底沿抓住锁扣。货物、另一扇窗口和既有按钮始终优先。
@@ -1761,11 +1819,40 @@ func _gui_input(event: InputEvent) -> void:
 			_clear()
 
 
+func _lid_grid(box:Rect2) -> Dictionary:
+	var grid:Dictionary=_grids[_loc]
+	var ratio:Vector2=box.size/_windows[_loc].rect.size
+	var step:=roundi(grid.step*ratio.x)
+	var extent:Vector2=grid.area.size*step/grid.step
+	return {"step":step,"area":Rect2(box.get_center()-extent*.5,extent)}
+
+func _draw_lid() -> void:
+	var box:=_crate.face(_windows[_loc].rect)
+	var grid:=_lid_grid(box)
+	draw_rect(Rect2(0,0,1600,900),Color(.02,.03,.04,.38*(1.-smoothstep(.56,1.,_crate.phase))))
+	T.shade(self,box.grow(325),Vector2(.5,.5),.76)
+	_crate.paint_box(self,box,grid.area)
+	if _crate.phase>0.:
+		StockGrid.background(self,grid.area,_display_size(_loc),grid.step,_dark)
+		for item in _inv.list_at(_loc): _item(item,grid,"")
+	_crate.paint_lid(self,box)
+	if _crate.sealed():
+		var verb:="向上抬盖" if _crate.unlatched else "向上提扣"
+		accessibility_name="旧街清仓，阿莫斯用工钱抵的木箱。"+verb
+		if _keys or _crate.grip_at(_pointer) or _crate.pulling:
+			var caption:=verb+("　"+KeyMap.label(KEY_E) if _keys else "")
+			T.shade(self,Rect2(577,716,446,111),Vector2(.5,.5),.84)
+			T.text(self,caption,602,771+T.px(22)*.36,T.px(22),T.PAPER,396,HORIZONTAL_ALIGNMENT_CENTER)
+	_button(_close,_action(KeyMap.label(KEY_TAB),"关闭"),false)
+
 func _draw() -> void:
 	if _inv==null or _font==null: return
 	_scale_px=StockGrid.scale_factor(self)
 	if _grids.bag.area.size.y!=_display_size("bag").y*_grids.bag.step:
 		_layout_windows()
+	if _at_lid():
+		_draw_lid()
+		return
 	if _crate and _windows[_loc].open and _windows.bag.open:
 		var span: Rect2 = _windows[_loc].rect.merge(_windows.bag.rect)
 		T.shade(self,span.grow_individual(410,205,310,217),Vector2(.5,.5),.68)
@@ -1832,12 +1919,13 @@ func _draw() -> void:
 	var op:=_primary(focus)
 	var action:=op!=""
 	var inline_action:=_use.position.y!=row
-	var edge:=_close.position.x-129*_tabs.size()
+	var edge:=_close.position.x
+	for tab:Rect2 in _tabs.values(): edge=minf(edge,tab.position.x)
 	var left:=911. if (action and not inline_action) or _held!="" or (focus!="" and not _early()) else edge-10
 	if not details and left<1300: T.carbon(self,Rect2(left,row-9,1546-left,72),.84)
 	if action:
 		var verb:String=ConsumptionDialog.TITLES.get(op,{"display":"上架","take":"拿取","move":"移出","put_back":"放回原位"}.get(op,""))
-		if op=="light": verb="熄灯" if _session.lit() else "开灯"
+		if op=="light": verb="熄灯" if _session.lit() and _session.torch==focus else "开灯"
 		elif op=="echo": verb="回声匣"
 		elif op=="cell" and not _inv.items[focus].has("battery"): verb="装入电池"
 		elif op=="fit_cell": verb="装到检测器"
@@ -1850,10 +1938,7 @@ func _draw() -> void:
 		_button(_inspect,_action("V","检视"),false)
 	_button(_close,_action(KeyMap.label(KEY_TAB),"关闭"),false)
 	for key in _tabs:
-		var caption:String={"gear":"装备","store":"仓库","counterfeit":"样品柜","barter":"寄存柜","relay":"工具柜","vault":"酒柜"}.get(key,NAMES.get(key,""))
-		caption=_container_title(key,caption)
-		if _inv.is_bin(key): caption=_inv.bin_name(key).left(3)
-		_button(_tabs[key],caption,false)
+		_button(_tabs[key],_tab_caption(key),false)
 	_draw_overlay()
 
 
@@ -1877,7 +1962,7 @@ func _button(area: Rect2, title: String, accent: bool, enabled: bool = true) -> 
 	var hot:=area.has_point(_pointer) and enabled
 	var key:=title.get_slice("\t",0) if "\t" in title else ""
 	var verb:=title.get_slice("\t",1) if key!="" else title
-	var px:=24 if accent else 22
+	var px:=T.ACTION if accent else T.BODY
 	var key_width:=_font.get_string_size(key,0,-1,T.px(18)).x+14 if key!="" else 0.0
 	var width:=_font.get_string_size(verb,0,-1,T.px(px)).x
 	var start:=area.get_center()-Vector2((width+key_width)*.5,0)
@@ -1914,8 +1999,7 @@ func _draw_window(key:String) -> void:
 		if key=="shelf": title="主陈列柜"
 	if _large and key=="store" and _inv.store_pages>1: title="仓库"
 	var width:=box.size.x-130
-	var face:=T.display() if T.display().get_string_size(title,0,-1,T.px(23)).x<=width-25 else T.FONT
-	draw_string(face,box.position+Vector2(33,34+T.px(23)*.36),title,0,width-12,T.px(23),PAPER)
+	draw_string(T.display(),box.position+Vector2(33,34+T.px(23)*.36),title,0,width-12,T.px(23),PAPER)
 	var pin:Vector2=win.pin_rect.get_center()
 	var tone:=VALID if win.pin_rect.has_point(_pointer) or win.pin else FAINT
 	draw_set_transform(pin,0. if win.pin else .52)
@@ -2052,13 +2136,14 @@ func _detail_plan(item:Dictionary,compact:bool) -> Dictionary:
 		var offer:float=_session.trade.offer_amount(_inv,item.id)
 		if offer>0: notes.append("出价 "+ItemText.price(offer))
 	var width:=588.-_font.get_string_size(mass,0,-1,T.px(20)).x-12
-	var title_px:=ItemText.title_size(title,_font,T.px(24),width)
+	var title_px:=T.px(ItemText.NAME_PX)
 	var px:=T.px(20)
+	if T.story().get_string_size(title,0,-1,title_px).x>width:
+		notes.push_front(mass)
+		mass=""
+		width=588.
 	var lines:=ItemText.wrap_fields(notes,_font,px,588.)
 	var floor_y:=741. if compact else 610.
-	while px>16 and 32+(lines.size()-int(not compact))*(px+12)>floor_y-24.:
-		px-=1
-		lines=ItemText.wrap_fields(notes,_font,px,588.)
 	var first:String="" if compact or lines.is_empty() else lines.pop_front()
 	var bounds:=_item_bounds(item)
 	var slip:=Rect2(0,0,0,32+lines.size()*(px+12))
@@ -2093,8 +2178,7 @@ func _draw_details(item:Dictionary,compact:bool) -> void:
 	T.carbon(self,area,.965)
 	if wide: T.carbon(self,left,.965)
 	var top:=area.position.y+(31 if compact else 40)
-	var rank:=CaseSearch.Grade.rank_of(item)
-	draw_string(T.face(plan.title,plan.width,plan.title_px),Vector2(x,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,StockGrid.FIND_INK[rank] if rank else PAPER)
+	draw_string(T.story(),Vector2(x,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,PAPER)
 	_text(x,top+T.px(20)*.35,plan.mass,20,FAINT,588,HORIZONTAL_ALIGNMENT_RIGHT)
 	if plan.first!="": draw_string(_font,Vector2(x,top+50+plan.px*.35),plan.first,0,588,plan.px,PAPER)
 	var slip:Rect2=plan.slip
@@ -2117,9 +2201,9 @@ func _draw_overlay() -> void:
 			return
 		var size_px:=Vector2(_menu_width(),_menu.size()*48)
 		if _menu.back()[0]=="leave":
-			T.carbon(self,Rect2(470,310,660,260),1.)
-			_text(516,360,STASH_NOTE,20,PAPER,565)
-			_text(516,409,"这件只有一份，清走就再也找不回来了。",22,ERROR,565)
+			T.carbon(self,Rect2(420,310,760,260),1.)
+			_text(460,360,STASH_NOTE,20,PAPER,STASH_WIDTH)
+			_text(460,409,STASH_RISK,T.BODY,ERROR,STASH_WIDTH)
 		T.carbon(self,Rect2(_menu_origin,size_px).grow(8),1.)
 		for i in _menu.size():
 			var row:=Rect2(_menu_origin+Vector2(0,i*48),Vector2(size_px.x,48))
@@ -2139,7 +2223,18 @@ func _draw_grid(loc: String,focus: String) -> void:
 	if dims==Vector2i.ZERO:
 		_text(area.position.x,area.position.y+38,"地下仓库还没建好。",23,PAPER,348)
 		return
-	if loc!="bag" and _has_case(): _button(_inner,_action(KeyMap.label(KEY_C),_session.CASES[loc][1]),false)
+	if loc==_loc and loc!="bag" and _has_case():
+		if loc in _session.CASES:
+			_button(_inner,_action(KeyMap.label(KEY_C),_session.CASES[loc][1]),false)
+		else:
+			var at:=_inner.position+Vector2(31,30)
+			var hot:=_inner.has_point(_pointer)
+			draw_texture_rect_region(LootCrate.PROPS,Rect2(at-Vector2(26,26),Vector2(52,52)),LootCrate.CATCH,PAPER if hot else FAINT)
+			var double:bool=_session.harbor.TrailRun.Bottom.double_lock(_session,loc)
+			for offset in ([-9.,9.] if double else [0.]):
+				preload("res://world/freight_seal.gd")._strip(self,at+Vector2(offset,4),-.18 if offset>0. else .18,PAPER,false)
+			draw_set_transform(Vector2.ZERO)
+			_button(_inner.grow_individual(-54,0,0,0),_action(KeyMap.label(KEY_C),"看锁眼"),false)
 	if loc!="bag" and _other_hold()!="" and _held=="":
 		var other := _other_hold()
 		_button(_manifest,_container_title(other,NAMES.get(other,"箱边散落物")),true)
@@ -2189,8 +2284,8 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	StockGrid.footprint(self,origin,cells,step,active,item)
 	if search and search.latest==item.id and item.loc==_loc and search.highlight>0. and not T.reduced:
 		var strength:=smoothstep(0.,.55,search.highlight)
-		var tone:Color=StockGrid.FIND_INK[CaseSearch.Grade.rank_of(item)]
-		StockGrid.outline(self,origin,cells,Color(tone,.86*strength),step,3.2)
+		var at:=origin+Vector2(cells[0])*step+Vector2(7,step-8)
+		Charcoal.line(self,at,at+Vector2((step-13)*strength,-2),Charcoal.INK,2.6)
 	if _crate and item.loc==_loc:
 		var lift := 2. if active and not T.reduced else 0.
 		Icons.draw_pack(self,Charcoal.study(item),origin+Vector2(2,2+lift),style.shape,orientation,step,Color(0,0,0,.28))
@@ -2225,7 +2320,7 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 		var tag:=origin+Vector2(cells[0])*step+Vector2(4,4)
 		Charcoal.line(self,tag+Vector2(3,0),tag+Vector2(3,18),Charcoal.INK,5.)
 		Charcoal.line(self,tag+Vector2(8,0),tag+Vector2(8,14),Charcoal.INK,5.)
-	elif _session and item.loc=="bag" and item.kind=="flashlight" and _session.lit() and _session.torch==item.id:
+	elif _session and item.loc=="bag" and item.kind in ["flashlight","lamp_oil"] and _session.lit() and _session.torch==item.id:
 		draw_circle(origin+Vector2(11,11),5,Charcoal.INK,false,2.,true)
 
 
@@ -2298,7 +2393,7 @@ func _footer(_focus:String,reason:String) -> void:
 			elif _keys and Growth.sale_days(_session)>=2: note="右键 / Shift + F10　换价牌" if _price_tag(item)!="" else "右键 / Shift + F10　挂价牌"
 	if note=="" and _session and _session.away() and _session.harbor.area=="depot" and _session.level==0:
 		note="临水货梯　·　重伤倒下会溺亡"
-	if note=="" and search and search.highlight>0. and _focus=="" and _held=="" and _menu.is_empty():
+	if note=="" and search and search.highlight>0. and _focus in ["",search.latest] and _held=="" and _menu.is_empty():
 		var found:Dictionary=_inv.items.get(search.latest,{})
 		if found.get("loc","")==_loc and CaseSearch.Grade.rank_of(found)>=3:
 			var title:=Landed.title(found,_inv.info(found.kind).name)

@@ -92,6 +92,8 @@ const CONTACTS := {
 }
 
 var levels := [0.45, 0.75, 0.65, 0.56, 0.71, 0.80]
+var awning:=preload("res://world/awning.gd").new()
+var doorway:=preload("res://world/doorway.gd").new()
 var score := preload("res://world/score.gd").new()
 var _players := {}
 var _cache := {}
@@ -142,6 +144,8 @@ var _session:=0
 
 func _ready() -> void:
 	add_child(_program)
+	add_child(doorway)
+	add_child(awning)
 	_headless = DisplayServer.get_name() == "headless"
 	stage.setup(BUSES)
 	for index in BUSES.size():
@@ -184,6 +188,7 @@ func volume(index: int, value: float) -> void:
 
 
 func end_run() -> void:
+	doorway.clear()
 	# A terminal screen cannot resume the previous encounter or a pending cue.
 	reset_session()
 	suspend(true)
@@ -192,6 +197,8 @@ func suspend(value: bool) -> void:
 	_paused = value
 	_program.stream_paused=value
 	score.suspend(value)
+	awning.stream_paused=value
+	if not doorway.in_film: doorway.stream_paused=value
 	for key in _players:
 		if ROUTE.get(key,1)!=2: _players[key].stream_paused = value
 	if value:
@@ -206,6 +213,7 @@ func _hold_signals(value: bool) -> void:
 func title_mode(enabled: bool) -> void:
 	# Keep the window, prologue and slot picker on the same rain loop. A
 	# scene() issued while loading only chooses where this loop will recede.
+	if enabled: doorway.clear()
 	if enabled==_title: return
 	if enabled:
 		_destination=_place if _place!="" else "harbor"
@@ -233,6 +241,8 @@ func sync(s, map, page: String) -> void:
 			if not _headless: _program.play_test(festival.track)
 		elif page!="radio": radio(1. if audible else -1.)
 	score.sync(self,s,map,page)
+	awning.sync(s,page)
+	doorway.sync(s,page,score.radio or _counter_radio)
 	if _resume_world:
 		# A restored lower floor has no new descent. Keep the day's
 		# "already played" mark without playing a historical pickup.
@@ -366,6 +376,7 @@ func _legacy(s,ground:String) -> void:
 	_made=s.day.made
 
 func reset_session() -> void:
+	awning.stop()
 	# Keep the player's mixer settings and the sample cache. A newly loaded
 	# dialogue or receipt is historical, so it cannot enqueue any old cues.
 	for id in _players:
@@ -434,6 +445,12 @@ func exposure(value: float) -> void:
 	if not _paused and not _title and _place != "rain":
 		_target = clampf(value, 0.0, 1.0)
 
+func shore_air(rain:float,wetness:float,wind:float,open:float)->void:
+	# 越过窗台时沿用同一对环境声。收镜后回到卧室的隔音距离。
+	_wind=wind
+	_weather=clampf(.18*wetness+.97*sqrt(rain),0.,1.)
+	exposure(open)
+
 
 func _process(delta: float) -> void:
 	if _paused or _title:
@@ -498,6 +515,27 @@ func focus_tick() -> void:
 	if _headless or levels[2]<=0. or now-maxi(_last_turn,_last_focus)<85 or score._duck.has("bell"): return
 	_last_focus=now
 	_paper("tick")
+
+# 河面上传来的短汽笛，先起气压，再留下远岸回声。沿用环境音量与失焦暂停。
+func harbor_horn()->void:
+	if _headless or _paused or _title or levels[0]<=0.: return
+	if not _players.has("harbor_horn"):
+		var samples:=PackedFloat32Array()
+		samples.resize(roundi(RATE*1.42))
+		var phase:=0.
+		for i in samples.size():
+			var t:=float(i)/RATE
+			var air:=smoothstep(0.,.145,t)*(1.-smoothstep(.53,.84,t))
+			phase+=TAU*(116.+air*3.+.41*sin(t*18.))/RATE
+			var reed:=sin(phase)+.53*sin(phase*2.01)+.19*sin(phase*3.03)+.08*sin(phase*5.)
+			samples[i]=.096*air*reed
+			if i>=RATE/4: samples[i]+=.27*samples[i-RATE/4]
+		var horn:=AudioStreamPlayer.new()
+		horn.bus=BUSES[0]
+		horn.stream=_pcm(samples,false)
+		add_child(horn)
+		_players.harbor_horn=horn
+	_players.harbor_horn.play()
 
 func cue(key: String) -> void:
 	if _paused or _title or levels[ROUTE.get(key,1)] == 0:

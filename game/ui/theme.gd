@@ -208,12 +208,6 @@ static func box(fill: Color, line := Color.TRANSPARENT, width := 0, radius := 0)
 	b.set_border_width_all(width)
 	return b
 
-# Measure both bundled fonts before choosing the face of a narrative paragraph.
-static func face(value: String, width: float, px: int) -> Font:
-	var book:=story()
-	if width>0. and book.get_string_size(value,0,-1,px).x>width: return FONT
-	return book
-
 static func label(parent: Node, value: String, rect: Rect2, sz := 0, tint := PAPER, align := 0) -> Label:
 	if sz==0: sz=px(BODY)
 	var l := Label.new()
@@ -236,7 +230,7 @@ static func button(parent: Node, title: String, rect: Rect2, call: Callable, acc
 	var b := Button.new()
 	parent.add_child(b)
 	b.text = title
-	b.add_theme_font_override("font",face(title,rect.size.x-16,sz) if accent and sz>=22 and not title.is_empty() else FONT)
+	b.add_theme_font_override("font",story() if accent else FONT)
 	b.add_theme_font_size_override("font_size",sz)
 	for state in ["normal","disabled","focus"]:
 		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())

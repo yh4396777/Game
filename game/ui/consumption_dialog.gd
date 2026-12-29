@@ -4,6 +4,7 @@ extends Control
 signal finished(error:String, note:String, changed:bool)
 const T = preload("res://ui/theme.gd")
 const C = preload("res://pack/consumables.gd")
+const ItemText = preload("res://ui/item_text.gd")
 const TITLES := {"eat":"食用","drink":"饮用","measure":"喝多少？","pour":"倒入","test":"检测水质","cell":"更换电池"}
 var _s
 var _access:Callable
@@ -45,9 +46,9 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	var warning:=C.warning(item) if action in ["drink","measure"] else ""
 	var measure_width:=T.FONT.get_string_size(detail,0,-1,T.px(19)).x
 	var w:=666.-measure_width
-	var px:=preload("res://ui/item_text.gd").title_size(title,T.FONT,T.px(26),w)
+	var px:=T.px(ItemText.NAME_PX)
 	var item_title:=T.label(self,title,Rect2(500,224+inset,w,56),px)
-	item_title.add_theme_font_override("font",T.face(title,w,px))
+	item_title.add_theme_font_override("font",T.story())
 	if detail!="": T.label(self,detail,Rect2(1172-measure_width,224+inset,measure_width,56),T.px(19),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 	_preview=T.label(self,"",Rect2(428,463-inset,744,50),T.px(20))
 	_risk=T.label(self,warning,Rect2(428,519-inset,744,48),T.px(19),T.RUST)

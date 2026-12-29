@@ -111,6 +111,7 @@ func run() -> void:
 	check(g.panel.page=="mobile","back to mobile")
 	hit("shop/shop")
 	await capture("blueprints")
+	hit("facility/go:shop:all:0")
 	hit("facility/plan:purifier")
 	await capture("blueprint-cost")
 	hit("facility/buy:purifier")

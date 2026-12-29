@@ -51,8 +51,6 @@ func redeem(s,key:String) -> String:
 	var origin:=source(s,key)
 	if origin=="":
 		if known.has(key): return "这张图纸已经收好了。"
-		if key=="test_station": return "先找回那份停电记录。"
-		if key=="packer": return "先问问港口供货人。"
 		return "这张图纸还领不到。"
 	known[key]=true
 	s.day.record("%s · 收到%s图纸"%[origin,PLANS[key][0]])
@@ -133,7 +131,7 @@ func check(s, need:Dictionary, ids:Array, manual:=true) -> String:
 	var seen:={}
 	for id in ids:
 		var item:Dictionary=s.inv.items.get(id,{})
-		if seen.has(id): return "同一份材料只能用一次。"
+		if seen.has(id): return "这份料已经选过了，换一份吧。"
 		if item.get("id")!=id: return "这份材料不在包里了。"
 		var blocked:=material_error(item,manual)
 		if blocked!="": return blocked
@@ -309,6 +307,7 @@ func place(s, key:String, ids:Array, x:int, level:int, dir:int, mirror:bool) -> 
 	var err:=blocked(s,x,level,dir,key)
 	if err!="": return err
 	if moving:
+		if key==production.bakery.station: return "先到炉边停掉码头早班车。"
 		if production.manages(key): return "先关掉连在这里的自动补货。"
 		if units[key].has("eta") and units[key].eta>s.day.day: return "还在路上，预计%s送到。"%Relative.when(units[key].eta,s.day.day)
 		if units[key].level>=0 and not near(s,key): return "走近些再动手。"
@@ -333,6 +332,7 @@ func manage_error(s,id:String) -> String:
 	if id=="intake": return "集雨槽固定在檐沟上"
 	if not near(s,id): return "走近些再动手。"
 	if s.day.shop=="open" or s.flow.report: return "打烊后再调整。"
+	if id==production.bakery.station: return "先到炉边停掉码头早班车。"
 	if production.manages(id): return "先关掉连在这里的自动补货。"
 	if units[id].batch: return "等这批做完再动工。" if units[id].batch.left else "先把托盘清空。"
 	return ""
@@ -366,7 +366,7 @@ func fit_spring(s,id:String,offer:Dictionary) -> String:
 	if production.learned.has(id):
 		production.learned[id].erase("kits")
 		if production.learned[id].is_empty(): production.learned.erase(id)
-	s.day.record("%s装好了回位簧。同样的料，每批能做 3 份修理包。"%units[id].name)
+	s.day.record("%s装上回位簧，修理包每批 2 → 3 份。"%units[id].name)
 	return ""
 
 func rename_unit(s,id:String,title:String) -> String:
@@ -445,7 +445,7 @@ static func input_basis(inv,ids:Array,receipt:Dictionary={}) -> int:
 	if receipt: total=Fluid.basis(inv,receipt)
 	return total if total<=MAX_BASIS else -1
 
-func start(s,id:String,line:String,ids:Array,amounts:Dictionary={}) -> String:
+func start(s,id:String,line:String,ids:Array,amounts:Dictionary={},lots:=1) -> String:
 	if not near(s,id) and not remote(s,id): return "走近些再动手。"
 	if production.links.has(id): return "先关掉这台机器的自动补货。"
 	var unit:Dictionary=units[id]
@@ -454,8 +454,9 @@ func start(s,id:String,line:String,ids:Array,amounts:Dictionary={}) -> String:
 	if line=="echo" and (s.inv.count_kind("echo")>0 or units.values().any(func(u): return u.batch.get("line","")=="echo")):
 		return "已有回声匣"
 	if not Catalog.can_produce(unit.plan,line,unit.tier): return unit.name+"还做不了这个。"
-	var spec:=Catalog.machine_recipe(unit,line)
-	var batch:={"line":line,"left":spec.days,"began":s.day.day,"last":s.day.day,"paused":false}
+	var spec:=Catalog.machine_recipe(unit,line,lots)
+	if not spec: return "这道工序一次最多做 %d 批。"%Catalog.lot_capacity(unit,line)
+	var batch:={"line":line,"lots":lots,"left":spec.days,"began":s.day.day,"last":s.day.day,"paused":false}
 	# 一台机只留一组独占托盘。输出位由配方指定，材料不足或托盘有货都不能开工。
 	var receipt:={}
 	if line in Catalog.WATER_LINES:
@@ -472,7 +473,7 @@ func start(s,id:String,line:String,ids:Array,amounts:Dictionary={}) -> String:
 		for uid in ids: s.inv.remove(uid)
 	if spec.days==0: batch.finished=s.day.day
 	unit.batch=batch
-	s.day.record("启动 · "+unit.name)
+	s.day.record("%s · 开工 %d 批，%s"%[unit.name,lots,Catalog.list_text(s.inv,spec.out)] if lots>1 else "开工 · "+unit.name)
 	return ""
 
 func boost(s,id:String) -> String:
@@ -502,7 +503,7 @@ static func _pause_reason(unit:Dictionary,weather:String) -> String:
 
 static func _advance_batch(unit:Dictionary,date:int,weather:String) -> bool:
 	if unit.plan=="rain" and unit.level>=0 and not unit.batch and weather in ["雨天","暴雨"] and unit.get("last_rain",0)<date:
-		unit.batch={"line":"catch","left":1,"began":date-1,"last":date-1,"paused":false,"basis":0}
+		unit.batch={"line":"catch","lots":1,"left":1,"began":date-1,"last":date-1,"paused":false,"basis":0}
 	var batch:Dictionary=unit.batch
 	if not batch or batch.last>=date: return false
 	var rain:bool=batch.line=="catch"
@@ -526,7 +527,7 @@ func next_day(s,weather:String="") -> void:
 	for id in units:
 		var unit:Dictionary=units[id]
 		if _advance_batch(unit,s.day.day,weather) and not production.links.has(id):
-			s.day.record("%s · 整批待领取"%unit.name)
+			s.day.record("%s · %s待领"%[unit.name,Catalog.list_text(s.inv,output(id).out)])
 	if s.flow.modern: production.morning(s)
 
 func auto_info(s,id:String,line:="",bin_id:="kitchen",limit:=1,refuel:=false)->Dictionary:
@@ -543,7 +544,7 @@ func auto_receipt(s)->String:
 	return "今早入柜 · "+Catalog.list_text(s.inv,production.received)
 
 static func _output(unit:Dictionary) -> Dictionary:
-	var spec:=Catalog.machine_recipe(unit,unit.batch.line)
+	var spec:=Catalog.machine_recipe(unit,unit.batch.line,unit.batch.lots)
 	if unit.batch.line=="catch" and unit.batch.has("ml"): spec.out.rainwater=int(unit.batch.ml/500.)
 	if unit.batch.line in SUN_CROPS: spec.quality=mini(100,spec.quality+SUN_QUALITY*int(unit.batch.get("sun_days",0)))
 	return spec
@@ -564,13 +565,15 @@ func tray(s,id:String) -> Dictionary:
 		if life<0 or left<life: life=left
 	return {"out":spec.out,"quality":spec.quality,"basis":u.batch.basis,"life":life,"spoiled":life==0}
 
-func forecast(s,id:String,line:="") -> Dictionary:
+func forecast(s,id:String,line:="",lots:=1) -> Dictionary:
 	if not units.has(id) or units[id].level<0: return {}
 	var u:Dictionary=units[id].duplicate(true)
 	var today:int=s.day.day
 	if line!="":
 		if not Catalog.can_produce(u.plan,line,u.tier): return {}
-		u.batch={"line":line,"left":Catalog.machine_recipe(u,line).days,"began":today,"last":today,"paused":false,"basis":0}
+		var spec:=Catalog.machine_recipe(u,line,lots)
+		if not spec: return {}
+		u.batch={"line":line,"lots":lots,"left":spec.days,"began":today,"last":today,"paused":false,"basis":0}
 	if not u.batch and (u.plan!="rain" or _pause_reason(u,s.weather_name())!=""): return {}
 	if u.batch and u.batch.left==0:
 		if line=="" and tray(s,id).spoiled: return {}
@@ -615,7 +618,7 @@ func _display_unit(s,id:String) -> Dictionary:
 	if not u.batch:
 		if u.plan!="rain" or _pause_reason(u,s.weather_name())!="": return u
 		var gutter:=u.duplicate()
-		gutter.batch={"line":"catch","left":1,"paused":false}
+		gutter.batch={"line":"catch","lots":1,"left":1,"paused":false}
 		return gutter
 	if not u.batch.left: return u
 	var paused:=_pause_reason(u,s.weather_name())!=""
@@ -771,7 +774,9 @@ func restore(data:Dictionary,today:=100000000) -> bool:
 		var b:Dictionary=u.batch
 		if not b: continue
 		if not b.get("line") is String or not Catalog.can_produce(u.plan,b.line,u.tier) or not b.get("paused") is bool: return false
-		var duration:int=Catalog.machine_recipe(u,b.line).days
+		if not _number(b.get("lots"),1,Catalog.lot_capacity(u,b.line)): return false
+		b.lots=int(b.lots)
+		var duration:int=Catalog.machine_recipe(u,b.line,b.lots).days
 		if not _number(b.get("left"),0,duration) or not _number(b.get("began"),1,100000000) or not _number(b.get("last"),b.began,100000000): return false
 		for key in ["left","began","last"]: b[key]=int(b[key])
 		if b.has("finished") and (b.left!=0 or not _number(b.finished,b.began,b.last)): return false

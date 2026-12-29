@@ -9,7 +9,7 @@
   },
   "segments": {
     "shop":      {"zone":"lanes","map":[0,1],"name":"铺门口","landmark":"awning","detail":"卷帘门下漏出一线暖光。","box":925,"items":["cloth"]},
-    "laundry":   {"zone":"lanes","map":[1,1],"name":"晾衣巷","landmark":"awning","detail":"一排工裤还在往下滴水。","site":"apartment","door":544,"box":1050,"items":["water","meal","screw"]},
+    "laundry":   {"zone":"lanes","map":[1,1],"name":"晾衣巷","landmark":"awning","detail":"工裤挂在新绳上。木架上的纸盒写着「换下的旧料，自取」。","site":"apartment","door":544,"box":1050,"items":["cord","cloth","screw"]},
     "pump":      {"zone":"lanes","map":[2,1],"name":"老泵房","landmark":"tank","detail":"出水管上缠了三层内胎。","box":895,"items":["wire","screw","wood","raw"]},
     "kite":      {"zone":"lanes","map":[0,0],"name":"风筝架","landmark":"mast","detail":"竹骨勾在公用天线上。","box":572,"items":["cord","cloth","wax"]},
     "photo":     {"zone":"lanes","map":[1,0],"name":"晒相台","landmark":"sign","detail":"最后一张底片里有两道船影。","box":845,"items":["lens"]},
@@ -18,7 +18,7 @@
     "berth":     {"zone":"harbor","map":[3,1],"name":"引船桩","landmark":"mast","detail":"缆绳尽头系着一只褪色救生圈。","site":"pier","door":951,"box":1160,"items":["cord"]},
     "fish":      {"zone":"harbor","map":[4,1],"name":"鱼行后街","landmark":"awning","detail":"碎冰正沿着木板缝化开。","site":"ferry","door":843,"box":476,"items":["fish","bread","cup","water"]},
     "silo":      {"zone":"harbor","map":[5,1],"name":"粮仓外沿","landmark":"crane","detail":"斗车底下落着一小堆谷粒。","site":"depot","door":608,"box":1060,"items":["grain","grain_seed","wood","cord"]},
-    "sluice":    {"zone":"harbor","map":[3,2],"name":"分洪闸","landmark":"rail","detail":"红漆刻度刚露出水面。","box":1017,"items":["lens","wax","wire"]},
+    "sluice":    {"zone":"harbor","map":[3,2],"name":"分洪闸","landmark":"rail","detail":"值班柜门上钉着旧电车的铜牌。","box":1017,"items":["lens","wax","wire","dynamo"]},
     "drydock":   {"zone":"harbor","map":[4,2],"name":"干船坞","landmark":"crane","detail":"龙骨两边的支架还没撤。","box":464,"items":["wood"]},
     "chain":     {"zone":"harbor","map":[5,2],"name":"起锚机","landmark":"crane","detail":"锚链穿过墙洞，一直通到西巷。","box":806,"items":["metal","spring","coil","tin"]},
 

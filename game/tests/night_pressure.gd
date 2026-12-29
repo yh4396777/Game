@@ -102,8 +102,8 @@ func _interrupt(searching:bool) -> void:
 	r.grace=0.
 	guard.x=s.feet.x+(235. if searching else 96.)
 	guard.dir=1 if searching else -1
-	var food:String=s.inv.add("meal",t.CANTEEN_BOX,72,"晾衣巷")
-	check(food!="" and s.inv.move(food,"bag")=="","已有本趟搜获物")
+	var scrap:String=s.inv.add("cord",t.LAUNDRY_BOX,72,"晾衣巷 · 旧料自取盒")
+	check(scrap!="" and s.inv.move(scrap,"bag")=="","已有本趟搜获物")
 	var stock:Array=s.inv.list_at(PUMP)
 	key(KEY_E)
 	if searching:
@@ -122,7 +122,7 @@ func _interrupt(searching:bool) -> void:
 		if r.last_hit: break
 	check(warned and r.last_hit and r.spill_line!="" and g.notice.text==r.spill_line,"现场受击只提示实际掉落")
 	check(not g.panel.visible and g.world.gate_work.is_empty() and t.at=="pump","中断翻找或钻渠，仍留在原街")
-	check(s.inv.list_at(PUMP)==stock and s.inv.items[food].loc==GROUND,"未拿的货仍在柜内，包中食物落地")
+	check(s.inv.list_at(PUMP)==stock and s.inv.items[scrap].loc==GROUND,"未拿的货仍在柜内，包中旧料落地")
 	settle(15)
 	check(r.health==2 and s.inv.list_at(GROUND).size()==1,"中断不会重复扣伤和掉落")
 
@@ -131,8 +131,8 @@ func _trip() -> void:
 	var s=g.s
 	var t=s.harbor.trail
 	cross_edge(1,"laundry")
-	approach(t.CANTEEN_BOX)
-	check(g.panel.page=="pack" and g.panel.pack.in_container(),"晾衣巷打开快递盒")
+	approach(t.LAUNDRY_BOX)
+	check(g.panel.page=="pack" and g.panel.pack.in_container(),"晾衣巷打开旧料盒")
 	if g.panel.page!="pack": return
 	settle(380)
 	key(KEY_F)

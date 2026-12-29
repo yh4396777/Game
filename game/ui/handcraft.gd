@@ -7,8 +7,29 @@ const Charcoal=preload("res://ui/charcoal.gd")
 const Goods=preload("res://shop/landed_goods.gd")
 const Access=preload("res://ui/business_access.gd")
 
-static func view(kind:String,fine:=false)->String:
-	return "make:0:"+kind+(":fine" if fine else "")
+static func view(kind:String,fine:=false,book:=false)->String:
+	return ("make:1:" if book else "make:0:")+kind+(":fine" if fine else "")
+
+# 默认摊开正在做的这一页和能顺手接上的活。样册只改变查阅范围，不能代替配方的发现条件。
+static func branch(s,kind:String)->Array:
+	var keys:=[kind]
+	if kind in ["gloves","patch","packaging"]:
+		if kind=="gloves": keys.push_front("patch")
+		elif kind=="patch" and (s.inv.count_kind("cord") or s.inv.count_kind("patch") or s.inv.count_kind("gloves")):
+			keys.append("gloves")
+		if kind=="patch" and s.inv.count_kind("cord"): keys.append("packaging")
+		if kind=="packaging": keys.push_front("patch")
+	elif kind=="kit" and (s.inv.count_kind("cell") or s.inv.count_kind("lens") or s.inv.count_kind("tin")):
+		keys.append("flashlight")
+	elif kind=="flashlight" and s.inv.count_kind("screw"):
+		keys.push_front("kit")
+	return keys.filter(func(key): return Craft.shown(s,key))
+
+static func close_book(g)->bool:
+	var arg:String=g.panel.arg
+	if not arg.begins_with("make:1:"): return false
+	g.show_page("desk",view(arg.get_slice(":",2),arg.ends_with(":fine")))
+	return true
 
 static func _first(s)->String:
 	var pick:="patch"
@@ -41,7 +62,7 @@ static func _sample(p,kind:String,x:int,y:int,side:int,missing:bool)->void:
 
 static func _product(p,kind:String,y:int)->void:
 	_sample(p,kind,484,y,104,false)
-	L.label(p,p.s.inv.info(kind).name,609,y,450,54,26).add_theme_font_override("font",T.story())
+	L.label(p,p.s.inv.info(kind).name,609,y,238,54,26).add_theme_font_override("font",T.story())
 	L.label(p,Craft.USE[kind],609,y+54,450,48,22,T.SOFT)
 	var a:=Vector2(L.col(p,483),y+121)
 	var b:=Vector2(L.col(p,1050),y+121)
@@ -117,7 +138,8 @@ static func _materials(p,plan:Dictionary,y:int,preview:=false)->void:
 static func _recipe(p,plan:Dictionary,fine:bool,y:int,selected:bool)->void:
 	var key:String=plan.kind
 	var name:String=p.s.inv.info(key).name
-	var b:=L.button(p,"","desk/"+view(key,fine),38,y,395,false,70)
+	var height:=61 if p.s.skills.knows("pick") else 70
+	var b:=L.button(p,"","desk/"+view(key,fine),38,y,395,false,height)
 	var pending:=_cord(p.s,plan)!=""
 	var absent:int=plan.missing.size()-int(pending)
 	b.accessibility_name=name+("　系缆绳待分料" if pending else "")
@@ -131,12 +153,12 @@ static func _recipe(p,plan:Dictionary,fine:bool,y:int,selected:bool)->void:
 		if selected:
 			Charcoal.line(b,Vector2(2,8),Vector2(0,61),T.PAPER,3.)
 			Charcoal.line(b,Vector2(6,20),Vector2(4,55),Color(T.SHEET,.7))
-		Charcoal.item(b,key,Rect2(L.col(p,14),9,52,52))
+		Charcoal.item(b,key,Rect2(L.col(p,14),(height-52)*.5,52,52))
 		if b.has_focus():
 			Charcoal.line(b,Vector2(x,b.size.y-4),Vector2(x+44,b.size.y-4),T.PAPER,2.))
-	L.label(p,name,117,y,185,70,22,T.FOCUS if selected else T.PAPER)
+	L.label(p,name,117,y,185,height,22,T.FOCUS if selected else T.PAPER)
 	var count:="待分料" if pending else "%d / %d"%[plan.ids.size(),Craft.RECIPES[key].size()]
-	L.right(p,count,303,y,110,70,19,T.SOFT if plan.missing else T.PAPER)
+	L.right(p,count,303,y,110,height,19,T.SOFT if plan.missing else T.PAPER)
 
 static func render(p)->void:
 	var s=p.s
@@ -144,11 +166,16 @@ static func render(p)->void:
 	if not Craft.shown(s,kind): kind=_first(s)
 	var fine:bool=p.arg.get_slice(":",3)=="fine"
 	var plan:=Craft.quote(s,kind,fine)
-	var index:=0
-	for key in Craft.RECIPES:
-		if not Craft.shown(s,key): continue
-		_recipe(p,plan if key==kind else Craft.quote(s,key),fine,184+index*73,key==kind)
-		index+=1
+	var nearby:=branch(s,kind)
+	var sample:=Craft.RECIPES.keys().filter(func(key): return Craft.shown(s,key))
+	var book:bool=p.arg.get_slice(":",1)=="1"
+	var visible:Array=sample if book else nearby
+	var spacing:=63 if s.skills.knows("pick") else 73
+	for i in visible.size():
+		var key:String=visible[i]
+		_recipe(p,plan if key==kind else Craft.quote(s,key),fine,184+i*spacing,key==kind)
+	if nearby.size()<sample.size() or book:
+		L.button(p,"收起样册" if book else "翻看样册","desk/"+view(kind,fine,not book),868,180,182,false,54)
 	_product(p,kind,180)
 	_materials(p,plan,311)
 	if kind=="kit" and s.facilities.known.has("reclaim"): L.label(p,"分拣台多用一份螺丝，隔夜做两包",483,496,567,55,19,T.SOFT)

@@ -20,7 +20,7 @@ func observe(s) -> void:
 	lamp=false
 	if not s.away() or not s.run.active(s): return
 	var held:Dictionary=s.inv.items.get(s.inv.held,{})
-	lamp=held.get("kind")=="flashlight" and held.get("loc")=="bag"
+	lamp=held.get("kind") in ["flashlight","lamp_oil"] and held.get("loc")=="bag"
 	var it:=Gear.worn(s.inv,"武器")
 	if Gear.left(it)>0: kind=it.get("kind","")
 	beat=s.run.encounter.cycle

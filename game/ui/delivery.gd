@@ -107,7 +107,8 @@ func _layout() -> void:
 	bag_window.position=bag_window.position.clamp(Vector2(18,20),Vector2(1582,879)-bag_window.size)
 	bag_grid.position=bag_window.position+Vector2(26,78)
 	clip.position=window.position+Vector2(26,79)
-	clip.size=window.size-Vector2(52,165)
+	# 窄窗也给货名两行，最下一行只给重量。换货时网格不跳动。
+	clip.size=window.size-Vector2(52,204 if T.large else 172)
 	step=floori((clip.size.x-12)/Supply.COLUMNS)
 	var lines:=0
 	for item in rows.values():
@@ -179,7 +180,7 @@ func collect(g,token:String,restock:bool) -> void:
 		return s.flow.deliveries.any(func(row):return row.uid==uid and str(row.get("order",""))==order and row.eta<=s.day.day))
 	if not ids or not current:
 		_refresh()
-		g.toast("箱内物品已变化。")
+		g.toast("货对不上了，再看一眼配送箱。")
 		return
 	var report:Dictionary
 	var first_arrival:bool=s.flow.supply_serial==s.flow.deliveries.size()
@@ -482,9 +483,11 @@ func _draw() -> void:
 		if risk: label+=" · 已变质" if ids.size()==1 else " · 含变质"
 		var width:=window.size.x-(360 if buttons.stock.visible else 205)
 		var px:=T.px(19)
-		while px>16 and T.FONT.get_string_size(label,0,-1,px).x>width: px-=1
-		T.text(self,label,window.position.x+30,window.end.y-48,px,T.RUST if risk else T.PAPER,width)
-		T.text(self,weight,window.position.x+30,window.end.y-20,T.px(16),T.RUST if overweight else T.SOFT,width)
+		var lines:=preload("res://ui/reading.gd").rows(label,floori(width),px,T.FONT)
+		var step_y:=T.px(24)
+		for i in lines.size():
+			T.text(self,lines[i],window.position.x+30,window.end.y-18-(lines.size()-i)*step_y,px,T.RUST if risk else T.PAPER,width)
+		T.text(self,weight,window.position.x+30,window.end.y-18,T.px(16),T.RUST if overweight else T.SOFT,width)
 
 func _grid() -> void:
 	if not rows: return

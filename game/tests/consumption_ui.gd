@@ -61,6 +61,9 @@ func _shot(label:String) -> void:
 func _layout(dialog:Control) -> void:
 	var visible:Array[Rect2]=[]
 	var fits:=true
+	var title:Label=dialog.get_child(0)
+	var px:=T.px(Pack.ItemText.NAME_PX)
+	check(title.get_theme_font("font")==T.story() and title.get_theme_font_size("font_size")==px and T.story().get_string_size(title.text,0,-1,px).x<=title.size.x,"确认时物名沿用背包字体且完整显示 "+title.text)
 	for child in dialog.get_children():
 		if not child is Control or not child.visible: continue
 		var rect:Rect2=child.get_rect()
@@ -86,6 +89,9 @@ func _opening() -> void:
 	view.connect_actions(state,Callable())
 	await process_frame
 	await _shot("opening")
+	_key(KEY_E)
+	_key(KEY_E)
+	view._process(.5)
 	var unit:Dictionary=state.inv.list_at("opening_box").front()
 	view._center_on(unit.id)
 	view._show_menu(unit.id)

@@ -6,7 +6,7 @@ const PLANS := {
 	"strain":["雨水过滤器",1,180,{"pipe":1,"filter":1,"seal":1},["strain"]],
 	"purifier":["工业净水设备",3,800,{"metal":4,"pipe":3,"electronic":2,"seal":1},["distill","clean"]],
 	"grow":["自动植物培养设备",2,450,{"wood":2,"pipe":1,"electronic":1},["grain","grape","leaf"]],
-	"stove":["蒸煮锅",1,240,{"metal":2,"seal":1},["meal","soup","bread","fish_soup"]],
+	"stove":["蒸烤炉",1,240,{"metal":2,"seal":1},["meal","soup","bread","fish_soup"]],
 	"vat":["发酵罐",2,480,{"metal":2,"pipe":1,"seal":1},["beer","wine"]],
 	"mill":["木工台",2,320,{"wood":2,"screw":2},["boat","chime","wraps"]],
 	"press":["金属压床",2,460,{"metal":3,"screw":2},["plate","tin"]],
@@ -91,6 +91,9 @@ const EXTRA := {
 const INITIAL := [[1,683,762],[1,823,892],[1,1122,1206],[2,465,607],[2,686,943]]
 const ROOMS := {"sale":"售货区","a":"房间 A","b":"房间 B","yard":"后院","c":"房间 C","d":"房间 D","third":"三楼","base":"地下室","roof":"屋顶"}
 const WATER_LINES := ["distill","clean","strain"]
+# 标准件、餐食和耗材可以共用一个工期。整机、单件定制、集雨和原瓶处理各走专门工序。
+const PARALLEL_LINES := ["meal","soup","fish_soup","bread","beer","wine","kits","wraps","pack","dinner",
+	"juice","parts","plate","tin","refine","extract","recycle","cans","beef_can","glass"]
 const BOOST_COST:=2
 const FIXED := {"till":"收银台","shelf":"主陈列柜"}
 # 成品是一次性实物，绝不能用蓝图通道无料重建。
@@ -199,10 +202,17 @@ static func lines_for(plan:String,tier:int) -> Array:
 static func can_produce(plan:String,line:String,tier:int) -> bool:
 	return PLANS.has(plan) and line in lines_for(plan,tier)
 
-# 图纸只列原机产量。已落地机器的投料、估产、入柜和实收都看这台的回位簧。
-static func machine_recipe(unit:Dictionary,line:String) -> Dictionary:
+static func lot_capacity(unit:Dictionary,line:String) -> int:
+	return unit.tier if line in PARALLEL_LINES else 1
+
+# 先算这台机器一批的实收，再按同做的批数配料。工期和品质不叠加。
+static func machine_recipe(unit:Dictionary,line:String,lots:=1) -> Dictionary:
+	if lots<1 or lots>lot_capacity(unit,line): return {}
 	var spec:=recipe(line,unit.tier)
 	if line=="kits" and unit.plan=="reclaim" and unit.return_spring: spec.out.kit+=1
+	if lots>1:
+		for kind in spec.need: spec.need[kind]*=lots
+		for kind in spec.out: spec.out[kind]*=lots
 	return spec
 
 static func recipe(line:String, tier:int) -> Dictionary:

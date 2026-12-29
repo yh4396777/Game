@@ -178,7 +178,7 @@ func _clinic() -> void:
 	machine.tier=2
 	g.show_page("market","offer")
 	check(on_screen("最多出 8 瓶") and not on_screen("还缺 3 瓶"),"二级设备每批四瓶")
-	machine.batch={"began":17,"last":18,"left":0,"finished":18,"line":"distill","paused":false,"basis":0}
+	machine.batch={"began":17,"last":18,"left":0,"finished":18,"line":"distill","lots":1,"paused":false,"basis":0}
 	var before:Dictionary=machine.duplicate(true)
 	g.show_page("market","offer")
 	check(on_screen("最多出 12 瓶") and on_screen("首批今天可领") and machine==before,"托盘已好四瓶，只读估计另两夜产能")
@@ -245,6 +245,9 @@ func _fresh_food() -> void:
 	g.show_page("market","offer")
 	check(on_screen("3 天后出锅") and on_screen("最多出 2 份") and not on_screen("最多出 6 份") and _available("deal/accept:street-1"),"生产委托只计取货日的新鲜热汤")
 	await shot("stove"+suffix)
+	s.facilities.units.stove.tier=3
+	g.show_page("market","offer")
+	check(on_screen("最多出 6 份") and not on_screen("最多出 18 份"),"三级锅按取货日同做三批估产")
 	s.facilities.units.erase("stove")
 
 func _sourcing() -> void:

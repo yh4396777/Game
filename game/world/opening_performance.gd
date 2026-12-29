@@ -17,6 +17,8 @@ const WATER:=Vector2(494.,600.)
 const LENS:=Vector3(-23.,36.,0.)
 var _impact:=Callable()
 var _stall:Sprite3D
+var _notice:Sprite3D
+var _name:Label3D
 
 func begin(id:String,impact:=Callable())->void:
 	stop()
@@ -144,6 +146,34 @@ func _water_stall(b,m)->void:
 		_stall.pixel_size=b.UNIT
 		_stall.alpha_cut=SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 		b.view.add_child(_stall)
+		_notice=Sprite3D.new()
+		_stall.add_child(_notice)
+		_notice.texture=preload("res://art/freight_slip.png")
+		_notice.pixel_size=b.UNIT*130./_notice.texture.get_width()
+		_notice.modulate=Color("c4b398")
+		_notice.alpha_cut=SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+		var title:=Label3D.new()
+		_notice.add_child(title)
+		title.text="七号车"
+		title.font=preload("res://ui/theme.gd").story()
+		title.font_size=38
+		title.outline_size=0
+		title.pixel_size=b.UNIT
+		title.modulate=Color("63271d")
+		title.position=Vector3(0,26*b.UNIT,.01)
+		_name=Label3D.new()
+		_notice.add_child(_name)
+		_name.text="维克·雷恩"
+		_name.font=title.font
+		_name.font_size=24
+		_name.outline_size=0
+		_name.pixel_size=b.UNIT
+		_name.modulate=Color("211912")
+		_name.position=Vector3(0,-37*b.UNIT,.012)
+	var signed_name:bool=m.s.water_book.public_name
+	_notice.position=Vector3(29.,-82. if signed_name else 12.,0.)*b.UNIT+Vector3(0,0,.08)
+	_notice.rotation=Vector3(0. if signed_name else -1.33,0.,-.08)
+	_name.visible=signed_name
 	const DEPTH:=-36.
 	var k:float=1.-DEPTH/b.FOCAL
 	var area:Rect2=Threshold.WALK_OBJECTS.stall

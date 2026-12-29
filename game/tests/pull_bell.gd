@@ -32,6 +32,8 @@ func streets() -> void:
 	var posted:=0
 	var t=s.harbor.trail
 	for line in Roads.LINKS.size():
+		# 每条长街是独立的边界试验。不能把所有街道、双向和空岗串进同一个滤罐。
+		s.run.remaining=s.run.air_capacity
 		for stop in 16:
 			for n:int in [17,49]:
 				var row:=place(line,stop,n)

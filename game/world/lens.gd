@@ -22,6 +22,7 @@ var speaker:=""
 var dialogue_left:=true
 var _pair:=Vector2.ZERO
 var _conversation:=0.
+var _wake:=0.
 var _enable := true
 var _foreground := 0.0
 var _texture: GradientTexture2D
@@ -36,6 +37,7 @@ func reset() -> void:
 	_travelling=false
 	_in_flight=false
 	_conversation=0.
+	_wake=0.
 
 # 同一楼层两人对话时给双方留出空间，远处的路人与巡逻不会把镜头拖走。
 func _subjects(m, feet: Vector2) -> void:
@@ -43,6 +45,9 @@ func _subjects(m, feet: Vector2) -> void:
 	_protected.append(feet)
 	_focus_x = INF
 	if m.stair or m.closeup.visible: return
+	if not m.s.away() and m.s.flow.modern and m.s.level==2:
+		# 让近处的梁柱避开床头合影，不牵动跟拍中心。
+		_protected.append(preload("res://world/west_lane_home.gd").PHOTO)
 	var extent := 184. if m.s.harbor.city.preview!="" else 156.
 	for row in m.building._actors:
 		var person = row.actor
@@ -209,6 +214,16 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		in_room = chamber
 	room.visible = chamber
 	var shot: float = m.zoom * (_street_shot(m,delta,feet) if m.follow else 1.0)
+	# 床头特写接住片尾手机所在的左三分之一。按方向键或取手机即可结束。
+	if m.auto_zoom and m.follow and not m.T.reduced and m.s.flow.stage=="intro" and not m.s.away() and m.s.level==2:
+		_wake=1.-smoothstep(.26,2.64,m.building.opening.seconds) if m.building.opening.scene=="intro" else move_toward(_wake,0.,delta*3.6)
+	else: _wake=0.
+	if _wake>0.:
+		# 先让亮屏和老雷的侧脸占据画面，再带出旧照、背包和房门。
+		var detail:=smoothstep(.55,1.,_wake)
+		var close:=maxf(shot,lerpf(3.65*m.zoom,minf(7.6,6.9*m.zoom),detail))
+		center=center.lerp(Vector2(371.,408.).lerp(Vector2(365.,388.),detail),_wake)
+		shot=lerpf(shot,close,_wake)
 	if m.follow and m.s.flow.stage=="walk":
 		# 清仓这段路让街灯和木箱同框。走过箱子再跟人，保留手动缩放。
 		shot=1.88*m.zoom

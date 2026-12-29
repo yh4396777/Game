@@ -29,7 +29,7 @@ func extra(day:int)->String:
 	if day!=credited_day: return ""
 	var lines:=PackedStringArray()
 	if display_pay: lines.append("主柜陈列 %d G"%display_pay)
-	if lot_pay: lines.append("熟客凑单 %d G"%lot_pay)
+	if lot_pay: lines.append("街坊凑单 %d G"%lot_pay)
 	if not lines: return ""
 	return "其中加价　"+"　".join(lines)
 
@@ -129,7 +129,8 @@ func restore(data:Variant,s)->bool:
 		if not data[field] is Dictionary: return false
 	for field in ["credited_day","display_pay","lot_pay","night_sales"]:
 		if not s.flow.whole(data[field]) or data[field]<0: return false
-	if data.credited_day>s.day.day or data.lot_pay>280 or int(data.lot_pay)%4!=0: return false
+	# 十个来客中仅一人能为整班代买，其余按普通复购上限。
+	if data.credited_day>s.day.day or data.lot_pay>9*28+Prices.batch_pay(Prices.SHIFT_MAX) or int(data.lot_pay)%4!=0: return false
 	if data.credited_day==0 and (data.lot_pay!=0 or data.display_pay!=0): return false
 	if data.night==0 and not data.arrivals.is_empty(): return false
 	for id in data.arrivals:

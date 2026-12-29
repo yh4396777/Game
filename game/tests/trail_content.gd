@@ -3,7 +3,7 @@ extends SceneTree
 const Trail = preload("res://raid/trail.gd")
 const Content = preload("res://core/content.gd")
 const Session = preload("res://core/session.gd")
-const Consumables = preload("res://pack/consumables.gd")
+const Sort = preload("res://shop/sorting.gd")
 const Goods = preload("res://shop/landed_goods.gd")
 var checks := 0
 var failed := 0
@@ -91,12 +91,12 @@ func _loot() -> void:
 		for kind in cargo:
 			check(kind in row.items and kind not in Trail.ORIGINALS, "普通补货 " + id)
 		check(t.stamp(bin,2) and not t.stamp(bin,2) and not t.stamp(bin,1), "日戳单调 " + id)
-		check(t.cargo(bin,2,42).is_empty() and t.due(bin,3), "折返不刷新 " + id)
+		check(t.cargo(bin,2,42).is_empty() and t.due(bin,3)==(bin!=Trail.LAUNDRY_BOX), "折返不刷新 " + id)
 	t.begin()
 	var saved := JSON.parse_string(JSON.stringify(t.dump())) as Dictionary
 	var loaded := Trail.new()
 	check(loaded.restore(saved,2) and loaded.dump() == t.dump(), "跨夜恢复探索与日期")
-	check(loaded.due_bins(2).is_empty() and loaded.due_bins(3).size() == t.BINS.size(), "翌夜才刷新")
+	check(loaded.due_bins(2).is_empty() and loaded.due_bins(3).size() == t.BINS.size()-1, "除晾衣架旧料外，翌夜才刷新")
 	for bin in loaded.due_bins(3):
 		check(not loaded.cargo(bin,3,42).is_empty() and loaded.cargo(bin,3,42) == t.cargo(bin,3,42), "读档补货种子 " + bin)
 	var before := loaded.dump()
@@ -141,53 +141,62 @@ func _visit(s: Session, date: int) -> void:
 	s.feet.x=s.harbor.trail.gates().trail_laundry.x
 	check(s.harbor.cross(s,"trail_laundry")=="" and s.harbor.trail.at=="laundry", "沿街到晾衣巷")
 
-func _canteen() -> void:
-	var s:=Session.new()
-	var box:=Trail.CANTEEN_BOX
-	var t=s.harbor.trail
-	var sample:=0
+func _laundry() -> void:
+	var box:=Trail.LAUNDRY_BOX
+	var t:=Trail.new()
+	var samples:={}
 	for n in range(1,101):
 		var cargo:Array=t.cargo(box,2,n)
-		check(cargo.count("water")==1 and cargo.count("meal")==1, "每个种子各一份餐水")
-		if "screw" in cargo and "screw" not in t.cargo(box,3,n): sample=n
-	check(sample>0, "螺丝仍按日期和种子抽取")
-	s.new_game(sample)
-	s.flow.stage="trading"
-	s.flow.rank=1
-	s.inv.opening_kit=false
-	_visit(s,2)
-	var stock:={}
-	for it in s.inv.list_at(box): stock[it.kind]=it
-	check(stock.has_all(["meal","water","screw"]) and not s.inv.pending_loot(), "到街边未代拿")
-	if stock.size()!=3: return
-	var bottle:Dictionary=stock.water
-	check(bottle.ml==500 and "食堂封签" in bottle.origin and s.inv.proof_floor(bottle)==60, "半升水只带饮用凭据")
-	check(s.inv.move(bottle.id,"bag")=="" and s.inv.move(bottle.id,box,bottle.x,bottle.y)=="", "拿起后可放回原格")
-	for it in [bottle,stock.meal]: check(s.inv.move(it.id,"bag")=="", "取出 "+it.kind)
-	var retry:=Session.new()
-	check(retry.restore(JSON.parse_string(JSON.stringify(s.dump()))), "餐水在包中读档")
-	var before:=retry.inv.dump()
-	retry.harbor.TrailRun.populate(retry)
-	check(retry.inv.dump()==before and retry.inv.items[bottle.id].proof==1, "同夜复访不补货，饮用凭据随瓶")
-	retry.finish(false)
-	for it in stock.values():
-		check(retry.inv.items[it.id]==it, "撤回保持原件及格位 "+it.kind)
-	check(not retry.flow.counter_book.arrivals, "撤回不计货款")
-	s.finish(true)
-	check(s.flow.counter_book.arrivals=={bottle.id:"water",stock.meal.id:"meal"}, "仅实际带回的两份入账")
-	check(Consumables.eat(s.inv,s.body,s.inv.items[stock.meal.id].duplicate())=="", "可在店内自主吃饭")
-	check(Consumables.drink(s.inv,s.body,s.inv.items[bottle.id].duplicate())=="", "可在店内自主喝水")
-	check(s.body.food==100 and s.body.water==500 and not s.body.illness and s.inv.items[bottle.id].ml==0, "一餐和三分之一日饮水，留空瓶")
-	_visit(s,3)
-	var again:=s.inv.list_at(box)
-	check(again.size()==3 and again.any(func(it):return it.id==stock.screw.id), "上夜剩的螺丝不挤掉餐水")
-	check(again.any(func(it):return it.kind=="water" and it.id!=bottle.id and it.proof==1) and again.any(func(it):return it.kind=="meal"), "次夜只补新的餐水")
-	var left:Dictionary=again.filter(func(it):return it.kind=="water")[0]
-	s.inv.items[left.id].proof=0
-	s.inv.items[left.id].ml=200
-	s.finish(true)
-	_visit(s,4)
-	check(s.inv.items[left.id].ml==200 and not s.inv.items[left.id].proof and s.inv.list_at(box).size()==3, "原瓶不补水或补验，也不复制")
+		check(cargo.size() in [1,2] and cargo.all(func(kind):return kind in ["cord","cloth","screw"]), "只抽换下来的旧料")
+		if cargo.size()==2: samples[cargo[0]]=n
+	check(samples.size()==3, "三种剩料都有可能，没指定给谁留哪一件")
+	for kind in samples:
+		var s:=Session.new()
+		s.new_game(samples[kind])
+		s.flow.stage="trading"
+		s.flow.rank=1
+		s.inv.opening_kit=false
+		_visit(s,2)
+		var stock:Array=s.inv.list_at(box).duplicate(true)
+		check(stock.size()==2 and not s.inv.pending_loot(), "走到晾衣架不会代拿")
+		if stock.size()!=2: continue
+		var first:Dictionary=stock[0]
+		check(first.kind==kind and first.origin=="晾衣巷 · 旧料自取盒" and not Goods.special_cord(first), "来处和种类 "+kind)
+		check(s.inv.move(first.id,"bag")=="" and s.inv.move(first.id,box,first.x,first.y)=="" and s.inv.items[first.id]==first, "拿起再归还原格 "+kind)
+		check(s.inv.move(first.id,"bag")=="" and s.inv.pending_loot().size()==1, "只取一件 "+kind)
+		var retry:=Session.new()
+		check(retry.restore(JSON.parse_string(JSON.stringify(s.dump()))), "旧料在包中读档 "+retry.restore_issue)
+		var before:=retry.inv.dump()
+		retry.harbor.TrailRun.populate(retry)
+		check(retry.inv.dump()==before, "同夜再来不补货")
+		retry.finish(false)
+		for it in stock:
+			check(retry.inv.items[it.id]==it, "撤回保持原件及格位 "+it.kind)
+		check(not retry.flow.counter_book.arrivals, "撤回不计货款")
+		_visit(retry,3)
+		check(retry.inv.list_at(box).size()==2 and retry.harbor.trail.stamps.get(box)==2, "撤回后再来仍是原来那一盒")
+		s.finish(true)
+		var kept:Dictionary=s.inv.items[first.id]
+		check(s.flow.counter_book.arrivals=={first.id:kind} and kept.landed_from==box and kept.q==Goods.kept_quality(first), "只有带回的原件入账，受潮一次 "+kind)
+		check(not Sort.quote(s,first.id,"upkeep") and s.close_day()=="", "深夜不能开工，等到次日")
+		s.day.temperature=16
+		var warm:=Sort.quote(s,first.id,"upkeep")
+		check(warm.get("error","")!="" and Sort.commit(s,warm)!="" and s.inv.items.has(first.id), "室内够暖时不耗料")
+		s.day.temperature=10
+		s.body.stamina=80.
+		var sale:=Sort.quote(s,first.id,"sell")
+		var repair:=Sort.quote(s,first.id,"upkeep")
+		check(repair.get("result")=={"cord":"捆紧风挡","cloth":"糊窗缝","screw":"紧固窗框"}[kind] and Sort.commit(s,repair)=="", "次日能用这件旧料修缮 "+kind)
+		check(s.day.temperature==12 and s.body.stamina==88. and not s.inv.items.has(first.id) and sale and Sort.commit(s,sale)!="", "实际回暖，修缮用掉的料不能再卖")
+		_visit(s,3)
+		var again:=s.inv.list_at(box)
+		check(again==[stock[1]], "次夜只有上次没带走的那件")
+		check(s.inv.move(stock[1].id,"bag")=="", "拿走最后一件")
+		s.finish(true)
+		_visit(s,4)
+		check(s.inv.list_at(box).is_empty() and not s.harbor.trail.due(box,100), "旧料取空后不再补")
+		var empty:=Session.new()
+		check(empty.restore(JSON.parse_string(JSON.stringify(s.dump()))) and not empty.harbor.trail.due(box,100), "取空后续玩不再补 "+empty.restore_issue)
 
 func _quality() -> void:
 	var s:=Session.new()
@@ -224,7 +233,7 @@ func _initialize() -> void:
 	_graph()
 	_locks()
 	_loot()
-	_canteen()
+	_laundry()
 	_quality()
 	print("Trail content: %d checks, %d failed" % [checks,failed])
 	quit(int(failed > 0 or checks < 400))

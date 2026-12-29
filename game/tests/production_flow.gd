@@ -336,7 +336,94 @@ func restock_after_sale()->bool:
 		print("Restock sold=",sell," receipt=",price," G, energy used=",energy-play.power.energy)
 	return true
 
+func scaled_manual()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var id:=install(s,"reclaim",860)
+	var u:Dictionary=f.units[id]
+	u.return_spring=true
+	for tier in range(1,4):
+		if tier>1: success(f.upgrade(s,id,materials(s,Catalog.upgrade_cost(u.plan,u.tier))))
+		var spec:=Catalog.machine_recipe(u,"kits",tier)
+		check(spec.need=={"screw":2*tier,"wire":tier,"cloth":tier} and spec.out=={"kit":3*tier},"升阶扩批与回位簧叠加")
+		check(spec.days==1 and f.forecast(s,id,"kits",tier).spec==spec,"同一晚的投料与估产")
+		var ids:=materials(s,spec.need)
+		if "" in ids: return false
+		for uid in ids: s.inv.items[uid].cost=4
+		var before:=JSON.stringify(s.inv.dump())
+		check(f.start(s,id,"kits",ids,{},tier+1)!="" and f.start(s,id,"kits",ids.slice(1),{},tier)!="","越级或缺件不扣料")
+		check(not u.batch and before==JSON.stringify(s.inv.dump()),"库存、实物编号不变")
+		success(f.start(s,id,"kits",ids,{},tier))
+		check(f.start(s,id,"kits",ids,{},tier)!="" and u.batch.lots==tier,"不可重复开工")
+		var data:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
+		var resumed:=Session.new()
+		if not resumed.restore(data.duplicate(true)):
+			check(false,"同版续做 "+resumed.restore_issue)
+			return false
+		check(resumed.facilities.output(id)==spec,"读回同批材料与成品")
+		for value in [null,0,1.5,tier+1,true]:
+			var bad:=data.duplicate(true)
+			if value==null: bad.facilities.units[id].batch.erase("lots")
+			else: bad.facilities.units[id].batch.lots=value
+			check(not Session.new().restore(bad),"拒绝批数缺失或不合法 "+str(value))
+		advance(s)
+		check(f.tray(s,id).out.kit==tier*3 and f.tray(s,id).basis==tier*16,"同夜完工，成本按整批记")
+		var filler:=[]
+		while s.inv.room_for("screw","bag")=="": filler.append(supply(s,"screw","bag"))
+		check(f.claim(s,id)!="" and f.tray(s,id).out.kit==tier*3 and not s.inv.count_kind("kit"),"满包整批留盘")
+		for uid in filler: s.inv.remove(uid)
+		success(f.claim(s,id))
+		check(s.inv.count_kind("kit")==3*tier and f.claim(s,id)!="","只领一次")
+		var cost:=0
+		for item in s.inv.list_at("bag"):
+			if item.kind!="kit": continue
+			check(item.material==Catalog.list_text(s.inv,spec.need),"实物带本次投料")
+			cost+=item.cost
+			s.inv.remove(item.id)
+		check(cost==16*tier,"进价不多摊")
+	check(Catalog.machine_recipe(u,"echo",2).is_empty(),"回声匣仍须单做")
+	success(f.start(s,id,"kits",materials(s,Catalog.LINES.kits[0])))
+	check(f.output(id).out.kit==3 and u.batch.lots==1,"满级机器仍可只做一批")
+	return true
+
+func scaled_auto()->bool:
+	var s:=new_shop()
+	var f=s.facilities
+	var id:=install(s,"stove",860)
+	teach(s,id,"bread")
+	for tier in [1,2]: success(f.upgrade(s,id,materials(s,Catalog.upgrade_cost("stove",tier))))
+	var u:Dictionary=f.units[id]
+	var keep:=supply(s,"grain")
+	s.inv.items[keep].personal=true
+	for n in 5: supply(s,"grain","kitchen",3)
+	s.power.energy=4
+	success(f.auto_set(s,id,"bread",3))
+	if not u.batch: return false
+	check(u.batch.lots==2 and f.output(id).out.bread==4 and s.power.energy==3,"留用、缺料后缩为两批，共用一点储能")
+	var data:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
+	check(Session.new().restore(data.duplicate(true)),"并批自动续玩")
+	data.facilities.production.links[id].limit=1
+	check(not Session.new().restore(data),"不可载入超出授权的批次")
+	for n in 5: supply(s,"grain","kitchen",3)
+	advance(s)
+	var stock:=s.inv.list_at("kitchen").filter(func(item): return item.kind=="bread")
+	check(stock.size()==4 and u.batch.lots==1 and s.power.energy==2,"按缺口只做一批")
+	for item in stock:
+		check(item.cost==3 and item.material==Catalog.list_text(s.inv,{"grain":4}),"自动入柜实物成本与总用料")
+	advance(s)
+	check(not u.batch and s.inv.count_kind("bread")==6 and s.power.energy==2,"达量停机")
+	for item in s.inv.list_at("kitchen"):
+		if item.kind=="bread": s.inv.remove(item.id)
+	for n in 2: supply(s,"grain")
+	advance(s)
+	check(u.batch.lots==3 and s.power.energy==1 and s.inv.items.has(keep),"清柜后一次补足三批，留用不动")
+	success(f.auto_stop(s,id))
+	advance(s)
+	success(f.claim(s,id))
+	check(s.inv.count_kind("bread")==6 and s.power.energy==1,"停机后按实际批数领取")
+	return true
+
 func _initialize()->void:
-	for scenario in [chain,blocked,pause,powered,parallel,spoiled,restock_after_sale]: check(scenario.call()==true,"演练未完成 "+scenario.get_method())
+	for scenario in [chain,blocked,pause,powered,parallel,spoiled,restock_after_sale,scaled_manual,scaled_auto]: check(scenario.call()==true,"演练未完成 "+scenario.get_method())
 	print("Production flow ",checks," checks, ",failed," failed")
 	quit(int(failed>0 or checks<250))

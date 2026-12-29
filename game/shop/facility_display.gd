@@ -1,5 +1,5 @@
 extends RefCounted
-## The scene only receives category and fill level. One occupied cell counts once.
+## 占格决定陈列密度，品类决定摆放顺序。保留每件实物的品种，长件不重复画。
 const MODELS:={"饮水":"water","食品":"beef","饮料":"juice","水果":"apple","农产品":"vegetable",
 	"农资":"grain_seed","日用品":"cup","金属":"tin","木材":"wood","材料":"seal","电子产品":"electronic",
 	"衣物":"raincoat","零件":"screw","化工商品":"chem","能源":"cell","工具":"tester","卡片":"card",
@@ -33,6 +33,7 @@ static func sections(inv,tier:int,prior:Dictionary) -> Array:
 			var key:="%d.%d.%d"%[y,columns,x]
 			var counts:={}
 			var symbols:=[]
+			var kinds:=[]
 			var used:=0
 			for dx in width:
 				var uid:String=cells.get(Vector2i(x*width+dx,y),"")
@@ -46,12 +47,15 @@ static func sections(inv,tier:int,prior:Dictionary) -> Array:
 				if not painted.has(uid):
 					painted[uid]=true
 					symbols.append(tag)
+					kinds.append(item.kind)
 			var tag:=_main(counts,prior.get(key,""))
 			if tag=="": prior.erase(key)
 			else: prior[key]=tag
 			var fill:=density(used,width)
 			if tag in symbols:
+				var first:=symbols.find(tag)
+				kinds.push_front(kinds.pop_at(first))
 				symbols.erase(tag)
 				symbols.push_front(tag)
-			result.append({"tag":tag,"density":fill,"symbols":symbols.slice(0,fill),"x":x,"y":y,"cols":columns})
+			result.append({"tag":tag,"density":fill,"symbols":symbols.slice(0,fill),"kinds":kinds.slice(0,fill),"x":x,"y":y,"cols":columns})
 	return result

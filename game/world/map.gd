@@ -636,7 +636,8 @@ func update_view(delta: float, accepts_input: bool) -> void:
 		var next:=preload("res://world/threshold.gd").guide(s)
 		if _objects.has(next): opening_target=next
 	_sync(delta)
-	var available: bool = (not s.flow.modern or s.flow.stage=="trading") and not s.away() and s.level==1 and not stair and (player.position.x<620 or (s.flow.modern and s.trade.serving and player.position.x<=820)) and machines.picking==""
+	var serving:bool=s.flow.modern and (s.trade.serving or closeup.next_visit!="" or closeup.finishing)
+	var available: bool = (not s.flow.modern or s.flow.stage=="trading") and not s.away() and s.level==1 and not stair and (player.position.x<620 or (serving and player.position.x<=820)) and machines.picking==""
 	if not available:
 		at_desk = false
 	if available and (goal=="till" or s.trade.serving):

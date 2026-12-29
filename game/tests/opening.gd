@@ -159,6 +159,9 @@ func _flow() -> void:
 	await shot("10-crate")
 	if game.panel.page=="pack":
 		var pack=game.panel.pack
+		input(KEY_E)
+		input(KEY_E)
+		pack._process(.5)
 		var items:Array=s.inv.list_at("opening_box")
 		expect(items.size()==8,"only the first day's eight items")
 		if items.size()==8:

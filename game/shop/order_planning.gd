@@ -114,16 +114,17 @@ static func _possible(s,id:String,line:String,kind:String,due:int,fresh:bool) ->
 			ready=int(active.spec.out[kind])
 			first=start
 			made+=ready
-	var recipe:=Catalog.machine_recipe(unit,line)
+	var lots:=Catalog.lot_capacity(unit,line)
+	var recipe:=Catalog.machine_recipe(unit,line,lots)
 	if recipe.days==0: return {"made":made,"first":first,"ready":ready}
 	if fresh: start=maxi(start,due-int(recipe.days))
-	trial.batch={"line":line,"left":recipe.days,"last":start,"paused":false}
+	trial.batch={"line":line,"lots":lots,"left":recipe.days,"last":start,"paused":false}
 	for date in range(start,due):
 		var weather:=preload("res://world/climate.gd").forecast(date,posmod(s.draw_seed,65521))
 		if s.facilities._advance_batch(trial,date+1,weather):
 			made+=int(recipe.out[kind])
 			if not first: first=date+1
-			trial.batch={"line":line,"left":recipe.days,"last":date+1,"paused":false}
+			trial.batch={"line":line,"lots":lots,"left":recipe.days,"last":date+1,"paused":false}
 	return {"made":made,"first":first,"ready":ready}
 
 static func _craft_source(kind:String,name:String,quality:int) -> String:
@@ -165,8 +166,11 @@ static func _production(s,line:Dictionary,qty:int,due:int) -> Array:
 			if projection.first and (first==0 or first>projection.first):
 				first=projection.first
 				machine=Catalog.PLANS[unit.plan][0]
+				var lots:=mini(Catalog.lot_capacity(unit,line_id),ceili(float(qty-pending)/spec.out[kind]))
+				if lots>1: spec=Catalog.machine_recipe(unit,line_id,lots)
 				var shortfalls:Dictionary=Fluid.shortfall(s.inv,line_id,unit.tier) if water else s.facilities.outstanding(s,spec.need,s.facilities.available(s,spec.need))
-				materials="开工还缺 "+Catalog.list_text(s.inv,shortfalls) if shortfalls else ""
+				var action:="同做 %d 批"%lots if lots>1 else "开工"
+				materials=action+"还缺 "+Catalog.list_text(s.inv,shortfalls) if shortfalls else ""
 			break
 	var notes:=[]
 	var pending_text:="%d 瓶待验　"%pending if pending else ""

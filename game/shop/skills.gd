@@ -45,11 +45,14 @@ var progress := {}
 var studied := {}
 var layers := 0
 var installed := {}
+var saw_lock:=false
 
 func dump() -> Dictionary:
-	return {"progress":progress.duplicate(),"studied":studied.duplicate(),"layers":layers,"installed":installed.duplicate()}
+	return {"progress":progress.duplicate(),"studied":studied.duplicate(),"layers":layers,"installed":installed.duplicate(),"saw_lock":saw_lock}
 
 func restore(data: Dictionary) -> bool:
+	if not data.get("saw_lock") is bool: return false
+	saw_lock=data.saw_lock
 	if not data.get("progress") is Dictionary or not data.get("studied") is Dictionary: return false
 	if not _whole(data.get("layers")) or data.layers > UPGRADES.size(): return false
 	for key in data.progress:
@@ -75,15 +78,27 @@ func _whole(value: Variant) -> bool:
 var disabled:=false
 
 func knows(key: String) -> bool:
-	return key=="pick" if disabled else progress.has(key)
+	return (not disabled or key=="pick") and progress.has(key)
 
 func rank(key: String) -> int:
-	if disabled: return 0
+	if disabled and key!="pick": return 0
 	if not knows(key): return -1
 	return 2 if progress[key] >= THRESHOLDS[2] else (1 if progress[key] >= THRESHOLDS[1] else 0)
 
 func practice(key: String) -> void:
-	if not disabled and knows(key): progress[key] = mini(5, int(progress[key])+1)
+	if knows(key): progress[key] = mini(5, int(progress[key])+1)
+
+func can_rehearse(s) -> bool:
+	return saw_lock and s.flow.modern and s.flow.stage=="trading" and not s.flow.report and not s.ending and s.bench.available(s)
+
+func learn_pick(s) -> String:
+	if not can_rehearse(s) or knows("pick"): return "练习锁已经开过了。"
+	# 老锁配的那副针只随首次开锁收进包。练习、试转、实开都不磨损工具。
+	if s.inv.add("lockpick","bag",70,"手作台 · 练习锁")=="": return "背包里腾出一格，再来收针。"
+	progress.pick=0
+	studied.pick=s.day.day
+	s.bench._note(s,"学会撬锁 · 练习锁上的开锁针组已收进背包。")
+	return ""
 
 func pick_time() -> int:
 	return PICK_SECONDS[rank("pick")] if knows("pick") else 0
@@ -92,6 +107,7 @@ func insulation() -> int:
 	return 0 if disabled else 2*layers
 
 func _study(s, key: String, first: bool) -> String:
+	if key=="pick" and s.flow.modern: return "撬锁得拿手作台上的练习锁试。"
 	if key not in NAMES: return "这页已经撕掉了"
 	if first == knows(key): return "把手册翻到这页再看一眼。"
 	if rank(key) == 2: return "已经精通"

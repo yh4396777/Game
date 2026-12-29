@@ -11,6 +11,7 @@ const Growth=preload("res://shop/growth.gd")
 const SmallGoods=preload("res://ui/handcraft.gd")
 const Table=preload("res://ui/bench_draw.gd")
 const RadioDeal=preload("res://ui/radio_deal.gd")
+const Antique=preload("res://shop/till_antique.gd")
 const Tabs={"rack":"工位","mail":"寄修","stock":"旧货行","parts":"零件盒","claims":"往来"}
 
 static func _tag(b,d:Dictionary)->String:
@@ -33,6 +34,9 @@ static func _rows(s,tab:String) -> Array:
 		"rack":
 			for d in b.rack.values():
 				rows.append([d.id,s.inv.info(D.actual_kind(d)).name,_tag(b,d),D.actual_kind(d)])
+			for id in b.antique.goods:
+				var piece:Dictionary=b.antique.goods[id]
+				rows.append([id,s.inv.info(piece.kind).name,"待修",piece.kind])
 			for item in s.inv.owned():
 				if Growth.repair_item(s,item):
 					rows.append([item.id,s.inv.info(item.kind).name,"库存",item.kind])
@@ -58,6 +62,30 @@ static func _rows(s,tab:String) -> Array:
 			for n in b.history.size(): rows.append([str(n),Stock.source(b.history[n]),"",""])
 	return rows
 
+static func _practice(p) -> void:
+	var s=p.s
+	var learned:bool=s.skills.knows("pick")
+	var surface:Control=p.card
+	surface.draw.connect(func():Table.on_table(surface,"lockpick",Rect2(66,171,474,398),Color.WHITE,true))
+	L.label(p,"开锁针组" if not learned else "撬锁　·　"+s.skills.RANKS[s.skills.rank("pick")],490,213,549,69,26).add_theme_font_override("font",T.story())
+	p._line(633)
+	if not learned:
+		L.paragraph(p,"锁眼跟夜里见的一样。\n开了锁，就能取下这副针。",490,313,543,150)
+		var reason:String=s.inv.room_for("lockpick","bag")
+		if reason!="":
+			L.label(p,"先在背包里腾出一格。",490,505,554,60,22,T.RUST)
+			return
+		L.button(p,"试开练习锁","desk_do/practice",766,650,284,true,60).set_meta("entry",true)
+		return
+	var carried:bool=not s.carried("lockpick").is_empty()
+	var line:="针组在背包里。" if carried else "针组还在店里。"
+	if not s.inv.count_kind("lockpick"): line="针组不在了。用发条和铜线能再做一副。"
+	L.paragraph(p,line,490,313,552,151)
+	if not s.inv.count_kind("lockpick"):
+		L.button(p,"查看针组用料","desk/"+SmallGoods.view("lockpick"),766,650,284,true,60).set_meta("entry",true)
+	else:
+		L.button(p,"再试一次","desk_do/practice",766,650,284,false,60).set_meta("entry",true)
+
 static func render(p) -> void:
 	var s=p.s
 	var b=s.bench
@@ -70,7 +98,11 @@ static func render(p) -> void:
 		if not Access.desk(s,"stock"): tabs.erase("stock")
 		if Access.desk(s,"make"): tabs.make="小件"
 		if Access.desk(s,"sort"): tabs["sort"]="分料"
+		if Access.desk(s,"practice"): tabs.practice="练习锁"
 	if not tabs.has(tab): tab="rack"
+	# 手作台只有刚见过的锁眼可练时，进门先看针组。仍由玩家亲手试转。
+	if tab=="rack" and tabs.has("practice") and not s.skills.knows("pick") and not _rows(s,"rack") and not tabs.has("make") and not tabs.has("sort"):
+		tab="practice"
 	if tab=="sort":
 		preload("res://ui/sort_goods.gd").render(p,tabs)
 		return
@@ -85,16 +117,16 @@ static func render(p) -> void:
 		if rows[i][0]==id: page=i/6
 	if s.flow.modern: Table.open(p,tabs,false,tab)
 	else:
-		L.open(p,"手作台" if s.level==2 else "寄修簿",1110,746)
+		L.open(p,"手作台" if s.level==2 or preload("res://ui/counter_tools.gd").at_bench(p) else "寄修簿",1110,746)
 		if tab in ["stock","parts"]: L.right(p,"%d G"%s.day.cash,714,27,281,52,24,T.GOLD)
 		elif tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
 		L.tabs(p,tabs,tab,"desk/")
 	if tab=="make":
 		SmallGoods.render(p)
 		return
-	if s.flow.modern and tab in ["stock","rack","parts"]:
-		# 页签下方、首行实物上方的空白。上沿留给可点的页签。
-		p.card.set_meta("notice_region",Rect2(115,132,1370,81))
+	if tab=="practice":
+		_practice(p)
+		return
 	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
 	if tab=="rack" and not rows and tabs.has("make"):
@@ -106,7 +138,10 @@ static func render(p) -> void:
 		if page>0: L.button(p,"‹","desk/%s:%d"%[tab,page-1],44,652,67)
 		L.label(p,"%d / %d"%[page+1,ceili(rows.size()/6.0)],143,656,135,49)
 		if (page+1)*6<rows.size(): L.button(p,"›","desk/%s:%d"%[tab,page+1],243,652,67)
-	elif tab=="rack": L.label(p,"工位   %d / %d"%[b.rack.size(),B.RACK],58,654,297,51,22,T.SOFT)
+	elif tab=="rack":
+		var occupied:="%d / %d"%[b.rack.size(),B.RACK]
+		if b.antique.goods: occupied+="　旧件 %d / %d"%[b.antique.goods.size(),Antique.SPACE]
+		L.label(p,"机器 "+occupied,52,654,398,51,22,T.SOFT)
 	elif tab=="parts": L.label(p,"盒中   %d / %d"%[b.box.size(),B.BOX],58,654,297,51,22,T.SOFT)
 	for n in 6:
 		if page*6+n>=rows.size(): break
@@ -141,7 +176,9 @@ static func render(p) -> void:
 					break
 		return
 	if tab=="claims": return
-	if tab=="rack" and s.inv.items.has(id):
+	if tab=="rack" and b.antique.goods.has(id):
+		_antique(p,id,p.arg.get_slice(":",3))
+	elif tab=="rack" and s.inv.items.has(id):
 		var item:Dictionary=s.inv.items[id]
 		_header(p,s.inv.info(item.kind).name,"品质 %d　%s"%[item.q,Stock.source(item.origin)],item.kind)
 		var note:String=s.inv.info(item.kind).description
@@ -210,6 +247,44 @@ static func _header(p,title:String,sub:String,kind:="") -> void:
 	L.label(p,title,x,180,1062-x,57,26).add_theme_font_override("font",T.story())
 	L.label(p,sub,x,243,1067-x,48,20,T.SOFT)
 
+static func _antique(p,id:String,step:String)->void:
+	var s=p.s
+	var piece:Dictionary=s.bench.antique.goods[id]
+	var kind:String=piece.kind
+	var back:="desk/rack:0:"+id
+	_header(p,s.inv.info(kind).name,"收来花了 %d G"%piece.cost,kind)
+	var clue:String={
+		"pocket_watch":"镀金擒纵轮，边上有船锚印。" if piece.extra else "上紧了弦，秒针还是会停。",
+		"plate_camera":"暗盒里夹着一张底片。" if piece.extra else "镜头上有一道斜裂。",
+		"lamp_oil":"灯芯座是铜的，打着厂印。" if piece.extra else "旧灯芯一碰就碎。"
+	}[kind]
+	var material:String=s.inv.info(Antique.MATERIAL[kind]).name
+	var use:="能摆上主柜，也能带出门照明。" if kind=="lamp_oil" else "修好摆上主柜，兴许有人来收。"
+	if step not in ["repair","salvage"]:
+		L.paragraph(p,clue+"\n翻新要一份"+material+"。"+use,493,319,557,254)
+		L.button(p,"拆件",back+":salvage",490,651,230)
+		L.button(p,"翻新",back+":repair",787,651,257,true)
+		return
+	var split:=step=="salvage"
+	var quote:=Antique.work(s,id,split)
+	var note:=""
+	if not quote: note=s.bench._closed_reason(s)
+	elif split:
+		var parts:String=s.inv.info(Antique.SPLIT[kind]).name
+		if piece.extra: parts+="和"+s.inv.info("wire" if kind=="lamp_oil" else "electronic").name
+		note="能留下"+parts+"。拆完装不回去了。"
+	elif not quote.part: note="还缺"+material+"。备在背包里再来。"
+	else:
+		note="用背包里的%s（品质 %d）翻新。"%[material,quote.part.q]
+		if piece.extra and kind=="plate_camera": note+="把底片上的旧照也洗出来。"
+	var possible:bool=not quote.is_empty() and (split or not quote.part.is_empty())
+	if possible and s.day.misses_opening(): note+="\n动工会错过开门。"
+	L.paragraph(p,note,493,319,557,254)
+	L.button(p,"先放着",back,490,651,230).grab_focus()
+	if possible:
+		p.card.set_meta("antique_work",quote)
+		L.button(p,"拆开" if split else "动手","desk_do/antique:"+id,787,651,257,true)
+
 static func _strip_note(s,d:Dictionary) -> String:
 	var usable:Array=s.bench.salvage_list(d)
 	if usable.is_empty(): return "拆完就装不回去了。这台连一件能用的散料都没有。"
@@ -255,7 +330,7 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 		L.paragraph(p,terms,493,315,573,265,22,T.RUST)
 		L.button(p,"返回","desk/rack:0:"+id,495,649,179).grab_focus()
 		if blocked=="": L.button(p,"确认拆料","desk_do/strip:"+id,791,649,244)
-		elif d.tray and s.level==2: L.button(p,"整理托盘","hands/"+id,791,649,244,true)
+		elif d.tray and (s.level==2 or preload("res://ui/counter_tools.gd").at_bench(p)): L.button(p,"整理托盘","hands/"+id,791,649,244,true)
 		return
 	var note:=""
 	if d.owner!="":
@@ -292,7 +367,7 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 			var verb:="交货" if d.model=="fan" else "卖出"
 			L.button(p,verb+"　%d G"%price,"desk_do/sell:"+id,786,563,254)
 	var time:=work_time(s,d)
-	if s.level==2:
+	if s.level==2 or preload("res://ui/counter_tools.gd").at_bench(p):
 		L.label(p,time,495,651,273,54,21,T.RUST if "错过" in time else T.SOFT)
 		L.button(p,"移到灯下","hands/"+id,788,651,257,true)
 	else: L.label(p,"二楼工坊可拆检",583,651,450,54,23,T.SOFT)
@@ -334,6 +409,16 @@ static func commit(game,param:String) -> void:
 		preload("res://ui/sort_goods.gd").commit(game,param)
 		return
 	match op:
+		"antique":
+			var p=game.panel
+			if not Access.offered(p,"desk_do/"+param) or p.arg.get_slice(":",2)!=id: return
+			var offer:Dictionary=p.card.get_meta("antique_work",{})
+			if offer.get("id","")!=id: return
+			err=Antique.restore_piece(s,offer,received)
+		"practice":
+			if game.panel.arg=="practice" and s.skills.can_rehearse(s) and Access.offered(game.panel,"desk_do/practice"):
+				game.show_page("lock","practice")
+			return
 		"accept": err=b.accept(s)
 		"make":
 			if not SmallGoods.offered(game.panel,param): return

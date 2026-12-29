@@ -53,6 +53,7 @@ func _run() -> void:
 	_open("bag")
 	await process_frame
 	_tooltips(raw)
+	_container_headers()
 	var original:Dictionary=inv.items.duplicate(true)
 	var old:Rect2=panel._windows.gear.rect
 	var corner:=old.end-Vector2(5,5)
@@ -163,6 +164,32 @@ func _run() -> void:
 	print("Pack windows 019 · %d checks, %d failed"%[checks,failed])
 	quit(int(failed>0 or checks<156))
 
+func _container_headers() -> void:
+	var legacy:=T.large
+	var view:=Pack.new()
+	root.add_child(view)
+	for large in [false,true]:
+		T.large=large
+		for key in ["trail_box_villa_store","relay","trail_box_pump"]:
+			for loc:String in [key,"ground_"+key]:
+				view.setup(s.inv,loc,"背包",T.FONT)
+				var win:Dictionary=view._windows[loc]
+				win.scale=.6
+				view._layout_windows()
+				var caption:=view._container_title(loc,Pack.NAMES.get(loc,""))
+				var other:String=key if loc!=key else "ground_"+key
+				var next:=view._container_title(other,Pack.NAMES.get(other,""))
+				var end:float=win.rect.position.x+33+T.display().get_string_size(caption,0,-1,T.px(23)).x
+				check(end<view._manifest.position.x and view._manifest.end.x<=win.pin_rect.position.x,caption+" 与切换按钮、图钉分开")
+				check(T.FONT.get_string_size(next,0,-1,T.px(T.ACTION)).x<view._manifest.size.x,"切换处完整显示 "+next)
+				win.open=false
+				view._position_inspect("")
+				var tab:Rect2=view._tabs[loc]
+				check(T.FONT.get_string_size(view._tab_caption(loc),0,-1,T.px(T.BODY)).x<tab.size.x and tab.end.x<=view._close.position.x,"折叠后柜名不挤关闭键 "+caption)
+		check(T.FONT.get_string_size(Pack.STASH_NOTE,0,-1,T.px(20)).x<=Pack.STASH_WIDTH and T.FONT.get_string_size(Pack.STASH_RISK,0,-1,T.px(T.BODY)).x<=Pack.STASH_WIDTH,"孤品放下前，两句清走风险完整可读")
+	view.free()
+	T.large=legacy
+
 func _tooltips(raw:String) -> void:
 	var inv=s.inv
 	var sample:Dictionary=inv.items[raw].duplicate(true)
@@ -195,8 +222,8 @@ func _tooltips(raw:String) -> void:
 				check(("88.3" in body)==(proof==3) and ("基价" in body)==(proof==3),"quality and base price only after evidence")
 				check(Rect2(0,0,1600,900).encloses(plan.slip) and plan.slip.end.y<=(741 if compact else 610),"no tooltip spills into actions")
 				check(plan.lines.all(func(t):return T.FONT.get_string_size(t,0,-1,plan.px).x<=588),"wrap a long contract name")
-				var px:=preload("res://ui/item_text.gd").title_size(largest,T.FONT,T.px(24),plan.width)
-				check(T.FONT.get_string_size(largest,0,-1,px).x<=plan.width,"longest product title fits")
+				check(plan.title_px==T.px(Pack.ItemText.NAME_PX),"物名与检视、饮用确认同字号")
+				check(T.story().get_string_size(largest,0,-1,plan.title_px).x<=plan.width,"最长货名用固定宋体字号完整显示")
 	T.large=legacy
 	inv.items[raw]=sample
 	s.market.orders=remembered
@@ -267,7 +294,10 @@ func _workspaces() -> void:
 	g.show_page("facilities","use:unit_1")
 	g.command("facility/fill:unit_1:bread")
 	check(not g.panel.arg.contains(uid),"tagged material is not silently added from hand")
-	check(g.panel._choices.any(func(b):return b.get_meta("intent","")=="facility/slot:"+uid and "订单" in b.text),"show the order reminder when choosing materials")
+	var tagged:Array=g.panel._choices.filter(func(b):return b.get_meta("intent","")=="facility/slot:"+uid)
+	check(tagged.size()==1 and "订单" in tagged[0].accessibility_name and tagged[0].get_parent().get_children().any(
+		func(l):return l is Label and l.is_visible_in_tree() and l.text=="订单" and absf(l.get_global_rect().get_center().y-tagged[0].get_global_rect().get_center().y)<32
+	),"选料时同一行看得见也读得到订单标记")
 	var card:Control=g.panel.card
 	var bag=g.panel.get_children().filter(func(node):return node is Bag).front()
 	var initial:=card.get_rect()

@@ -356,7 +356,7 @@ const OXIDE:=Color("712f26")
 
 static func _printed(p,text:String,x:int,y:int,w:int,h:int,px:int,ink:=PRINT,align:=HORIZONTAL_ALIGNMENT_LEFT)->Label:
 	var label:Label=p._label(text,x,y,w,h,T.px(px),ink)
-	label.add_theme_font_override("font",T.face(text,w,T.px(px)))
+	label.add_theme_font_override("font",T.story())
 	label.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 	label.horizontal_alignment=align
 	return label

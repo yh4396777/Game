@@ -40,17 +40,14 @@ static func background(c:CanvasItem,area:Rect2,dims:Vector2i,step:int,dark:bool)
 		var pos:=area.position+Vector2(0,row*step)
 		Charcoal.line(c,pos,pos+Vector2(area.size.x,0),grid_colour,1.15)
 
-const FIND_INK:=[Color("cacdc3"),Color("77bd91"),Color("78b5dc"),Color("bf97da"),Color("f0bf60"),Color("ff7868")]
-
 static func footprint(c:CanvasItem,origin:Vector2,cells:Array[Vector2i],step:int,active:bool,item:Dictionary={}) -> void:
 	var fill:=Color("c1c7c5") if active else Color("969f9f")
 	var rank:=preload("res://raid/find_grade.gd").rank_of(item)
-	var ink:Color=FIND_INK[rank]
-	if rank>0: fill=fill.lerp(ink,.54 if rank>=4 else .32)
 	for cell in cells:
 		var pos:=origin+Vector2(cell)*step
 		var block:=Rect2(pos,Vector2.ONE*step).grow(-1)
 		Charcoal.paper(c,block,fill)
+		if rank>0: Charcoal.grain(c,block,clampi(rank-2,0,3),Color(Charcoal.INK,.17+rank*.045))
 		for side in [Vector2i.RIGHT,Vector2i.DOWN]:
 			if cells.has(cell+side):
 				var joint:=pos+Vector2(side)*(step-2)
@@ -58,7 +55,6 @@ static func footprint(c:CanvasItem,origin:Vector2,cells:Array[Vector2i],step:int
 				c.draw_rect(Rect2(joint,size),fill.darkened(.10))
 	outline(c,origin,cells,Color(Charcoal.INK,1. if active else .54),step,3.25 if active else 1.2)
 	if rank>0:
-		outline(c,origin,cells,ink.darkened(.32 if active else .15),step,2.7 if rank>=4 else 1.85)
 		var edge:=origin+Vector2(cells[0])*step+Vector2(6,step-6)
 		for n in rank:
 			var base:=edge+Vector2(3+n*5,0)
@@ -83,7 +79,7 @@ static func quantity(c:CanvasItem,origin:Vector2,step:int,count:int,picked:=0) -
 	var caption:="%d/%d"%[picked,count] if picked else "×%d"%count
 	var px:=T.px(16)
 	if T.FONT.get_string_size(caption,0,-1,px).x>step-6 and picked: caption=str(picked)
-	while px>14 and T.FONT.get_string_size(caption,0,-1,px).x>step-6: px-=1
+	if T.FONT.get_string_size(caption,0,-1,px).x>step-6: caption=caption.trim_prefix("×")
 	var w:=T.FONT.get_string_size(caption,0,-1,px).x+6
 	var pos:=origin+Vector2(step-w-1,step-px-6)
 	c.draw_rect(Rect2(pos,Vector2(w,px+5)),Color(T.INK,.90))

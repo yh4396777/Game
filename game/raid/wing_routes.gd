@@ -43,6 +43,8 @@ static func available(s,gate:Dictionary) -> bool:
 	if gate.hidden or gate.usable: return false
 	var h=s.harbor
 	var t=h.trail
+	if gate.latch=="tram":
+		return t.at=="pump" and gate.dest=="booth" and h.area=="street" and h.roaming and not t.road and not s.run.carrying() and preload("res://raid/dynamo.gd").carried(s)!=""
 	if gate.latch=="anchor":
 		return t.at=="pump" and gate.dest=="chain" and h.area=="street" and h.roaming and not t.road and Gear.ready(s.inv,"手套","gloves") and Gear.worn(s.inv,"手套").get("braided",false)
 	if not PAIRS.has(gate.latch): return false
@@ -66,6 +68,7 @@ static func pass_once(s,gate:Dictionary,action:="") -> bool:
 	var h=s.harbor
 	if not h._close(s,gate.x,h.TrailRun.Layout.floor_at(h.trail.at,gate)): return false
 	match gate.latch:
+		"tram": return action!="" and action==preload("res://raid/dynamo.gd").action(s)
 		"dorm_inside","anchor": return Gear.spend(s.inv,"手套","gloves")
 		"sewer_inside":
 			if h.tide(s.day.day)=="low": return action==""

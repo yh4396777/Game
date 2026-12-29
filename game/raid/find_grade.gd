@@ -5,11 +5,11 @@ const NAMES:=["常见","少见","稀有","珍品","典藏","绝品"]
 const EXTRA:=[0.,.32,.86,1.8,3.45,6.4]
 const TIERS:=[
 	[],
-	["wax","lens","spring","wire","electronic","bulb","seal","fitting","cap","gloves","boots","coil",
+	["wax","lens","spring","wire","electronic","bulb","seal","fitting","cap","gloves","boots","coil","lockpick",
 	"grain_seed","leaf_seed","grape_seed","beef","coffee","cell","scrap_radio","umbrella","oilskin"],
 	["tester_basic","clock","kit","lamp","raincoat","lantern","flask","compass","chime","satchel","chem",
 	"receiver","flashlight","echo","wine","medicine","sealed_container","spare_filter","watch","cigar"],
-	["industrial_part","tester","desk_fan","bird_neon","fire_axe","travel_set","dock_badge","company_pin","old_lcd","pocket_radio"],
+	["industrial_part","dynamo","field_dynamo","tester","desk_fan","bird_neon","fire_axe","travel_set","dock_badge","company_pin","old_lcd","pocket_radio"],
 	["turntable","musicbox","glass_ship","sailboat","memory_ring","tester_pro","slug_pistol","relic","design","port_box","port_tone"],
 	RED
 ]

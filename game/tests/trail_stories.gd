@@ -72,9 +72,14 @@ func _chapters() -> void:
 		check(_use(s, ending) == book.objects[ending].before and not st.read.has(ending), "提前抵达 " + key)
 		for i in arc.stages.size():
 			var stage: Array = arc.stages[i].duplicate()
+			var choice:bool=arc.get("choose_last",false) and i+1==arc.stages.size()
+			if choice: stage=[ending]
 			stage.reverse()
 			for id in stage:
-				check(_use(s,id).ends_with(book.objects[id].line), "首次互动 " + id)
+				if choice:
+					check(_use(s,id)==book.objects[id].preview and not st.read.has(id),"先看结局代价 "+id)
+					check(st.confirm(s,"story_"+id)==book.objects[id].line,"选定一处 "+id)
+				else: check(_use(s,id).ends_with(book.objects[id].line), "首次互动 " + id)
 				var snapshot: Dictionary = t.dump()
 				check(_use(s,id) == book.objects[id].after and t.dump() == snapshot, "只读重访 " + id)
 				var rows: Array = st.entries(s).filter(func(row): return row.id == "trail_" + key)

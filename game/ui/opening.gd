@@ -3,6 +3,7 @@ extends Control
 signal choose(id: String)
 const T=preload("res://ui/theme.gd")
 const SHOP=preload("res://art/opening.png")
+const BRASS=preload("res://art/west_lane/brass.png")
 const RUBBING=preload("res://ui/title_ink.gdshader")
 var _ink:=ShaderMaterial.new()
 var _buttons:Array[Button]=[]
@@ -14,6 +15,8 @@ var _large:=false
 var _waiting:=false
 var _restore:=""
 var _group:=Control.new()
+var _key:Sprite2D
+var _selected_at:=-1.
 var _last_mouse:=Vector2.INF
 var _light:=GradientTexture2D.new()
 
@@ -44,6 +47,14 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 	_large=large
 	show()
 	set_process(true)
+	# 杂货铺的钥匙和菜单同进同退，开始后只留下雨里的门灯。
+	_key=Sprite2D.new()
+	_key.texture=BRASS
+	_key.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_key.scale=Vector2.ONE*(76. if large else 66.)/BRASS.get_width()
+	_key.modulate=Color(1.37,1.33,1.23)
+	_selected_at=-1.
+	_group.add_child(_key)
 	_heading("雾港",112,146,164,7)
 	_heading("杂货铺",133,352,51,49)
 	var rows := []
@@ -56,8 +67,9 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 	for i in rows.size():
 		var button:=Button.new()
 		_group.add_child(button)
-		button.position=Vector2(106,y+66*i)
-		button.size=Vector2(308,60)
+		# 钥匙和原位文字同属一个点击区。
+		button.position=Vector2(52,y+66*i)
+		button.size=Vector2(362,60)
 		button.accessibility_name=rows[i][0]
 		button.set_meta("intent",rows[i][1])
 		button.flat=true
@@ -67,7 +79,7 @@ func present(resume: bool,has_slots: bool,large: bool,quiet: bool) -> void:
 		button.focus_entered.connect(_select.bind(i))
 		button.pressed.connect(_activate.bind(rows[i][1]))
 		_buttons.append(button)
-		var label:=T.label(button,rows[i][0],Rect2(41,0,244,60),39 if large else 26,T.SOFT)
+		var label:=T.label(button,rows[i][0],Rect2(95,0,244,60),39 if large else 26,T.SOFT)
 		label.add_theme_font_override("font",T.display())
 	_selection=0
 	if _restore!="":
@@ -86,8 +98,11 @@ func _heading(body: String,x: float,y: float,px: int,space: int) -> void:
 	title.add_theme_font_override("font",face)
 
 func _select(index: int) -> void:
-	if _selection!=index: moved.emit()
+	if _selection!=index:
+		moved.emit()
+		_selected_at=_elapsed
 	_selection=index
+	_key.position=Vector2(97,_buttons[index].position.y+31)
 	for i in _buttons.size():
 		var selected:=i==index
 		_buttons[i].get_child(0).add_theme_color_override("font_color",T.FOCUS if selected else T.SOFT)
@@ -98,6 +113,7 @@ func _activate(id: String) -> void:
 	_waiting=true
 	_restore=id if id in ["settings","load_menu"] else ""
 	_group.hide()
+	queue_redraw()
 	choose.emit(id)
 
 func reveal() -> void:
@@ -132,6 +148,10 @@ func _input(event: InputEvent) -> void:
 func _process(dt: float) -> void:
 	if _quiet: return
 	_elapsed+=dt
+	if not _waiting:
+		var settle:=smoothstep(0.,.18,_elapsed-_selected_at)
+		_key.position.x=lerpf(91.,97.,settle)
+		_key.rotation=lerpf(-.095,0.,settle)
 	queue_redraw()
 
 func _draw() -> void:
@@ -166,6 +186,3 @@ func _draw() -> void:
 	draw_rect(Rect2(-14,-23,28,45),Color("dba48293"),false,1.0)
 	T.stamp(self,"beacon",Vector2(467,290),Color("e6cab2"),14)
 	draw_set_transform(Vector2.ZERO)
-	var y:=_buttons[_selection].position.y+31
-	draw_line(Vector2(91,y),Vector2(125,y),T.FOCUS,1.15,true)
-	draw_circle(Vector2(125,y),2.3,Color("e0d5be"),true,-1,true)

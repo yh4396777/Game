@@ -9,8 +9,16 @@ const INTERNAL:=[
 	"仅供测试","调试模式","回归用例","测试流程","占位文案","TODO","FIXME",
 	"按照你的要求修改","按你的要求添加","为了方便测试","供玩家","引导玩家","玩家可以",
 	"玩家需要","玩家选择","玩家点击","点击后进入","进入下一流程","解锁条件","触发条件",
-	"判定成功","成功判定","状态已更新","不会重复扣费","验证通过","测试通过"
+	"判定成功","成功判定","状态已更新","不会重复扣费","验证通过","测试通过",
+	"玩家","按用户要求","按你的要求","根据你的反馈","你要求的","已按要求","AI 测试","AI测试",
+	"验收标准","设计目标","仅供验证","本次改动","功能已实现","点击此按钮","交互闭环",
+	"未消耗的新物","本趟新物","箱内物品已变化","不会重复结算","手动触发","流程结束"
 ]
+
+static func editorial(text:String)->bool:
+	for phrase in INTERNAL:
+		if phrase in text: return true
+	return false
 
 static func leak(root:Node)->String:
 	if not pattern:
@@ -23,8 +31,7 @@ static func leak(root:Node)->String:
 		for text in parts:
 			if text.is_empty(): continue
 			if pattern.search(text): return str(root.name)+" • "+text
-			for phrase in INTERNAL:
-				if phrase in text: return str(root.name)+" • "+text
+			if editorial(text): return str(root.name)+" • "+text
 	for child in root.get_children():
 		var found:=leak(child)
 		if found!="": return found

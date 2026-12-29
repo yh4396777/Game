@@ -36,8 +36,12 @@ func _run() -> void:
 	for n in 60: game.step(1./60)
 	check(game.world.lens.in_room,"room active")
 	for hero in [h.actor,game.world.building.keeper]:
-		var hem: MeshInstance3D=hero.hips.get_child(2) if hero.hips.get_child(2) is MeshInstance3D else null
-		check(hem!=null and hem.material_override==hero.finish,"every copy retains the coat UV atlas")
+		var fabric:=0
+		for piece in hero.hips.get_children():
+			if piece is MeshInstance3D and piece.mesh.get_meta("dye","finish")=="finish":
+				check(piece.material_override==hero.finish,"coat material "+piece.name)
+				fabric+=1
+		check(fabric>0 and hero.finish.get_shader_parameter("keeper_atlas")==preload("res://world/keeper_model.gd").PAINT,"every copy retains the coat UV atlas")
 		check(hero.head.get_child(0).material_override==hero.complexion,"face atlas")
 	await shot("bedroom")
 	check(not s.lit(),"torch starts off")

@@ -65,6 +65,7 @@ static func bench_offer(s,key:String)->bool:
 static func desk(s,arg:String)->bool:
 	var tab:=arg.get_slice(":",0)
 	match tab:
+		"practice": return arg=="practice" and s.skills.can_rehearse(s)
 		"sort": return not preload("res://shop/landed_goods.gd").stock(s).is_empty() and not s.flow.report and not s.ending
 		"make": return Craft.known(s) and (arg.get_slice_count(":")<3 or Craft.shown(s,arg.get_slice(":",2)))
 		"stock": return bench_offer(s,arg.get_slice(":",2) if arg.get_slice_count(":")>=3 else "cloth")
@@ -93,12 +94,17 @@ static func allows(s,id:String,arg:="")->bool:
 	if not s.flow.modern: return true
 	var f=s.flow
 	match id:
+		"lock": return s.skills.can_rehearse(s) if arg=="practice" else s.away()
 		"mobile": return f.pocket("mobile")
 		"mail":
 			if arg=="opening": return f.pocket("mobile")
 			if f.stage!="trading": return false
+			if arg in ["draft:0","draft:1","draft:2"]: return s.day.day>=2 and not f.flags.has("reply")
 			if arg.begins_with("letter:"): return arg.get_slice(":",1) in s.neighbours.letters(s)
-			if arg=="inbox": return not s.neighbours.letters(s).is_empty()
+			if arg=="inbox": return not s.neighbours.letters(s).is_empty() or s.water_book.available(s)
+			if arg=="water": return s.water_book.available(s)
+			if arg=="water_vic": return s.water_book.remembered
+			if arg in ["water_full","water_cover"]: return s.water_book.available(s) and s.water_book.heard and not s.water_book.filed_on
 			return arg in ["","amos","notices"]
 		"phone": return not s.away() and Growth.allows(s,"phone") and (arg=="" or Phone.known(s,arg))
 		"supply_log": return slip(s)

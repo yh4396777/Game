@@ -48,6 +48,7 @@ var _follow:=0.
 var rhythm := 1.
 var start_offset := 0.
 var seated:=0.
+var bed_rest:=0.
 var vault:=0.
 var transit:=""
 var transit_dir:=1
@@ -142,6 +143,8 @@ func as_guest(id: String,identity:="",look:="") -> void:
 	initialized=false
 
 func _redress(id: String) -> void:
+	for mat in [surface,finish,complexion]:
+		mat.set_shader_parameter("lei_actor",false)
 	attitude=null
 	_rest_arm.clear()
 	_gesture_release=0.
@@ -383,6 +386,12 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		var separation:=22.+4.5*pace if flat_walk else 22.
 		joints.Thigh1.position.z=separation
 		joints["Thigh-1"].position.z=-separation
+	if bed_rest>0.:
+		# 坐下先屈髋，重心落稳才低头。起身时先探身，再伸膝。
+		spine.rotation.z+=.24*bed_rest+.32*sin(PI*bed_rest)
+		head.rotation.z+=.36*smoothstep(.52,1.,bed_rest)
+		hips.position.x+=82.*bed_rest
+		height=lerpf(height,151.,bed_rest)
 	steps.place(self,phase,step_phase,pace,height,burden)
 	if role=="":
 		head.position.y=_neck_y
@@ -504,6 +513,9 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		elif light_hand and not lit:
 			arm=-.16+.08*swing
 			elbow=-.67
+		if bed_rest>0.:
+			arm=lerpf(arm,-spine.rotation.z+.06*sign_id,bed_rest)
+			elbow=lerpf(elbow,-.82-.12*sign_id,bed_rest)
 		arm+=.82*duck*sign_id-.37*recoil
 		elbow-=.68*duck+.77*recoil
 		match transit:

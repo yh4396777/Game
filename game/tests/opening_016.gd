@@ -153,6 +153,9 @@ func play() -> void:
 	ok(neighbour,"witness holds one physical water prop")
 	await shot("street016")
 	travel("opening_box","pack")
+	key(KEY_E)
+	key(KEY_E)
+	ok(g.panel.pack._crate.lifted,"提扣，抬盖")
 	ok(s.inv.list_at("opening_box").size()==8,"kit")
 	for item in s.inv.list_at("opening_box"):
 		ok(s.inv.move(item.id,"bag")=="","pick "+item.kind)
@@ -197,10 +200,15 @@ func play() -> void:
 	ok(s.enter()!="" and s.close_day()!="","day two gates")
 	savepoint("before")
 	ok(not g.panel.visible,"no unsolicited phone dialog")
+	for i in 300:
+		if not g.overnight.visible: break
+		g.step(1./60.)
+	ok(not g.overnight.visible,"morning control")
 	await shot("morning016")
 	key(KEY_P)
 	g.command("page/mail")
 	await shot("mail016")
+	g.command("draft_sms/1")
 	g.command("sms/1")
 	key(KEY_ESCAPE)
 	key(KEY_ESCAPE)

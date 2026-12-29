@@ -70,6 +70,8 @@ func name_for(m,id:String) -> String:
 	if _routes.has(id):
 		var gate:Dictionary=_routes[id]
 		if gate.hidden: return ""
+		if gate.latch=="tram" and not gate.usable and t.at=="pump":
+			return "接电 · 通过电车道" if t.Routes.available(m.s,gate) else "电车道 · 电闩没电"
 		if gate.latch=="anchor" and not gate.usable and t.at=="pump":
 			return "攀锚链 · 手套耐久 −1" if t.Routes.available(m.s,gate) else "湿滑的锚链 · 需要系缆手套"
 		var door:Dictionary=_access.get(id,{})
@@ -114,6 +116,10 @@ func draw(m) -> void:
 	if current=="" or m.transitioning(): return
 	var c:Node2D=m.marks
 	var view:=preload("res://world/night_frame.gd").rect(m)
+	if m.gate_work and m.gate_work.action.begins_with("dynamo/") and _routes.has(m.gate_work.id):
+		var foot:=Vector2(_routes[m.gate_work.id].x,765-150*m.s.level)
+		preload("res://ui/dynamo_draw.gd").connect_lead(c,foot,m.gate_work.elapsed/m.gate_work.seconds)
+		if not m.markers: return
 	if age<DISPLAY:
 		c.draw_set_transform(m.stage.to_local(view.position),0,Vector2.ONE/m.stage.scale.x)
 		var a:=1. if T.reduced else 1.-smoothstep(DISPLAY-.55,DISPLAY,age)

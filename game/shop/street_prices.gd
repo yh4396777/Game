@@ -4,6 +4,10 @@ const DAYS:=3
 const COUNTS:=["miss","sold"]
 const Growth=preload("res://shop/growth.gd")
 const FindGrade=preload("res://raid/find_grade.gd")
+const Orders=preload("res://shop/order_lines.gd")
+const SHIFT_GOODS:={"kit":"包","bread":"个","soup":"份","meal":"份"}
+const SHIFT_PAY:={2:12,4:28,6:48,9:80}
+const SHIFT_MAX:=9
 
 const ERRANDS:={
 	"porter":["meal","bread","water","gloves","screw","wood","wire","cell","flashlight","cup","cracker","soda","beef","kit","soup","tin","coil","spare_filter","industrial_part","plank","fitting","pipe","boots","metal"],
@@ -80,6 +84,35 @@ static func display_rate(level:int)->int:
 static func lot_pay(g:Dictionary)->int:
 	return 28 if g.get("lot")==3 else (12 if g.get("lot")==2 else 0)
 
+# 限主柜的实物成品。夜里直接带回的同款、进货和留给自己的那包不能替代。
+static func batch_piece(inv,item:Dictionary)->bool:
+	return item.loc=="shelf" and item.kind in SHIFT_GOODS and item.has("material") and item.has("cost") \
+		and not item.get("marked",false) and not item.get("lock",false) and not item.get("order_tags",[]) and item.id!=inv.held \
+		and inv.sellable(item) and inv.stockable(item)
+
+static func batch_stock(s)->Dictionary:
+	var stock:={}
+	for item in s.inv.list_at("shelf"):
+		if batch_piece(s.inv,item) and s.trade.held_for(item.id)=="": stock[item.id]=item
+	if stock and s.market.orders:
+		# 按订单原件、品相、鲜度先留够。能从别处交货就保留摆出来的这份。
+		var owned:Array=s.inv.owned()
+		var pool:=owned.filter(func(it):return not stock.has(it.id))+stock.values()
+		for row in Orders.allocation(s.inv,s.market.orders,pool):
+			for id in row.ids: stock.erase(id)
+	return stock
+
+static func batch_pay(count:int)->int:
+	var pay:=0
+	for step in SHIFT_PAY:
+		if step<=count: pay=SHIFT_PAY[step]
+	return pay
+
+static func next_batch(count:int,limit:int)->int:
+	for step in SHIFT_PAY:
+		if count<step and step<=limit: return step
+	return 0
+
 static func observe(s,g:Dictionary)->void:
 	if not s.flow.modern or not regular(g): return
 	# 自己的牌子招来的顾客遇到售罄，不能再靠同一块牌子抬价。
@@ -112,6 +145,13 @@ static func gate_note(s)->String:
 	if ad:
 		var mode:String={"sale":"九折","select":"精选加价 15%","feature":"新货原价"}[ad.mode]
 		return "主柜挂了%s牌 · %s"%[mode,s.inv.info(ad.kind).name]
+	var batches:={}
+	for item in batch_stock(s).values():
+		batches[item.kind]=int(batches.get(item.kind,0))+1
+	if batches:
+		var count:int=batches.values().max()
+		var kind:String=batches.find_key(count)
+		if count>=2: return "主柜有 %d %s%s，够凑一批了。"%[count,SHIFT_GOODS[kind],s.inv.info(kind).name]
 	if s.flow.flags.has("tried_feature"): return ""
 	for item in s.inv.list_at("shelf"):
 		if feature(s,item,s.day.day):
@@ -255,6 +295,17 @@ static func valid_quote(g:Dictionary,catalog:Dictionary)->bool:
 		if not (g.lot is int or g.lot is float) or (g.lot!=2 and g.lot!=3): return false
 		if not g.get("repeat_buy",false) or g.get("kind") not in ERRANDS.get(g.get("id"),[]): return false
 	if g.get("repeat_buy",false)!=g.has("lot"): return false
+	if g.get("local_pick",false) and g.get("no_booking",false) and g.get("kind") in SHIFT_GOODS and not g.get("advert",false) and not g.has("shift_limit"): return false
+	if g.has("shift_limit"):
+		var n=g.shift_limit
+		if not (n is int or n is float) or int(n)!=n or n<2 or n>SHIFT_MAX: return false
+		if g.get("kind") not in SHIFT_GOODS or g.kind not in ERRANDS.get(g.get("id"),[]): return false
+		if not g.has("shop_visit") or not g.get("local_pick",false) or not g.get("no_booking",false) or g.get("qty")!=1 or g.get("min_q")!=1: return false
+		var cash=g.get("budget")
+		if not (cash is int or cash is float) or int(cash)!=cash or cash<batch_pay(int(n))+n: return false
+		for flag in ["food","food_or_drink","both","regular","street_pick"]:
+			if g.get(flag,false): return false
+		if g.has("lot") or g.has("lead") or g.get("advert",false) or g.get("story",true) or g.get("seller",true) or not regular(g): return false
 	if g.has("placard"):
 		var ad=g.placard
 		if not ad is Dictionary or ad.get("mode") not in ["sale","select","feature"] or not catalog.has(ad.get("kind")): return false

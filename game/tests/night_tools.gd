@@ -74,6 +74,10 @@ func check_departure(large:bool) -> void:
 func check_lock(pointer:bool) -> void:
 	start(4)
 	var s=g.s
+	s.skills.saw_lock=true
+	s.skills.progress.pick=0
+	s.skills.studied.pick=3
+	s.inv.add("lockpick","bag",70,"手作台")
 	var tag:="-large" if pointer else ""
 	g._apply_access({"large":pointer,"ink":pointer,"quiet_motion":pointer})
 	settle()

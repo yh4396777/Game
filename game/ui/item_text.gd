@@ -4,6 +4,7 @@ const Inventory=preload("res://pack/inventory.gd")
 const Consumables=preload("res://pack/consumables.gd")
 const Device=preload("res://shop/device.gd")
 const StockText=preload("res://core/stock_text.gd")
+const NAME_PX := 26
 
 static func source(origin:String) -> String:
 	return StockText.source(origin)
@@ -65,10 +66,6 @@ static func wrap_fields(fields,font:Font,px:int,width:float) -> Array[String]:
 			row+=c
 	if row!="": lines.append(row)
 	return lines
-
-static func title_size(title:String,font:Font,px:int,width:float) -> int:
-	while px>16 and font.get_string_size(title,0,-1,px).x>width: px-=1
-	return px
 
 static func properties(info: Dictionary,item: Dictionary) -> String:
 	var q: int=item.q

@@ -89,13 +89,18 @@ static func _report(p,r:Dictionary) -> void:
 	if r.count>0: counts.append("成交 %d 笔"%r.count)
 	if r.get("units",0)>0: counts.append("售出 %d 件"%r.units)
 	if r.get("completed",0)>0: counts.append("交单 %d 笔"%r.completed)
-	var summary:=Reading.rows("　".join(counts),width-88,T.px(19))
 	var lines:=[]
 	if sales and paid: lines.append(["商品销售",sales])
 	if paid: lines.append(["订单收入",paid])
 	if not paid or sales: lines.append(["营业收入",total])
 	if change!=r.net: lines.append(["今日现金变化",change])
 	lines.append(["现有现金",r.cash])
+	# 同张账单的金额保留相同基线和字号，大数只扩展纸宽。
+	for pair in lines:
+		var px:=T.px(24)
+		var amount:=T.money(pair[1],pair[0]=="今日现金变化")
+		width=maxi(width,108+ceili(T.FONT.get_string_size(pair[0]+amount,0,-1,px).x))
+	var summary:=Reading.rows("　".join(counts),width-88,T.px(19))
 	var tonight:String=p.s.flow.counter_book.summary(p.s)
 	var notes:=Reading.rows(tonight,width-88,T.px(18))
 	var extra:String=p.s.flow.counter_book.extra(r.date)
@@ -119,7 +124,6 @@ static func _report(p,r:Dictionary) -> void:
 		p._label(pair[0],44,y,width-88,row,px,T.PAPER if main else T.SOFT)
 		var amount:=T.money(pair[1],pair[0]=="今日现金变化")
 		var available:=width-108-ceili(T.FONT.get_string_size(pair[0],0,-1,px).x)
-		while px>18 and T.FONT.get_string_size(amount,0,-1,px).x>available: px-=1
 		var value:Label=p._label(amount,width-44-available,y,available,row,px,T.GOLD if main else T.PAPER)
 		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		y+=row

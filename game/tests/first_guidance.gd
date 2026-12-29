@@ -104,6 +104,9 @@ func opening_day(s,suffix:String) -> void:
 	check("短木板×2" in s.flow.missing_parts(s) and "营业牌" in s.flow.missing_parts(s),"两块木板和招牌都算在内")
 	check(Main.T.FONT.get_string_size("开店还缺"+s.flow.missing_parts(s),0,-1,Main.T.px(20)).x<=738,"缺件信息在背包底栏内")
 	await shot("opening-crate"+suffix)
+	key(KEY_E)
+	key(KEY_E)
+	check(g.panel.pack._crate.lifted and s.inv.list_at("opening_box").size()==8,"提扣抬盖后仍由自己挑货")
 	for it in s.inv.list_at("opening_box"):
 		if it.kind in ["plank","fitting","electronic","open_plate"]:
 			check(s.inv.move(it.id,"bag")=="","拿走建材 "+it.kind)
@@ -116,6 +119,8 @@ func opening_day(s,suffix:String) -> void:
 	check(s.flow.complete(s) and not s.inv.list_at("opening_box").is_empty(),"有建材但箱中还有东西")
 	key(KEY_E)
 	check(g.panel.page=="pack" and s.away(),"非空箱不误回家")
+	key(KEY_E)
+	key(KEY_E)
 	key(KEY_F)
 	key(KEY_ESCAPE)
 	steps(185)
@@ -195,7 +200,7 @@ func stall_talk(s,suffix:String) -> void:
 	check(p.page=="stall_talk" and p.arg=="" and is_equal_approx(feet.x,g.world.places.stall[0]),"到摊前站定才听报价")
 	check(p._choices.size()==2 and button("stall_ask") and button("stall_ask").has_focus() and button("back"),"可追问或离开，默认选中追问")
 	var text:=stall_text()
-	check("卖水人" in text and "一瓶八十" in text and "锈水" not in text and "老雷" not in text,"先报水价，不提前说出缘由或老雷的回答")
+	check("卖水人" in text and "半升一瓶，%d G"%s.inv.info("water").price in text and "锈水" not in text and "老雷" not in text,"先按半升水的实价叫卖，不提前说出缘由或老雷的回答")
 	await shot("stall-offer"+suffix)
 	g.command("stall_decide")
 	check(p.page=="stall_talk" and p.arg=="" and not s.flow.flags.has("plan"),"不能跳过追问")
@@ -215,11 +220,27 @@ func stall_talk(s,suffix:String) -> void:
 	held.echo=true
 	root.push_input(held,true)
 	check(p.page=="stall_talk" and p.arg=="price" and s.day.hour==11 and not s.flow.flags.has("plan"),"重复追问和按键连发不能替老雷回应")
-	check(p._choices.size()==2 and button("stall_decide") and button("stall_decide").has_focus() and button("back"),"听见西巷缺水，可回应也可先离开")
+	check(p._choices.size()==3 and button("stall_decide") and button("stall_decide").has_focus() and button("back") and button("stall_notice"),"可谈生意、离开或问起寻人纸")
 	text=stall_text()
-	check("老雷" in text and "八十？就这一瓶？" in text and "锈水" in text and "北岸" in text,"追问后才显示问句和卖水人的解释")
+	check("老雷" in text and "井就在旁边" in text and "锈水" in text and "北岸" in text,"追问后才显示问句和卖水人的解释")
+	var water:Dictionary=preload("res://shop/supplies.gd").LOCAL.water
+	check("最多 %d 瓶，一瓶收你 %d G"%[water.limit,water.cost] in text.replace("\n","") and "两条街" in text.replace("\n",""),"先问清供货量、进价和谁会来买，再决定开店")
 	steps(36)
 	await shot("stall-price"+suffix)
+	g.command("stall_name")
+	check(p.arg=="price" and not s.water_book.public_name,"没看寻人纸不能留名")
+	if mouse: press("stall_notice")
+	else: key(KEY_3)
+	check(p.arg=="notice" and button("stall_price") and button("stall_price").has_focus(),"停在寻人纸，默认不留名")
+	check("门牌" in stall_text() and "一口锅" in stall_text() and "谁都" in stall_text(),"签字前知道摊主的经历和公开范围")
+	await shot("stall-witness"+suffix)
+	g._background(true)
+	g.command("stall_name")
+	g._background(false)
+	check(not s.water_book.public_name and s.day.log==log_before,"切出去不许代签")
+	press("stall_price")
+	g.command("stall_name")
+	check(p.arg=="price" and not s.water_book.public_name,"收手后旧签名无效")
 	if mouse:
 		g._background(true)
 		g.command("stall_decide")
@@ -233,13 +254,21 @@ func stall_talk(s,suffix:String) -> void:
 	check(p.page=="stall_talk" and p.arg=="" and not button("stall_decide"),"再来先听报价")
 	if mouse:
 		press("stall_ask")
-		press("stall_decide")
+		press("stall_notice")
+		press("stall_name")
 	else:
 		key(KEY_E)
 		key(KEY_ENTER)
 	g.command("stall_decide")
+	g.command("stall_name")
+	check(s.water_book.public_name==mouse and ("签了名" in s.water_book.request_text())==mouse,"摊前留名只认这一次决定")
+	var trial:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
+	var loaded:=Main.Session.new()
+	check(loaded.restore(trial) and loaded.water_book.public_name==mouse,"续玩保留是否署名")
+	trial.water_book.erase("public_name")
+	check(not Main.Session.new().restore(trial),"水单缺少是否公开，拒绝读档")
 	check(not p.visible and s.flow.flags.has("plan") and s.day.hour==13 and s.flow.guide(s)=="opening_box" and not g.hud.has_node("OpeningStep"),"亲口回应后才去找木箱")
-	check(s.day.log.size()==log_before.size()+1 and "八十" in s.day.log.back() and "杂货铺" in s.day.log.back(),"重复回应只记下一次开店打算")
+	check(s.day.log.size()==log_before.size()+1 and "卸货" in s.day.log.back() and "杂货铺" in s.day.log.back() and "我回了阿莫斯" in s.day.log.back(),"重复回应只记下一次开店打算和给阿莫斯的回信")
 
 func pass_stall(direction:int) -> void:
 	var b=g.world.building
@@ -273,6 +302,9 @@ func first_shop(s,suffix:String) -> void:
 	travel("sign")
 	travel("bed")
 	g.command("settle")
+	for i in 300:
+		if not g.overnight.visible: break
+		g.step(1./60.)
 	steps(163)
 	check(g.notice.visible and not g.hud.has_node("OpeningStep") and "去翻" not in g.notice.text and "副柜" in g.notice.text,"开门前只交代东西放在哪儿")
 	await shot("morning-gift"+suffix)
@@ -302,10 +334,13 @@ func answer_first(action:String,mouse:bool) -> void:
 	if mouse: click(b.get_global_rect().get_center())
 	else: key(KEY_1+idx)
 
-func shift_note(s) -> String:
+func note_text(s,title:String) -> String:
 	for row in Notes.new().collect(s):
-		if row.title=="夜班的路": return row.body
+		if row.title==title: return row.body
 	return ""
+
+func shift_note(s) -> String:
+	return note_text(s,"夜班的路")
 
 func read_journal(s,suffix:String) -> void:
 	key(KEY_J)
@@ -337,6 +372,8 @@ func read_journal(s,suffix:String) -> void:
 func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 	var mouse:=suffix!=""
 	check(shift_note(s)=="" and s.flow.closing_thought(s)=="","开张前不认识首客，也没有打烊感想")
+	var before:String=note_text(s,"临街的小店")
+	check("下城" in before and "阿莫斯" in before and "上城" in before and "妈" in before and "雨巷" not in before,"开门前记得押车和家里的铺子，没见过雨巷来客")
 	travel("sign")
 	g.command("open")
 	for i in 360:
@@ -346,24 +383,36 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 	if g.panel.page!="dialog": return
 	steps(48)
 	read_first()
-	check("有吃的" in g.panel._spoken and "晾衣巷" not in g.panel._spoken and shift_note(s)=="","问货不等于问路")
+	var speaker=g.audio.awning
+	check(speaker.stream==(speaker.SIGNED if s.water_book.public_name else speaker.REGULAR) and speaker.bus==&"HarborDialogue","街坊英文与水摊署名一致")
+	check(("水摊上" in g.panel._spoken)==s.water_book.public_name,"只有亲自署名，首客才认得押车人")
+	check("雨巷" in g.panel._spoken and "檐下" in g.panel._spoken and "夜班" in g.panel._spoken and "有吃的" in g.panel._spoken,"先听顾客的来处、每天停步的理由和眼下的需求")
+	check("漏风" in g.panel._spoken and "补补窗" in stall_text(),"先发现漏风，老雷才有理由打听旧料")
+	check("晾衣巷" not in g.panel._spoken and shift_note(s)=="" and note_text(s,"临街的小店")==before,"问货不等于问路，也不算成交")
 	var cash:int=s.day.cash
 	var item:String=s.inv.list_at("shelf")[0].id
 	if ask:
 		if sell: await shot("first-request"+suffix)
 		answer_first("more",mouse)
+		check(speaker.stream==speaker.CLOTHESLINE,"追问才听到路线的回答")
+		check(g.panel._phrases.is_empty(),"普通和大字都能在同一段话里听完地点和由来")
 		read_first()
-		check(g.panel.page=="more" and "晾衣巷" in g.panel._spoken and "滤罐" in g.panel._spoken,"追问说清饭水来处和雾里的路")
+		check(g.panel.page=="more" and "晾衣巷" in g.panel._spoken and "滤罐" in g.panel._spoken,"追问说清旧料来处和雾里的路")
+		check("我换了晾衣绳" in g.panel._spoken and "往东" in g.panel._spoken and "旧料" in g.panel._spoken and "谁都能挑" in g.panel._spoken and "木架" in g.panel._spoken,"街坊讲自己换过的晾衣绳，架上旧料谁都能翻")
 		check("晾衣巷" in stall_text().replace("\n","") and "门灯" in stall_text().replace("\n",""),"大字和普通版回应时保留地名与门灯")
 		check(s.flow.FIRST_SHIFT in shift_note(s) and s.inv.items.has(item) and s.day.cash==cash,"听完就能回看，尚未成交")
+		check("旧料" in shift_note(s) and "守柜" in shift_note(s) and "食堂" not in shift_note(s),"白天守柜，收摊再去不保证还剩旧料")
 		if sell: await shot("first-more"+suffix)
 		var log_before:Array=s.day.log.duplicate()
+		speaker.stop()
 		answer_first("repeat_line",mouse)
+		check(speaker.playing and speaker.stream==speaker.CLOTHESLINE,"请求复述只重播刚才的回答")
 		read_first()
 		check(g.panel.page=="more" and "晾衣巷" in g.panel._spoken and s.day.log==log_before,"复述路线不重记、不跳回问货")
 	if sell:
 		answer_first("goods",mouse)
 		check(g.panel.page=="retail","亲自挑第一件货")
+		check(not speaker.playing,"挑货时不再继续说路线")
 		g.panel.sale_ids.assign([item])
 		g.panel.set_meta("sale_versions",{item:s.trade.snapshot(s.inv,item)})
 		g.command("sell_group")
@@ -375,6 +424,9 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 		check(s.inv.items.has(item) and s.day.cash==cash and not s.trade.serving,"拒绝不移货、不收款")
 	g.command("more")
 	check(not s.trade.serving and s.trade.memories.get("first",{}).get("asked")==ask,"旧回应不能补问")
+	var visit:=note_text(s,"临街的小店")
+	check("雨巷" in visit and ("头一笔买卖" in visit)==sell and ("没买到吃的" in visit)!=sell,"手记按实际成交或谢绝回忆首客")
+	check(("走过一趟" not in shift_note(s)) and (shift_note(s)!="")==ask,"听说不等于亲自去过，没问就不知道路线")
 	if s.day.shop=="open":
 		travel("till")
 		g.show_page("shutter")
@@ -388,11 +440,21 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 	var thought:String=s.flow.closing_thought(s)
 	check(thought!="" and thought in s.day.log.back() and not s.away(),"感想只记在看完报告后")
 	check(("晾衣巷" in thought)==ask and ("篷布" in thought)==(sell and not ask),"只回想亲耳听到的去处或做过的买卖")
+	if ask: check("窗" in thought and "滤罐" in thought,"出门有实际用途，也有代价")
 	var after:Array=s.day.log.duplicate()
 	g.command("ack")
 	check(s.day.log==after and (shift_note(s)!="")==ask,"重复确认不重记，没问路不补写")
 	var copy=Main.Session.new()
-	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and shift_note(copy)==shift_note(s),"同版续玩只记得问过的事")
+	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and shift_note(copy)==shift_note(s) and note_text(copy,"临街的小店")==visit,"同版续玩只记得问过的事和做过的买卖")
+	check(copy.flow.sleep_error(copy)=="","问没问路都可以留在家里过夜")
+	if not ask:
+		check(copy.enter("trail")=="","未打听也能自己出门")
+		var t=copy.harbor.trail
+		var found:Array=t.cargo(t.LAUNDRY_BOX,copy.day.day,copy.draw_seed)
+		copy.feet.x=t.gates().trail_laundry.x
+		check(copy.harbor.cross(copy,"trail_laundry")=="" and not found.is_empty(),"没听过线索，照样能走到公用晾衣架")
+		var stock:Array=copy.inv.list_at(t.LAUNDRY_BOX)
+		check(shift_note(copy)=="" and stock.size()==found.size() and stock.all(func(i): return i.kind in found),"不补写对话，也不靠说过话领物资")
 	check(not s.flow.guiding(s) and s.flow.guide(s)=="" and Main.Threshold.approach(g.world,"door")==["",0],"确认报告后不再主动指路")
 	if ask and sell:
 		await shot("first-thought"+suffix)
@@ -422,6 +484,7 @@ func doorway(s,suffix:String) -> void:
 func night_walk(s,suffix:String) -> void:
 	steps(207,1)
 	check(s.harbor.trail.at=="laundry" and not g.world.still_at_door,"实际离开门前")
+	check("走过一趟" in shift_note(s) and "滤罐" in shift_note(s),"亲自走到才记下走过和空气消耗")
 	travel(s.harbor.trail.current().bin)
 	var pack=g.panel.pack
 	check(g.panel.page=="pack" and pack!=null and pack.search!=null,"打开晾衣巷木架再翻找")
@@ -431,6 +494,8 @@ func night_walk(s,suffix:String) -> void:
 		if not g.panel.pack or pack.search.current(s.inv)=="": break
 		g.step(.05)
 	check(g.panel.pack!=null and pack.search.current(s.inv)=="" and s.run.remaining<start and s.inv.count_kind("screw")==0,"花时间翻出螺丝后，仍要自己拿")
+	var scraps:Array=s.inv.list_at(s.harbor.trail.LAUNDRY_BOX)
+	check(scraps.size()==1 and scraps[0].kind=="screw" and scraps[0].origin=="晾衣巷 · 旧料自取盒" and "紧窗框" in shift_note(s),"这次只翻到一枚能紧窗框的旧螺丝")
 	key(KEY_F)
 	key(KEY_ESCAPE)
 	check(s.inv.count_kind("screw")>0,"拿到螺丝")
@@ -485,7 +550,7 @@ func review(large:bool) -> void:
 	var suffix:="-large" if large else ""
 	var t=g.s.harbor.trail
 	for seed_value in range(1,101):
-		if "screw" in t.cargo(t.SEGMENTS.laundry.bin,2,seed_value):
+		if t.cargo(t.LAUNDRY_BOX,2,seed_value)==["screw"]:
 			g.s.draw_seed=seed_value
 			break
 	await opening_day(g.s,suffix)
@@ -524,6 +589,9 @@ func review(large:bool) -> void:
 	key(KEY_ESCAPE)
 	travel("bed")
 	g.command("settle")
+	for i in 240:
+		if not g.overnight.visible: break
+		g.step(1./60.)
 	steps(60)
 	check(g.world.places.has("handbench"),"实际带回材料后工位可用")
 	if g.world.places.has("handbench"):

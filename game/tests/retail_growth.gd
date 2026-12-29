@@ -429,8 +429,91 @@ func find_buyback()->bool:
 		check(not s.inv.items.has(uid) and s.day.cash==cash+2*amount-cost and s.day.cash<cash+amount,"重复买卖正常收取手续费")
 	return true
 
+func shift_sales()->bool:
+	for kind in Prices.SHIFT_GOODS:
+		context="成批上柜 "+kind
+		var s:=shop()
+		set_queue(s,[])
+		success(s.facilities._grant(s,{kind:9},85,"店里出品",{"basis":63},"备料","bag"))
+		var ids:Array=s.inv.list_at("bag").filter(func(i):return i.kind==kind).map(func(i):return i.id)
+		if ids.size()!=9: return false
+		success(s.inv.move(ids[0],"shelf"))
+		var retail:=s.inv.add(kind,"shelf",85,"旧货行")
+		Walk.prepare(s)
+		check(not s.trade.queue.any(func(g):return g.has("shift_limit")),"普通进货不能替半批招客")
+		s.inv.remove(retail)
+		for id in ids.slice(1): success(s.inv.move(id,"shelf"))
+		for flag in ["personal","marked","order_tags","order"]:
+			s.inv.items[ids[1]][flag]={"order_tags":["test"],"order":"test"}.get(flag,true)
+			check(Prices.batch_stock(s).size()==8,"留货不算进整批 "+flag)
+			s.inv.items[ids[1]].erase(flag)
+		stable(s)
+		if s.trade.queue.size()!=1: return false
+		var g:Dictionary=s.trade.queue.front()
+		check(g.get("shift_limit")==9 and not g.has("lot"),"代买和原复购不叠加")
+		if g.get("shift_limit")!=9: return false
+		success(s.inv.move(ids[0],"bag"))
+		s.prepare_counter()
+		check(s.trade.queue.front().get("shift_limit")==8,"开门前取下一件，街坊只买现货")
+		success(s.inv.move(ids[0],"shelf"))
+		s.prepare_counter()
+		s=restore(s)
+		open_shop(s)
+		s=restore(s)
+		for invalid in [1,10,3.5,"9"]:
+			var bad:=s.dump()
+			bad.trade.queue.front().shift_limit=invalid
+			check(not Session.new().restore(bad),"拒绝无效代买份数")
+		var bad:=s.dump()
+		bad.trade.queue.front().erase("shift_limit")
+		check(not Session.new().restore(bad),"代买缺份数不能猜回单件")
+		bad=s.dump()
+		bad.trade.queue.front().budget=0
+		check(not Session.new().restore(bad),"代买缺款不能付款")
+		bad=s.dump()
+		bad.trade.queue.append(bad.trade.queue.front().duplicate(true))
+		check(not Session.new().restore(bad),"同日不重复代买")
+		bad=s.dump()
+		bad.trade.queue.front().story=true
+		check(not Session.new().restore(bad),"剧情客不套成批价")
+		var unit:=s.trade.unit_offer(s.inv,ids[0])
+		var cash:int=s.day.cash
+		var stamps:={}
+		for id in ids: stamps[id]=s.trade.snapshot(s.inv,id)
+		for n in range(1,10):
+			var quote:=s.trade.selection(s.inv,ids.slice(0,n)+[ids[0]],stamps,s)
+			var pay:int=[0,0,12,12,28,28,48,48,48,80][n]
+			check(quote.error=="" and quote.get("lot_pay",0)==pay and quote.price==unit*n+pay,"同一货号不重复收，整单只加最高一档 "+str(n))
+		s.market.orders.trial={"id":"trial","kind":kind,"name":"街坊","min_q":1,"qty":1,"due":s.day.day+1}
+		check(Prices.batch_stock(s).size()==8 and s.trade.sell_group(s,ids,stamps)!="","订单即使没打标签也要留足")
+		s.market.orders.erase("trial")
+		s.inv.items[ids[2]].marked=true
+		check(s.trade.sell_group(s,ids,stamps)!="" and s.day.cash==cash and s.inv.count_kind(kind)==9,"确认前被标记，整单不交货")
+		s.inv.items[ids[2]].erase("marked")
+		success(s.inv.move(ids[4],"bag"))
+		check(s.trade.sell_group(s,ids,stamps)!="" and s.day.cash==cash,"留一份夜里用，旧报价作废")
+		var single:=restore(s)
+		success(single.trade.sell_group(single,[ids.front()]))
+		check(single.day.cash==cash+unit and single.inv.count_kind(kind)==8 and not single.flow.counter_book.lot_pay,"只卖一件")
+		success(s.inv.move(ids[4],"shelf"))
+		var total:=unit*9+80
+		success(s.trade.sell_group(s,ids))
+		check(s.trade.sell_group(s,ids)!="" and s.day.cash==cash+total and s.inv.count_kind(kind)==0,"整批实收一次")
+		check(s.day.receipts.back().basis==63 and s.day.receipts.back().qty==9,"九件成本只合计一次")
+		s.flow.close(s)
+		check(s.flow.report.rows["商品销售"]==total and s.flow.counter_book.lot_pay==80,"打烊单加价包含在实收里")
+		s=restore(s)
+		check(s.flow.counter_book.lot_pay==80 and s.day.cash==cash+total,"同版恢复打烊单")
+	var mixed:=shop()
+	set_queue(mixed,[])
+	success(mixed.facilities._grant(mixed,{"kit":2},55,"分拣台",{"basis":14},"螺丝","shelf"))
+	var red:=mixed.inv.add("harbor_compass","shelf",90,"旧港")
+	Walk.prepare(mixed)
+	check(red!="" and mixed.trade.queue.any(func(g):return g.id=="collector") and mixed.trade.queue.any(func(g):return g.has("shift_limit")),"收藏家与修理包买家可以同日进店")
+	return true
+
 func _initialize()->void:
-	for scenario in [fresh_arrival,stale_arrival,repeat_sales,ranks,expansion,upgrade_before_open,find_sales,find_buyback]:
+	for scenario in [fresh_arrival,stale_arrival,repeat_sales,ranks,expansion,upgrade_before_open,find_sales,find_buyback,shift_sales]:
 		check(scenario.call()==true,"完整演练 "+scenario.get_method())
 	print("Retail growth ",checks," checks, ",failures," failed")
 	quit(int(failures>0 or checks<300))

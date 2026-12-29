@@ -166,7 +166,9 @@ func layout(p, last: String, lines: Array, actions: Array, past: Array, column: 
 		var total:=mini(y,h*4)
 		var full:=total+lead_height+(34 if _large else 30)
 		var edge:=32 if _large else 26
-		p._slip=Rect2(1544-width-2*edge,852-full,width+2*edge,full)
+		# 反打时沿用前一句的中线，把左右两处台面留给铃和收银机。
+		var left:=800-roundi(width*.5)-edge if p.s.flow.modern and p.s.trade.serving else 1544-width-2*edge
+		p._slip=Rect2(left,852-full,width+2*edge,full)
 		position=p._slip.position+Vector2(edge,14+lead_height)
 		size=Vector2(width,total)
 	_clip.size=size

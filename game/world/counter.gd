@@ -103,10 +103,42 @@ var _reunion := false
 var _pins := {}
 var _column_shift:=0.
 var _column_goal:=0.
+const TillView=preload("res://world/till_view.gd")
+var desk_view:TillView
+var next_visit:=""
+var finishing:=false
+
+func leave_desk()->void:
+	next_visit=""
+	finishing=false
+	if desk_view and desk_view.visible:
+		desk_view.leave()
+		layer.show()
+		_overlay.show()
+		_column_shift=0.
+		_column_goal=0.
+		_approach=0.
+
+func _reverse_angle(delta:float)->void:
+	if finishing and not visitor.visible: finishing=false
+	if not _s.flow.modern or not (_s.trade.serving or finishing or next_visit!=""):
+		leave_desk()
+		return
+	if not desk_view:
+		desk_view=TillView.new()
+		add_child(desk_view)
+	layer.hide()
+	_overlay.hide()
+	view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	spray.get_viewport().render_target_update_mode=SubViewport.UPDATE_DISABLED
+	desk_view.update(self,delta)
 
 # Move the camera along its rail only on entry/exit of a full-height
 # conversation. Scroll position, changing sentences and focus never drive it.
 func reading_space(column: bool, big: bool, instant: bool, retail:=false) -> void:
+	if desk_view and desk_view.visible:
+		desk_view.frame(column,retail,instant)
+		return
 	_column_goal=-183. if retail else ((313. if big else 128.) if column else 0.)
 	if (instant or retail or _column_shift<0.) and visible and camera:
 		camera.position.x+=_rail(_column_goal-_column_shift)
@@ -375,6 +407,7 @@ func initialize() -> void:
 	_solid(-20,-254,1640,258,13.77,Color("06090d"))
 	_solid(-20,896,1640,254,13.77,Color("06090d"))
 	_shopfront()
+	preload("res://world/west_lane_home.gd").behind_counter(self)
 	_decor=preload("res://world/collectibles.gd").new()
 	_decor.scope="counter"
 	var backdrop := _surface(Vector2i(600,675),_decor,Callable(),false)
@@ -783,6 +816,7 @@ func _visitor_tick(delta: float) -> void:
 		_leaving = true
 	var travel := delta
 	if _leaving:
+		if desk_view and desk_view.visible: travel=desk_view.handoff.advance(travel)
 		var exit_time := (guest_x-300.)/378.
 		if travel>=exit_time:
 			travel -= exit_time
@@ -809,6 +843,7 @@ func _visitor_tick(delta: float) -> void:
 func update_stage(map, delta: float, enabled: bool) -> void:
 	visible = enabled
 	if not enabled:
+		leave_desk()
 		exposure = 0
 		_approach = 0.
 		_column_shift=0.
@@ -962,6 +997,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	if _notice_board.visible:
 		_notice_board.modulate=Color("fff3d4") if map._hover_id=="board" else Color("bfb5a3")
 		_pins.board=projected(_notice_board.global_position)
+	_reverse_angle(delta)
 
 func _local_point(screen: Vector2, depth: float) -> Vector2:
 	# Camera3D takes the distance from the current lens. The painted
@@ -970,6 +1006,7 @@ func _local_point(screen: Vector2, depth: float) -> Vector2:
 	return MID + Vector2(pos.x,-pos.y)/_unit(depth)
 
 func target(screen: Vector2) -> String:
+	if desk_view and desk_view.visible: return ""
 	if plate_mesh.visible and PLATE_AREA.has_point(_local_point(screen,PLATE_DEPTH)): return "sign"
 	if _notice_board.visible and NOTICE_RECT.has_point(_local_point(screen,NOTICE_Z)): return "board"
 	if _pins.has("counter_phone") and PHONE_ZONE.has_point(_local_point(screen,10.76)): return "counter_phone"

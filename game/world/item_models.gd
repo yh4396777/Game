@@ -14,7 +14,7 @@ var notes:Dictionary={}
 
 static func supports(item:Dictionary)->bool:
 	var kind:String=item.get("kind","")
-	return kind in ["cup","beef","empty_beef","lantern","cell","test_cell"] or kind in Stock.BOTTLES or ("@" in kind and kind.get_slice("@",1) in Stock.BOTTLES)
+	return kind in ["cup","beef","empty_beef","lantern","cell","test_cell","lockpick"] or kind in Stock.BOTTLES or ("@" in kind and kind.get_slice("@",1) in Stock.BOTTLES)
 
 func build(item:Dictionary)->void:
 	for child in get_children(): child.free()
@@ -26,6 +26,7 @@ func build(item:Dictionary)->void:
 	var kind:String=item.kind
 	match kind:
 		"cup": _mug()
+		"lockpick": _pick_roll()
 		"lantern": _lantern()
 		"cell","test_cell": _battery(item)
 		"beef","empty_beef","soda","empty_can": _can(item)
@@ -291,6 +292,49 @@ func _bottle(item:Dictionary,vessel:String)->void:
 		var caption:String={"beer":"啤酒","spirits":"烈酒","wine":"葡萄酒","juice":"果汁","milk":"鲜奶","nutrition":"营养饮品"}.get(drink,"雾港")
 		var dye:String={"wine":"742729","beer":"724e2c","juice":"d67225","milk":"2b505e"}.get(drink,"255061")
 		_label(wrap,r+.008,-.44 if glass else -.152,.967 if glass else 1.123,drink,caption,"e8d4aa",dye,"be8644")
+
+func _pick_roll() -> void:
+	var wrap:=_part("布卷","两道针脚隔开了弯头和扭杆，卷起来也碰不到一起。")
+	var canvas:="414d4f"
+	var edge:="69766f"
+	var seam:="d2bd98"
+	_block(wrap,Vector3(-.06,0,-.095),Vector3(2.91,1.7,.112),canvas,.119,MATTE)
+	# 布卷左端没摊平，两头露出套叠的布边。
+	var roll:=_pivot(wrap,Vector3(-1.355,0,.055))
+	_turn(roll,[.064,-.87,.171,-.877,.212,-.81,.197,-.36,.18,-.09,.188,.16,.218,.75,.192,.852,.072,.891,.064,-.87],_finish(edge,MATTE))
+	for y in [-.875,.874]: _rim(roll,.124,y,.009,"363f43",MATTE)
+	for y in [-.077,.0,.077]: _rim(roll,.183,y,.034,seam,MATTE)
+	_bend(wrap,[Vector3(-1.45,0,.24),Vector3(-1.56,.076,.25),Vector3(-1.73,.104,.27),Vector3(-1.79,.04,.259),Vector3(-1.7,-.04,.256),Vector3(-1.44,-.014,.247),Vector3(-1.62,-.228,.21),Vector3(-1.65,-.59,.143)],.024,.024,seam,MATTE)
+	for y in [-.78,0.,.78]:
+		_rod(wrap,Vector3(-1.28,y,-.05),Vector3(1.34,y,-.05),.043,edge,MATTE)
+		for i in 21:
+			var x:=-1.13+.114*i
+			_rod(wrap,Vector3(x,y,-.013),Vector3(x+.072,y+.006,-.012),.011,seam,MATTE)
+	for wrench in [false,true]:
+		var pin:=_part("扭杆","宽头折了个直角，压住锁芯才好试转。") if wrench else _part("探针","发条磨出的细弯头，铜丝缠的柄正好抵住拇指。")
+		pin.rotation.z=-.067 if wrench else .064
+		pin.position=Vector3(0,-.378 if wrench else .378,.08)
+		var grip:=_pivot(pin,Vector3(-1.29,0,0))
+		grip.rotation.z=-PI*.5
+		_turn(grip,[0,0,.1,0,.115,.033,.115,.973,.081,1.032,0,1.032],_finish("743c23",METAL))
+		for j in 17:
+			_rim(grip,.114,.048+j*.055,.028,"d38d50" if j%4 else "ba6c38").rotation.x=.084
+		_turn(grip,[0,.951,.123,.951,.127,.968,.123,1.054,.098,1.076,0,1.076],_finish(TIN,METAL))
+		if wrench:
+			_bend(pin,[Vector3(-.31,0,0),Vector3(1.315,0,0),Vector3(1.39,.016,0),Vector3(1.434,.058,0),Vector3(1.538,.326,0)],.078,.034,"bfc5c0")
+			_block(pin,Vector3(1.538,.322,0),Vector3(.156,.034,.068),TIN,.012,METAL).rotation.z=-.366
+		else:
+			_bend(pin,[Vector3(-.31,0,0),Vector3(.54,0,0),Vector3(.743,-.015,0),Vector3(1.22,-.105,0),Vector3(1.359,-.095,0),Vector3(1.459,-.048,0),Vector3(1.534,.039,0),Vector3(1.59,.172,0)],.047,.039,"d4d6cd")
+			_disc(pin,Vector3(1.59,.172,0),.047,.071,TIN)
+	# 皮袢随两根针杆起伏，锁芯和探针的动作留在实际开锁时。
+	var loop:=_pivot(wrap,Vector3(.25,0,0))
+	loop.rotation.y=PI*.5
+	_bend(loop,[Vector3(0,-.82,0),Vector3(-.075,-.706,0),Vector3(-.164,-.483,0),Vector3(-.159,-.296,0),Vector3(-.035,-.08,0),Vector3(-.033,.05,0),Vector3(-.162,.3,0),Vector3(-.169,.471,0),Vector3(-.084,.692,0),Vector3(0,.81,0)],.03,.159,"9c896f",MATTE)
+	_disc(wrap,Vector3(.25,0,.061),.087,.046,"6a4629")
+	_disc(wrap,Vector3(.25,0,.091),.046,.029,BRASS)
+	for part:Node3D in parts.values():
+		part.position=part.position.rotated(Z,.34)
+		part.rotate_z(.34)
 
 func _lantern()->void:
 	var base:=_part("灯座","铜圈扣着电池舱，边缘磨出了底色。")

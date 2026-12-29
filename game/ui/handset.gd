@@ -62,6 +62,7 @@ var bezel:Control
 var buttons:=[]
 var _call:Button
 var _journal_scroll:ScrollContainer
+var chat:Control
 var moving:=false
 var grab:=Vector2.ZERO
 const Motion=preload("res://ui/workspace_motion.gd")
@@ -89,12 +90,15 @@ func setup(host) -> void:
 	screen.size=DISPLAY.size
 	screen.clip_contents=true
 	screen.draw.connect(_glass)
-	_status()
+	if p.page!="mail": _status()
 	match p.page:
 		"mobile": _home()
 		"management": _management()
 		"phone": _dial()
-		"mail": _messages()
+		"mail":
+			chat=preload("res://ui/messages.gd").new()
+			screen.add_child(chat)
+			chat.setup(self)
 		"bulletin": _journal()
 		"supply","supply_log": _shop()
 		"cart": _cart()
@@ -193,6 +197,7 @@ func _body() -> void:
 	bezel.draw_texture_rect(Housing,Rect2(Vector2.ZERO,bezel.size),false,Color("d5d7d7"))
 
 func _glass() -> void:
+	if p.page=="mail": return
 	var glass:=Rect2(Vector2.ZERO,screen.size)
 	screen.draw_rect(glass,LCD)
 	var crop:=Vector2(Coast.get_height()*screen.size.x/screen.size.y,Coast.get_height())
@@ -225,7 +230,8 @@ func _headline(body:String,x:=EDGE,y:=TOOL_Y,w:=WIDTH)->void:
 	label.set_meta("handset_heading",true)
 
 func _balance()->void:
-	_text(T.money(s.day.cash),315,TOOL_Y,RIGHT-315,TOOL_H,body_px,SUN,2)
+	# 留出千分位和币种的位置。余额靠右，左侧操作不随数字位数移动。
+	_text(T.money(s.day.cash),263,TOOL_Y,RIGHT-263,TOOL_H,body_px,SUN,2)
 
 func _status() -> void:
 	var header:String={"suppliers":"整箱批发","cart":"购物清单","management":"经营管理","mail":"短信","phone":"电话","supply_log":"送货单","bulletin":"港区日志","shop_rank":"店铺","supply":"订购","local_stock":"旧街现货"}.get(p.page,"")
@@ -274,6 +280,7 @@ func _hardware_keys() -> void:
 		# 开场读完唯一一封信后可以直接回卧室。返回仍只退到原通知。
 		if cmd=="phone_close" and f.stage=="intro" and p.page=="mail" and p.arg=="opening":
 			b.set_meta("entry",true)
+			b.grab_focus()
 		b.draw.connect(_key_icon.bind(b,n))
 		b.set_meta("custom_focus",true)
 		for state in ["normal","hover","pressed","focus"]:
@@ -374,18 +381,20 @@ func _home() -> void:
 		expiring=plan.get("expiring",0)
 		spoiled=plan.get("spoiled",0)
 	if expiring:
-		_button("趁鲜取货 · 今晚到期 %d 批"%expiring,"shop/owned",notice,true)
+		_button("取货 · %d 批今晚到期"%expiring,"shop/owned",notice,true)
 	elif job!="":
 		var label:String=s.neighbours.sender(job)+" · 来信"
 		var card:=_reply(label,"letter/"+job,notice)
 		card.set_meta("entry",true)
 		card.grab_focus()
+	elif s.water_book.unread(s):
+		_reply("阿莫斯 · 第七只桶","waybill/open",notice).set_meta("entry",true)
 	elif s.facilities.units.values().any(func(u):return u.has("eta") and u.eta<=s.day.day):
 		_button("摆放已到货的家具","shop/pending",notice,true)
 	elif f.deliveries.any(func(row):return row.eta<=s.day.day):
 		_button("配送箱  ·  已到货","page/supply_log",notice,true)
 	elif spoiled:
-		_button("清理托盘 · 变质 %d 批"%spoiled,"shop/owned",notice,true)
+		_button("清理 · %d 批已变质"%spoiled,"shop/owned",notice,true)
 	elif finished>0:
 		_button("领取成品 · %d 批"%finished,"shop/owned",notice,true)
 	elif s.coast.available(s) and s.coast.receipt:
@@ -404,7 +413,7 @@ func _home() -> void:
 func _notification_sms() -> void:
 	var fresh:bool=f.unread(s)
 	var notice:=_button("","page/mail:opening",Rect2(19,229,449,184))
-	var preview:="昨晚打你电话，一直关机"
+	var preview:String=f.OLD_SLIP
 	var status:="未读短信" if fresh else "已读"
 	notice.accessibility_name="阿莫斯 · "+status+"　"+preview
 	notice.set_meta("entry",true)
@@ -531,103 +540,10 @@ func _envelope(b:Button,center:Vector2,tint:Color) -> void:
 static func has_port_message(flags:Dictionary) -> bool:
 	return flags.has("reply") and flags.get("asked_port",false)
 
-func _bubble(body:String,y:int,sent:=false,from:="阿莫斯") -> int:
-	# 气泡按真实字宽收口，由换行后的高度放置下一条。发件人贴左，自己的话贴右。
-	var width:=mini(407,ceili(T.FONT.get_multiline_string_size(body,0,-1,body_px).x)+31)
-	var bubble:=_text(body,467-width if sent else 20,y,width,1,body_px,INK)
-	var bg:=T.box(Color(SUN,.15) if sent else Color(INK,.074),Color.TRANSPARENT,0,3)
-	bg.set_content_margin_all(15.)
-	var compact:bool=T.large and p.arg=="" and has_port_message(f.flags)
-	bg.content_margin_top=6. if compact else 8.
-	bg.content_margin_bottom=6. if compact else 9.
-	bubble.add_theme_stylebox_override("normal",bg)
-	bubble.add_theme_constant_override("line_spacing",1)
-	bubble.add_theme_constant_override("shadow_offset_y",1)
-	bubble.accessibility_name=("老雷" if sent else from)+"　"+body
-	bubble.size.y=bubble.get_minimum_size().y
-	return ceili(bubble.get_rect().end.y)+(7 if compact else 12)
-
 func _reply(title:String,cmd:String,bounds:Rect2) -> Button:
 	var button:=_button(title,cmd,bounds)
 	button.add_theme_stylebox_override("normal",T.box(Color(INK,.09)))
 	return button
-
-func _messages() -> void:
-	if p.arg=="inbox":
-		_inbox()
-		return
-	if p.arg.begins_with("letter:"):
-		_letter(p.arg.get_slice(":",1))
-		return
-	if p.arg!="notices":
-		_headline("阿莫斯",EDGE,TOOL_Y,162)
-	if p.arg=="opening":
-		var at:=_bubble("昨晚打你电话，一直关机。\n老雷，别急着卖房。",122)
-		at=_bubble("旧街口那家店清仓了。\n老板说废井后的木箱归你。\n带包，别又拿外套兜。",at)
-		_text("老雷　「就那一回。\n　　　　旧包还在二楼柜里。」",20,at+8,445,130,body_px,SUN)
-		return
-	if p.arg=="notices":
-		_headline("通知")
-		var notes:=[]
-		if f.flags.has("prints"): notes.append("收银台、薄柜蓝图各领一份。")
-		if f.flags.has("port"): notes.append("已保存港口供货人   573-0914")
-		var ready:int=f.deliveries.filter(func(row):return row.eta<=s.day.day).size()
-		if ready: notes.append("配送箱到货 · %d 件"%ready)
-		if ready<f.deliveries.size(): notes.append("另有 %d 件配送中。"%(f.deliveries.size()-ready))
-		if s.market.debt>0: notes.append("待退款   %d G"%s.market.debt)
-		if f.rank>=2 and s.market.events(s.day.day).has("strike") and f.deliveries.any(func(r):return r.kind in Stock.PORT and r.eta>s.day.day): notes.append("码头停工，港口货延误。")
-		_text("还没有新消息。" if notes.is_empty() else ("\n" if T.large else "\n\n").join(notes),21,122,445,370,body_px,SEA)
-		if Stock.local_open(s) and _has_order(): _button("查看送货单","page/supply_log",Rect2(17,509,454,70))
-		return
-	if f.flags.has("read_tip"): _button("旧短信","page/mail:opening",Rect2(200,53,142,51))
-	_button("通知","page/mail:notices",Rect2(351,53,117,51))
-	if s.day.day<2:
-		_text("还没有短信。",22,137,435,59,body_px,SEA)
-		return
-	var y:=_bubble("收银台装好了吧？就你那张嘴，能留住客人吗？",111)
-	if not f.flags.has("reply"):
-		for i in 3:
-			var option:=_reply(f.AMOS[i],"sms/"+str(i),Rect2(20,319+i*93,447,75))
-			if i==0: option.set_meta("entry",true)
-	else:
-		y=_bubble(f.AMOS[int(f.flags.reply)],y,true)
-		var replies:=["那会儿有几个回头客？","那你可得学会找零。","还是那副臭脾气。"]
-		y=_bubble(replies[int(f.flags.reply)]+"缺货找旧街摊，他们送上门。",y)
-		if has_port_message(f.flags):
-			if f.flags.has("asked_port"): y=_bubble("成箱的货找谁？",y,true)
-			_bubble("港口 573-0914，提我。",y)
-			if not s.away(): _reply("拨打  573-0914","register_port/"+PORT_NUMBER,Rect2(18,519,451,66)).set_meta("entry",true)
-		else:
-			var can_buy:=Stock.local_open(s)
-			if can_buy: _reply("旧街补货","page/local_stock",Rect2(18,519,194,66)).set_meta("entry",true)
-			_reply("成箱的货找谁？","ask_port",Rect2(227,519,242,66) if can_buy else Rect2(18,519,451,66)).set_meta("entry",not can_buy)
-
-func _inbox() -> void:
-	var y:=67
-	var n=s.neighbours
-	for job in n.letters(s):
-		var contact:String=n.sender(job)
-		var status:String="未读" if n.unread(s,job) else n.subject(job)
-		var b:=_reply(contact+"　·　"+status,"letter/"+job,Rect2(18,y,451,84))
-		if n.unread(s,job): b.add_theme_color_override("font_color",SUN)
-		y+=100
-	_reply("阿莫斯　·　"+("未读" if f.amos_unread(s) else "旧街消息"),"page/mail:amos",Rect2(18,y,451,84))
-
-func _letter(job:String) -> void:
-	var n=s.neighbours
-	if job not in n.letters(s): return
-	var contact:String=n.sender(job)
-	_headline(contact)
-	var end:=_bubble(n.message(s,job),127,false,contact)
-	if job=="foley" and n.tried(s) and not n.is_taken(s,job):
-		_text("哐当——还真像。",22,end+8,443,60,body_px,SUN)
-	if Stock.local_open(s):
-		if job=="foley" and not n.tried(s):
-			_reply("到店门口试拉一下","try_shutter",Rect2(18,505,451,75)).set_meta("entry",true)
-		else:
-			_reply("查看"+n.subject(job) if n.is_taken(s,job) else "了解"+n.subject(job),"neighbours/"+job,Rect2(18,505,451,75)).set_meta("entry",true)
-	else:
-		_text("回店打烊后再办。",22,511,443,58,body_px,SEA)
 
 func _can_collect_rain() -> bool:
 	for unit in s.facilities.units.values():
@@ -751,7 +667,7 @@ func _journal() -> void:
 		create_tween().tween_property(screen,"modulate:a",1.,.12)
 
 func _rank() -> void:
-	_headline(s.trade.LEVELS[f.rank],EDGE,TOOL_Y,280)
+	_headline(s.trade.LEVELS[f.rank],EDGE,TOOL_Y,230)
 	_balance()
 	var expand:=Access.facility(s,"expand")
 	var actions:=_actions() if Access.allows(s,"management") else []
@@ -793,7 +709,7 @@ func _rank() -> void:
 func _local_stock() -> void:
 	var single:bool=s.inv.sale_locations().slice(2)==[s.inv.SALES_BIN]
 	var destination:String=s.inv.bin_name() if single else ""
-	_text("直送"+destination if single and destination.length()<=5 else "直送售货柜",EDGE,TOOL_Y,262,TOOL_H,body_px)
+	_text("直送"+destination if single and destination.length()<=5 else "直送售货柜",EDGE,TOOL_Y,230,TOOL_H,body_px)
 	_balance()
 	var recent:String=p.get_meta("local_item","")
 	var blocked:=""
@@ -943,7 +859,7 @@ func _merchant_sign(b:Button,i:int) -> void:
 func _shop() -> void:
 	if f.stage!="trading":
 		_headline("阿莫斯")
-		_text("旧铺拆下的，照这两张装。",22,103,445,51,detail_px,SEA)
+		_text("老板画的。开张给我留个座。",22,103,445,51,detail_px,SEA)
 		for i in 2:
 			var y:=146+i*130
 			_item_icon("plank",23,y+20,59)
@@ -968,8 +884,8 @@ func _shop() -> void:
 		else: _button("查运单","page/supply_log",Rect2(324,55,146,50),true)
 	else:
 		_balance()
-		if _has_order(): _button("已订购","page/supply_log",Rect2(EDGE,TOOL_Y,135,TOOL_H))
-		if basket: _button("清单 %d"%basket.size(),"page/cart",Rect2(163,TOOL_Y,146,TOOL_H),true)
+		if _has_order(): _button("已订购","page/supply_log",Rect2(EDGE,TOOL_Y,112,TOOL_H))
+		if basket: _button("清单 %d"%basket.size(),"page/cart",Rect2(140,TOOL_Y,115,TOOL_H),true)
 	var visible_rows:=rows.slice(index*5,index*5+5)
 	var dates:={}
 	var limits:={}
@@ -977,7 +893,7 @@ func _shop() -> void:
 		dates[Stock.arrival(s,basket+[kind])]=true
 		limits[Stock.remaining(s,kind)-basket.count(kind)]=true
 	var shared_limit:bool=not full and not _has_order() and visible_rows.size()>1 and limits.size()==1 and limits.keys()[0]>0
-	if shared_limit: _text("每样余 %d"%limits.keys()[0],EDGE,TOOL_Y,135,TOOL_H,detail_px,SEA,0)
+	if shared_limit: _text("每样余 %d"%limits.keys()[0],EDGE,TOOL_Y,112,TOOL_H,detail_px,SEA,0)
 	var common:bool=not full and dates.size()==1
 	if common:
 		_text("预计%s到"%Relative.when(dates.keys()[0],s.day.day),121,533,245,54,body_px,SEA,1)
@@ -1070,9 +986,10 @@ func _manifest() -> void:
 		var row:Dictionary=group.row
 		var y:=193+n*81
 		_product(row.kind,Stock.title(s,row.kind),y)
-		_text("%d 件 · %s / 件"%[group.qty,T.money(row.cost)],COPY_X,y+38,220,40,body_px,SEA)
+		# 与购物清单共用第二行字号。右栏只给变质状态，不挤压数量与单价。
+		_text("%d 件 · %s / 件"%[group.qty,T.money(row.cost)],COPY_X,y+38,268,40,detail_px,SEA)
 		if Stock.Goods.factor(Stock.preview(s,row))<=0:
-			_text("已变质",299,y,168,66,body_px,ALERT,2)
+			_text("已变质",359,y,108,66,body_px,ALERT,2)
 	if pages>1: _supply_pages(index,pages)
 
 func _transit(label:String,count:int,eta:int)->void:
@@ -1275,6 +1192,7 @@ func _navigate(k:int,focus:Control)->void:
 	if nearest: nearest.grab_focus()
 
 func _turn_page(direction:int)->bool:
+	if chat: return chat.turn(direction)
 	if p.page not in ["supply","supply_log","cart","bulletin"]: return false
 	var cmd:="page/%s:%d"%[p.page,int(p.arg)+direction]
 	for b:Button in p._choices:
@@ -1303,7 +1221,7 @@ func _input(ev:InputEvent) -> void:
 		if _turn_page(1 if ev.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1): wheel_viewport.set_input_as_handled()
 		return
 	if ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
-		if p.page=="local_stock" and ev.pressed and ev.double_click and screen.get_global_rect().has_point(ev.position):
+		if p.page in ["mail","local_stock"] and ev.pressed and ev.double_click and screen.get_global_rect().has_point(ev.position):
 			get_viewport().set_input_as_handled()
 			return
 		if ev.pressed and Rect2(80,27,453,70).has_point(ev.position-bezel.position):
@@ -1345,7 +1263,7 @@ func _input(ev:InputEvent) -> void:
 		else: _press("#")
 	elif k==Keys.key(KEY_P): p.command.emit("phone_close")
 	elif k==KEY_HOME: p.command.emit("page/mobile")
-	elif k==Keys.key(KEY_E) and focus is Button and (p.page=="mobile" or focus.get_meta("handset_key",false)):
+	elif k==Keys.key(KEY_E) and focus is Button and (p.page in ["mail","mobile"] or focus.get_meta("handset_key",false)):
 		focus.pressed.emit()
 	else: return
 	viewport.set_input_as_handled()

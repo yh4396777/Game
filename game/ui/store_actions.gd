@@ -168,6 +168,7 @@ static func back(g) -> bool:
 	if preload("res://ui/coastal.gd").resume(g): return true
 	if preload("res://ui/neighbourhood.gd").back(g): return true
 	if page=="desk" and preload("res://ui/radio_deal.gd").back(g): return true
+	if page=="desk" and preload("res://ui/handcraft.gd").close_book(g): return true
 	if page=="desk" and g.panel.arg.begins_with("sort:") and g.panel.arg.count(":")==3:
 		g.show_page("desk",g.panel.arg.rsplit(":",true,1)[0])
 		return true
@@ -211,14 +212,20 @@ static func back(g) -> bool:
 		return true
 	if page=="shutter" and g.s.trade.serving:
 		return g.panel.return_to_speaker(g.show_page)
-	if page=="mail" and (g.panel.arg=="notices" or (g.panel.arg=="opening" and g.s.flow.stage=="trading")):
+	if page=="mail" and (g.panel.arg.begins_with("draft:") or g.panel.arg=="notices" or (g.panel.arg=="opening" and g.s.flow.stage=="trading")):
 		g.show_page("mail")
 		return true
 	if page=="mail" and g.panel.arg.begins_with("letter:"):
 		if g.panel.get_meta("letter_inbox",false): g.show_page("mail","inbox")
 		else: g.show_page("mobile")
 		return true
-	if page=="mail" and g.panel.arg=="" and g.s.neighbours.letters(g.s):
+	if page=="mail" and g.panel.arg in ["water_cover","water_full","water_vic"]:
+		g.show_page("mail","water")
+		return true
+	if page=="mail" and g.panel.arg=="water":
+		g.show_page("mail","inbox" if g.panel.get_meta("letter_inbox",false) else "mobile")
+		return true
+	if page=="mail" and g.panel.arg=="" and (g.s.neighbours.letters(g.s) or g.s.water_book.available(g.s)):
 		g.show_page("mail","inbox")
 		return true
 	if page=="local_stock":
@@ -284,11 +291,14 @@ static func command(g,op:String,param:String) -> bool:
 					g.notice.hide()
 					done(g,"",true)
 			return true
-		"stall_ask","stall_decide":
+		"stall_ask","stall_decide","stall_notice","stall_name","stall_price":
 			if page!="stall_talk" or param!="" or not _at_stall(g): return true
 			if not preload("res://ui/business_access.gd").offered(p,op): return true
 			if op=="stall_ask" and arg=="": g.show_page("stall_talk","price")
 			elif op=="stall_decide" and arg=="price": done(g,f.do_step(s,"stall"))
+			elif op=="stall_notice" and arg=="price": g.show_page("stall_talk","notice")
+			elif op=="stall_price" and arg=="notice": g.show_page("stall_talk","price")
+			elif op=="stall_name" and arg=="notice": done(g,f.do_step(s,"stall_name"))
 			return true
 		"industry","skills","desk","build":
 			if op=="desk" and page in ["mobile","shop_rank","bulletin","management"]:
@@ -323,15 +333,22 @@ static func command(g,op:String,param:String) -> bool:
 			if p.sale_ids.any(func(id):return not versions.has(id)):
 				g.toast("这件货没法交给客人，再挑一件吧。")
 				return true
+			var parcel:=PackedStringArray()
+			for uid in p.sale_ids: parcel.append(s.inv.items.get(uid,{}).get("kind",""))
+			var before:int=s.day.cash
 			error=s.trade.sell_group(s,p.sale_ids,versions)
 			if error=="":
+				var paid:int=s.day.cash-before
+				var desk=g.world.closeup.desk_view
+				if desk and desk.visible and paid>0:
+					desk.exchange(Array(parcel),paid,preload("res://ui/counter_props.gd").tender(paid,buyer.get("budget",paid)))
 				p.sale_ids.clear()
 				p.set_meta("sale_versions",{})
 				g.audio.cue("coin")
 				g._next_guest()
 				var quote:=""
 				if first_bell and s.harbor.lines.bells.has("apartment") and f.report.is_empty():
-					quote="街坊　「空罐我挂雨巷口。听见两声，照着回，我给你放篮子。」"
+					quote="街坊　「省得绕去旧街了。空罐我挂雨巷口，听见两声，照着敲，我给你放吊篮。」"
 				elif f.report.is_empty():
 					quote=preload("res://shop/visitor_dialogue.gd").thanks(buyer)
 				done(g,quote)
@@ -340,6 +357,7 @@ static func command(g,op:String,param:String) -> bool:
 			if not s.trade.serving or s.trade.current().get("seller",false): return false
 			p.sale_ids.clear()
 			p.set_meta("sale_versions",{})
+			if p._last_hit.is_finite() and not p.has_meta("prefer_rack"): p.set_meta("shelf_turn",true)
 			g.show_page("retail")
 			return true
 		"mobile","bulletin":
@@ -349,6 +367,37 @@ static func command(g,op:String,param:String) -> bool:
 			return true
 		"phone":
 			return param=="06" or not Growth.allows(s,"phone")
+		"post":
+			preload("res://ui/street_talk.gd").post_action(g,param)
+			return true
+		"waybill":
+			var w=s.water_book
+			if g.paused or g.focus_lost or not w.available(s) or not preload("res://ui/business_access.gd").offered(p,op+"/"+param): return true
+			if param=="open":
+				if page!="mobile" and not (page=="mail" and arg=="inbox"): return true
+				p.set_meta("letter_inbox",page=="mail")
+				var unread:bool=w.unread(s)
+				w.open_letter(s)
+				g.show_page("mail","water")
+				if unread: g.checkpoint()
+				return true
+			if page!="mail": return true
+			if param=="vic":
+				if arg!="water" or not w.read_result: return true
+				var fresh:bool=not w.remembered
+				w.remembered=true
+				g.show_page("mail","water_vic")
+				if fresh: g.checkpoint()
+				return true
+			if param in ["check_full","check_cover"]:
+				if arg=="water" and w.heard and not w.filed_on: g.show_page("mail","water_"+param.trim_prefix("check_"))
+				return true
+			if arg!=("water_"+param if param in ["full","cover"] else "water"): return true
+			if w.reply(s,param):
+				g.audio.cue("paper")
+				g.show_page("mail","water")
+				g.checkpoint()
+			return true
 		"letter":
 			if f.stage!="trading" or not (page=="mobile" or (page=="mail" and arg=="inbox")) or param not in s.neighbours.letters(s): return true
 			p.set_meta("letter_inbox",page=="mail")
@@ -371,7 +420,7 @@ static func command(g,op:String,param:String) -> bool:
 				return true
 			if f.stage=="intro" and to!="mobile": return true
 			if f.stage=="trading" and param in ["mail","mail:amos"]:
-				if param=="mail" and s.neighbours.letters(s):
+				if param=="mail" and (s.neighbours.letters(s) or s.water_book.available(s)):
 					g.show_page("mail","inbox")
 					return true
 				if param=="mail:amos" and (page!="mail" or arg!="inbox"): return true
@@ -480,6 +529,7 @@ static func command(g,op:String,param:String) -> bool:
 		"repeat_line":
 			if s.trade.serving:
 				g.show_page("more" if page=="more" and s.trade.current().id=="first" else "dialog")
+				g.audio.awning.speak(s,p,g.world.closeup.desk_view)
 			return true
 		"no_stock":
 			if s.trade.current().get("id")=="first" and s.trade.serving:
@@ -539,8 +589,19 @@ static func command(g,op:String,param:String) -> bool:
 			if page!="shades": return true
 			error=s.buy_back()
 			if error=="": done(g,s.records.counter.shades_receipt(s)); return true
-		"sms":
-			if page!="mail" or arg!="" or d.day<2 or f.flags.has("reply") or param not in ["0","1","2"]: return true
+		"ask_print":
+			if page!="mail" or arg!="opening" or param!="" or g.paused or g.focus_lost or not p.visible: return true
+			if f.stage!="intro" or not f.flags.has_all(["mobile","read_tip"]) or s.water_book.asked_print: return true
+			if not preload("res://ui/business_access.gd").offered(p,op): return true
+			s.water_book.asked_print=true
+		"draft_sms","sms":
+			if page!="mail" or g.paused or g.focus_lost or d.day<2 or f.flags.has("reply") or param not in ["0","1","2"]: return true
+			if not preload("res://ui/business_access.gd").offered(p,op+"/"+param): return true
+			if op=="draft_sms":
+				if arg=="": g.show_page("mail","draft:"+param)
+				return true
+			if arg!="draft:"+param: return true
+			arg=""
 			f.flags.reply=int(param)
 			f.flags.asked_port=false
 		"ask_port":
@@ -647,6 +708,6 @@ static func command(g,op:String,param:String) -> bool:
 		if op=="upgrade_shop":
 			if f.rank==2: g.toast("批发货单到了。整箱货送到一楼配送箱。")
 			elif f.rank==3: g.toast("船行来信了。店里现在能接沿海货运。")
-		g.audio.cue("paper" if op in ["sms","ask_port","register_port"] else "coin")
+		g.audio.cue("paper" if op in ["ask_print","sms","ask_port","register_port"] else "coin")
 		g.checkpoint()
 	return true

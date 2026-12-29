@@ -18,6 +18,22 @@ func inspect(m) -> void:
 	check(skin!=null and skin.get_size()==Vector2(2048,2048) and skull.material_override==m.complexion,"脸部贴图与材质")
 	check(m.finish.get_shader_parameter("keeper_atlas")==skin and m.surface.get_shader_parameter("keeper_atlas")==skin,"整套角色共用底色图集")
 	check(m.head.get_node("Auricle").material_override==m.complexion,"耳廓与脸部光照一致")
+	var link:MeshInstance3D=m.head.get_node("EarLink")
+	check(link.material_override==m.surface and link.mesh.get_aabb().position.z>0.,"耳后接头只在留疤这侧")
+	for part in [m.head.get_node("Salt"),link,m.spine.get_node("Layers"),m.spine.get_node("Layers/Shoulder1"),m.spine.get_node("Layers/Shoulder-1")]:
+		var geo:Array=part.mesh.surface_get_arrays(0)
+		var points:PackedVector3Array=geo[Mesh.ARRAY_VERTEX]
+		var normals:PackedVector3Array=geo[Mesh.ARRAY_NORMAL]
+		var index:PackedInt32Array=geo[Mesh.ARRAY_INDEX]
+		var ok:=not index.is_empty() and index.size()%3==0 and points.size()==normals.size()
+		for i in points.size():
+			if not ok: break
+			ok=points[i].is_finite() and normals[i].is_normalized()
+		for i in range(0,index.size(),3):
+			if not ok: break
+			var a:=points[index[i]]
+			ok=(points[index[i+1]]-a).cross(points[index[i+2]]-a).length_squared()>0.
+		check(ok,"实装部件的顶点、法线和三角面 "+str(part.name))
 	var data:=skull.mesh.surface_get_arrays(0)
 	var xyz:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
 	var slots:PackedFloat32Array=data[Mesh.ARRAY_CUSTOM0]
@@ -52,6 +68,7 @@ func inspect(m) -> void:
 		check(eyes[i].get_center().distance_to(Vector2(.5,.5))<.01 and eyes[i].size.distance_to(Vector2(.9,.9))<.02,"眼球各自展开")
 	for worn in [false,true,false]:
 		m.wear_glasses(worn)
+		check(link.is_visible_in_tree(),"摘镜后接头仍在")
 		check(m.head.get_node("Glasses").visible==worn and skull.material_override==m.complexion,"摘戴眼镜不换肤")
 
 func inspect_model() -> void:

@@ -24,6 +24,9 @@ func _matrix():
 		if id=="": continue
 		check(not Sort.quote(s,id,"sell"),"店货不冒充夜探料")
 		s.inv.items[id].landed_from="trail_box_laundry"
+		if kind=="dynamo":
+			s.inv.items[id].landed_from=Goods.SLUICE
+			s.inv.items[id].origin=Goods.SOURCE
 		s.inv.items[id].marked=true
 		for use in Sort.USES:
 			var p:=Sort.quote(s,id,use)

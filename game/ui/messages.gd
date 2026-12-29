@@ -1,0 +1,365 @@
+extends Control
+## 机身和按键由 Handset 保管。这里的信纸可以滚动，落笔处与收件人不跟着动。
+const T=preload("res://ui/theme.gd")
+const Stock=preload("res://shop/supplies.gd")
+const Faces=preload("res://world/cast_faces.gd")
+const PHOTO=preload("res://art/west_lane/family.png")
+const WATER=preload("res://art/west_lane/red_thread.png")
+const SKY=preload("res://art/far.png")
+const TOP=Color("17282d")
+const SEA=Color("b4c8ca")
+const PALE=Color("f1f3eb")
+const JADE=Color("9bcfba")
+const INK=Color("112326")
+const LINE=Color("aec5c630")
+const ASK:="妈向来签全名，怎么会按手印？"
+const PRINT:="我也认得她的字。你还记得，那晚她端了碗粥到车窗边吗？"
+const OPENING:="收银台装好了吧？就你那张嘴，能留住客人吗？"
+const ANSWERS:=["那会儿有几个回头客？","那你可得学会找零。","还是那副臭脾气。"]
+const TOP_H:=106
+const W:=487
+const H:=607
+var h
+var p
+var s
+var f
+var px:int
+var small:int
+var code:String
+var contact:="阿莫斯"
+var scroll:ScrollContainer
+var feed:Control
+var y:=0
+var foot:=H
+var previous:=-1
+var _last:Label
+var _pin_top:=false
+
+func setup(phone)->void:
+	h=phone
+	p=h.p
+	s=h.s
+	f=s.flow
+	px=h.body_px
+	small=h.detail_px
+	code=p.arg
+	size=Vector2(W,H)
+	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mouse_filter=MOUSE_FILTER_IGNORE
+	if code=="inbox":
+		_inbox()
+		return
+	var topic:="阿莫斯"
+	if code.begins_with("letter:"):
+		contact=s.neighbours.sender(code.get_slice(":",1))
+		topic=contact
+	elif code.begins_with("water"): topic="阿莫斯 · 第七只桶"
+	elif code=="notices": topic="通知"
+	_text(self,topic,Rect2(30,43,W-60,60),px,PALE,1)
+	if code=="":
+		if f.flags.has("read_tip"): _key("旧短信","page/mail:opening",Rect2(12,44,124,57),false)
+		_key("通知","page/mail:notices",Rect2(379,44,94,57),false)
+	scroll=ScrollContainer.new()
+	add_child(scroll)
+	scroll.position=Vector2(0,TOP_H)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	var bar:=scroll.get_v_scroll_bar()
+	var track:=T.box(Color("0d1a2044"))
+	track.set_content_margin_all(5)
+	bar.add_theme_stylebox_override("scroll",track)
+	for state in ["grabber","grabber_highlight","grabber_pressed"]:
+		var grip:=T.box(Color("b9dfd9bd") if state=="grabber" else PALE,Color.TRANSPARENT,0,4)
+		grip.set_content_margin_all(5)
+		bar.add_theme_stylebox_override(state,grip)
+	feed=Control.new()
+	feed.mouse_filter=MOUSE_FILTER_IGNORE
+	scroll.add_child(feed)
+	y=17
+	if code=="opening": _first()
+	elif code=="notices": _notices()
+	elif code.begins_with("water"): _water()
+	elif code.begins_with("letter:"): _neighbour(code.get_slice(":",1))
+	else: _shop()
+	feed.custom_minimum_size=Vector2(469,y+9)
+	scroll.size=Vector2(W,foot-TOP_H)
+	if not _pin_top: _latest.call_deferred()
+
+func _latest()->void:
+	if not is_inside_tree(): return
+	scroll.scroll_vertical=ceili(feed.custom_minimum_size.y-scroll.size.y) if feed.custom_minimum_size.y>scroll.size.y else 0
+	if _last and not p.quiet_motion:
+		_last.modulate.a=.48
+		create_tween().tween_property(_last,"modulate:a",1.,.14)
+
+func turn(dir:int)->bool:
+	if not scroll or feed.custom_minimum_size.y<=scroll.size.y: return false
+	scroll.scroll_vertical+=dir*roundi(scroll.size.y*.76)
+	return true
+
+func _draw()->void:
+	var flat:=code=="inbox"
+	var glass:=Rect2(0,0,W,H)
+	draw_rect(glass,TOP)
+	var cut:=Vector2(SKY.get_height()*float(W)/H,SKY.get_height())
+	draw_texture_rect_region(SKY,glass,Rect2((SKY.get_size()-cut)*.5,cut))
+	draw_rect(glass,Color("0a181e",.96 if T.deep else (.91 if flat else .52)))
+	draw_rect(Rect2(0,0,W,43 if flat else TOP_H),TOP)
+	if not flat: draw_line(Vector2(0,105),Vector2(W,105),LINE)
+	for i in 4:
+		var bars:=4+i*3
+		draw_rect(Rect2(19+i*6,28-bars,4,bars),SEA)
+	T.text(self,"短信",55,roundi(21+small*.4),small,SEA)
+	T.text(self,"%02d:00"%s.day.hour,310,roundi(21+small*.4),small,SEA,157,HORIZONTAL_ALIGNMENT_RIGHT)
+	if foot<H:
+		draw_rect(Rect2(0,foot,W,H-foot),Color("102126f9"))
+		draw_line(Vector2(0,foot),Vector2(W,foot),Color("a5d4c450"),1.)
+
+func _text(host,body:String,r:Rect2,font:int,color:Color,align:=0)->Label:
+	var l:=T.label(host,body,r,font,color,align)
+	l.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
+	return l
+
+func _face(c:CanvasItem,at:Vector2,r:float,who:String)->void:
+	# 阿莫斯还用小时候在铺子里吃早饭那张照片。其余人沿用到店时的肖像。
+	var tex:Texture2D=PHOTO
+	var area:=Rect2(916,114,218,218)
+	if who in ["foley","vitrine"]:
+		tex=Faces.PAINT
+		area=Faces.crop("xiaoman" if who=="foley" else "announcer")
+	elif who=="water":
+		tex=WATER
+		area=Rect2(722,761,347,347)
+	elif who in ["case","parcel"]:
+		tex=preload("res://art/counter_goods.png")
+		area=preload("res://ui/icons.gd").SUNDRIES["document" if who=="case" else "card"]
+	var poly:=PackedVector2Array()
+	var uv:=PackedVector2Array()
+	for n in 48:
+		var d:=Vector2.from_angle(n*TAU/48.)
+		poly.append(at+d*r)
+		uv.append((area.get_center()+d*area.size*.5)/tex.get_size())
+	c.draw_circle(at,r+1,Color("344746"),true,-1,true)
+	c.draw_polygon(poly,PackedColorArray([Color.WHITE]),uv,tex)
+	c.draw_arc(at,r,0,TAU,48,Color("e8f1df66"),1.,true)
+
+func _stamp(line:String)->void:
+	var l:=_text(feed,line,Rect2(12,y,463,small+11),small,PALE,1)
+	l.add_theme_color_override("font_shadow_color",TOP)
+	y+=small+19
+
+func _bubble(body:String,sent:=false)->void:
+	var same:=previous==int(sent)
+	if previous!=-1: y+=8 if same else 16
+	var width:=mini(359,ceili(T.FONT.get_multiline_string_size(body,0,-1,px).x)+32)
+	var left:=W-25-width if sent else 81
+	var l:=_text(feed,"",Rect2(left,y,width,1),px,Color.BLACK if T.deep else INK)
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var fill:Color=(Color("b7fadd") if T.deep else JADE) if sent else (Color.WHITE if T.deep else PALE)
+	var bg:=T.box(fill,Color.TRANSPARENT,0,7)
+	bg.set_content_margin_all(15.)
+	bg.content_margin_top=6. if T.large else 9.
+	bg.content_margin_bottom=7. if T.large else 10.
+	l.add_theme_stylebox_override("normal",bg)
+	l.add_theme_constant_override("line_spacing",2)
+	l.text=body
+	l.size=Vector2(width,l.get_minimum_size().y)
+	l.accessibility_name=("老雷" if sent else contact)+"　"+body
+	l.set_meta("sent",sent)
+	if not same:
+		l.draw.connect(_tip.bind(l,sent,fill))
+	y+=ceili(l.size.y)
+	previous=int(sent)
+	_last=l
+
+func _tip(l:Label,sent:bool,fill:Color)->void:
+	var x:=l.size.x if sent else 0.
+	var dx:=1. if sent else -1.
+	l.draw_colored_polygon(PackedVector2Array([Vector2(x-dx,13),Vector2(x+dx*9,21),Vector2(x-dx,29)]),fill)
+	if not sent and code!="notices":
+		_face(l,Vector2(-40,24),24,code.get_slice(":",1) if code.begins_with("letter:") else "amos")
+
+func _key(title:String,cmd:String,r:Rect2,row:=true)->Button:
+	var b:=T.button(self,title,r,p.command.emit.bind(cmd),false,px)
+	h._wire(b,cmd)
+	b.set_meta("custom_focus",true)
+	b.accessibility_name=title
+	b.add_theme_font_override("font",T.FONT)
+	for state in ["normal","hover","pressed","focus","disabled"]:
+		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	b.add_theme_color_override("font_color",PALE if row else JADE)
+	b.draw.connect(_edge.bind(b,row))
+	return b
+
+func _edge(b:Button,row:bool)->void:
+	var box:=Rect2(Vector2.ZERO,b.size)
+	if row: b.draw_line(Vector2(0,b.size.y-1),Vector2(b.size.x,b.size.y-1),LINE)
+	if b.has_focus() or b.is_hovered() or b.button_pressed:
+		b.draw_rect(box,Color(JADE,.28 if b.button_pressed else .12))
+		b.draw_rect(Rect2(0,4,4,b.size.y-8),PALE if T.deep else JADE)
+
+func _options(rows:Array,heading:="",selected:=0)->void:
+	var step:=70 if T.large else 59
+	var title_h:=small+17 if heading!="" else 0
+	foot=H-14-step*rows.size()-title_h
+	if heading!="": _text(self,heading,Rect2(24,foot,W-46,title_h),small,SEA)
+	for i in rows.size():
+		var cmd:String=rows[i][1]
+		var b:=_key(rows[i][0],cmd,Rect2(12,foot+title_h+5+i*step,463,step))
+		if i==selected: b.set_meta("entry",true)
+
+func _composer(body:String,cmd:String,draft:=false)->void:
+	foot=H-(112 if T.large else 89)
+	var offset:=52 if draft else 0
+	if draft:
+		var edit:=_key("×","back",Rect2(9,foot+8,49,H-foot-16),false)
+		edit.accessibility_name="撤回草稿"
+		edit.set_meta("entry",true)
+	var l:=_text(self,"",Rect2(22+offset,foot+6,337-offset,H-foot-12),px,PALE)
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	l.text=body
+	l.draw.connect(func():
+		l.draw_line(Vector2(0,l.size.y-6),Vector2(l.size.x,l.size.y-6),Color("82b19e"),1.5,true))
+	l.accessibility_name="待发送　"+body
+	var b:=_key("发送",cmd,Rect2(370,foot+(H-foot-58)*.5,99,58),false)
+	b.accessibility_name="发送　"+body
+	b.add_theme_stylebox_override("normal",T.box(JADE))
+	b.add_theme_color_override("font_color",INK)
+	for state in ["hover","focus","pressed"]:
+		b.add_theme_stylebox_override(state,T.box(PALE,Color("619483"),3))
+		b.add_theme_color_override("font_"+state+"_color",INK)
+
+func _first()->void:
+	y=5
+	_stamp("今天  07:00" if s.day.day==1 else "第 1 日  07:00")
+	_bubble(f.OLD_SLIP+"\n上头有你妈的手印。")
+	_bubble("活没找着，先别卖房。\n旧街搬货抵了个木箱。")
+	_bubble("二楼的旧包还在吧？\n带上，去废井后头取。")
+	if s.water_book.asked_print:
+		_bubble(ASK,true)
+		_bubble(PRINT)
+	elif f.stage=="intro":
+		_pin_top=true
+		_composer(ASK,"ask_print")
+
+func _shop()->void:
+	if s.day.day<2:
+		_stamp("还没有短信。")
+		return
+	_bubble(OPENING)
+	if not f.flags.has("reply"):
+		if code.begins_with("draft:"):
+			var idx:=int(code.get_slice(":",1))
+			_composer(f.AMOS[idx],"sms/"+str(idx),true)
+		else:
+			var choices:=[]
+			for i in 3: choices.append([f.AMOS[i],"draft_sms/"+str(i)])
+			_options(choices,"选一句回复")
+		return
+	var pick:=int(f.flags.reply)
+	_bubble(f.AMOS[pick],true)
+	_bubble(ANSWERS[pick]+"缺货找旧街摊，他们送上门。")
+	if h.has_port_message(f.flags):
+		_bubble("成箱的货找谁？",true)
+		_bubble("港口 573-0914，提我。")
+		if not s.away(): _options([["拨打  573-0914","register_port/"+h.PORT_NUMBER]])
+	else:
+		var opts:=[]
+		if Stock.local_open(s): opts.append(["旧街补货","page/local_stock"])
+		opts.append(["成箱的货找谁？","ask_port"])
+		_options(opts)
+
+func _inbox()->void:
+	var n=s.neighbours
+	var rows:=[]
+	if s.water_book.available(s):
+		var w=s.water_book
+		var latest:String=w.request_text()
+		if w.read_note or w.sent_on and s.day.day>w.sent_on: latest=w.outcome()
+		elif w.read_result or w.filed_on and s.day.day>w.filed_on: latest=w.result()
+		elif w.filed_on: latest="我跑一趟工会。等我回信。"
+		elif w.heard: latest=w.VOICES
+		elif w.asked: latest=w.REPLY
+		rows.append(["阿莫斯 · 第七只桶",latest,"waybill/open",w.unread(s),"water"])
+	for job in n.letters(s):
+		rows.append([n.sender(job),n.subject(job),"letter/"+job,n.unread(s,job),job])
+	var latest:=OPENING
+	if f.flags.has("reply"):
+		latest="港口 573-0914，提我。" if h.has_port_message(f.flags) else ANSWERS[int(f.flags.reply)]+"缺货找旧街摊，他们送上门。"
+	rows.append(["阿莫斯",latest,"page/mail:amos",f.amos_unread(s),"amos"])
+	var step:=mini(112,552/rows.size())
+	for i in rows.size():
+		var row:Array=rows[i]
+		var b:=_key("",row[2],Rect2(11,46+i*step,465,step))
+		b.accessibility_name=row[0]+("　未读" if row[3] else "")+"　"+row[1]
+		b.draw.connect(_inbox_row.bind(b,row))
+
+func _inbox_row(b:Button,row:Array)->void:
+	var mid:=roundi(b.size.y*.5)
+	_face(b,Vector2(44,mid),31,row[4])
+	if row[3]:
+		b.draw_circle(Vector2(69,mid-21),10,TOP,true,-1,true)
+		b.draw_circle(Vector2(69,mid-21),7,Color("f3b273"),true,-1,true)
+	T.text(b,row[0],93,mid-4,px,PALE,354)
+	var preview:String=row[1].replace("\n"," ")
+	if T.FONT.get_string_size(preview,0,-1,small).x>345:
+		while T.FONT.get_string_size(preview+"…",0,-1,small).x>345: preview=preview.left(-1)
+		preview+="…"
+	T.text(b,preview,93,mid+small+5,small,SEA,350)
+
+func _neighbour(job:String)->void:
+	var n=s.neighbours
+	if job not in n.letters(s): return
+	_bubble(n.message(s,job))
+	if not Stock.local_open(s):
+		_stamp("回店打烊后再办。")
+	elif job=="foley" and not n.tried(s):
+		_options([["到店门口试拉一下","try_shutter"]])
+	else:
+		_options([["查看"+n.subject(job) if n.is_taken(s,job) else "了解"+n.subject(job),"neighbours/"+job]])
+
+func _notices()->void:
+	if f.flags.has("prints"): _bubble("收银台、薄柜蓝图各领一份。")
+	if f.flags.has("port"): _bubble("已保存港口供货人   573-0914")
+	var ready:int=f.deliveries.filter(func(row):return row.eta<=s.day.day).size()
+	if ready: _bubble("配送箱到货 · %d 件"%ready)
+	if ready<f.deliveries.size(): _bubble("另有 %d 件配送中。"%(f.deliveries.size()-ready))
+	if s.market.debt>0: _bubble("待退款   %d G"%s.market.debt)
+	if f.rank>=2 and s.market.events(s.day.day).has("strike") and f.deliveries.any(func(r):return r.kind in Stock.PORT and r.eta>s.day.day): _bubble("码头停工，港口货延误。")
+	if previous==-1: _stamp("还没有新消息。")
+	if Stock.local_open(s) and h._has_order(): _options([["查看送货单","page/supply_log"]])
+
+func _water()->void:
+	var w=s.water_book
+	if code in ["water_full","water_cover"]:
+		var full:=code=="water_full"
+		_bubble("整页交给工会，六户能补水钱。库房四个人的名字和铺位也会交给厂里。递进去就撤不回了。" if full else "遮住名字和铺位，厂里找不到这四个人。工会只认整页，六户的钱怕是补不成了。递进去就撤不回了。")
+		var choices:=[["等会儿，我再想想。","back"],["交整页，不遮名。" if full else "遮住最后一行再交。","waybill/"+("full" if full else "cover")]]
+		if not full: choices.reverse()
+		_options(choices,"",0 if full else 1)
+		return
+	_bubble(w.request_text())
+	if w.asked:
+		_bubble("「停领」谁写的？",true)
+		_bubble(w.REPLY)
+	if w.heard:
+		_bubble("现在两头怎么说？",true)
+		_bubble(w.VOICES)
+	if w.filed_on:
+		_bubble("整页递上去。" if w.filing=="full" else "把最后那行遮了再交。",true)
+		_bubble("我跑一趟工会。等我回信。")
+	if w.read_result:
+		_bubble(w.result())
+		_bubble("雨巷邮差天天往那两家跑。入夜你出门碰上他，问他一句。")
+		if code=="water_vic":
+			_bubble("那一晚，我就没吭声？",true)
+			_bubble(w.VIC)
+			_bubble(w.APRON)
+			return
+		if w.read_note: _bubble(w.outcome())
+		_options([["重看那晚的回话" if w.remembered else "那一晚，我就没吭声？","waybill/vic"]])
+	elif w.filed_on: return
+	elif w.heard: _options([["整页交，厂里会查到谁？","waybill/check_full"],["遮去名字，还能补钱吗？","waybill/check_cover"]])
+	elif w.asked: _options([["现在两头怎么说？","waybill/listen"]])
+	elif w.complete(s): _options([["给他看存根，问谁写的停领。","waybill/ask"]])
+	elif s.harbor.trail.stories.read.has("bucket_tag"): _stamp("桶签找到了。手记里还有没对完的账。")

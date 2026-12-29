@@ -11,7 +11,8 @@ const RECIPES:={
 	"gloves":["patch","cord"],
 	"kit":["screw","wire","cloth"],
 	"packaging":["cloth","cord"],
-	"flashlight":["tin","lens","wire","cell"]
+	"flashlight":["tin","lens","wire","cell"],
+	"lockpick":["spring","wire"]
 }
 const USE:={
 	"patch":"缝制手套，修补手套和雨衣",
@@ -19,7 +20,8 @@ const USE:={
 	"gloves":"戴着爬水管，能多背 3 kg",
 	"kit":"补焊零件，修斧头和气枪",
 	"packaging":"打包食品套餐",
-	"flashlight":"照得远，也容易被巡逻的人发现"
+	"flashlight":"照得远，也容易被巡逻的人发现",
+	"lockpick":"带在包里，能反复撬锁"
 }
 
 # 记下实际带回的那件材料。日志、入口和工位共用同一份成品索引。
@@ -33,7 +35,7 @@ static func discovered(s)->String:
 
 static func known(s)->bool:
 	if not s.flow.modern or s.flow.stage!="trading": return false
-	if s.bench.handmade or s.flow.flags.has("hand_hint"): return true
+	if s.bench.handmade or s.flow.flags.has("hand_hint") or s.skills.knows("pick"): return true
 	if s.flow.acknowledged<2: return false
 	for item in s.inv.items.values():
 		if item.kind in DISCOVERY and item.home=="" and s.inv.is_owned_location(item.loc): return true
@@ -41,10 +43,12 @@ static func known(s)->bool:
 
 static func shown(s,kind:String)->bool:
 	if not RECIPES.has(kind) or not known(s): return false
+	if kind=="lockpick": return s.skills.knows("pick")
 	if s.bench.handmade or kind=="patch" or kind==discovered(s): return true
-	# 第一批只摆出眼前材料能接着做的活。做过一件，才翻开整本小件样册。
+	# 首件完成后允许主动查阅样册。默认只摊开选中材料的相关做法。
 	for part in RECIPES[kind]:
 		if part=="cloth": continue
+		if part=="wire" and kind=="flashlight": continue
 		if s.inv.count_kind(part)>0: return true
 	return false
 

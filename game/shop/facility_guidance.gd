@@ -21,6 +21,9 @@ static func _find(s,plans:Array,installed_only:=false) -> Dictionary:
 	return {}
 
 # 浮窗背包可以同时移动物品。去清单前从原配方重新核对，不能沿用旧的短缺数。
+static func draft_lots(arg:String)->int:
+	return int(arg.get_slice(":",5)) if arg.get_slice_count(":")>5 else 1
+
 static func missing_now(s,arg:String) -> Dictionary:
 	var f=s.facilities
 	var key:=arg.get_slice(":",1)
@@ -32,7 +35,11 @@ static func missing_now(s,arg:String) -> Dictionary:
 		if not fixed and not f.units.has(key): return {}
 		var tier:int=f.fixed_levels[key] if fixed else f.units[key].tier
 		if line in C.WATER_LINES: return Fluid.shortfall(s.inv,line,tier)
-		need=C.upgrade_cost(key if fixed else f.units[key].plan,tier) if line=="upgrade" else C.recipe(line,tier).need
+		if line=="upgrade": need=C.upgrade_cost(key if fixed else f.units[key].plan,tier)
+		else:
+			var spec:=C.machine_recipe(f.units[key],line,draft_lots(arg))
+			if not spec: return {}
+			need=spec.need
 	return f.outstanding(s,need,f.available(s,need,not arg.begins_with("plan:")))
 
 static func _consume(left:Dictionary,kind:String,n:=1) -> void:
@@ -40,13 +47,18 @@ static func _consume(left:Dictionary,kind:String,n:=1) -> void:
 		left[kind]-=n
 		if left[kind]<=0: left.erase(kind)
 
-# 一级店还没有批发清单。图纸标的是同规格备件的出处，不承诺当晚还剩几件。
+# 图纸上有通用件规格，凭带回的旧件才能认出具体出处。
 static func fitting_note(s,missing:Dictionary)->String:
 	if s.flow.rank!=1: return ""
+	for item in s.inv.owned():
+		if not missing.has(item.kind): continue
+		match item.get("landed_from",""):
+			"tank": return "这款%s在雨巷水箱见过。"%C.material_name(s.inv,item.kind)
+			"tools": return "这款%s在雨巷工具箱见过。"%C.material_name(s.inv,item.kind)
 	for kind in ["pipe","filter","seal"]:
-		if missing.has(kind): return "雨巷公寓地下室的水箱用同款备件。"
+		if missing.has(kind): return "图注　旧水箱通用备件。"
 	for kind in ["metal","wood","screw"]:
-		if missing.has(kind): return "雨巷公寓地下室有个工具箱。"
+		if missing.has(kind): return "图注　旧工具箱常备料。"
 	return ""
 
 static func source(s,missing:Dictionary,cart:Array) -> Dictionary:

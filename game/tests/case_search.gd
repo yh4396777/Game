@@ -107,7 +107,7 @@ func rummage() -> void:
 func timeout() -> void:
 	start(2)
 	var s=g.s
-	var box:String=s.harbor.trail.CANTEEN_BOX
+	var box:String=s.harbor.trail.LAUNDRY_BOX
 	cross_edge(1,"laundry")
 	approach(box)
 	var stock:Array=s.inv.list_at(box).duplicate(true)

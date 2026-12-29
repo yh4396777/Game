@@ -21,6 +21,8 @@ var scheme:Dictionary
 const Layout = preload("res://raid/trail_layout.gd")
 const Roads = preload("res://raid/avenues.gd")
 const Props = preload("res://world/receptacle_props.gd")
+const Bottom = preload("res://raid/false_bottom.gd")
+const Seal = preload("res://world/freight_seal.gd")
 const Fittings = preload("res://world/access_props.gd")
 const ThemeArt = preload("res://ui/theme.gd")
 const Signs = preload("res://world/passage_signs.gd")
@@ -377,17 +379,28 @@ func _stage() -> void:
 		else:
 			_door(x,at_y,gate.open,gate.usable or _s.harbor.trail.Routes.available(_s,gate))
 			preload("res://world/street_portals.gd").shortcut(c,Vector2(x,at_y),gate.latch)
+			if gate.latch=="tram" and key=="pump" and not gate.usable:
+				preload("res://ui/dynamo_draw.gd").terminal(c,Vector2(x,at_y),t.Routes.available(_s,gate))
 	_fixtures()
 	for route in _access.values():
 		var state:String=route.state
 		if route.kind=="drain" and _s.harbor.tide(_s.day.day)=="east": state="flood"
 		var at:=Vector2(route.x,765-150*route.level)
 		Fittings.draw(c,at,route.kind,state,light_at(at),route.front)
-	if _row.bin!="":
-		var full:bool=not _s.inv.list_at(_row.bin).is_empty()
-		var box:=Vector2(_row.box,765-150*_profile.box)
-		Props.draw(c,_row.bin,box,full,light_at(box))
+	_container()
 	for id in _props: relic(c,id,_props[id],key)
+
+func _container() -> void:
+	var loc:String=_row.bin
+	if loc=="": return
+	var box:=Vector2(_row.box,765-150*_profile.box)
+	var light:=light_at(box)
+	Props.draw(_scene,loc,box,not _s.inv.list_at(loc).is_empty(),light)
+	if loc==preload("res://shop/landed_goods.gd").SLUICE:
+		preload("res://ui/dynamo_draw.gd").badge(_scene,box-Vector2(2,42),Color("d6b478"))
+	var seal:=Bottom.state(_s,loc)
+	if seal in ["sealed","open"]:
+		Seal.draw(_scene,loc,box,light,_profile.box>_profile.base,seal=="open",Bottom.double_lock(_s,loc))
 
 func _station(foot:Vector2,station:String) -> void:
 	var c:=_scene
@@ -469,6 +482,25 @@ func relic(c:Node2D,id:String,obj:Dictionary,key:String) -> void:
 	light.shade(c,foot,58,55)
 	var ink:=light.tint(Color("9ba5a1") if obj.done else Color("dfc592"),"paper")
 	c.draw_texture_rect_region(BITS,Rect2(x-47,y-70,78,70),Rect2(5,25,481,476),light.tint(Color("bcbab4")))
+	if id=="story_bucket_tag":
+		# 旧水壶搁在木架上，桶签系在壶把。交单后回到相同地点，先看见织带或尚未收针的布。
+		const Atlas=preload("res://ui/icons.gd")
+		var bill=_s.water_book
+		var later:bool=bill.filed_on>0 and _s.day.day>bill.filed_on
+		var cord:=PackedVector2Array([Vector2(x-45,y-135),Vector2(x-30,y-125),Vector2(x-13,y-120),Vector2(x+7,y-117),Vector2(x+15,y-102)])
+		c.draw_texture_rect_region(Atlas.ATLAS,Rect2(x-37,y-123,50,55),Atlas.CROPS.raw,light.tint(Color("ddd8c9")))
+		c.draw_polyline(cord,Color("372b21"),3.4,true)
+		c.draw_polyline(cord,Color("bd4933"),1.7,true)
+		c.draw_set_transform(Vector2(x+12,y-99),-.16)
+		c.draw_texture_rect_region(Atlas.COUNTER,Rect2(-14,-8,33,34),Atlas.SUNDRIES.document,ink)
+		c.draw_set_transform(Vector2.ZERO)
+		if later:
+			if bill.filing=="full":
+				c.draw_texture_rect_region(Atlas.COUNTER,Rect2(x-49,y-78,32,30),Atlas.SUNDRIES.seal,light.tint(Color.WHITE))
+			else:
+				c.draw_texture_rect_region(Atlas.ATLAS,Rect2(x-49,y-80,38,28),Atlas.CROPS.cloth,light.tint(Color.WHITE))
+		light.paint(c,foot,58,101)
+		return
 	var p:=Vector2(x,y-64)
 	match obj.kind:
 		"letter","photo":

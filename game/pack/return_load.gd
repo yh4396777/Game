@@ -1,7 +1,7 @@
 extends RefCounted
 ## 背包按本档容量装货。水管看总重，排水渠看单件外形，三者分开判断。
 const Equipment=preload("res://pack/field_gear.gd")
-const BULKY:=["metal","wood","turntable","desk_fan"]
+const BULKY:=["metal","wood","turntable","desk_fan","dynamo","field_dynamo"]
 const PIPE_LOAD:=12000
 const MEAL_BONUS:=2000
 const GLOVE_BONUS:=3000

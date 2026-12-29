@@ -7,6 +7,12 @@ const Charcoal:=preload("res://ui/charcoal.gd")
 const BRASS := preload("res://art/brass.png")
 const POCKET=preload("res://art/pocket.png")
 const WET_GOODS=preload("res://art/wet_goods.png")
+const PICK_ROLL=preload("res://art/lockpick.svg")
+const ANTIQUES:={
+	"scrap_radio":preload("res://art/antique_radio.png"),
+	"pocket_watch":preload("res://art/antique_pocket_watch.png"),
+	"plate_camera":preload("res://art/antique_plate_camera.png"),
+	"lamp_oil":preload("res://art/antique_lamp_oil.png")}
 const UMBRELLA:=Rect2(21,7,253,1241)
 const CARRIED := {"beef":Rect2(5,99,622,424),"cigar":Rect2(666,30,570,586),"flashlight":Rect2(195,614,240,636),"watch":Rect2(702,619,472,630)}
 const PROVISIONS=preload("res://art/provisions.png")
@@ -91,7 +97,36 @@ static func draw_jug(c:CanvasItem,area:Rect2,tone:Color,mirror:bool,quarter:int)
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0, on_shelf:=false) -> void:
 	if not rect.has_area(): return
 	kind=kind.get_slice("@",0)
+	if kind in ANTIQUES or kind=="old_print":
+		var ratio:=maxf(.0,minf(rect.size.x/(.49 if kind=="lamp_oil" else 1.),rect.size.y))
+		var center:=rect.get_center()
+		if on_shelf: center.y=rect.end.y-ratio*float({"plate_camera":.292,"scrap_radio":.303,"old_print":.346}.get(kind,.47))
+		canvas.draw_set_transform(center,quarter*PI*.5,Vector2(-1 if mirror else 1,1)*ratio)
+		if kind=="old_print":
+			var port:=preload("res://art/behind_till.png")
+			var photo:=Rect2(-.477,-.35,.954,.7)
+			var sample:=Rect2(port.get_size()*Vector2(.54,.245),port.get_size()*Vector2(.186,.25))
+			canvas.draw_rect(photo,Color("d8cda8")*tone)
+			canvas.draw_texture_rect_region(port,photo.grow(-.057),sample,Color("e4cdac")*tone)
+		else:
+			canvas.draw_texture_rect(ANTIQUES[kind],Rect2(-.5,-.5,1,1),false,tone)
+		canvas.draw_set_transform(Vector2.ZERO)
+		return
+	if kind=="lockpick":
+		var side:=minf(rect.size.x,rect.size.y)
+		var at:=rect.get_center()
+		if on_shelf: at.y=rect.end.y-side*.44
+		canvas.draw_set_transform(at,quarter*PI*.5,Vector2(-1 if mirror else 1,1))
+		canvas.draw_texture_rect(PICK_ROLL,Rect2(Vector2.ONE*(-side*.5),Vector2.ONE*side),false,tone)
+		canvas.draw_set_transform(Vector2.ZERO)
+		return
 	if kind in ["rainwater","distilled","water_small","water_large","raw"]: kind="water"
+	if kind in ["dynamo","field_dynamo"]:
+		if on_shelf:
+			var w:=minf(rect.size.x,rect.size.y)
+			rect=Rect2(rect.get_center().x-w*.5,rect.end.y-w,w,w)
+		preload("res://ui/dynamo_draw.gd").show(canvas,rect,tone,kind=="field_dynamo",false,quarter,mirror)
+		return
 	var sundry:=SUNDRIES.has(kind)
 	var carried:=CARRIED.has(kind)
 	var provisions:=FOOD_ICONS.has(kind)

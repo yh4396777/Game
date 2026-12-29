@@ -101,6 +101,7 @@ static func style(loc: String) -> String:
 	return ROOM_STYLES.get(loc,"") if entry.is_empty() else entry[1]
 
 static func label(loc: String) -> String:
+	if loc==Trail.LAUNDRY_BOX: return "旧料自取盒"
 	if ROOMS.has(loc): return Night.INDEX.rooms.get(loc,OLD_NAMES.get(loc,""))
 	if kind(loc)=="salvage": return Salvage.PARTS[style(loc)].name
 	return LOCAL_NAMES.get(style(loc),LABELS[kind(loc)])

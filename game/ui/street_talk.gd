@@ -9,22 +9,106 @@ const Portrait=preload("res://ui/street_portrait.gdshader")
 const FirstDay=preload("res://art/portraits.png")
 const LINE:=Color("e6e4db")
 const LOW:=Color("b9c2c4")
-const ASK:="八十？就这一瓶？"
+const ASK:="井就在旁边，还得买水？"
+const Stock=preload("res://shop/supplies.gd")
 
-static func render(p,key:String) -> void:
+static func render(p,arg:String) -> void:
 	var s=p.s
+	var key:=arg.get_slice(":",0)
 	var contact:Dictionary=s.local_trade.BONDS[key]
 	var first:bool=not Contacts.knows_address(s,key)
 	var replies:=[["street_accept","地址写这儿吧。" if first else "我记着呢。"],["back","我先走了。"]]
+	if key=="R" and s.water_book.can_meet(s):
+		if ":" in arg:
+			_post(p,contact,arg)
+			return
+		if not s.water_book.sent_on: replies.insert(1,["post/ask","周婶跟石师傅，见着了吗？"])
+		else: replies.insert(1,["post/recall","上回那趟跑得怎样？"])
 	_show(p,contact.partner,Contacts.Cast.name_for(contact.partner),contact.name,Contacts.line(s,key),replies)
 
-static func stall(p,price:bool) -> void:
+static func _post(p,contact:Dictionary,arg:String)->void:
+	var s=p.s
+	var w=s.water_book
+	var mode:=arg.get_slice(":",1)
+	var body:=""
+	var replies:=[["back","回头再说。"]]
+	if w.sent_on:
+		replies=[["back","路上当心。"]]
+		if w.sent_on<s.day.day: body=w.outcome() if w.recipient!="keep" else "他俩倒是碰见了。周婶喊老石替她看壶，老石说先让他蹲会儿，腿直打颤。"
+		elif w.recipient=="keep": body="成，我空着车架走。有人问起，就说咱这趟没捎上。"
+		else: body="捆好了。半升，一瓶，给%s。我在车把上划个记号，别送岔了。"%w.RECIPIENTS[w.recipient]
+	elif mode=="ask":
+		body="周婶替六家排队，今儿轮到她。老石离岗打水就扣工钱。阿莫斯说你接了你妈的铺子，我就来问问。车架只剩一个瓶套，肯白捎一瓶吗？"
+		replies=[["post/pick","你先看看我包里的水。"],["post/keep","这一趟，我恐怕帮不上。"],["back","我还得想想。"]]
+	elif mode=="keep":
+		body="那我就走了。两家都得自己去旧街提水。车开了，这一趟就赶不上了。"
+		replies=[["post/ask","等等，先别走。"],["post/send_keep","不捎了。你走吧。"]]
+	else:
+		var items:Array=w.bottles(s)
+		var i:=clampi(arg.get_slice(":",2).to_int(),0,maxi(0,items.size()-1))
+		if items.is_empty():
+			body="邮袋里还有信，只捎原封半升的瓶装水，得验过能喝。留给自己或答应别人的别动。包里没合适的，下回再说。"
+			replies=[["back","我回去找找。"],["post/keep","这一趟就别捎了。"]]
+		elif mode=="pick":
+			var item:Dictionary=items[i]
+			body="半升，原封，验过了。%s来的这瓶，送给谁？"%item.origin
+			replies=[["post/house:"+str(i),"周婶。人家排到了。"],["post/bunk:"+str(i),"石师傅。别叫他丢工钱。"],["back","我再想想。"]]
+			if items.size()>1: replies.insert(2,["post/pick:"+str((i+1)%items.size()),"换一瓶看看。　%d / %d"%[i+1,items.size()]])
+		elif mode in ["house","bunk"]:
+			var warning:="你手头能放心喝的水就这一瓶了。" if w.last_water(s) else ""
+			body=warning+"这一瓶连瓶送出，不收钱，捎走就拿不回了。"+("老石得自己离岗去排队。" if mode=="house" else "周婶排到的这趟就落空了。")
+			replies=[["post/ask","慢点，先别捆。"],["post/send_"+mode,"送给%s，半升，白送。"%w.RECIPIENTS[mode]]]
+			p.set_meta("post_offer",{"item":items[i].duplicate(true),"last":w.last_water(s),"who":mode,"day":s.day.day})
+	_show(p,contact.partner,Contacts.Cast.name_for(contact.partner),contact.name,body,replies)
+
+static func post_action(g,param:String)->void:
+	var p=g.panel
+	var s=g.s
+	var w=s.water_book
+	if g.paused or g.focus_lost or not p.visible or p.page!="street_talk" or p.arg.get_slice(":",0)!="R": return
+	if not w.can_meet(s) or g.world.nearby()!="street_contact_R": return
+	if not preload("res://ui/business_access.gd").offered(p,"post/"+param): return
+	if param=="ask":
+		if not w.meet(s): return
+		g.show_page("street_talk","R:ask")
+		g.checkpoint()
+		return
+	if param.begins_with("send_"):
+		var who:=param.trim_prefix("send_")
+		if p.arg.get_slice(":",1)!=who: return
+		var offer:Dictionary={} if who=="keep" else p.get_meta("post_offer",{})
+		if who!="keep" and (offer.get("who")!=who or offer.get("day")!=s.day.day): return
+		if not w.deliver(s,who,offer.get("item",{}),offer.get("last",false)):
+			g.show_page("street_talk","R:pick")
+			g.toast("手里的水变了，再挑一瓶。")
+			return
+		g._sync()
+		g.show_page("street_talk","R:receipt")
+		g.checkpoint()
+		return
+	g.show_page("street_talk","R:"+param)
+
+static func stall(p,part:String) -> void:
+	if part=="notice":
+		var memory:="我逃过海峡，靠那张救济单吃上了饭。上头写「一户」，港里认门牌，你妈认一口锅。我跟她搭伙。\n排过队的人想找押车人。你签了名，我就挂在摊前，谁都看得见。"
+		_show(p,"vendor","卖水人","港湾街",memory,[
+			["stall_price","先别挂，回头再说水价。"],
+			["stall_name","车是我押的。签真名，回去开店。"],
+			["back","让我静一静。"]
+		],"老雷　这张纸上怎么有七号车？")
+		var sheet:=Control.new()
+		sheet.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		p.card.add_child(sheet)
+		sheet.draw.connect(preload("res://ui/water_papers.gd").witness.bind(sheet,p.get_meta("speaker_left",false)))
+		sheet.accessibility_name="西巷六户寻找停火那晚七号水车的押车人，请他留名作证。"
+		return
 	var replies:=[["stall_ask",ASK],["back","我就看看。"]]
-	var body:="清水，一瓶八十。\n要是洗衣服，后头那桶随便舀。"
-	if price:
-		body="昨儿打上来的全是锈水。\n从北岸驮这几瓶，得蹬半天车。\n西巷连个卖水的都没了。下夜班的还得往这儿跑。"
-		replies=[["stall_decide","西巷？我家楼下倒是空着。"],["back","我再转转。"]]
-	_show(p,"vendor","卖水人","港湾街",body,replies,"老雷　"+ASK if price else "")
+	var body:="半升一瓶，%d G。\n洗脸啊？后头那桶随便舀。"%p.s.inv.info("water").price
+	if part=="price":
+		var water:Dictionary=Stock.LOCAL.water
+		body="打仗炸断了水道，井里全是锈水。\n我从北岸过西巷，下夜班的还得跟我多走两条街。你开铺，我顺路卸货。一天最多 %d 瓶，一瓶收你 %d G。"%[water.limit,water.cost]
+		replies=[["stall_decide","只谈卸货。回信开店。"],["back","我再转转。"],["stall_notice","这张纸上怎么有七号车？"]]
+	_show(p,"vendor","卖水人","港湾街",body,replies,"老雷　"+ASK if part=="price" else "")
 
 static func _show(p,who:String,speaker:String,place:String,body:String,options:Array,prior:="") -> void:
 	var left:bool=p.get_meta("speaker_left",false)

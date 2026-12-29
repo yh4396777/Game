@@ -31,12 +31,14 @@ static func source(p,order:Dictionary,alternative:=false) -> Dictionary:
 	return plan.links[index] if plan.links.size()>index else {}
 
 static func guidance(p,plan:Dictionary,x:int,y:int,width:int,count:int) -> void:
-	for i in mini(plan.notes.size(),count):
-		var body:String=plan.notes[i]
+	var line:=0
+	for i in plan.notes.size():
+		var rows:=preload("res://ui/reading.gd").rows(plan.notes[i],L.col(p,width),T.px(20),T.FONT)
+		if line+rows.size()>count: break
 		var tone:=T.RUST if i==0 and plan.risk else (T.PAPER if i==0 else T.SOFT)
-		var size:=20
-		while size>16 and T.FONT.get_string_size(body,0,-1,T.px(size)).x>L.col(p,width): size-=1
-		L.label(p,body,x,y+i*45,width,45,size,tone)
+		for body in rows:
+			L.label(p,body,x,y+line*45,width,45,20,tone)
+			line+=1
 
 # 两张订单都能挑同一件实物，计数保持可交数量，另提示同时交付时的缺口。
 static func shared_shortage(s,order:Dictionary) -> String:

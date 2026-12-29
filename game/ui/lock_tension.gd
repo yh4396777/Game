@@ -12,12 +12,26 @@ var jam:=false
 var recoil:=0.
 var direction:=0
 var mouse:=false
+var paired:=false
+var second:=false
+var practice:=false
+var tolerance:=PLAY
 
-func _init(seed_value:int,lock:String) -> void:
+func _init(seed_value:int,lock:String,rank:=0,double_lock:=false,sample:=false) -> void:
 	# A particular lock keeps its biting point through cancellation and reload.
 	var cut:=posmod(hash([seed_value,lock]),10)-5
 	seat=(cut+.5)*.22
 	if absf(seat)<.21: seat*=2.2
+	paired=double_lock
+	practice=sample
+	tolerance=PLAY+.045*rank
+
+func next_pin() -> bool:
+	if not paired or second: return false
+	second=true
+	seat=-signf(seat)*(1.21-absf(seat)*.8)
+	reset()
+	return true
 
 func relax() -> void:
 	pressure=false
@@ -43,7 +57,7 @@ func advance(dt:float,sound) -> bool:
 		return false
 	var error:=absf(angle-seat)
 	# Short travel at the wrong end, almost a full turn of the wrench near the seat.
-	var stop:=1. if error<=PLAY else .12+.68*pow(1.-minf(1.,(error-PLAY)/1.68),1.65)
+	var stop:=1. if error<=tolerance else .12+.68*pow(1.-minf(1.,(error-tolerance)/1.68),1.65)
 	turn=move_toward(turn,stop,dt*1.54)
 	if turn>=1.: return true
 	if turn>=stop and not jam:
@@ -57,7 +71,19 @@ func draw(c:Control,center:Vector2) -> void:
 	var tilt:=angle+hit
 	c.draw_circle(center,117,Color("151515ef"))
 	c.draw_arc(center,109,0.,TAU,80,T.SOFT,2.,true)
+	if paired:
+		# 两枚止动销嵌在底座里。先松的一枚横过来，另一枚仍竖直。
+		for n in 2:
+			var at:=center+Vector2(54*n-27,137)
+			c.draw_circle(at,21,Color("141617"))
+			Iron.disc(c,at,17,T.PAPER if n==int(second) else T.SOFT)
+			var slot:=Vector2(12,0) if n==0 and second else Vector2(0,12)
+			c.draw_line(at-slot,at+slot,Color("191915"),4.,true)
 	c.draw_arc(center,173,-PI/2-LIMIT,-PI/2+LIMIT,80,Color(T.PAPER,.62),1.5,true)
+	if practice:
+		for i in 5:
+			var ray:=Vector2.UP.rotated(seat+.023*(i-2))
+			c.draw_line(center+ray*(178.+i),center+ray*(199.+sin(i)*5.),T.PAPER,2.8,true)
 	for i in range(-10,11):
 		var ray:=Vector2.UP.rotated(i*LIMIT/10.)
 		c.draw_line(center+ray*166,center+ray*(179 if i%5==0 else 173),T.PAPER,2.,true)
@@ -80,6 +106,6 @@ func draw(c:Control,center:Vector2) -> void:
 	c.draw_set_transform(Vector2.ZERO)
 	if jam:
 		var v:=Vector2.UP.rotated(angle)
-		var tangent:=v.orthogonal()*signf(seat-angle)
+		var tangent:=-v.orthogonal()*signf(seat-angle)
 		var p:=center+v*194.
 		c.draw_polyline(PackedVector2Array([p+tangent*18.-v*7.,p+tangent*28.,p+tangent*18.+v*7.]),T.FOCUS,4.,true)

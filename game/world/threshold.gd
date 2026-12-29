@@ -117,6 +117,7 @@ static func draw(c:Node2D,m) -> void:
 			c.draw_texture_rect(m._bloom,Rect2(552,399,109,19),false,Color("ffda9368"))
 		c.draw_texture_rect(m._bloom,Rect2(606,406,36,6),false,Color("0b1117a6"))
 		c.draw_texture_rect_region(Decor.PROPS,Rect2(612,380,24,30),Decor.SAMPLES.lamp,Color.WHITE if on else Color("4f535b"))
+		if s.bench.generator: preload("res://ui/dynamo_draw.gd").mount(c,s.power.energy>0)
 	if m.places.has("delivery"):
 		var orders:={}
 		for row in s.flow.deliveries:
@@ -132,8 +133,22 @@ static func draw(c:Node2D,m) -> void:
 			c.draw_rect(Rect2(713,523,101,4),Color("b99464"))
 	if s.flow.stage=="walk":
 		_prop(c,WALK_OBJECTS.well,Rect2(36,120,560,449),Color("908986"))
-		_prop(c,WALK_OBJECTS.opening_box,Rect2(8,771,610,413),Color("948c81"))
+		_closed_case(c)
 	if m.places.has("broker"): s.records.counter.scene(c,m.places.has("shades"))
+
+# 和近景使用同一块搭扣，木盖落在箱沿上。清仓单钉在盖板上方。
+static func _closed_case(c:Node2D)->void:
+	const TICKET=preload("res://art/freight_slip.png")
+	var r:Rect2=WALK_OBJECTS.opening_box
+	var tint:=Color("948c81")
+	c.draw_set_transform(Vector2(r.get_center().x,r.end.y-2.),0.,Vector2(1,.105))
+	c.draw_circle(Vector2.ZERO,42.,Color("0b111798"),true,-1.,true)
+	c.draw_set_transform(r.position,0.,r.size/Vector2(610.,413.))
+	c.draw_texture_rect_region(Props,Rect2(0,132,610,281),Rect2(8,903,610,281),tint)
+	c.draw_texture_rect_region(Props,Rect2(0,65,610,109),Rect2(8,771,610,109),tint)
+	c.draw_texture_rect_region(Props,Rect2(288,151,85,118),Rect2(296,922,85,118),Color("b7a186"))
+	c.draw_texture_rect_region(TICKET,Rect2(203,84,165,37),Rect2(0,0,1122,789),Color("bbb2a1"))
+	c.draw_set_transform(Vector2.ZERO)
 
 static func _prop(c:Node2D,target:Rect2,source:Rect2,tint:Color) -> void:
 	var foot:=Vector2(target.get_center().x,target.end.y-2.)

@@ -59,6 +59,8 @@ var _detail_limit:=0
 var _model_view:ItemView
 const LockTension=preload("res://ui/lock_tension.gd")
 var tension:LockTension
+var _practice:=false
+var _sealed:=false
 
 func setup(p) -> void:
 	host = p
@@ -69,9 +71,14 @@ func setup(p) -> void:
 		host.sound.tune(host.s.tuning)
 		_tone = host.s.tuning
 	if kind=="lock":
-		_inner = p.arg in host.s.CASES
+		_practice=p.arg=="practice"
+		_sealed=p.s.harbor.TrailRun.Bottom.eligible(p.arg)
+		_inner = _practice or _sealed or p.arg in host.s.CASES
 		keyed = not _inner and host.s.key_in_bag()
-		if p.s.flow.modern: tension=LockTension.new(p.s.draw_seed,p.arg)
+		if p.s.flow.modern:
+			var paired:bool=_sealed and p.s.harbor.TrailRun.Bottom.double_lock(p.s,p.arg)
+			var lock_id:String=p.arg+str(p.s.day.day) if _sealed else p.arg
+			tension=LockTension.new(p.s.draw_seed,lock_id,maxi(0,p.s.skills.rank("pick")),paired,_practice)
 	if kind=="inspect":
 		var item:Dictionary=host.s.inv.items[p.arg]
 		kind = item.kind
@@ -84,19 +91,23 @@ func setup(p) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if _model_view: _model_view.dragging=false
-		if tension:
-			tension.reset()
-			queue_redraw()
-		_clear_grip()
-		_snap = false
-		_return_arc = false
-		phase = 0.0
+		release_lock()
+
+func release_lock() -> void:
+	if tension:
+		tension.reset()
+		queue_redraw()
+	_clear_grip()
+	_snap = false
+	_return_arc = false
+	phase = 0.0
 
 func _actionable() -> bool:
 	return kind in ["lock","trunk","radio"] or (kind=="clue" and not turned)
 
 func _allowed() -> bool:
-	return kind!="lock" or (host.s.key_in_bag() if keyed else host.s.skills.knows("pick"))
+	if _practice: return host.s.skills.can_rehearse(host.s)
+	return kind!="lock" or (host.s.key_in_bag() if keyed else host.s.can_pick())
 
 func _picking() -> bool:
 	return kind=="lock" and not keyed and stage==0
@@ -122,11 +133,14 @@ func _direction() -> int:
 
 func _process(delta: float) -> void:
 	if _finished: return
+	if _flash>0:
+		_flash = maxf(0,_flash-6.0*delta)
+		queue_redraw()
 	if tension and _picking():
 		if not _allowed() or not is_visible_in_tree(): return
 		if tension.pressure or tension.direction or tension.turn>0.:
 			if tension.advance(delta,host.sound):
-				stage=1
+				if not tension.next_pin(): stage=1
 				tension.relax()
 				_clear_grip()
 				host.sound.cue("latch")
@@ -135,9 +149,6 @@ func _process(delta: float) -> void:
 		return
 	if _miss>0:
 		_miss = maxf(0,_miss-delta)
-		queue_redraw()
-	if _flash>0:
-		_flash = maxf(0,_flash-6.0*delta)
 		queue_redraw()
 	if kind=="radio":
 		if held and not drag and _arrow in [KEY_LEFT,KEY_RIGHT]:
@@ -251,6 +262,7 @@ func _wheel(p: Vector2, radius: float, a: float, b: float, fraction: float) -> v
 	draw_circle(p+Vector2.RIGHT.rotated(lerpf(a,b,fraction))*radius,4.1,T.PAPER)
 
 func _hint(mouse: String, chord: String) -> void:
+	if kind=="lock" and not _show_keys: return
 	var at := KNOB+Vector2(0,215)
 	if kind=="lock":
 		at = LOCK_PLATE+Vector2(-108,300) if stage==0 else LEVER+Vector2(235,312)
@@ -270,7 +282,7 @@ func _option(rect: Rect2, id: String, label: String, selected := false, availabl
 	if available: _options[id]=rect
 	var mark := selected or (available and rect.has_point(_mouse))
 	var face := T.FOCUS if mark else (T.PAPER if available else T.DISABLED)
-	var px := ItemText.title_size(label,T.FONT,T.px(T.BODY),rect.size.x-5)
+	var px := T.px(T.BODY)
 	T.text(self,label,rect.position.x,rect.get_center().y+.34*px,px,face,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	if mark:
 		var start := Vector2(rect.get_center().x,rect.end.y-4)
@@ -297,7 +309,7 @@ func _choose(id: String) -> void:
 	queue_redraw()
 
 func _either() -> bool:
-	return not _inner and kind=="lock" and host.s.key_in_bag() and host.s.skills.knows("pick")
+	return not _inner and kind=="lock" and host.s.key_in_bag() and host.s.can_pick()
 
 func _reading() -> bool:
 	return kind=="ledger" or (turned and kind=="clue")
@@ -347,11 +359,29 @@ func _handle() -> void:
 
 func _locker() -> void:
 	draw_texture_rect(LOCK,Rect2(0,0,1600,900),false,{"office":Color("abc2bd"),"sealed":Color("c19e81"),"shore":Color("adc0da")}.get(host.arg,Color("d4d9dc")))
+	accessibility_name="练习锁" if _practice else ("铅封夹层" if _sealed else ("内匣" if _inner else "铁柜"))
 	if not _allowed():
-		T.shade(self,Rect2(892,595,652,255),Vector2(.5,.5))
-		T.text(self,"内匣锁着。" if _inner else "缺铜钥匙",1028,716,T.px(26),T.PAPER)
-		T.text(self,"工坊可学撬锁",1028,765,T.px(22),T.SOFT)
+		T.shade(self,Rect2(640,579,960,289),Vector2(.5,.5))
+		var title:="夹层锁着。" if _sealed else ("内匣锁着。" if _inner else "铁柜锁着，没带铜钥匙。")
+		var hint:="二楼手作台上有把一样的练习锁。"
+		if host.s.skills.knows("pick"):
+			hint="没带开锁针组。" if host.s.inv.count_kind("lockpick") else "没带针组。手作台上能再做一副。"
+		if not host.s.flow.modern: hint="去工坊学撬锁。"
+		accessibility_description=title+hint
+		T.text(self,title,831,716,T.px(26),T.PAPER)
+		T.text(self,hint,831,765,T.px(22),T.SOFT)
 		return
+	accessibility_description="左右调针，按住 E 试转。" if not keyed else "按住 E 和向右方向键转动钥匙。"
+	if tension and tension.jam:
+		accessibility_description="松手，往%s调针。"%("右" if tension.seat>tension.angle else "左")
+	if tension and tension.paired and stage==0:
+		accessibility_description=("第二道锁。" if tension.second else "第一道锁。")+accessibility_description
+	if stage==1: accessibility_description="锁芯已转开，按住 E 和向下方向键压把手。"
+	if _sealed and host.s.run.patrols.any(func(a):return not a.gone and a.floor==host.s.level):
+		var risk:="锁舌一响，附近的人能听见。"
+		accessibility_description+=risk
+		T.shade(self,Rect2(755,65,709,155),Vector2(.5,.5))
+		T.text(self,risk,903,151,T.px(21),T.PAPER)
 	if _either() and stage==0:
 		T.shade(self,Rect2(966,63,634,271),Vector2(.6,.5))
 		_option(KEY_SLOT,"key",("1　" if _show_keys else "")+"铜钥匙",keyed)
@@ -377,9 +407,9 @@ func _locker() -> void:
 			_wheel(LOCK_PLATE,194,-0.14,TURN-0.14,twist)
 			_hint("转动","E + →")
 		elif tension:
-			if tension.jam: _hint("卡住了，松手调角度","")
-			elif _hot or tension.mouse: _hint("移动探针　按住试转","")
-			else: _hint("← →  调角度　　按住 E  试转" if _show_keys else "调角度　试转","")
+			if tension.jam: _hint("卡住了，先松手","")
+			elif _hot or tension.mouse: _hint("长按试转","")
+			else: _hint("← → 调针　按住 E 试转","")
 		elif _miss>0:
 			_hint(_reason,"")
 		else:
@@ -565,7 +595,7 @@ func _can_hold() -> bool:
 	return item.get("order","")=="" and t.regulars(host.s.flow.modern).keys().any(func(key): return t.can_hold(item,key))
 
 func _carry_reason(item: Dictionary) -> String:
-	if kind not in ["flashlight","echo"]: return ""
+	if kind not in ["flashlight","lamp_oil","echo"]: return ""
 	if item.get("order","")!="": return "已预留"
 	return "" if item.get("loc")=="bag" else "先放入包"
 
@@ -585,9 +615,11 @@ func _view_actions() -> void:
 			T.text(self,lines[n],x,748+(n-(lines.size()-1)*.5)*(px+8),px,T.GOLD,span,HORIZONTAL_ALIGNMENT_CENTER)
 		accessibility_description=title+"　"+note+"。"+accessibility_description
 	T.shade(self,Rect2(x-44,743,span+88,150),Vector2(.5,.5),.96)
-	T.text(self,guide,x+14,819+px*.35,px,T.SOFT,span-336)
-	_option(Rect2(x+span-349,789,178,60),"next",("Tab " if key_mode else "")+("切换" if title else "看部件"))
-	_option(Rect2(x+span-171,789,171,60),"reset",("Home " if key_mode else "")+"复位")
+	var button_w:=186.
+	var next_x:=x+span-2*button_w
+	T.text(self,guide,x+14,819+px*.35,px,T.SOFT,next_x-x-22)
+	_option(Rect2(next_x,789,button_w,60),"next",("Tab " if key_mode else "")+("切换" if title else "看部件"))
+	_option(Rect2(next_x+button_w,789,button_w,60),"reset",("Home " if key_mode else "")+"复位")
 
 func _details() -> void:
 	var item: Dictionary = host.s.inv.items[host.arg]
@@ -623,7 +655,6 @@ func _details() -> void:
 		if amount>0: prices.push_front("出价 "+ItemText.price(amount))
 	var source:=ItemText.source(item.get("origin",""))
 	var context:=[]
-	if not _model_view: context.append(" · ".join(info.get("tags",[])))
 	if source!="" and source!=info.name: context.append(source)
 	var description:=ItemText.detail(info,item)
 	if description=="水质以检测结果为准。": description=""
@@ -644,9 +675,7 @@ func _details() -> void:
 	area=area.grow_individual(0,-inset,0,-inset)
 	y=area.position.y+62
 	T.carbon(self,area,.8 if host.deep_ink else .68)
-	var red:=preload("res://raid/find_grade.gd").is_red(item.kind)
-	var header:Color=preload("res://ui/stock_grid.gd").FIND_INK[5] if red else T.PAPER
-	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(28),header)
+	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(ItemText.NAME_PX),T.PAPER)
 	y+=leading+12
 	var footer:=area.end.y-103
 	var count:=1+floori((footer-24-y)/leading)
@@ -660,7 +689,8 @@ func _details() -> void:
 	for n in range(_detail_offset,mini(rows.size(),_detail_offset+count)):
 		T.text(self,rows[n],x,y,px,tones[n],width)
 		y+=leading
-	var action: String = {"receiver":"调频","flashlight":"关灯" if host.s.lit() else "开灯","echo":"检视"}.get(kind,"")
+	var action:String={"receiver":"调频","echo":"检视"}.get(kind,"")
+	if kind in ["flashlight","lamp_oil"]: action="关灯" if host.s.lit() and host.s.torch==host.arg else "开灯"
 	if action!="":
 		var reason:=_carry_reason(item)
 		if reason.is_empty(): _option(Rect2(x,footer,187,68),"use",("E　" if _show_keys else "")+action)
@@ -696,6 +726,7 @@ func _hit(pos: Vector2) -> bool:
 		if stage==1: return Rect2(-128,-98,452,368).has_point(local)
 		return Rect2(-77,-76,394,154).has_point(local)
 	if stage==1: return Rect2(-80,-86,513,170).has_point(local)
+	if tension and not keyed: return local.length()<=280.
 	return local.length()<=219 or (keyed and Rect2(0,-94,341,233).has_point(local))
 
 func _gesture(pos: Vector2) -> void:
@@ -750,9 +781,9 @@ func _use() -> void:
 		host.sound.cue("unlock")
 		host.command.emit("read/"+host.arg)
 		queue_redraw()
-	elif kind in ["flashlight","echo"]:
+	elif kind in ["flashlight","lamp_oil","echo"]:
 		if _carry_reason(host.s.inv.items.get(host.arg,{})).is_empty():
-			host.command.emit("light" if kind=="flashlight" else "echo")
+			host.command.emit("echo" if kind=="echo" else "light/"+host.arg)
 	elif kind=="receiver": host.command.emit("listen/"+host.arg)
 	else: host.command.emit("back")
 
@@ -874,7 +905,7 @@ func _gui_input(ev: InputEvent) -> void:
 			elif option!="": _choose(option)
 			elif not _actionable():
 				if _reading(): _choose("back")
-				elif not _model_view and kind not in ["flashlight","echo","receiver"]: _use()
+				elif not _model_view and kind not in ["flashlight","lamp_oil","echo","receiver"]: _use()
 			elif _hot and not held:
 				_miss=0.0
 				drag = true

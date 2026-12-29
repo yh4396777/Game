@@ -255,11 +255,11 @@ func apply(b,m,scene:String,t:float)->void:
 	var scale:float=108.*b.UNIT/461.
 	if bag.visible: bag.transform=Transform3D(Basis(Vector3.UP,-1.13).scaled(Vector3.ONE*scale),b.point(HANGER.x,HANGER.y,0))
 	if mobile.visible:
-		mobile.transform=Transform3D(Basis(Vector3.RIGHT,-.22).scaled(Vector3.ONE*scale),b.point(SHELF.x,SHELF.y,0))
-		var lit:=smoothstep(1.67,1.92,t) if scene=="intro" else 1.
+		# 片尾的手机横搁在充电座上。离开底座后才转向老雷。
+		mobile.transform=Transform3D(Basis.from_euler(Vector3(-.38,0.,PI*.5)).scaled(Vector3.ONE*scale),b.point(SHELF.x,SHELF.y+2.,0))
 		var pulse:float=0. if m.T.reduced or reading else .18*sin(m.phase*3.)
-		signal_glow.modulate.a=lit*(.57+pulse)
-		screen_material.albedo_color=Color("163030").lerp(Color("affbed"),lit)
+		signal_glow.modulate.a=.57+pulse
+		screen_material.albedo_color=Color("affbed")
 	if scene not in SPAN: return
 	var phone:=scene=="mobile"
 	var release:=1.09 if phone else 1.19
@@ -278,7 +278,7 @@ func apply(b,m,scene:String,t:float)->void:
 		goal=mobile.global_position.lerp(k.spine.to_global(Vector3(-112,94,38)),lift)
 		goal=goal.lerp(k.spine.to_global(Vector3(-46,43,31)),pocket)
 		mobile.global_position=goal
-		mobile.rotation=Vector3(-.22-.32*lift,1.1*lift,-.19*lift-.36*pocket)
+		mobile.rotation=Vector3(-.38-.16*lift,1.1*lift,lerpf(PI*.5,-.19,lift)-.36*pocket)
 		k.head.rotation.z+=.14*reach
 	else:
 		if k.rucksack: k.rucksack.visible=not lifting

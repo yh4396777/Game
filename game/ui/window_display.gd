@@ -7,8 +7,8 @@ const Stock=preload("res://core/stock_text.gd")
 const Display=preload("res://shop/window_display.gd")
 const GLASS:=Rect2(359,174,860,447)
 const PEEK:=Rect2(1254,205,279,145)
-const DEPTH:=Rect2(475,699,310,48)
-const LIGHT:=Rect2(895,699,300,48)
+const DEPTH:=Rect2(483,699,275,48)
+const LIGHT:=Rect2(917,699,278,48)
 const ROWS:=8
 const HELP:={
 	"umbrella":"伞骨弯成鲸背，也会撑起船底。",
@@ -335,8 +335,14 @@ func _button(id:String,title:String,key:String,rect:Rect2,on:=false)->void:
 
 func _label(value:String,x:int,y:int,w:int,sz:=19,color:=T.PAPER,align:=HORIZONTAL_ALIGNMENT_LEFT)->void:
 	var px:=T.px(sz)
-	while px>17 and T.FONT.get_string_size(value,0,-1,px).x>w: px-=1
 	T.text(self,value,x,y,px,color,w,align)
+
+func _caption(value:String,x:int,y:int,w:int,sz:int,color:Color)->void:
+	var px:=T.px(sz)
+	var baseline:=y
+	for line in preload("res://ui/reading.gd").rows(value,w,px,T.FONT):
+		T.text(self,line,x,baseline,px,color,w)
+		baseline+=ceili(T.FONT.get_height(px))+3
 
 func _glass(rect:Rect2,angle:float,primary:bool)->void:
 	draw_rect(rect.grow(9),Color("493629"))
@@ -395,10 +401,10 @@ func _slider(rect:Rect2,value:float,goal:float)->void:
 	draw_circle(knob,4,Color("584431"))
 
 func _shelf()->void:
-	_label("店内实物",74,188,160,23)
-	_label("%d / %d"%[display.placements.size(),Display.LIMIT],211,188,104,18,T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
+	_label("店内实物",74,188,148,22)
+	_label("%d / %d"%[display.placements.size(),Display.LIMIT],218,188,113,18,T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
 	if stock.is_empty():
-		_label("没有可陈列的商品",74,259,236,20,T.MINT)
+		_label("暂无可摆的货",74,259,236,20,T.MINT)
 	else:
 		for i in mini(ROWS,stock.size()-offset):
 			var id:String=stock[offset+i]
@@ -412,7 +418,7 @@ func _shelf()->void:
 			if display.placements.has(id):
 				draw_circle(Vector2(313,y+30),4,T.GOLD)
 			Icons.draw_item(self,row.kind,Rect2(78,y+7,48,47))
-			_label(s.inv.info(row.kind).name,139,y+39,161,21,T.FOCUS if id==selected else T.PAPER)
+			_label(s.inv.info(row.kind).name,135,y+39,171,21,T.FOCUS if id==selected else T.PAPER)
 	if stock.size()>ROWS:
 		if offset>0: _button("prev","上一页","",Rect2(57,746,115,54))
 		if offset+ROWS<stock.size(): _button("next","下一页","",Rect2(210,746,115,54))
@@ -424,8 +430,8 @@ func _notes()->void:
 	_glass(PEEK,-float(sign_view),false)
 	var a:int=scores.x
 	var b:int=scores.y
-	_label("鲸   %d%%"%a,1256,405,125,21,T.GOLD if a>=Display.GOAL else T.PAPER)
-	_label("船   %d%%"%b,1395,405,125,21,T.GOLD if b>=Display.GOAL else T.PAPER)
+	_label("鲸 %d%%"%a,1256,405,133,21,T.GOLD if a>=Display.GOAL else T.PAPER)
+	_label("船 %d%%"%b,1395,405,138,21,T.GOLD if b>=Display.GOAL else T.PAPER)
 	draw_line(Vector2(1254,430),Vector2(1533,430),T.RULE)
 	if not projects.is_empty() and not guide and (not display.accepted or display.delivered>0):
 		_label("街坊的新点子",1254,478,274,21,T.PAPER)
@@ -438,7 +444,7 @@ func _notes()->void:
 		return
 	if display.delivered>0:
 		_label("第 %d 天已交稿"%display.delivered,1254,474,272,20,T.GOLD)
-		_label("「那条鲸追了我一路。」",1254,522,271,18,T.PAPER)
+		_caption("「那条鲸追了我一路。」",1254,522,271,18,T.PAPER)
 	elif display.accepted:
 		if not _can_deliver(): _label("两幅各达 %d%%"%Display.GOAL,1254,478,271,19,T.SOFT)
 		var missing:Array=display.pending()
@@ -451,7 +457,7 @@ func _notes()->void:
 			_button("sell","交稿  +%d G"%Display.FEE,"↵",Rect2(1240,735,305,65),true)
 		else: _label("约定报酬   %d G"%Display.FEE,1254,780,265,20,T.GOLD)
 	else:
-		if display.placements: _label("售出后，影子会消失。",1254,475,276,19,T.SOFT)
+		if display.placements: _caption("售出后，影子会消失。",1254,475,276,19,T.SOFT)
 
 func _draw()->void:
 	if not display: return
@@ -479,10 +485,10 @@ func _draw()->void:
 	var row:Dictionary=_active().get(selected,{})
 	if not row.is_empty():
 		var hint:float=Lens.STUDY[row.kind][2] if row.kind in Lens.STUDY else -1.
-		_label("纵深 %d"%row.z,359,732,111,18,T.PAPER)
+		_label("纵深 %d"%row.z,351,732,118,18,T.PAPER)
 		_slider(DEPTH,row.z,hint)
 		_button("left","左转","",Rect2(752,638,130,49))
-		_label("%d°"%row.rot,885,672,60,20,T.MINT,HORIZONTAL_ALIGNMENT_CENTER)
+		_label("%d°"%row.rot,876,672,76,20,T.MINT,HORIZONTAL_ALIGNMENT_CENTER)
 		_button("right","右转","R",Rect2(945,638,142,49))
 		_button("remove","撤下","",Rect2(1087,638,129,49))
 		_label(s.inv.info(row.kind).name,358,669,395,20,T.GOLD)
@@ -491,12 +497,13 @@ func _draw()->void:
 	if selected!="" and s.inv.items.has(selected):
 		var item:Dictionary=s.inv.items[selected]
 		var source:=Stock.source(item.origin)
-		_label("品质 %d"%item.q+("　"+source if source!="" else ""),73,835,263,18,T.SOFT)
-	_label("灯位 %d"%light,791,732,99,18,T.PAPER)
+		_label("品质 %d"%item.q,73,835,263,18,T.SOFT)
+		if source!="": _label(source,358,837,851,18,T.SOFT)
+	_label("灯位 %d"%light,782,732,118,18,T.PAPER)
 	_slider(LIGHT,light,50.)
 	if status!="": _label(status,358,789,851,22,T.GOLD)
 	elif guide and not row.is_empty() and row.kind in Lens.STUDY:
-		_label(HELP[row.kind]+"  金线标示纵深和灯位。",358,789,853,18,T.SOFT)
+		_label(HELP[row.kind]+"  金线标出纵深和灯位。",358,789,853,18,T.SOFT)
 	elif T.hints and selected!="":
 		_label("Tab 选货    Q E 调纵深    方向键微调    [ ] 移灯" if row else "Tab 选货",358,789,855,18,T.SOFT)
 

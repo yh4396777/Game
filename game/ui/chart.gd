@@ -333,7 +333,7 @@ func _margins() -> void:
 	if s.harbor.registered:
 		_text("车上六个，算上老梁，七个。",Vector2(132,0),21,RED)
 	elif s.harbor.ledger_read:
-		_text("周五底下，压着一个周四。",Vector2(132,0),21,RED)
+		_text("周四代班，纸背有压痕。",Vector2(132,0),21,RED)
 	elif s.lid_read():
 		_text("「靠窗那一份先别收。」",Vector2(132,0),22,RED)
 	elif s.tao:

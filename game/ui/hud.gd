@@ -63,6 +63,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 func refresh(blocked: bool, active_page := "") -> void:
+	blocked=blocked or world.closeup.next_visit!="" or world.closeup.finishing
 	var cut:bool=world.transitioning() and (not world.passage.continuous or is_instance_valid(world._insert))
 	reserves.sync(s,blocked or world.stair or cut)
 	_blocked = blocked
@@ -156,6 +157,7 @@ func _watch(seconds: int, caption: String) -> void:
 	draw_set_transform(Vector2.ZERO,0)
 
 func _day_line() -> void:
+	if s.flow.stage=="intro" and not s.flow.pocket("mobile"): return
 	var px:=T.px(20)
 	var words:=["第 %d 日" % s.day.day,s.weather_name()]
 	if s.flow.stage!="intro": words.append(T.money(s.day.cash))

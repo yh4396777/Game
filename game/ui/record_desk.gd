@@ -310,11 +310,12 @@ func _broker() -> void:
 		button.tooltip_text=info
 		button.accessibility_description=info
 		var sz:=T.px(22)
-		var w:=445 if chosen else 357
-		while sz>20 and T.FONT.get_string_size(description,0,-1,sz).x>w: sz-=1
-		var nameplate:=T.label(button,description,Rect2(111,0,w,96),sz,T.RUST if tag else (T.FOCUS if chosen else T.PAPER))
-		nameplate.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		if not chosen: T.label(button,price,Rect2(471,0,128,96),T.px(19),T.GOLD if row.amount>0 else T.PAPER,2)
+		var price_w:=maxi(128,ceili(T.FONT.get_string_size(price,0,-1,T.px(19)).x))
+		var w:=473 if chosen else 476-price_w
+		var nameplate:=T.label(button,"",Rect2(111,0,w,96),sz,T.RUST if tag else (T.FOCUS if chosen else T.PAPER))
+		nameplate.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		nameplate.text=description
+		if not chosen: T.label(button,price,Rect2(599-price_w,0,price_w,96),T.px(19),T.GOLD if row.amount>0 else T.PAPER,2)
 		T.label(button,verb,Rect2(603,0,72,96),T.px(16),T.SOFT,2)
 	if pages>1:
 		if first_row>0: _btn("上一页","previous",873,743,164)

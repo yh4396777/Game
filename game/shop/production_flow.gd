@@ -9,6 +9,7 @@ var learned:={}
 var links:={}
 var date:=0
 var received:={}
+var bakery:=preload("res://shop/dock_bakery.gd").new()
 
 static func eligible(unit:Dictionary,line:String)->bool:
 	if unit.plan=="tailor" or not C.PLANS.has(unit.plan) or not C.can_produce(unit.plan,line,unit.tier): return false
@@ -33,7 +34,7 @@ static func _machine_order(ids:Array)->Array:
 	return ids
 
 func manages(id:String)->bool:
-	if links.has(id): return true
+	if links.has(id) or (id!="" and id==bakery.station): return true
 	for rule in links.values():
 		if rule.bin==id: return true
 	return false
@@ -62,11 +63,12 @@ func info(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictiona
 	var q:=_quote(s,id,line,bin_id,limit,refuel)
 	return {"line":line,"active":active,"bin":bin_id,"limit":limit,"max":LIMIT,"bins":bins,"refuel":refuel,
 		"learned":learned[id].duplicate(),"status":q.status,"reason":_access(s,id),
-		"stock":q.stock,"amount":q.amount,"target":q.target}
+		"stock":q.stock,"amount":q.amount,"lots":q.lots,"target":q.target,
+		"inputs":q.ids if q.ready else [],"coupon":q.coupon if q.ready else "","energy":s.power.energy}
 
 func enable(s,id:String,line:String,limit:int,bin_id:String,refuel:bool)->String:
 	if links.has(id): return "已经在自动补货。"
-	if not learned.has(id) or line not in learned[id]: return "先亲手做完并领走一批。"
+	if not learned.has(id) or line not in learned[id]: return "这台机器还没做过这件货。"
 	if bin_id not in _bins(s.facilities.units) or limit not in range(1,LIMIT+1): return "重新选个柜子，定好要补几件。"
 	var err:=_access(s,id)
 	if err!="": return err
@@ -83,7 +85,7 @@ func disable(s,id:String)->String:
 	links.erase(id)
 	var u:Dictionary=s.facilities.units[id]
 	u.batch.erase("auto")
-	s.day.record("%s · 停止自动补货%s"%[u.name,"，这批请手领" if u.batch else ""])
+	s.day.record("%s · 停止自动补货%s"%[u.name,"，这批做完留在托盘上" if u.batch else ""])
 	return ""
 
 static func _protected(s,item:Dictionary)->bool:
@@ -156,10 +158,11 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 	var stock:=0
 	for it in items:
 		if it.kind==kind and _full(s,it): stock+=1
-	var q:={"stock":stock,"amount":amount,"target":amount*limit,"kind":kind,"ids":[],"status":"","ready":false,"coupon":""}
+	var q:={"stock":stock,"amount":amount,"target":amount*limit,"lots":1,"ids":[],"status":"","ready":false,"coupon":""}
 	if u.batch:
+		if u.batch.line==line: q.lots=u.batch.lots
 		if not u.batch.left:
-			q.status="成品坏了，先清空托盘" if f.tray(s,id).spoiled else "成品还在托盘里，看看柜里能否放下"
+			q.status="成品坏了，先清空托盘" if f.tray(s,id).spoiled else "成品留在托盘里，柜内要腾地方"
 		else:
 			q.status=f.state(id,s)+" · 还要 %d 晚"%u.batch.left
 		return q
@@ -167,7 +170,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 	for key in links:
 		if links[key].bin==bin_id and f.units[key].batch: pending+=f.output(key).out.get(kind,0)
 	if stock+pending+amount>q.target:
-		q.status="另有 %d 件在做"%pending if pending else ("已备足，售出后再补" if stock>=q.target else "再用掉 %d 件就补一批"%(stock+amount-q.target))
+		q.status="另有 %d 件在做"%pending if pending else ("已备足" if stock>=q.target else "再用掉 %d 件就补一批"%(stock+amount-q.target))
 		return q
 	if f._pause_reason(u,s.weather_name())!="":
 		q.status="酸雨暂停"
@@ -177,8 +180,6 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 		return q
 	var gap:={}
 	var keep:=_reserve(s,bin_id,spec.need,gap)
-	var left:Dictionary=spec.need.duplicate()
-	var excluded:={}
 	# 先用快过期的货，再用低品级材料，保留好货给柜台。
 	items.sort_custom(func(a,b):
 		var life_a:float=s.inv.fresh_factor(a)
@@ -186,8 +187,25 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 		if life_a!=life_b: return life_a<life_b
 		if (a.kind=="distilled")!=(b.kind=="distilled"): return b.kind=="distilled"
 		return a.q<b.q if a.q!=b.q else a.id<b.id)
+	# 先扣除同柜在制品，再试一次能放下几批。缺料或腾不开柜格时缩小到可开的整批。
+	var capacity:=mini(C.lot_capacity(u,line),floori(float(q.target-stock-pending)/amount))
+	for lots in range(capacity,0,-1):
+		q.lots=lots
+		q.ids.clear()
+		q.coupon=""
+		var order:=C.machine_recipe(u,line,lots)
+		_pack_order(s,q,bin_id,items,keep,gap,order.need,kind)
+		if q.ready:
+			q.status="明早开工" if links.has(id) else "开启后马上做 %d 批"%lots
+			break
+	return q
+
+func _pack_order(s,q:Dictionary,bin_id:String,items:Array,keep:Dictionary,gap:Dictionary,need:Dictionary,kind:String)->void:
+	var f=s.facilities
+	var left:=need.duplicate()
+	var excluded:={}
 	for it in items:
-		var material:String=f.ingredient(it.kind,spec.need)
+		var material:String=f.ingredient(it.kind,need)
 		if left.get(material,0)<=0 or not _full(s,it): continue
 		if keep.has(it.id) or _protected(s,it):
 			excluded[material]=keep.get(it.id,"有些料留着要用")
@@ -204,7 +222,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 			q.status="预留饮水还差 %d mL，另备 %d 瓶投料"%[gap.water,left.water]
 		elif missing=="meal" and gap.has(missing):
 			q.status="算上自留的一份，还缺口粮 ×%d"%(left.meal+gap.meal)
-		return q
+		return
 	var spent:Array=q.ids.duplicate()
 	if s.power.energy<1:
 		for item in items:
@@ -214,17 +232,15 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 				break
 		if q.coupon=="":
 			q.status="缺电，柜里再放 1 张能源券"
-			return q
-	if not _fits(s,bin_id,spent,kind,amount):
+			return
+	if not _fits(s,bin_id,spent,kind,q.amount*q.lots):
 		q.status="柜里放不下整批成品"
-		return q
+		return
 	q.basis=f.input_basis(s.inv,q.ids)
 	if q.basis<0 or q.basis>f.MAX_BASIS:
 		q.status="这批料算不出成本，换一批再试"
-		return q
+		return
 	q.ready=true
-	q.status="明早开工" if links.has(id) else "开启后马上做一批"
-	return q
 
 func _try_start(s,id:String)->void:
 	var rule:Dictionary=links[id]
@@ -233,7 +249,7 @@ func _try_start(s,id:String)->void:
 	var q:=_quote(s,id,rule.line,rule.bin,rule.limit,rule.refuel)
 	if not q.ready: return
 	# 水线只收同种整瓶，原瓶逐只跟随这批，不分装、不改编号。
-	var batch:={"line":rule.line,"left":C.machine_recipe(u,rule.line).days,"began":s.day.day,
+	var batch:={"line":rule.line,"lots":q.lots,"left":C.machine_recipe(u,rule.line,q.lots).days,"began":s.day.day,
 		"last":s.day.day,"paused":false,"basis":q.basis,"auto":true}
 	if rule.line in C.WATER_LINES:
 		batch.vessels=q.ids.filter(func(uid):return s.inv.items[uid].kind!="energy")
@@ -245,7 +261,7 @@ func _try_start(s,id:String)->void:
 	for uid in q.ids: s.inv.remove(uid)
 	s.power.energy-=1
 	u.batch=batch
-	s.day.record("%s · 自动开工，储能 −1"%u.name)
+	s.day.record("%s · 自动做 %d 批，储能 −1"%[u.name,q.lots])
 
 func morning(s)->void:
 	if date>=s.day.day or not links: return
@@ -270,11 +286,16 @@ func morning(s)->void:
 		s.day.record("%s · %s送入%s"%[u.name,C.list_text(s.inv,spec.out),s.inv.bin_name(dest)])
 	for id in machines: _try_start(s,id)
 
+# 早班车取走一整箱后，仅按已经授权的后厨面包补货单再看一次缺口。
+func after_cart(s)->void:
+	for id in _machine_order(links.keys()):
+		if links[id].bin=="kitchen" and links[id].line=="bread": _try_start(s,id)
+
 func dump()->Dictionary:
-	return {"learned":learned.duplicate(true),"links":links.duplicate(true),"date":date,"received":received.duplicate()}
+	return {"learned":learned.duplicate(true),"links":links.duplicate(true),"date":date,"received":received.duplicate(),"bakery":bakery.dump()}
 
 func restore(data:Dictionary,units:Dictionary,today:int)->bool:
-	if data.size()!=4 or not data.get("learned") is Dictionary or not data.get("links") is Dictionary or not data.get("received") is Dictionary: return false
+	if data.size()!=5 or not data.get("learned") is Dictionary or not data.get("links") is Dictionary or not data.get("received") is Dictionary: return false
 	if not _integer(data.get("date"),0,today): return false
 	var bins:=_bins(units)
 	for id in data.learned:
@@ -292,13 +313,14 @@ func restore(data:Dictionary,units:Dictionary,today:int)->bool:
 		if not data.learned.has(id) or not rule is Dictionary or rule.size()!=4 or not rule.get("refuel") is bool: return false
 		if rule.get("line") not in data.learned[id] or rule.get("bin") not in bins or not _integer(rule.get("limit"),1,LIMIT): return false
 		var u:Dictionary=units[id]
-		if u.level<0 or (u.batch and (not u.batch.has("auto") or u.batch.line!=rule.line)): return false
+		if u.level<0 or (u.batch and (not u.batch.has("auto") or u.batch.line!=rule.line or u.batch.lots>rule.limit)): return false
 		rule.limit=int(rule.limit)
 	var counts:Dictionary=data.received.duplicate()
 	if counts and data.date==0: return false
 	for kind in counts:
 		if not _integer(counts[kind],1,10000) or not C.LINES.values().any(func(row):return row[1].has(kind)): return false
 		counts[kind]=int(counts[kind])
+	if not bakery.restore(data.get("bakery"),units,data.learned,today): return false
 	learned=data.learned.duplicate(true)
 	links=rules
 	date=int(data.date)

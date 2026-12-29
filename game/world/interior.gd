@@ -19,6 +19,7 @@ const Decor = preload("res://world/district_decor.gd")
 const VerticalFixtures = preload("res://world/vertical_fixtures.gd")
 const Annex = preload("res://world/annex.gd")
 const Weather = preload("res://world/weather.gd")
+const Home = preload("res://world/west_lane_home.gd")
 
 # 在原画中选无遮挡的玻璃，避开门扇、木板、窗帘和窗前物件。
 const SHOP_GLASS := [
@@ -40,6 +41,7 @@ var _raid := false
 var _night := false
 var _age := 0.0
 var _glass: Node2D
+var _home:Home
 var _outlook := preload("res://world/outlook.gd").new()
 var _panes: Array[Rect2] = []
 var _tint := Color.WHITE
@@ -102,9 +104,16 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 		_lighting.gradient.colors = PackedColorArray([Color.WHITE,Color("ffffff6a"),Color("ffffff20"),Color("ffffff00")])
 		_lighting.gradient.offsets = PackedFloat32Array([0,0.23,0.59,1])
 		_outlook.install(self)
+		_home=Home.new()
+		add_child(_home)
 		_glass = Node2D.new()
 		add_child(_glass)
 		_glass.draw.connect(_rain_on_glass)
+	_home.visible=not _raid and s.flow.modern
+	if _home.visible:
+		_home.bare=_bare_counter
+		_home.tint=_tint
+		_home.queue_redraw()
 	_panes.clear()
 	for pane: Rect2 in (RAID_GLASS if _raid else SHOP_GLASS):
 		var row := 0
@@ -184,11 +193,15 @@ func _unfinished_shop() -> void:
 	# Continue the original window sill, plaster and floor past the missing
 	# cabinet. Project art-space rectangles through the same cut as the facade.
 	if _bare_counter:
-		# The old pegboard is still here while the worktop is being fitted.
-		var patch:=_project(Rect2(482,539,108,66),2)
-		draw_rect(patch.grow_individual(1,1,4,0),Color("211d18"))
-		draw_texture_rect_region(SHOP,patch,Rect2(446,263,112,71),Color("ffe8c5")*_tint)
-		draw_rect(patch,Color("67533f")*_tint,false,1.2)
+		# 收银机拆走后露出空墙，下半截还留着原有的深色墙裙。
+		var wall:=_project(Rect2(489,532,89,73),2)
+		var dim:=Color("c4ced5")*_tint
+		var size:=SHOP.get_size()
+		draw_polygon(PackedVector2Array([wall.position,Vector2(wall.end.x,wall.position.y),
+				wall.end,Vector2(wall.position.x,wall.end.y)]),
+				PackedColorArray([dim,_tint,_tint,dim]),PackedVector2Array([
+				Vector2(667,532)/size,Vector2(578,532)/size,
+				Vector2(578,605)/size,Vector2(667,605)/size]),SHOP)
 		draw_texture_rect_region(SHOP,_project(Rect2(367,603,94,83),2),Rect2(266,603,94,83),_tint)
 		draw_texture_rect_region(SHOP,_project(Rect2(367,686,94,14),2),Rect2(1380,686,94,14),_tint)
 		draw_texture_rect_region(SHOP,_project(Rect2(460,603,294,97),2),Rect2(1376,603,294,97),Color("d0ba99")*_tint)
@@ -198,14 +211,8 @@ func _unfinished_shop() -> void:
 		draw_texture_rect_region(SHOP,_project(Rect2(511,665,169,23),2),Rect2(387,618,169,23),_tint)
 		draw_line(Vector2(553,592),Vector2(664,592),Color("826d51")*_tint,1.4)
 	if _bare_wall:
-		draw_texture_rect_region(SHOP,_project(Rect2(750,531,167,169),2),Rect2(1377,613,167,87),Color("d2c5ad")*_tint)
-		draw_rect(_project(Rect2(750,527,167,6),2),Color("26251f")*_tint)
-		for x in [750,911]:
-			draw_texture_rect_region(SHOP,_project(Rect2(x,532,6,157),2),Rect2(136,41,7,157),_tint)
-		for at in [Vector2(724,526),Vector2(804,526),Vector2(724,585),Vector2(804,585)]:
-			draw_circle(at,1.25,Color("161917"))
-		draw_texture_rect_region(SHOP,_project(Rect2(781,617,66,70),2),Rect2(991,397,66,70),_tint)
-		draw_texture_rect_region(SHOP,_project(Rect2(851,648,58,39),2),Rect2(1062,428,58,39),_tint)
+		# 借原画里拆过木架的灰痕和钉孔，装上薄柜后正好盖住。
+		draw_texture_rect_region(SHOP,_project(Rect2(750,531,167,156),2),Rect2(376,762,205,144),Color(1.24,1.16,1.08)*_tint)
 
 func draw_counter_front(target: CanvasItem) -> void:
 	if _raid or _bare_counter:
@@ -283,6 +290,8 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 	c.draw_line(Vector2(829,534),Vector2(949,534),Color("917b61"),1.2)
 	for leg in [833,941]: c.draw_line(Vector2(leg,538),Vector2(leg,546),INK,2)
 	var kitchen: Array = s.inv.list_at("kitchen")
+	if s.flow.modern:
+		preload("res://world/bakery_art.gd").stores(c,s,kitchen,_tint)
 	for kind in ["water","meal"]:
 		var count := 0
 		for item in kitchen:

@@ -5,7 +5,7 @@ const T=preload("res://ui/theme.gd")
 const Sort=preload("res://shop/sorting.gd")
 const Access=preload("res://ui/business_access.gd")
 const PER_PAGE:=5
-const LABELS:={"sell":"交货","pack":"动手做","upkeep":"动手修"}
+const LABELS:={"sell":"交货","pack":"动手做","upkeep":"动手修","strip":"拆下绕组"}
 
 static func _name(s,item:Dictionary) -> String:
 	return Sort.Goods.title(item,s.inv.info(item.kind).name)
@@ -15,8 +15,9 @@ static func _kind(item:Dictionary) -> String:
 
 static func _output(plan:Dictionary) -> String:
 	match plan.use:
+		"strip": return "winding"
 		"pack": return "braid" if plan.braid else plan.product
-		"upkeep": return "power" if plan.power else "warm"
+		"upkeep": return "generator" if plan.kind=="dynamo" else ("power" if plan.power else "warm")
 	return "sell"
 
 static func _picture(c:Control,kind:String,r:Rect2,hero:=false) -> void:
@@ -67,29 +68,32 @@ static func render(p,tabs:Dictionary) -> void:
 		A.legend(p,origin,102,755,644,64,21,A.FADED,true,HORIZONTAL_ALIGNMENT_CENTER)
 	_title(p,_name(p.s,lot),lot.q)
 	var first:=true
-	for i in Sort.USES.size():
-		var use:String=Sort.USES[i]
+	var uses:=Sort.options(lot.kind)
+	var engine:bool=lot.kind=="dynamo"
+	for i in uses.size():
+		var use:String=uses[i]
 		var opt:=Sort.quote(p.s,lot.id,use)
 		if not opt: continue
 		var label:String=opt.result
 		if use=="pack": label=("缝制" if opt.product in ["gloves","raincoat","patch"] else "制作")+label
+		if engine and use=="pack": label="改成便携机"
 		var detail:String=opt.error if opt.error!="" else opt.detail
 		if use=="pack" and opt.error=="" and opt.extra and opt.parts.size()==1:
 			detail="放进背包，今天摆主柜可多收 %d G"%opt.extra
-		var y:=302+i*164
-		var b:Button=p._btn("","desk/"+addr+":"+use,824,y,659,false,151)
+		var y:=269+i*140 if engine else 302+i*164
+		var b:Button=p._btn("","desk/"+addr+":"+use,824,y,659,false,136 if engine else 151)
 		b.accessibility_name=label+"　"+detail
 		b.disabled=opt.error!=""
 		A.focus(b,false,true)
 		_picture(b,_output(opt),Rect2(22,21,103,101))
-		A.legend(p,label,973,y+7,500,63,28,A.FADED if b.disabled else A.CHALK,true)
-		A.legend(p,detail,975,y+62,506,81,21,A.FADED)
+		A.legend(p,label,973,y+3,500,63,26,A.FADED if b.disabled else A.CHALK,true)
+		A.legend(p,detail,975,y+66,506,65 if engine else 81,21,A.FADED)
 		if first and not b.disabled:
 			b.grab_focus()
 			first=false
 
 static func _title(p,title:String,quality:int) -> void:
-	A.legend(p,title,833,166,499 if quality>0 else 652,112,45,A.CHALK,true)
+	A.legend(p,title,833,193,398 if quality>0 else 652,68,26,A.CHALK,true)
 	if quality>0: A.legend(p,"品相 %d 分"%quality,1241,202,234,65,21,A.FADED,false,HORIZONTAL_ALIGNMENT_RIGHT)
 
 static func _review(p,addr:String,plan:Dictionary) -> void:
@@ -100,6 +104,9 @@ static func _review(p,addr:String,plan:Dictionary) -> void:
 	if plan.use=="pack":
 		outcome="能抓牢湿锚链。" if plan.braid else "做好后放进背包。"
 		if plan.printed: outcome="西潮能从沥水台钻过泄水管。"
+		if plan.kind=="dynamo": outcome="带在包里，能给老泵房电车道送电。"
+	if plan.use=="strip": outcome="拆成两束线、一只线圈，不能复原。"
+	if plan.kind=="dynamo" and plan.use=="upkeep": outcome="焊死后立即充一格，每晨再充一格。"
 	if plan.error!="": outcome=plan.error
 	if plan.get("extra",0) and plan.error=="":
 		A.legend(p,outcome,837,264,650,57,21,A.CHALK,true)
@@ -118,7 +125,9 @@ static func _review(p,addr:String,plan:Dictionary) -> void:
 	A.focus(cancel,false)
 	cancel.grab_focus()
 	if plan.error=="":
-		var agree:Button=p._btn(LABELS[plan.use],"desk_do/sort:%s:%s"%[plan.id,plan.use],1210,755,263,true,77,T.px(24))
+		var label:String=LABELS[plan.use]
+		if plan.kind=="dynamo": label={"sell":"整机卖掉","strip":"拆下绕组","upkeep":"焊在机座上","pack":"装上提带"}[plan.use]
+		var agree:Button=p._btn(label,"desk_do/sort:%s:%s"%[plan.id,plan.use],1210,755,263,true,77,T.px(24))
 		A.focus(agree,true)
 
 static func commit(g,param:String) -> void:

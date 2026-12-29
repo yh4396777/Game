@@ -5,6 +5,7 @@ uniform vec2 grip=vec2(.2);
 // Local half-extents at the left hand. Equal axes indicate a round handle.
 uniform vec2 held_size=vec2(0.);
 uniform float blink=0.;
+uniform float utterance=0.;
 float band(float x,float center,float width) {
 	return 1.-smoothstep(.1,1.,abs(x-center)/width);
 }
@@ -46,6 +47,12 @@ vec3 articulate(vec3 p,vec2 slot,inout vec3 n) {
 	if(abs(slot.x-4.)<.1){
 		float lid=band(p.y,37.6,3.4)*band(abs(p.z),8.4,6.)*(1.-smoothstep(-25.,-19.,p.x));
 		p.y-=blink*lid*2.6;
+		if(utterance>0.){
+			// 下颌向耳根回收。上唇固定，运动在耳前、嘴角与咽喉逐渐消失。
+			float chin=(1.-smoothstep(-26.,-7.,p.x))*(1.-smoothstep(13.6,16.7,p.y));
+			chin*=smoothstep(-7.,2.,p.y)*(1.-smoothstep(9.,22.,abs(p.z)));
+			p.xy+=vec2(.66,-2.35)*utterance*chin;
+		}
 	}
 	return p;
 }
@@ -109,6 +116,13 @@ vec3 pigment(vec3 p,vec2 slot) {
 	float jaw=max(moustache*front,stubble*(1.-smoothstep(-6.,3.,p.x)));
 	face=mix(face,hair*(.93+.21*pores)+vec3(.025,.031,.036),features.x*jaw*(1.-lips));
 	face*=1.-front*band(z,0.,10.1)*band(y,15.3+.06*z,.95)*.58;
+	if(utterance>0.){
+		float width=1.-smoothstep(4.2,9.,z);
+		float gap=abs(y-15.86-.032*z+.98*utterance);
+		float radius=(.32+1.41*utterance)*width;
+		float inside=(1.-smoothstep(.51*radius,radius+.25,gap))*front*width;
+		face=mix(face,vec3(.062,.026,.021),inside*smoothstep(0.,.24,utterance));
+	}
 	face*=1.-.23*band(p.x,-6.,4.)*band(z,20.,4.)*band(y,30.,7.);
 	face*=.61+.39*smoothstep(-7.,13.,y);
 	return face;

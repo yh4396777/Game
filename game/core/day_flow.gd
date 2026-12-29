@@ -1,18 +1,19 @@
 extends RefCounted
 ## 只保存不能由 Day、Trade 和真实库存还原的里程碑。金币始终由 Day 记账。
-const VERSION := "design-v0.23.0"
+const VERSION := "design-v0.28.0"
 const Growth=preload("res://shop/growth.gd")
 const Prices=preload("res://shop/street_prices.gd")
 const COST := [0,0,390,1100,2800,6400,13600,28000]
 const KIT := ["plank","plank","fitting","electronic","beef","water","cup","open_plate"]
 const PARTS := {"till":["plank","electronic"],"shelf":["plank","fitting"],"sign":["open_plate"]}
 const AMOS := ["我以前也经常跟人谈生意。","只要他们肯付钱。","滚。"]
-const INTRO_LINE:="最后一根。操，替人卖了半辈子命，连明天的饭钱都没剩。"
-const PHONE_LINE:="阿莫斯？这回他就是把车开到楼下，我也不押了。"
-const BAG_LINE:="这包押过多少趟货了？肩带能缝，我这条腿可够呛。"
-const WALK_LINE:="废井后头……箱子里能翻出点值钱的，西巷这间老屋就先不卖了。"
-const FIRST_SHIFT:="晾衣巷的木架上，食堂给夜班留了饭和水。"
-const FOG_ROUTE:="街坊戴着滤罐去过。雾里回来，认准门灯。"
+const INTRO_LINE:="又梦见停火那天了。妈提着空桶，认出了车上的我。"
+const PHONE_LINE:="阿莫斯。昨晚托他找个坐着干的活。再找不着就得卖铺子了。"
+const OLD_SLIP:="七号车的单子翻出来了。"
+const BAG_LINE:="押夜车的滤罐还在。肩带补好了，膝盖凑合用吧。"
+const WALK_LINE:="过了废井就是木箱。拆点旧货卖了，先把明天的饭钱挣出来。"
+const FIRST_SHIFT:="雨巷那位街坊换了晾衣绳，长的捆车去了。晾衣巷木架上剩的旧料，谁用得上都能挑。"
+const FOG_ROUTE:="他说从铺门往东走。他戴着滤罐走过，回来认的是我家门灯。"
 var modern := false
 var stage := ""
 var rank := 0
@@ -77,6 +78,7 @@ func amos_unread(s) -> bool:
 func unread_count(s) -> int:
 	var count:=int(amos_unread(s))
 	if stage=="trading":
+		if s.water_book.unread(s): count+=1
 		for job in s.neighbours.LETTERS:
 			if s.neighbours.unread(s,job): count+=1
 	return count
@@ -189,13 +191,13 @@ func do_step(s,key:String) -> String:
 		"mobile":
 			if stage!="intro" or flags.has(key): return objective(s)
 			flags.mobile=true
-			d.record("阿莫斯来信了。我俩从下城出来，他跑货，我给他押过车。")
+			d.record("海峡停火那天，喇叭里喊完停火，又叫七号车不许在西巷停。阿莫斯开车，我押水。我俩就生在这条巷子里。")
 			return PHONE_LINE
 		"bag":
 			if stage!="intro" or not flags.has_all(["mobile","read_tip"]) or flags.has(key): return objective(s)
 			flags.bag=true
 			flags.cabinet=true
-			d.record("背上旧包，去废井后找清仓的箱子。")
+			d.record("阿莫斯说，七号车的单子上有妈的手印。他替旧街清仓的店搬货，拿工钱抵了个木箱给我。背上旧包，去废井后头取。")
 			return BAG_LINE
 		"well":
 			if stage!="walk" or flags.has("lost"): return objective(s)
@@ -204,12 +206,17 @@ func do_step(s,key:String) -> String:
 			d.hour=11
 			d.record("丢失的墨镜 · 左镜腿那道铜缝还是我自己补的。现在井里只剩一圈水纹。")
 			return "操！戴了十几年的镜子……一道坎都迈不利索，还押个屁的车。"
-		"stall":
+		"stall","stall_name":
 			if not flags.has("lost") or stage!="walk" or flags.has("plan"): return objective(s)
+			s.water_book.public_name=key=="stall_name"
 			flags.plan=true
 			d.hour=13
-			d.record("井水锈了，北岸驮来的水一瓶八十。西巷缺个卖吃喝的地方。我把楼下改成杂货铺，挣口饭吃。")
-			return "房子不卖了。楼上睡觉，楼下开店。那箱子里得有块好木板。"
+			var note:="摊主肯在西巷卸货，下夜班的人能少走两条街。我回了阿莫斯，房子不卖了，妈的杂货铺重开。"
+			if s.water_book.public_name:
+				d.record("我在水摊的寻人纸上写了真名。七号车押车人，维克·雷恩。\n"+note)
+				return "他把纸挂出去了。打头一个念出我名字的，嗓子哑得厉害。"
+			d.record(note)
+			return "能坐着干的活……嘿，我打小就坐在我妈柜台后头。"
 		"prints":
 			if stage!="setup" or flags.has(key): return objective(s)
 		"till","shelf":
@@ -226,7 +233,7 @@ func do_step(s,key:String) -> String:
 			d.record("维克·雷恩。雇佣兵那行划掉。往后，西巷杂货铺。")
 		_: return objective(s)
 	flags[key]=true
-	return {"prints":"两块板，一块搭台，一块做柜子。","till":"还响。以前一听这声，钱就归别人了。","shelf":"空柜子可招不来人。","sign":"维克·雷恩，杂货铺老板。嘿，比雇佣兵好听点儿。"}.get(key,"")
+	return {"prints":"两块板，一块搭台，一块做柜子。","till":"还响。小时候妈一听这声，就知道我在偷摸练手。","shelf":"这窗缝漏风，货得往里搁点。","sign":"维克·雷恩，杂货铺老板。嘿，比雇佣兵好听点儿。"}.get(key,"")
 
 func return_home(s) -> String:
 	if stage!="walk" or not flags.has("plan") or not complete(s): return objective(s)
@@ -258,7 +265,7 @@ func before_sleep(s) -> void:
 		d.hour=7
 		d.shop="fresh"
 		d.raid="fresh"
-		d.record("阿莫斯转来开业金 100 G，托轮渡食堂送了吃喝。送饭的姑娘顺手垫好了卡住的卷闸门。")
+		d.record("阿莫斯说是还小时候欠我妈的早饭钱。他转来 100 G，托轮渡食堂送了吃喝。送饭的姑娘顺手垫好了卡住的卷闸门。")
 		# 开店木箱的食品可留在旧街，也可能已被吃掉。随开业金送来的这份货只入库一次。
 		var stock:={}
 		for kind in ["meal","water","meal","water"]:
@@ -295,10 +302,10 @@ func closing_thought(s)->String:
 	if stage!="trading" or s.day.day!=2 or acknowledged!=2 or not flags.has("sign"): return ""
 	var first:Dictionary=s.trade.memories.get("first",{})
 	if first.get("asked",false):
-		return "晾衣巷……押夜车走过那条路。滤罐还能用，今晚能给自己捎口饭。"
+		return "风直往膝盖上钻。去晾衣巷找点补窗的料，值不值得耗这趟滤罐？"
 	if first.get("last")=="sold":
-		return "那人明早再来呢？门口的篷布有截好边，裁下来也能换点进货钱。"
-	return "吃饭得花钱，进货也得花。好在滤罐还管用，起了雾也能出去找点料。"
+		return "明天还得进货。门外那卷篷布倒有条好边，裁下来兴许能换点钱。"
+	return "吃饭和进货都要钱。以前押夜车靠滤罐穿雾，今晚也能去门外找点旧料。"
 
 func upgrade(s) -> String:
 	if rank>=7: return "铺子已经扩到头了。"

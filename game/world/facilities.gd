@@ -174,6 +174,8 @@ static func _storage(canvas:CanvasItem,u:Dictionary,r:Rect2,dim:Color,face:float
 
 static func display_goods(c:CanvasItem,bays:Array,r:Rect2,size_factor:=1.) -> void:
 	const D=preload("res://shop/facility_display.gd")
+	const Studies=preload("res://ui/workbench_studies.gd")
+	const Grade=preload("res://raid/find_grade.gd")
 	const Timber=preload("res://art/walnut_case.png")
 	const CUTS:=[0.,229.,422.,606.,800.,941.]
 	# Crop each bay from the same empty cabinet so the upgraded uprights
@@ -195,6 +197,7 @@ static func display_goods(c:CanvasItem,bays:Array,r:Rect2,size_factor:=1.) -> vo
 		for i in count:
 			var tag:String=b.symbols[i]
 			var symbol:String=D.MODELS.get(tag,"crate")
+			var kind:String=b.kinds[i] if b.has("kinds") else symbol
 			var size:=minf(height*(.78 if row==0 else .86),step if tag==b.tag else step*.86)*size_factor
 			var lower:=origin+Vector2(w*float(b.get("anchor",.48))+step*float(b.get("pitch",1.))*(i-(count-1)*.5),height-rail)
 			var tile:=Rect2(lower-Vector2(size*.5,size),Vector2.ONE*size)
@@ -202,6 +205,15 @@ static func display_goods(c:CanvasItem,bays:Array,r:Rect2,size_factor:=1.) -> vo
 			c.draw_circle(Vector2.ZERO,size*.41,Color("0d0a08b0"),true,-1,true)
 			c.draw_circle(Vector2.ZERO,size*.29,Color("05050494"),true,-1,true)
 			c.draw_set_transform(Vector2.ZERO)
+			if Studies.CROPS.has(kind):
+				var crop:Rect2=Studies.CROPS[kind]
+				var dims:=crop.size*(size/maxf(crop.size.x,crop.size.y))
+				var area:=Rect2(lower-Vector2(dims.x*.5,dims.y*.97),dims)
+				Studies.draw(c,kind,Rect2(area.position+Vector2(size*.065,0.),dims),Color("05060996"))
+				Studies.draw(c,kind,area,Color("eee1cb").darkened(row*.036))
+				continue
+			if Art.CROPS.has(kind) or Art.FOOD_ICONS.has(kind) or Art.CARRIED.has(kind) or Art.SUNDRIES.has(kind) or Grade.is_red(kind):
+				symbol=kind
 			Art.draw_item(c,symbol,Rect2(tile.position+Vector2(size*.065,0.),tile.size),Color("05060996"),false,0,true)
 			Art.draw_item(c,symbol,tile,Color("d4cbc0").darkened(row*.036),false,0,true)
 
@@ -309,6 +321,10 @@ static func _body(canvas:CanvasItem,u:Dictionary,r:Rect2,dim:Color,tick:int) -> 
 	var ready:bool=not u.batch.is_empty() and u.batch.left==0
 	var working:bool=not u.batch.is_empty() and not ready and not u.batch.paused
 	var lit:=Color("b2d9c8") if ready else (Color("ebb959") if working else Color("544a3e"))
+	if u.plan=="stove":
+		canvas.draw_rect(Rect2(r.position.x,base.y-2,r.size.x,4),Color("050707bf"))
+		preload("res://world/bakery_art.gd").oven(canvas,u,r,dim,tick)
+		return
 	if r.size.x<=20:
 		# Narrow bench station with its marker on the front edge.
 		var rect:=Rect2(r.position+Vector2(0,r.size.y-32),Vector2(r.size.x,32))
@@ -348,7 +364,7 @@ static func _body(canvas:CanvasItem,u:Dictionary,r:Rect2,dim:Color,tick:int) -> 
 			canvas.draw_circle(base+Vector2(face*31,-51+(tick%5)*2.2),1.1,Color("bccfcf"))
 	else:
 		canvas.draw_texture_rect_region(Shell,Rect2(r.position.x,base.y-46,r.size.x,46),Rect2(774,395,104,72),dim)
-		var symbol:String={"salvage":"empty_can","equipment":"slug_pistol","packer":"meal","stove":"beef","mill":"sailboat","press":"tin","bench":"lamp","power":"coil","reclaim":"scrap_radio","tailor":"satchel","test_station":"tester_pro"}[u.plan]
+		var symbol:String={"salvage":"empty_can","equipment":"slug_pistol","packer":"meal","mill":"sailboat","press":"tin","bench":"lamp","power":"coil","reclaim":"scrap_radio","tailor":"satchel","test_station":"tester_pro"}[u.plan]
 		Art.draw_item(canvas,symbol,Rect2(base.x-21,base.y-82,42,42),dim,face<0)
 	var pos:=base+Vector2(16*face,-25)
 	if u.tier>=2:

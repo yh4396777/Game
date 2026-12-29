@@ -112,9 +112,38 @@ static func question(g:Dictionary) -> String:
 		"bar": return "夜班客多吗？"
 	return ""
 
+static func shift(g:Dictionary,label:String,unit:String,pair_pay:int)->void:
+	var kit:bool=g.kind=="kit"
+	var reason:="工棚有几辆推车坏了" if g.id=="porter" else "客房的窗扣都锈了"
+	if not kit:
+		reason={"porter":"夜班赶不上饭点","keeper":"有几位住客要赶早船","clerk":"邮局今天都得跑外堤"}[g.id]
+	g.line="%s。我想捎点柜上这批%s。两%s多给 %d G，一%s也行。"%[reason,label,unit,pair_pay,unit]
+	g.ask_label="一趟能带多少？"
+	g.more="最多 %d %s。能在你这儿凑齐，就不用再雇人跑一趟。省下的脚钱归你。"%[g.shift_limit,unit]
+	g.offer_label="我看看能匀多少。"
+
+static func rain_cup(memory:String)->Dictionary:
+	return {"id":"rain_return","name":"黑雨衣","kind":"cup","budget":80,
+		"line":memory+"\n有搪瓷杯吗？","ask_label":"你说我差点死了。那晚你也在？",
+		"offer_label":"我给你找个杯子。",
+		"more":"我叫邱平。你最后一趟押货，架子塌了。我拿搪瓷杯敲铁管，底下回了两声。\n扒开一看，梁压着你的手。满脸是血，还是认那道铜缝才认出你的。\n那只杯子卖了。夜市失物摊楼下，收旧货的那家。",
+		"priority":3,"story":true,"seller":false,"offers":[]}
+
+const RAIN_PRICE:="买节干电池，我就在这儿录段话给你作证。我跟师父都可能丢饭碗。"
+
+static func rain_statement(cup:Dictionary)->Dictionary:
+	var opening:="你卖我的杯子，我带去守夜了。" if cup.last=="sold" else "上回跟你说的那两声，我夜里还听得见。"
+	if not cup.get("asked",false): opening="我叫邱平。"+opening
+	return {"id":"rain_return","name":"邱平","kind":"cell","budget":80,
+		"line":opening+"\n收旧货的说你去过。他替我修好了录音机。厂里在追查你伤手那一班。\n"+RAIN_PRICE,
+		"ask_label":"你师父怎么也扯进来了？","offer_label":"我先看看有没有电池。",
+		"more":"那晚师父家孩子烧得直抽。他抱着往医院跑，我替他守门，没办换班。\n厂里咬定你翻墙进去偷货。可车是我放进去的，派车单也是我验的。\n师父一家四口靠他。我妈做透析，靠我。可那声「贼」，怎么能让你认？",
+		"priority":3,"story":true,"seller":false,"offers":[]}
+
 static func sale_line(g:Dictionary) -> String:
 	match g.get("id",""):
-		"first": return "我身上就 %d G。来份能直接吃的就行。"%g.budget
+		"rain_return": return RAIN_PRICE if g.kind=="cell" else "我想买个搪瓷杯。"
+		"first": return "兜里就 %d G。来点现成的，吃完我好回去补个觉。"%g.budget
 		"dockworker": return "我只有 %d G，想给丫头买份口粮。"%g.budget
 		"tao": return "给我挑瓶能喝的水，路上带着。"
 	# Earlier lines may be about a worn keepsake or a previous repair.
@@ -128,10 +157,14 @@ static func thanks(g:Dictionary) -> String:
 			"screw":"得了，待会儿听我按两声车铃。","gloves":"工头这回扣不着我的钱了。",
 			"raincoat":"还来得及，我这就给客人送去。"
 		}.get(g.kind,"多谢，还惦记着我这件事。")
-	elif g.id=="first": line="往后下了夜班，少走两条街。谢了，老板。"
+	elif g.id=="first": line="省得绕去旧街了，能多睡半个钟头。谢了，老板。"
 	elif g.id=="dockworker": line="谢谢你，老雷。我这就给丫头送去。"
 	elif g.id=="dockreturn": line="我得赶紧回去，牛奶该凉了。"
 	elif g.id=="tao": line="正好够路上喝。谢了，老雷。"
+	elif g.id=="rain_return":
+		if g.kind=="cell": line="我叫邱平。那晚我替班，车是我放进厂的。"
+		elif g.get("heard",false): line="往后这杯子就拿来喝茶。"
+		else: line="谢了。我还得去趟夜市，找失物摊楼下收旧货的。"
 	return g.name+"　「"+line+"」" if line!="" else ""
 
 static func callback(id:String,row:Dictionary) -> Dictionary:

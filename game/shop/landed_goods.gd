@@ -1,7 +1,10 @@
 extends RefCounted
 ## 拆取与普通箱柜共用。耗损由本趟成功过门的原件承担，接手、放回、撤回都不结算。
 const CORE:=["cloth","cord","wood","plank","metal","fitting","screw","spring","wire","lens","tin",
-	"cell","bulb","coil","filter","soap","seal","insulation","wax","oilskin","electronic","industrial_part","pipe"]
+	"cell","bulb","coil","filter","soap","seal","insulation","wax","oilskin","electronic","industrial_part","pipe","dynamo"]
+const SLUICE:="trail_box_sluice"
+const SOURCE:="分洪闸 · 值班柜"
+const MOBILE:="分洪闸 · 改装机"
 const BERTH:="trail_box_berth"
 const BRAID:="系缆手套"
 const PRINT_BIN:="waybox_0_46"
@@ -56,8 +59,12 @@ static func valid(item:Dictionary,field) -> bool:
 	if item.has("landed_from"):
 		var source=item.landed_from
 		if item.kind not in CORE or not source is String or not field.is_box(source): return false
+		if item.kind=="dynamo" and (source!=SLUICE or item.origin!=SOURCE): return false
 		if source==BERTH and item.kind!="cord": return false
 		if source==PRINT_BIN and (item.kind!="oilskin" or item.origin!=PRINT_SOURCE): return false
+	if item.origin==SOURCE and item.kind!="dynamo": return false
+	if item.kind=="field_dynamo" and item.origin!=MOBILE and item.has("material"): return false
+	if item.origin==MOBILE and (item.kind!="field_dynamo" or not item.has("material")): return false
 	if item.origin==PRINT_SOURCE:
 		if item.kind!="oilskin" or (not special_oilskin(item) and item.get("home")!=PRINT_BIN and item.loc!=PRINT_BIN): return false
 	if item.has("printed") and (not item.printed is bool or not item.printed or item.kind!="raincoat" or item.origin!=PRINT_COAT or item.has("sewn")): return false

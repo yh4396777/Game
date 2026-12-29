@@ -710,6 +710,10 @@ func _bed() -> bool:
 	key(KEY_E)
 	g.command("settle")
 	check(s.day.day==9,"sleep once in movable bed")
+	for frame in 240:
+		if not g.overnight.visible: break
+		g.step(1./60.)
+	check(not g.overnight.visible and s.level==2 and s.feet==Vector2(284,465) and g.world.player.position==s.feet,"wake upstairs after sleeping on a cot")
 	return true
 
 func _uses() -> bool:

@@ -222,4 +222,4 @@ func stress():
 	p._answers("老梁说，风从南堤来的时候，港口的旧钟总要慢一分。".repeat(18)+"你这儿明天开吗？",
 		["我先去船坞问清楚，再到码头把煤油灯送回去。","老梁没给你留过别的信儿吗？再说说他最后一班船。","照常开。","晚上再说。","你等一会儿。","先喝水。","慢走。"],
 		["back","back","back","back","back","back","back"],past)
-	p._present("guest",Vector2(800,540))
+	p._present("guest",Vector2(800,540),false)

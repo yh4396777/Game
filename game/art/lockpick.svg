@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="canvas" x2=".17" y2="1">
+      <stop stop-color="#8a938d"/><stop offset=".08" stop-color="#495254"/>
+      <stop offset=".53" stop-color="#26353a"/><stop offset=".84" stop-color="#556366"/><stop offset="1" stop-color="#1b2426"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="1" y2=".04">
+      <stop stop-color="#1d2726"/><stop offset=".27" stop-color="#646e68"/>
+      <stop offset=".62" stop-color="#8c9386"/><stop offset=".94" stop-color="#344243"/><stop offset="1" stop-color="#1b2226"/>
+    </linearGradient>
+    <linearGradient id="wire" x2="0" y2="1">
+      <stop stop-color="#482917"/><stop offset=".18" stop-color="#d59461"/><stop offset=".32" stop-color="#ffe1a0"/>
+      <stop offset=".57" stop-color="#b46a36"/><stop offset=".84" stop-color="#693d2c"/><stop offset="1" stop-color="#cc8c46"/>
+    </linearGradient>
+    <linearGradient id="steel" x2=".1" y2="1">
+      <stop stop-color="#b7cac7"/><stop offset=".42" stop-color="#f2f7ee"/><stop offset=".55" stop-color="#879397"/>
+      <stop offset=".95" stop-color="#636f74"/><stop offset="1" stop-color="#a2aca3"/>
+    </linearGradient>
+    <g id="grip">
+      <path d="M-137-14Q-151-8-143 11L-134 15-34 14-28 9-25-9-34-14Z" fill="url(#wire)" stroke="#151619" stroke-width="4"/>
+      <path d="M-134-13L-131 14M-128-13L-125 14M-122-14L-119 14M-116-14L-112 13M-109-14L-106 13M-103-14L-101 14M-97-13L-93 14M-90-13L-87 14M-84-14L-80 13M-77-14L-74 14M-71-14L-67 14M-64-13L-61 13M-58-14L-54 13M-52-14L-49 14M-46-14L-43 13M-40-13L-37 14" stroke="#321f18" stroke-width="3" opacity=".74"/>
+      <path d="M-131-6L-114-6M-102-6L-81-7M-69-7L-44-5" fill="none" stroke="#ffedbe" stroke-width="2.4" opacity=".85"/>
+      <path d="M-38-14L-23-12-23 11-36 14Z" fill="url(#steel)" stroke="#232322" stroke-width="3"/>
+      <path d="M-35-8L-26-8M-143-5L-140-11" stroke="#fcf2d4" stroke-width="3"/>
+    </g>
+  </defs>
+  <g transform="translate(198 203) rotate(-38)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-157-86Q-44-66 136-76L155 86Q8 89-139 97L-158 81Z" fill="#14171a" opacity=".76" stroke="#17191c" stroke-width="7"/>
+    <path d="M-155-84Q-122-96-70-89L-11-91Q48-83 133-90L143-57 145 58 133 85Q30 76-75 88L-151 81Z" fill="url(#canvas)" stroke="#121a1e" stroke-width="6"/>
+    <path d="M92-89L94-35 88 10 94 83 135 87Q167 26 139-89Z" fill="url(#fold)" stroke="#202929" stroke-width="4"/>
+    <path d="M-151-73Q-51-79 91-74M-147 73Q-50 75 97 67M101-81L104 76" fill="none" stroke="#e2d4ba" stroke-dasharray="7 6" stroke-width="2.5" opacity=".74"/>
+    <path d="M-128-81L-115-50M-109-82L-92-44M-96-79L-89-68M-14-85L2-62M-4-84L7-64M18-83L29-67M41-80L55-64M57-78L67-64M-54 70L-45 82M-45 68L-33 80M-21 68L-11 78M-7 63L8 77M43 57L57 77M54 62L68 77M61 62L74 73M127-88L142-67M139 46L127 78M144 49L133 77" stroke="#161d20" stroke-width="3" opacity=".52"/>
+    <path d="M-149 0Q1-12 149-1M-144 5Q2-1 147 4" fill="none" stroke="#8b958b" stroke-width="3" opacity=".5"/>
+    <g transform="translate(0 -36) rotate(-4)">
+      <path d="M-140 7L-42 9 11 5 128 19 157 17" fill="none" stroke="#101215" stroke-width="24" opacity=".7"/>
+      <path d="M-35-8L49-8Q68-9 86-3L126 4Q146 6 157-19L170-20Q167 6 141 15Q132 18 109 14L61 6-35 8Z" fill="url(#steel)" stroke="#0c171e" stroke-width="4"/>
+      <path d="M-25-5L63-5 116 6Q152 14 160-14" fill="none" stroke="#faf9ed" stroke-width="3.5"/>
+      <use xlink:href="#grip"/>
+    </g>
+    <g transform="translate(0 36) rotate(3)">
+      <path d="M-138 9H149L160-13" fill="none" stroke="#111518" stroke-width="26" opacity=".7"/>
+      <path d="M-45-9H132L148-38 164-36 151 6 146 11-40 9Z" fill="url(#steel)" stroke="#0d1619" stroke-width="4"/>
+      <path d="M-24-5H135L150-34" stroke="#fafaf1" stroke-width="4" fill="none"/>
+      <use xlink:href="#grip"/>
+    </g>
+    <path d="M-157-87Q-141-97-114-88L-109 61-113 89Q-136 104-160 84L-154 45-160-22Z" fill="url(#fold)" stroke="#121a1e" stroke-width="5"/>
+    <path d="M-143-81L-137 75M-123-82L-118 79" stroke="#ced0b6" stroke-width="3" stroke-dasharray="6 7" opacity=".64"/>
+    <path d="M9-87Q25-98 44-85Q34-48 44-12L42 17Q38 48 48 81L9 83Q23 22 13 6Q9-45 9-87Z" fill="url(#fold)" stroke="#192121" stroke-width="4"/>
+    <path d="M14-82L16-14 20 12 17 78M37-80L34-25 39-11 36 77" stroke="#d6d1b6" stroke-dasharray="6 6" fill="none" stroke-width="2.6" opacity=".88"/>
+    <path d="M-160 7L-111-4-110 12-157 25Z" fill="#b19974" stroke="#321e19" stroke-width="3"/>
+    <path d="M-122 10Q-165-28-181 5Q-183 25-128 7C-154 30-170 61-165 72M-129 10Q-109 35-115 86" stroke="#201b19" stroke-width="11" fill="none"/>
+    <path d="M-122 10Q-165-28-181 5Q-183 25-128 7C-154 30-170 61-165 72M-129 10Q-109 35-115 86" stroke="#d1b58a" stroke-width="5" fill="none"/>
+    <circle cx="27" cy="0" r="10" fill="#312b23" stroke="#c59763" stroke-width="4"/>
+    <circle cx="27" cy="-2" r="4" fill="#e5bc81"/>
+  </g>
+</svg>

@@ -10,6 +10,7 @@ const Air = preload("res://raid/air.gd")
 var local_trade=preload("res://shop/street_trade.gd").new()
 var coast=preload("res://shop/coastal.gd").new()
 var neighbours=preload("res://shop/neighbourhood.gd").new()
+var water_book=preload("res://story/water_book.gd").new()
 var foley=preload("res://shop/foley.gd").new()
 var parcel=preload("res://shop/parcel.gd").new()
 var display=preload("res://shop/window_display.gd").new()
@@ -46,6 +47,7 @@ var torch := ""
 var restore_issue := ""
 
 func new_game(seed_value:int) -> void:
+	water_book=preload("res://story/water_book.gd").new()
 	draw_seed=seed_value
 	run_id=Crypto.new().generate_random_bytes(16).hex_encode()
 	skills.disabled=true
@@ -123,6 +125,9 @@ func finish(success: bool) -> String:
 	if flow.stage=="walk": return flow.return_home(self)
 	var exhausted:bool=Air.active(self) and run.remaining<=0.
 	if exhausted: success=false
+	var best:Dictionary={}
+	for item in inv.pending_loot():
+		if best.is_empty() or inv.base_value(item)>inv.base_value(best): best=item
 	harbor.finish(self,success)
 	harbor.roaming=false
 	harbor.trail.road={}
@@ -135,12 +140,15 @@ func finish(success: bool) -> String:
 	day.raid = "returned"
 	feet = Vector2(305,615)
 	level = 1
-	var result := "撤离成功" if success else "撤离失败 · 本趟新物已退回"
-	if exhausted: result="滤罐耗尽，已撤回店里。本趟未用的搜获物已退回。"
-	if flow.modern and not success and run.health<=0: result="伤重撤回 · 本趟未消耗的新物已退回"
+	var result := "撤离成功" if success else "撤回店里了。"
+	if exhausted: result="滤罐耗尽，撤回店里了。"
+	elif flow.modern and not success and run.health<=0: result="伤得太重，撤回店里了。"
+	if not success and best: result+=inv.info(best.kind).name+"没能带回来。"
 	day.record(result)
 	if success and flow.modern:
 		var landed:String=flow.counter_book.home_note(self)
+		if best and preload("res://raid/find_grade.gd").is_red(best.kind):
+			landed="绝品 · %s带回来了。"%inv.info(best.kind).name
 		if landed!="":
 			result=landed
 			day.record(landed)
@@ -152,7 +160,7 @@ func finish(success: bool) -> String:
 			var hint:=Craft.hint(self,source)
 			flow.flags.hand_hint=source
 			day.record(hint)
-			return hint
+			return result if best and preload("res://raid/find_grade.gd").is_red(best.kind) else hint
 	return result
 
 func close_day(use_can := false,supper_cost:=0) -> String:
@@ -160,7 +168,7 @@ func close_day(use_can := false,supper_cost:=0) -> String:
 	var tutorial:bool=flow.stage=="ready"
 	var weather:=weather_name()
 	if flow.modern:
-		if use_can or supper_cost!=0: return "请从背包主动吃喝。"
+		if use_can or supper_cost!=0: return "要垫垫肚子，先打开背包。"
 		var why:String=flow.sleep_error(self)
 		if why!="": return why
 		var forecast:Dictionary=body.forecast()
@@ -179,6 +187,7 @@ func close_day(use_can := false,supper_cost:=0) -> String:
 	if err == "" and day.pressure < 5:
 		if not tutorial:
 			industry.after_night(self)
+			bench.charge(self)
 			facilities.next_day(self,weather)
 		records.daily(self)
 		for unit in inv.owned():
@@ -192,6 +201,7 @@ func close_day(use_can := false,supper_cost:=0) -> String:
 			market.flags.familiar=flow.flags.has("bought_glasses") and wearing_glasses()
 		if flow.modern: harbor.morning(self)
 		market.morning(self)
+		if flow.modern: facilities.production.bakery.morning(self)
 		trade.prune(inv)
 		trade.generate(day, draw_seed, market.flags, market.orders,self if flow.modern else null)
 		bench.morning(self)
@@ -200,7 +210,7 @@ func close_day(use_can := false,supper_cost:=0) -> String:
 			parcel.morning(self)
 			neighbours.morning(self)
 			coast.morning(self)
-		if tutorial: trade.teach()
+		if tutorial: trade.teach(water_book.public_name)
 		if flow.modern: prepare_counter()
 		if flow.modern:
 			feet=Vector2(284,465)
@@ -220,16 +230,25 @@ func carried(kind: String) -> Dictionary:
 	return {}
 
 func lit() -> bool:
-	if torch=="": return false
-	var it: Dictionary = inv.items.get(torch,{})
-	return it.get("kind")=="flashlight" and it.loc=="bag" and (flow.modern or it.get("order","")=="")
+	return torch!="" and light_source(torch)
 
-func switch_light() -> String:
-	if lit():
+func light_source(id:String) -> bool:
+	var it:Dictionary=inv.items.get(id,{})
+	return it.get("kind") in ["flashlight","lamp_oil"] and it.loc=="bag" and (flow.modern or it.get("order","")=="")
+
+func carried_light() -> String:
+	if lit(): return torch
+	if light_source(inv.held): return inv.held
+	return carried("flashlight").get("id",carried("lamp_oil").get("id",""))
+
+func switch_light(id:="") -> String:
+	if lit() and (id=="" or id==torch):
 		torch = ""
 		return ""
-	torch = carried("flashlight").get("id","")
-	return "" if torch!="" else "手电筒不在包里"
+	if id=="": id=carried_light()
+	if not light_source(id): return "包里没有能点亮的灯。"
+	torch=id
+	return ""
 
 func echo_left() -> int:
 	var unit := carried("echo")
@@ -322,6 +341,7 @@ func shortage() -> void:
 
 func dump() -> Dictionary:
 	return {"run_id":run_id,"body":body.dump(),"power":power.duplicate(),"ending":ending.duplicate(true),
+		"water_book":water_book.dump(),
 		"local_trade":local_trade.dump(),"coast":coast.dump(),"neighbours":neighbours.dump(),"foley":foley.dump(),"display":display.dump(),"parcel":parcel.dump(),"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
 		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
 			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
@@ -334,6 +354,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	for part in ["inventory","day","trade","run","world","harbor","market","industry","facilities","records","gear","skills","bench","stitch","local_trade","coast","neighbours","foley","display","parcel","body","power","ending"]:
 		if not data.get(part) is Dictionary: return false
+	if not data.get("water_book") is Dictionary: return false
 	if not data.get("run_id") is String or (data.flow.get("modern")==true and data.run_id.is_empty()): return false
 	if not data.power.has("energy") or not data.ending.is_empty(): return false
 	if not data.inventory.get("field") is Dictionary or not data.inventory.field.has("originals"): return false
@@ -354,6 +375,7 @@ func restore(data: Dictionary) -> bool:
 	power.energy=int(energy)
 	if not trade.restore(data.trade): return false
 	if not bench.restore(data.bench,self): return false
+	if not preload("res://shop/till_antique.gd").valid_queue(self): return false
 	if not stitch.restore(data.stitch) or not stitch.valid(self): return false
 	if not run.restore(data.run): return false
 	if not flow.restore(data.flow,self): return false
@@ -362,6 +384,9 @@ func restore(data: Dictionary) -> bool:
 		restore_issue="夜探滤罐余量无效"
 		return false
 	if flow.modern:
+		if skills.saw_lock and flow.stage!="trading": return false
+		if skills.progress.has("pick")!=skills.studied.has("pick"): return false
+		if skills.progress.has("pick") and (not skills.saw_lock or skills.studied.pick<1 or skills.studied.pick>day.day): return false
 		for item in inv.items.values():
 			if item.get("order","")!="": return false
 		day.pressure=0
@@ -397,9 +422,13 @@ func restore(data: Dictionary) -> bool:
 	note = w.note
 	relief = w.relief
 	draw_seed = int(w.seed)
+	if flow.modern and not harbor.TrailRun.Bottom.consistent(self): return false
 	harbor.lines.reconcile(self)
 	if not local_trade.restore(data.local_trade,self): return false
 	if not coast.restore(data.coast,self): return false
+	if not water_book.restore(data.water_book,self,in_use):
+		restore_issue="西巷水单缺页，或交出的水对不上。"
+		return false
 	torch = w.torch
 	if flow.modern:
 		restore_issue=_reference_error(data)
@@ -413,6 +442,8 @@ func restore(data: Dictionary) -> bool:
 
 # Validate cross-references after each module has checked its own records.
 func _reference_error(data:Dictionary) -> String:
+	if (trade.memories.has("rain_statement") or trade.queue.any(func(g):return g.id=="rain_return" and g.kind=="cell")) and not records.counter.visited:
+		return "邱平的录音机缺少夜市旧货摊的来往记录。"
 	if flow.settled>=day.day or (flow.settled>0 and body.last_sleep!=flow.settled):
 		return "第 %d 日的睡眠结算记录不一致"%day.day
 	if torch!="" and not lit(): return "找不到随身手电筒 %s"%torch.left(16)
@@ -451,7 +482,11 @@ const CASES := {
 	"sealed":["depot","零件匣",["spring","coil","metal"]]
 }
 
+func can_pick() -> bool:
+	return skills.knows("pick") and (not flow.modern or not carried("lockpick").is_empty())
+
 func case_available(loc: String) -> bool:
+	if harbor.TrailRun.Bottom.eligible(loc): return harbor.TrailRun.Bottom.available(self,loc)
 	if not away() or loc not in CASES or harbor.area!=CASES[loc][0]: return false
 	if loc=="shore" and harbor.tide(day.day)!="low": return false
 	var last := int(market.flags.get("case:"+loc,-3))
@@ -462,7 +497,8 @@ func case_available(loc: String) -> bool:
 	return true
 
 func open_case(loc: String) -> String:
-	if not skills.knows("pick") or not case_available(loc): return "匣子已空"
+	if not can_pick() or not case_available(loc): return "匣子仍锁着。"
+	if harbor.TrailRun.Bottom.eligible(loc): return harbor.TrailRun.Bottom.pry(self,loc)
 	var spec: Array=CASES[loc]
 	var turn := floori((day.day-1)/3.0)
 	var kind: String=spec[2][turn%spec[2].size()]

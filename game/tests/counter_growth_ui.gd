@@ -99,10 +99,100 @@ func _serve(s,uid:String)->void:
 	if g.panel.page!="report": return
 	check(s.flow.counter_book.sold_ids.size()==3 and s.flow.counter_book.familiar("tailor","cloth")==3,"实物逐件记，复购按天记")
 	check(Rect2(0,0,1600,900).encloses(g.panel.card.get_global_rect()),"大字打烊单不越屏")
-	check(on_screen("熟客凑单 28 G") and on_screen("主柜陈列 %d G"%(total-28-baseline)),"打烊时两笔加价与实收一致")
+	check(on_screen("街坊凑单 28 G") and on_screen("主柜陈列 %d G"%(total-28-baseline)),"打烊时两笔加价与实收一致")
 	await shot("retail-report")
 	hit("ack")
 	check(s.flow.report.is_empty() and s.day.cash==cash+total,"收起报告不重复入账")
+
+func _shift(mode:String)->void:
+	g.command("new")
+	g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true})
+	var s=g.s
+	s.flow.stage="trading"
+	s.flow.rank=3
+	s.flow.flags={"bag":true,"mobile":true,"read_tip":true,"sale_days":4,"last_sale":5,"shelf":true,"till":true}
+	s.flow.acknowledged=5
+	s.day.day=6
+	s.day.hour=8
+	s.day.cash=400
+	s.level=1
+	s.feet=Vector2(624,615)
+	s.inv.opening_kit=false
+	s.market.flags.shop_rank=3
+	s.market.morning(s)
+	s.trade.generate(s.day,s.draw_seed,s.market.flags,s.market.orders,s)
+	s.trade.queue.clear()
+	s.trade.vendor=false
+	check(s.facilities._grant(s,{"kit":9},85,"分拣台",{"basis":63},"螺丝、铜线、布料","shelf")=="","满主柜九包修理包")
+	WalkIns.prepare(s)
+	check(s.trade.queue.size()==1 and s.trade.queue.front().get("shift_limit")==9,"一位街坊代买")
+	if s.trade.queue.size()!=1: return
+	var cash:int=s.day.cash
+	check(s.trade.open(s.day,s.market.orders)=="","成批收货开门")
+	s.market.opened(s)
+	g._sync(true)
+	g._serve_counter()
+	for i in 10:
+		if g.panel._responses: break
+		key(KEY_ENTER)
+	check(g.panel._responses and "12 G" in g.panel._spoken,"代买说清货和钱")
+	if mode=="large": await shot("shift-dialog")
+	key(KEY_1)
+	check(g.panel.page=="retail","代买开始选货")
+	if g.panel.page!="retail": return
+	var grid=g.panel.get_children().filter(func(c):return c is SaleGrid).front()
+	check(root.gui_get_focus_owner()==grid and grid._next_lot==2,"整批从空选开始，有键盘焦点")
+	click(grid._filter_rect.get_center())
+	check(not grid._filter,"能查看未参与代买的货")
+	click(grid._all_rect.get_center())
+	check(not grid._grids.has("shelf"),"折起主柜")
+	var displayed:=0
+	for bay in s.facilities.sections(s.inv): displayed+=bay.kinds.count("kit")
+	check(displayed==9,"九包修理包逐件摆上主柜")
+	key(KEY_END)
+	check(grid._grids.has("shelf") and grid._quote.get("lot_pay")==12 and grid._next_lot==4,"键盘凑两件时看得到选货")
+	key(KEY_ESCAPE)
+	check(g.panel.page=="dialog" and g.panel.sale_ids.is_empty() and s.inv.count_kind("kit")==9 and s.day.cash==cash,"按返回撤回，钱货都还在")
+	key(KEY_1)
+	grid=g.panel.get_children().filter(func(c):return c is SaleGrid).front()
+	if mode=="normal": await shot("shift-empty")
+	key(KEY_RIGHT)
+	key(KEY_SPACE)
+	check(g.panel.sale_ids.size()==1 and not grid._quote.has("lot_pay"),"保留单件选择")
+	var first:String=g.panel.sale_ids.front()
+	for pay in [12,28,48]:
+		click(SaleGrid.TRIM.get_center())
+		check(grid._quote.get("lot_pay")==pay,"鼠标凑到 "+str(pay))
+	check(grid._next_lot==9 and "32 G" in grid._batch_line(),"六件到九件只显示差额")
+	await shot("shift-"+mode)
+	key(KEY_END)
+	check(grid._quote.get("lot_pay")==80 and grid._next_lot==0,"满仓九包只取最高加价")
+	var at:Vector2=grid._clip.position+grid._grid_point(s.inv.items[first])+Vector2.ONE*grid._grids.shelf.step*.5
+	_pointer(at,true)
+	grid.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_pointer(at,false)
+	check(grid._quote.items.size()==9 and s.day.cash==cash,"中断拖拽不改选，不入账")
+	click(at,MOUSE_BUTTON_RIGHT)
+	check(grid._quote.items.size()==8 and grid._quote.get("lot_pay")==48,"右键留下一包，按八件实收")
+	var total:int=grid._quote.price
+	if mode=="large":
+		s.inv.items[g.panel.sale_ids.front()].marked=true
+		key(KEY_ENTER)
+		check(g.panel.page=="retail" and s.day.cash==cash and g.panel.sale_ids.size()==7,"报价过期要先重新挑")
+		await shot("shift-stale")
+		total=grid._quote.price
+	if mode=="ink": click(SaleGrid.CONFIRM.get_center())
+	else: key(KEY_ENTER)
+	check(g.panel.page=="report" and s.day.cash==cash+total and s.inv.items.has(first),"按所选成交，背包可留一件")
+	check(s.flow.report.rows["商品销售"]==total and on_screen("街坊凑单 48 G"),"打烊单只收一次")
+	for i in 10: g.step(1./60.)
+	displayed=0
+	for bay in s.facilities.sections(s.inv): displayed+=bay.kinds.count("kit")
+	check(displayed==s.inv.count_kind("kit"),"柜上只剩下没有卖的货")
+	if mode=="normal": await shot("shift-report")
+	hit("ack")
+	check(s.day.cash==cash+total,"确认报告不重复入账")
+	g.panel.clear()
 
 func run()->void:
 	g=Main.new()
@@ -175,6 +265,7 @@ func run()->void:
 	await shot("retail-posted")
 	key(KEY_ESCAPE)
 	await _serve(s,uid)
+	for mode in ["normal","large","ink"]: await _shift(mode)
 	g.queue_free()
 	await process_frame
 	print("Counter growth UI · ",checks," checks, ",errors," failed")

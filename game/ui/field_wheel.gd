@@ -48,7 +48,7 @@ func _open(g,ev:InputEvent) -> bool:
 	for item:Dictionary in inv.items.values():
 		if item.loc not in ["bag","worn"]: continue
 		if item.kind=="pellet" and item.loc=="bag": _rounds+=1
-		var slot:=KINDS.find(item.kind)
+		var slot:=3 if item.kind=="lamp_oil" else KINDS.find(item.kind)
 		if slot<0 or slot==2 or (item.loc=="worn" and item.id!=_armed): continue
 		kit=true
 		# 优先留在原来那件，有重复装备时可轮换到另一把。
@@ -79,8 +79,8 @@ func _preview(g,n:int) -> void:
 		if item.has("tune") and item.tune!="": _detail=Gear.Mods.PARTS[item.tune].name+"  "
 		if Gear.LIMIT.has(item.kind):
 			_detail+="耐久 %d"%Gear.left(item)
-		elif item.kind=="flashlight":
-			_detail="亮" if g.s.lit() else "灭"
+		elif item.kind in ["flashlight","lamp_oil"]:
+			_detail="亮" if g.s.lit() and g.s.torch==item.id else "灭"
 		if choices[n].size()>1: _title+="  %d/%d"%[index[n]+1,choices[n].size()]
 
 func _choose(g,n:int,scroll:=0) -> void:
@@ -104,7 +104,8 @@ func _commit(g) -> void:
 		elif inv.held!="": err=inv.hold("")
 		else: return
 	else:
-		if not it or not is_same(inv.items.get(it.id),it) or it.kind!=KINDS[n]: return
+		if not it or not is_same(inv.items.get(it.id),it): return
+		if it.kind!=KINDS[n] and not (n==3 and it.kind=="lamp_oil"): return
 		if it.id==_armed or it.loc!="bag": return
 		if n==3: err=inv.hold(it.id)
 		elif Gear.left(it)<=0: err="这件坏了，回店再修。"

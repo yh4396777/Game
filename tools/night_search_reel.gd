@@ -38,8 +38,8 @@ func route() -> void:
 		if failed or t.at=="laundry": break
 		await film(1,1)
 	check(t.at=="laundry","过街")
-	await arrive(t.CANTEEN_BOX)
-	check(g.panel.page=="pack","翻找快递盒")
+	await arrive(t.LAUNDRY_BOX)
+	check(g.panel.page=="pack","翻找旧料自取盒")
 	await film(57)
 	key(KEY_F)
 	check(s.inv.pending_loot().size()==1,"只收下第一件")

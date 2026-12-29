@@ -188,6 +188,13 @@ func _trip(sell:bool,certified:bool) -> void:
 	if not g.panel.pack: return
 	panel=g.panel.pack
 	await process_frame
+	check(s.inv.field.concealed(spare),"刚打开冰箱还没认出送样瓶")
+	for n in 300:
+		if g.panel.pack!=panel or not s.inv.field.concealed(spare): break
+		panel._process(.1)
+		g.step(.1)
+	check(g.panel.pack==panel and not s.inv.field.concealed(spare) and s.inv.items[spare].loc=="fridge","翻到原瓶，仍待取出")
+	if g.panel.pack!=panel: return
 	_menu(spare,"move")
 	_key(KEY_ESCAPE)
 	_walk("to_street")
@@ -208,6 +215,9 @@ func _trip(sell:bool,certified:bool) -> void:
 	_persist("D23 return",true)
 	_walk("bed","sleep")
 	_press("settle/safe")
+	for frame in 240:
+		if not g.overnight.visible: break
+		g.step(1./60.)
 	check(s.day.day==24 and s.day.raid=="fresh" and s.body.thirst==2250 and s.body.thirsty() and s.market.orders.has("lab"),"morning")
 	_persist("D24 morning",true)
 

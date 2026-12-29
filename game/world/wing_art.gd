@@ -23,7 +23,6 @@ const Residents = preload("res://art/residents.png")
 const Layout = preload("res://raid/trail_layout.gd")
 const Portals=preload("res://world/street_portals.gd")
 const CaseArt = preload("res://world/case_props.gd")
-const Props = preload("res://world/receptacle_props.gd")
 const DARK := Color("080e15")
 const IRON := Color("222b2c")
 const SOCKET := Color("ad8050")
@@ -100,9 +99,7 @@ static func room(t) -> void:
 				c.draw_rect(Rect2(lamp_pos-Vector2(13,7),Vector2(26,6)),source.tint.darkened(.14))
 				for k in [-9,-3,3,9]: c.draw_rect(Rect2(lamp_pos+Vector2(k,-8),Vector2(1.1,8)),IRON)
 			_: t._picture(Furniture,Rect2(567,344,415,323),source.x,source.y-106,32,25,source.tint)
-	if row.bin!="":
-		var box:=Vector2(row.box,765.-150.*p.box)
-		Props.draw(c,row.bin,box,not t._s.inv.list_at(row.bin).is_empty(),t.light_at(box))
+	t._container()
 	match row.role:
 		"evidence": _desk(t,y)
 		"verdict":

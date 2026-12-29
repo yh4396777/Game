@@ -26,6 +26,12 @@ static func _region(kind:String)->Rect2:
 	return Rect2(x,y,end_x-x,end_y-y)
 
 static func on_table(c:CanvasItem,kind:String,area:Rect2,tint:=Color.WHITE,hero:=false) -> void:
+	if kind in ["dynamo","field_dynamo","generator"]:
+		preload("res://ui/dynamo_draw.gd").show(c,area,tint,kind=="field_dynamo",hero,0,false,.81 if kind=="generator" else -1.)
+		return
+	if kind=="winding":
+		preload("res://ui/dynamo_draw.gd").copper(c,area,tint)
+		return
 	var crop:=_region(kind)
 	if not crop.has_area():
 		C.item(c,kind,area,tint)
@@ -84,7 +90,7 @@ static func open(p,tabs:Dictionary,review:bool,tab:="sort") -> void:
 	legend(p,"手作台",104,41,266,76,32,CHALK,true)
 	if tab in ["stock","parts"]: legend(p,"%d G"%p.s.day.cash,335,53,265,62,24,FADED)
 	if not review:
-		var x:=765 if tabs.size()<=4 else 623
+		var x:=mini(765,1398-tabs.size()*155)
 		for key in tabs:
 			var b:Button=p._btn(tabs[key],"desk/"+key,x,49,136, false,72,T.px(22))
 			focus(b,key==tab)
@@ -95,3 +101,5 @@ static func open(p,tabs:Dictionary,review:bool,tab:="sort") -> void:
 		p._area(103,66,1394,780)
 		p.card.set_meta("own_surface",true)
 		p.card.set_meta("column_scale",1394./1110.)
+	# 页签止于 125。小件、练习锁和旧物共用页签下的空行，换页也不压住操作。
+	p.card.set_meta("notice_region",Rect2(115,135,1370,81 if tab!="sort" else 58))

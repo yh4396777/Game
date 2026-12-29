@@ -113,9 +113,18 @@ func _opening_controls()->void:
 	check(focus_intent()=="phone_close","读完唯一的短信，直接选中回卧室的收起键")
 	key(KEY_E)
 	check(not g.panel.visible and not f.flags.has("bag"),"再次确认回到卧室，不循环重读")
+	g.world.markers=false
+	g.panel.show_keys=false
 	key(KEY_P)
 	key(KEY_ENTER)
+	key(KEY_UP)
+	check(focus_intent()=="ask_print","关闭按键提示也能从收起键向上选中发送")
+	key(KEY_ENTER)
+	check(g.s.water_book.asked_print,"回车发出选中的一句话")
+	await shot("opening-sent")
 	key(KEY_P)
+	g.panel.show_keys=true
+	g.world.markers=true
 	check(not g.panel.visible and not f.flags.has("bag"),"从短信正文直接收起，不替玩家取包")
 	g.panel.clear()
 	g.panel.large_type=true
@@ -198,7 +207,7 @@ func shot(label:String) -> void:
 			if not l.is_visible_in_tree() or l.text.is_empty(): continue
 			if g.panel.page=="local_stock" and l.text.begins_with("今日余"):
 				check(l.get_line_count()==1,label+" 数量和补给值同一行 "+l.text)
-			if g.panel.page=="mobile" and l.text.begins_with("昨晚打你电话"):
+			if g.panel.page=="mobile" and l.text.begins_with(g.s.flow.OLD_SLIP):
 				check(l.get_line_count()==1,label+" 短信预览不挤入操作行")
 			if g.panel.page=="cart":
 				var area:=l.get_rect()
@@ -231,7 +240,9 @@ func shot(label:String) -> void:
 		for l in g.panel.find_children("*","Label",true,false):
 			if not l.has_theme_stylebox_override("normal") or not l.is_visible_in_tree(): continue
 			var frame:Rect2=l.get_rect()
-			check(frame.position.y>=previous.end.y and frame.end.y<=607,label+" 短信气泡不重叠、不越界")
+			check(frame.position.y>=previous.end.y and frame.end.y<=l.get_parent().custom_minimum_size.y and frame.end.x<=472,label+" 气泡不重叠并完整落在可滚动信纸中")
+			if label in ["opening-message","opening-message-large"]:
+				check(frame.end.y+5<=l.get_parent().get_parent().size.y,label+" 首屏直接看到取货地点")
 			previous=frame
 			for b in g.panel._choices:
 				if b.get_parent()==l.get_parent(): check(not b.get_rect().intersects(frame),label+" 按钮不遮住短信")
@@ -251,7 +262,7 @@ func _opening_message() -> void:
 	g._sync()
 	key(KEY_P)
 	check(g.panel.page=="mobile" and g.panel._choices.size()==4,"序章手机只有阿莫斯的短信和三个机身按键")
-	check(on_screen("%02d:00"%g.s.day.hour) and on_screen("未读短信") and on_screen("昨晚打你电话"),"手机显示当前游戏时刻和真实预览")
+	check(on_screen("%02d:00"%g.s.day.hour) and on_screen("未读短信") and on_screen(f.OLD_SLIP),"手机显示当前游戏时刻和真实预览")
 	check(root.gui_get_focus_owner().get_meta("intent","")=="page/mail:opening","手机默认选中未读短信")
 	await shot("opening-unread")
 	g.command("page/bulletin")
@@ -259,6 +270,7 @@ func _opening_message() -> void:
 	check(g.panel.page=="mobile" and not f.flags.has("read_tip"),"出门前日志和蓝图不可用")
 	key(KEY_ENTER)
 	check(g.panel.page=="mail" and f.flags.has("read_tip") and on_screen("废井") and on_screen("二楼"),"回车读短信，得到背包与清仓线索")
+	check(on_screen(f.OLD_SLIP) and on_screen("手印") and on_screen("签全名") and not on_screen("停领"),"七号车的旧单，先给疑点")
 	var resumed=preload("res://core/session.gd").new()
 	check(resumed.restore(JSON.parse_string(JSON.stringify(g.s.dump()))) and resumed.flow.flags.has("read_tip") and not resumed.flow.flags.has("bag"),"读完短信可存读，仍要实际取包")
 	await shot("opening-message")
@@ -269,6 +281,30 @@ func _opening_message() -> void:
 	hit("page/mail:opening")
 	check(g.panel.page=="mail" and not f.flags.has("bag"),"可重读，仍需实际拿背包")
 	await shot("opening-message-large")
+	check(not g.s.water_book.asked_print,"读消息不会代问")
+	g._background(true)
+	g.command("ask_print")
+	g._background(false)
+	check(not g.s.water_book.asked_print,"切出不代按发送")
+	hit("ask_print")
+	check(g.s.water_book.asked_print and on_screen("端了碗粥") and not f.flags.has("bag"),"玩家点发送才追问手印")
+	check(resumed.restore(JSON.parse_string(JSON.stringify(g.s.dump()))) and resumed.water_book.asked_print,"序章问答可以续玩")
+	await shot("opening-sent-large")
+	await process_frame
+	await process_frame
+	var history:ScrollContainer=g.panel.find_children("*","ScrollContainer",true,false).filter(func(node):return node.is_visible_in_tree()).front()
+	var end_y:=history.scroll_vertical
+	check(end_y>0 and end_y+history.size.y>=history.get_child(0).size.y-1,"长短信先看到最新回信")
+	key(KEY_PAGEUP)
+	check(history.scroll_vertical==0,"上翻能读到第一条来信")
+	key(KEY_PAGEDOWN)
+	check(history.scroll_vertical==end_y,"下翻能回到最新回信")
+	click(history.get_global_rect().get_center(),MOUSE_BUTTON_WHEEL_UP)
+	check(history.scroll_vertical==0,"滚轮上翻重读")
+	click(history.get_global_rect().get_center(),MOUSE_BUTTON_WHEEL_DOWN)
+	check(history.scroll_vertical==end_y,"滚轮下翻回到最新回信")
+	g.command("ask_print")
+	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="ask_print"),"同一封信不重复发送")
 	key(KEY_ESCAPE)
 	key(KEY_ESCAPE)
 	check(not g.panel.visible,"Esc 从短信回手机再收起")
@@ -325,8 +361,22 @@ func _local_stock() -> void:
 	g.panel.large_type=true
 	hit("page/mail")
 	await shot("street-options-large")
-	g.panel.large_type=false
+	hit("draft_sms/2")
+	check(g.panel.arg=="draft:2" and not s.flow.flags.has("reply"),"先选后发")
+	await shot("street-draft-large")
+	key(KEY_ESCAPE)
+	g.command("sms/2")
+	check(g.panel.arg=="" and not s.flow.flags.has("reply"),"放弃草稿后旧动作不能送信")
+	hit("draft_sms/0")
+	hit("back")
+	check(g.panel.arg=="" and not s.flow.flags.has("reply"),"点叉只撤掉草稿")
+	hit("draft_sms/1")
+	await shot("street-choose-large")
 	hit("sms/1")
+	await shot("street-reply-large")
+	g.panel.large_type=false
+	key(KEY_ESCAPE)
+	hit("page/mail")
 	check(on_screen("旧街摊"),"阿莫斯引荐旧街摊")
 	await shot("street-message")
 	click(_key_center(0))
@@ -421,6 +471,7 @@ func _local_stock() -> void:
 
 func run() -> void:
 	await _exercise_handset()
+	await _bulk_labels()
 	g.panel.clear()
 	g.audio.end_run()
 	await process_frame
@@ -432,6 +483,63 @@ func run() -> void:
 		await create_timer(.3).timeout
 	print("Handset ",checks," checks, ",errors," failed")
 	quit(int(errors>0))
+
+func _bulk_labels()->void:
+	g.panel.clear()
+	g.command("new")
+	var s=g.s
+	s.flow.stage="trading"
+	s.flow.rank=4
+	s.flow.flags={"mobile":true,"read_tip":true,"bag":true,"prints":true,"shelf":true,"till":true,"port":true,"sale_days":6}
+	s.day.day=9
+	s.day.cash=1234567
+	s.level=1
+	g._sync(true)
+	g.panel.quiet_motion=true
+	var basket:=[]
+	for i in 10: basket.append("tester_pro")
+	basket.append_array(["water_large","meat"])
+	var expected:int=s.day.cash-Handset.Stock.cost(basket)-Handset.Stock.FREIGHT
+	g.show_page("suppliers")
+	g.panel.set_meta("cart",basket)
+	hit("supplier/2")
+	hit("page/cart")
+	hit("checkout/0")
+	check(s.day.cash==expected and s.flow.deliveries.size()==12,"三种货同箱付款")
+	if not s.flow.deliveries: return
+	s.day.day=s.flow.deliveries[0].eta+2
+	s.harbor.trail.stories._papers.append("lanes")
+	for mode in ["normal","large","ink"]:
+		g.panel.large_type=mode!="normal"
+		g.panel.deep_ink=mode=="ink"
+		g.show_page("mobile")
+		hit("page/suppliers")
+		g.panel.set_meta("cart",["meal"])
+		hit("supplier/0")
+		await shot("bulk-price-"+mode)
+		check(on_screen(Handset.T.money(expected)),"保留完整余额")
+		for label:Label in g.panel.find_children("*","Label",true,false):
+			if label.is_visible_in_tree() and label.text==Handset.T.money(expected):
+				check(label.get_line_count()==1,"余额和币种不拆行")
+		hit("page/supply_log")
+		await shot("bulk-delivery-"+mode)
+		check(on_screen("10 件 · 350 G / 件") and on_screen("已变质"),"同一箱显示数量、单价和变质状态")
+		for label:Label in g.panel.find_children("*","Label",true,false):
+			if not label.is_visible_in_tree() or not label.text.ends_with("G / 件"): continue
+			check(label.get_line_count()==1 and label.get_theme_font_size("font_size")==Handset.T.px(Handset.DETAIL_PX),"运单明细与清单同号且不压下一行")
+		key(KEY_ESCAPE)
+		check(g.panel.page=="supply" and s.day.cash==expected and s.flow.deliveries.size()==12,"返回保留原货单，未重复付费或领货")
+		# 同屏最窄的通知区还要让出旧纸图的点击位置。
+		s.facilities.units["stove"]={"plan":"stove","level":1,"tier":1,"batch":{"line":"soup","left":0,"lots":1,"basis":33,"finished":s.day.day-1}}
+		g.show_page("mobile")
+		await shot("bulk-notice-"+mode)
+		var map_rect:=Rect2()
+		var notice:=Rect2()
+		for b:Button in g.panel._choices:
+			if b.get_meta("intent","")=="atlas": map_rect=b.get_rect()
+			if b.get_meta("intent","")=="shop/owned" and "今晚到期" in b.text: notice=b.get_rect()
+		check(notice.has_area() and map_rect.has_area() and notice.end.x+8<=map_rect.position.x,"临期取货与旧纸图保留间隔")
+		s.facilities.units.erase("stove")
 
 func _exercise_handset() -> void:
 	g=Main.new()
@@ -487,6 +595,7 @@ func _exercise_handset() -> void:
 	hit("page/mail:notices")
 	key(KEY_ESCAPE)
 	check(g.panel.page=="mail" and g.panel.arg=="","notices to inbox")
+	hit("draft_sms/1")
 	hit("sms/1")
 	g.command("register_port/5730914")
 	check(s.flow.flags.get("reply")==1 and not s.flow.flags.has("port") and not on_screen("573-0914"),"reply does not give number")

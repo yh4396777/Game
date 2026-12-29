@@ -1,6 +1,7 @@
 extends SceneTree
 ## 测试旧地址在新容器中的含义。带窗口加 -- --shots 可检查五类实物取空前后。
 const R = preload("res://raid/receptacles.gd")
+const Bottom = preload("res://raid/false_bottom.gd")
 const Props = preload("res://world/receptacle_props.gd")
 const Night = preload("res://raid/night_catalog.gd")
 const Trail = preload("res://raid/trail.gd")
@@ -20,7 +21,7 @@ func check(ok: bool, label: String) -> void:
 
 func _catalog() -> void:
 	var local := {"villa_store":"花房养护柜","salon_store":"饮品柜","dorm_store":"衣柜",
-		"sewer_store":"污渠挂网","sewer_secret":"拦污筐"}
+		"sewer_store":"污渠挂网","sewer_secret":"拦污筐","laundry":"旧料自取盒"}
 	check(Trail.BINS.size() >= 25 and R.STREET.size() == Trail.BINS.size(), "各地段只配现有容器")
 	for loc in Trail.BINS:
 		var id: String = Trail.BINS[loc]
@@ -71,26 +72,43 @@ func _stock() -> void:
 	s.day.hour = 18
 	s.day.shop = "closed"
 	preload("res://tests/trading_fixture.gd").prepare(s)
+	s.skills.saw_lock=true
+	s.skills.progress.pick=0
+	s.skills.studied.pick=s.day.day
+	var pick:String=s.inv.add("lockpick","bag",70,"手作台 · 练习锁")
 	check(s.enter("trail") == "" and s.harbor.roaming,"从铺门出发")
 	for loc in Trail.BINS:
 		s.harbor.trail.arrive(Trail.BINS[loc])
 		s.harbor.TrailRun.populate(s)
 		var row: Dictionary = s.harbor.trail.current()
 		var foot := Vector2(row.box,765-150*Layout.sections[row.id].box)
+		s.level=Layout.sections[row.id].box
+		s.feet=foot
 		check(Locations.object_rect(s,loc) == R.bounds(loc,foot), "世界点击框 " + loc)
-		check(s.harbor.TrailRun.places(s)[loc][2] == R.label(loc), "有货提示 " + loc)
+		var paired:bool=Bottom.guarded(s,loc) or row.id in Bottom.HIDDEN
+		var has_seal:bool=paired or row.id in Bottom.DAILY
+		var suffix:=" · 双铅封" if paired else (" · 铅封" if has_seal else "")
+		check(Bottom.state(s,loc)==("sealed" if has_seal else ""), "现场封条 " + loc)
+		check(s.harbor.TrailRun.places(s)[loc][2] == R.label(loc)+suffix, "有货提示 " + loc)
 		for item in s.inv.list_at(loc):
-			var sealed:bool=loc==Trail.CANTEEN_BOX and item.kind=="water"
-			var label:String="食堂封签" if sealed else R.label(loc)
-			check(item.origin == row.name + " · " + label and (not sealed or item.proof==1),"实物来源 " + loc)
+			check(item.origin == row.name + " · " + R.label(loc),"实物来源 " + loc)
 			s.inv.remove(item.id)
 		s.harbor.TrailRun.populate(s)
-		check(s.inv.list_at(loc).is_empty() and "空" in s.harbor.TrailRun.places(s)[loc][2], "同夜不再补货 " + loc)
+		var empty:=R.label(loc)+(suffix if has_seal else " · 空")
+		check(s.inv.list_at(loc).is_empty() and s.harbor.TrailRun.places(s)[loc][2]==empty, "取空后仍能找到未拆的封条 " + loc)
+		check(s.case_available(loc)==has_seal, "只给仍封着的空箱开锁 " + loc)
+		if has_seal:
+			check(s.open_case(loc)=="" and s.inv.items[pick].loc=="bag", "同一副针可重复开锁 " + loc)
+			var found:Array=s.inv.list_at(loc)
+			check(found.size()==1 and s.inv.field.concealed(found[0].id),"空箱的夹层仍须亲手翻找 " + loc)
+			for item in found: s.inv.remove(item.id)
+			s.harbor.TrailRun.populate(s)
+			check(not s.case_available(loc) and Bottom.state(s,loc)=="open" and s.harbor.TrailRun.places(s)[loc][2]==R.label(loc)+" · 空", "拆后不再冒出夹层 " + loc)
 	s.day.day += 1
 	for loc in Trail.BINS:
 		s.harbor.trail.arrive(Trail.BINS[loc])
 		s.harbor.TrailRun.populate(s)
-		check(not s.inv.list_at(loc).is_empty(),"次夜恢复 " + loc)
+		check(s.inv.list_at(loc).is_empty()==(loc==Trail.LAUNDRY_BOX),"修架剩料仅一盒，其余次夜恢复 " + loc)
 	for loc in Trail.Roads.BINS:
 		var road := {"line":Trail.Roads.BINS[loc],"index":loc.get_slice("_",2).to_int()}
 		s.harbor.trail.road = road

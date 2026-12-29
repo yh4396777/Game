@@ -544,10 +544,10 @@ func weather_batches()->bool:
 	loaded.facilities.next_day(loaded,preload("res://world/climate.gd").forecast(24,s.draw_seed))
 	verify(loaded.facilities.output("unit_1")==outdoor.spec and loaded.facilities.units.unit_1.batch.finished==25,"forecast equals actual harvest")
 	for crop in ["grain","grape","leaf"]:
-		var unit:={"plan":"grow","level":2,"x":802,"tier":1,"batch":{"line":crop,"left":1,"last":1,"paused":false}}
+		var unit:={"plan":"grow","level":2,"x":802,"tier":1,"batch":{"line":crop,"lots":1,"left":1,"last":1,"paused":false}}
 		f._advance_batch(unit,2,"晴天")
 		verify(f._output(unit).quality==(55 if crop=="leaf" else 58),"selective sunlight "+crop)
-	var roof:={"plan":"purifier","level":4,"x":1240,"tier":1,"batch":{"line":"clean","left":1,"last":1,"paused":false}}
+	var roof:={"plan":"purifier","level":4,"x":1240,"tier":1,"batch":{"line":"clean","lots":1,"left":1,"last":1,"paused":false}}
 	verify(not f._advance_batch(roof,2,"酸雨") and roof.batch.left==1 and f._advance_batch(roof,3,"晴天"),"roof water treatment pauses then resumes")
 	for sky in ["雨天","暴雨"]:
 		var gutter:Dictionary=f._gutter()

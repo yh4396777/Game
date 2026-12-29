@@ -199,7 +199,10 @@ static func contract(p,o:Dictionary,booking:=false) -> void:
 	if request=="" and o.has("buyer"): request=m.PARTNERS[o.buyer].line
 	var lines:=Lines.rows(o)
 	var body_h:=90 if buyer else 0
-	var hints:=mini(4,plan.notes.size())
+	var hints:=0
+	for note in plan.notes:
+		hints+=preload("res://ui/reading.gd").rows(note,1266 if p.large_type else 968,T.px(20),T.FONT).size()
+	hints=mini(4,hints)
 	var on_delivery:bool=modern and o.deposit==0
 	var h:=302+body_h+57*lines.size()+45*hints+(0 if on_delivery else 104)
 	var x:=52 if modern else 224
@@ -301,8 +304,10 @@ static func _canteen(p) -> void:
 		else: L.label(p,"小满给老梁留了晚饭。",278,y,518)
 	elif m.flags.get("reunion",false):
 		L.label(p,"窗边搁着第三双筷子。",278,y,518)
-	if m.flags.get("confirmed",false):
+	if s.trade._cen_seen:
 		L.paragraph(p,"阿岑翻过纸背。「星期四送的。原本写的是星期五。」",44,500,745,113)
+	elif m.flags.get("handoff",false):
+		L.paragraph(p,"原件在阿岑那儿。等她来店里再问。",44,500,745,113)
 	elif not m.flags.get("handoff",false) and (s.note or s.harbor.ledger_read):
 		L.paragraph(p,"阿岑说，她得亲眼看看原件。没有原件，还能去南堤查旧磅房。",44,500,745,113)
 	L.button(p,"返回","back",42,int(p.card.size.y)-85,151)

@@ -1,6 +1,18 @@
 # 雾港杂货铺
 
-## Windows 试玩版 0.7.0
+## 本地试玩版 0.8.1 · 柜台与后厨
+
+本机的 [Windows x64 程序](file:///D:/FogHarbor-Counter-081-win64/FogHarbor.exe) 和 [32 张实机图](file:///D:/FogHarbor-Counter-081-win64/index.html) 放在 `D:\FogHarbor-Counter-081-win64`。同目录的 `FogHarbor-081-source.zip` 是随包保存的 Godot 工程源码。
+
+从[柜台与后厨](docs/counter-workshop.md)查看货架、收银、旧货、送餐和分洪闸的入口。新档单独保存在 `%APPDATA%\FogHarborCounter081`。仅支持同版续玩，旧进度继续用原版打开。
+
+## 本地试玩版 0.8.0
+
+在本机打开 `dist/v0.8.0-win64/FogHarbor.exe`。这份 Windows x64 单文件试玩版从 0.7.0 分出，设计 0.24.0、存档结构 17、内容 21、规则 18。不能续用 0.7.0 的进度。可取消新开局，原存档保留。详见[存档说明](docs/operations.md#存档与续玩)。
+
+升级设备后可一次开几批，主柜的自制成品能吸引街坊来[凑单](docs/harbor-design.md#扩产街坊凑单和夜里带回的货)。夜里留意柜前的鞋印和底缝的铅封。见过锁眼后，到二楼手作台试开练习锁。学会后带一副针组就能反复开锁。详见[夜探](docs/trail.md#箱底的铅封)。
+
+## 已发布的 Windows 试玩版 0.7.0
 
 下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.7.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.7.0-win64/SHA256SUMS.txt) 核对文件。
 

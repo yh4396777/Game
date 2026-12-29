@@ -37,8 +37,9 @@ static func allows(s,key:String) -> bool:
 			return established or days>=2 or s.foley.accepted or s.parcel.accepted or s.display.accepted or s.neighbours.casebook.active
 		"management": return allows(s,"facilities") or s.neighbours.has_invitation(s) or allows(s,"workshop")
 		"workshop":
+			if s.skills.saw_lock: return true
 			if preload("res://shop/landed_goods.gd").stock(s): return true
-			if established or s.bench.rack or s.bench.box or s.bench.sold or s.neighbours.theatre.uid!="": return true
+			if established or s.bench.rack or s.bench.antique.goods or s.bench.box or s.bench.sold or s.neighbours.theatre.uid!="": return true
 			if preload("res://shop/handcraft.gd").known(s): return true
 			return s.inv.items.values().any(func(item):return repair_item(s,item))
 		"records": return established or s.records.found or s.records.flags or s.records.collection or s.inv.count_kind("turntable")>0

@@ -1,5 +1,5 @@
 extends RefCounted
-## 补货时才抽一次夹藏物。保留本地日用品、定量餐水和剧情货原来的投放顺序。
+## 补货时才抽一次夹藏物。保留本地日用品、修缮剩料和剧情货原来的投放顺序。
 const Field=preload("res://raid/field_stock.gd")
 const Lids=preload("res://raid/receptacles.gd")
 const Grade=preload("res://raid/find_grade.gd")

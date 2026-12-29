@@ -108,19 +108,24 @@ func _stories(s, entries: Array[Dictionary]) -> void:
 	if s.flow.stage!="trading":
 		_add("开张之前",s.flow.objective(s),"","","","主线")
 	elif f.has("sign"):
-		var shop:="我和阿莫斯从下城出来，他跑货，我当佣兵，替他押过车。如今这条腿，迈个井沿都费劲。"
-		shop+="\n\n井水生锈，西巷下夜班的人得去旧街买水。我差点卖掉的房子就在他们回家的路上。"
-		shop+="\n\n楼上留张床，楼下卖吃喝。只要这扇门开得下去，我就不用再替人扛枪了。"
-		_add("临街的小店",shop,"","open_plate","","主线")
-		var shift:Dictionary=t.memories.get("first",{})
-		if shift.get("asked",false) or t.serving and t.current().get("id","")=="first" and t.current().get("heard",false):
-			_add("夜班的路",s.flow.FIRST_SHIFT+"\n\n"+s.flow.FOG_ROUTE,"","meal","","主线")
+		_west_lane(s)
+		preload("res://story/west_lane_story.gd").update(s,self)
 	if t.rain_reply>=0:
 		var reply:String=t.RAIN_REPLIES[t.rain_reply]
-		var story:="穿黑雨衣的家伙认得我。\n\n我说「%s」\n\n他知道那副墨镜的下落，还提到地下黑市的失物摊。\n\n%s"%[reply,counter.ROUTE]
+		var story:="穿黑雨衣的家伙以为我那晚死了。\n我说「%s」\n他认得镜腿上的铜缝，提到了地下黑市的失物摊。\n\n%s"%[reply,counter.ROUTE]
 		if t.memories.has("rain_return"):
-			story+="\n\n他又来过一趟，问我有没有搪瓷杯。"
-			if t.memories.rain_return.get("asked",false): story+="说是把自己的杯子卖给了楼下收旧货的。"
+			var cup:Dictionary=t.memories.rain_return
+			story+="\n\n他又来问搪瓷杯。"
+			if cup.get("asked",false):
+				story+="邱平。最后一趟押货，梁压住我那只手。我听见有人敲铁管，回了两下。原来是他。那只杯子卖给了夜市的旧货商，就在失物摊楼下。"
+			if cup.get("last")=="sold": story+="他从我这儿买了杯子。"
+		if t.memories.has("rain_statement"):
+			var voice:Dictionary=t.memories.rain_statement
+			story+="\n\n厂里又在查我伤手那一班。邱平想录段话给我作证，师徒俩都可能丢饭碗。"
+			if voice.asked: story+="他替师父守门，验过派车单。厂里倒说我是翻墙进去偷货的。师父得养一家人，邱平得供他妈做透析。"
+			if voice.last=="sold": story+="\n\n电池装上了。他按下红键，报了自己的名字。"
+			else: story+="\n\n电池没卖成。他收起录音机，没在我这儿录。"
+			story+="车队给的那趟工钱，刚够我换只手。膝盖还得凑合着用。"
 		_add("黑雨衣",story,"subway","","","人物")
 	if t.worker_heard or t.memories.has("dockworker"):
 		var worker:="码头那个失了业的工人说，女儿已经两天没吃东西了。"
@@ -151,11 +156,39 @@ func _stories(s, entries: Array[Dictionary]) -> void:
 	for row in entries:
 		if not row.get("field", false):
 			records.append(row)
+	s.water_book.update(s,self)
+	preload("res://story/side_streets.gd").update(s,self)
 	var notices:=PackedStringArray()
 	for event in s.market.events(s.day.day).values():
 		var date:="%s的消息"%Relative.when(event.start,s.day.day)
 		notices.append(date+"\n"+event.text)
 	if notices: _add("港区消息","\n\n".join(notices),"","","","城市")
+
+func _west_lane(s) -> void:
+	var t=s.trade
+	var shift:Dictionary=t.memories.get("first",{})
+	var shop:="海峡停火那晚，下城的喇叭还在发押运令。阿莫斯开车，我扛枪。车里装着上城厂里的水，车窗外是我妈。"
+	if s.water_book.public_name:
+		shop+="\n\n我在水摊留了真名。卖水人说，他逃过海峡那年没门牌。妈说，饭从一个锅里舀，就算一家。"
+	shop+="\n\n井里打上来的全是锈水。西巷下夜班的人绕去旧街买水，正好经过妈的铺子。我差点把它卖了。"
+	if shift.is_empty():
+		shop+="\n\n用老搭档找来的木板搭个柜。楼下卖吃喝，楼上就有饭吃，再不用替人扛枪。"
+	elif shift.get("last")=="sold":
+		shop+="\n\n头一笔买卖，是跟常在檐下歇脚的雨巷街坊做的。除了饭钱，得留点钱再进几瓶水。"
+	else:
+		shop+="\n\n常在檐下歇脚的雨巷街坊，等了三年，好容易赶上我开门，还是没买到吃的。"
+	_add("临街的小店",shop,"","open_plate","","主线")
+
+	# 问路和成交互不替代。客人离开前只看这一次当面说过的话。
+	var asking:bool=t.serving and t.current().get("id","")=="first" and t.current().get("heard",false)
+	if not asking and not shift.get("asked",false): return
+	var route:String=s.flow.FIRST_SHIFT+"\n\n"+s.flow.FOG_ROUTE
+	if s.harbor.trail.seen.has("laundry"):
+		route+="\n\n我也走过一趟了。雾里连站着不动都费气，去和回全靠这一只滤罐。"
+	else:
+		route+="\n\n白天得守柜。收摊再去，来回都得靠押夜车那只滤罐。到时候还剩什么，可难说。"
+	route+="\n\n屋里冷时，碎布能糊窗缝，螺丝能紧窗框。哪怕只有截绳头，也能捆紧风挡。"
+	_add("夜班的路",route,"","cord","","主线")
 
 func _add(name_id: String, body: String, place := "", art := "", where := "", group:="支线") -> void:
 	records.append({"title":name_id,"body":body,"place":place,"art":art,"where":where,"group":group})

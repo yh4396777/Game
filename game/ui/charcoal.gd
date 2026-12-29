@@ -38,9 +38,10 @@ const SPECIAL:=[
 	"tester_basic","tester","watch","bird_neon","beef","cigar","receiver","flashlight","echo",
 	"spring","lens","coil","scrap_radio","umbrella","clock","kit","patch","lamp","raincoat",
 	"lantern","flask","compass","chime","satchel","grain_seed","leaf_seed","grape_seed","chem",
-	"wine","medicine","industrial_part","sealed_container","spare_filter","cap","boots","gloves"
+	"wine","medicine","industrial_part","sealed_container","spare_filter","cap","boots","gloves","lockpick"
 ]
 const LIMITED:=[
+	"dynamo","field_dynamo",
 	"tide_chronometer","pilot_lantern","harbor_compass",
 	"turntable","desk_fan","port_box","port_tone","disc_night","disc_boat","tester_pro",
 	"fire_axe","slug_pistol","relic","design","musicbox","sailboat","glass_ship","travel_set",
@@ -216,6 +217,10 @@ static func _prepare(c:CanvasItem) -> void:
 static func item(c:CanvasItem,kind:String,area:Rect2,tone:=Color.WHITE,mirror:=false,quarter:=0) -> void:
 	if not area.has_area(): return
 	if kind not in ["gloves@braid","cord@hawser"]: kind=kind.get_slice("@",0)
+	if kind=="lockpick" and area.size.x>144:
+		# 桌上的针组直接用原幅排线，避免将背包缩图放大。
+		_source(c,kind,area,tone,mirror,quarter)
+		return
 	if not is_instance_valid(_atlas) and c.is_inside_tree() and DisplayServer.get_name()!="headless":
 		_prepare(c)
 	var back:=kind=="open_plate" and mirror

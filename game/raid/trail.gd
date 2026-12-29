@@ -8,8 +8,7 @@ const LEFT := 245
 const RIGHT := 1405
 const INSET := 56
 const PREFIX := "trail_"
-const CANTEEN_BOX := "trail_box_laundry"
-const STAPLES := ["water","meal"]
+const LAUNDRY_BOX := "trail_box_laundry"
 const STOCK_RISK := {"lanes":"low", "harbor":"medium", "works":"medium", "market":"high", "heights":"high", "signal":"high"}
 const ORIGINALS := ["clue","ledger","brass","old_map","lab_record","star_tide","star_legacy","star_night","disc_seat","open_plate","shades"]
 static var _index := _load()
@@ -38,6 +37,7 @@ var breaches := {}
 var road := {}
 var platform := {}
 var stamps := {}
+var seals := {}
 var stories = preload("res://raid/trail_stories.gd").new()
 
 func current() -> Dictionary:
@@ -106,6 +106,8 @@ func path_to(start: String, target: String) -> Array[String]:
 	return path
 
 func due(bin: String, day: int) -> bool:
+	# 修晾衣架只剩下这一盒。沿用首次到访的日戳，取空也不再补。
+	if bin == LAUNDRY_BOX and stamps.has(bin): return false
 	return (BINS.has(bin) or Roads.BINS.has(bin)) and day > int(stamps.get(bin, 0))
 
 func due_bins(day: int) -> Array[String]:
@@ -124,6 +126,9 @@ static func stock_risk(bin: String) -> String:
 func cargo(bin: String, day: int, seed_value: int) -> Array[String]:
 	var result: Array[String] = []
 	if not due(bin, day): return result
+	if bin==preload("res://shop/landed_goods.gd").SLUICE and not stamps.has(bin):
+		result.append("dynamo")
+		return result
 	if bin==preload("res://shop/landed_goods.gd").PRINT_BIN:
 		result.append("oilskin")
 		return result
@@ -137,18 +142,16 @@ func cargo(bin: String, day: int, seed_value: int) -> Array[String]:
 	result.append(pool[first])
 	if pool.size() > 1 and rng.randf() < 0.35:
 		result.append(pool[(first + rng.randi_range(1, pool.size() - 1)) % pool.size()])
-	# 晾衣巷有食堂送来的定量餐水。盒里的零件仍照原来的种子抽，餐水优先占位。
-	if bin == CANTEEN_BOX:
-		result.assign(STAPLES + result.filter(func(kind): return kind not in STAPLES))
 	return result
 
-func stamp(bin: String, day: int) -> bool:
+func stamp(bin: String, day: int,seal:="") -> bool:
 	if not due(bin, day): return false
 	stamps[bin] = day
+	if preload("res://raid/false_bottom.gd").eligible(bin): seals[bin]=seal
 	return true
 
 func dump() -> Dictionary:
-	return {"at":at, "cases":cases.duplicate(), "apparatus":apparatus.duplicate(), "sources":sources.duplicate(), "seen":seen.duplicate(), "opened":opened.duplicate(), "stamps":stamps.duplicate(),
+	return {"at":at, "cases":cases.duplicate(), "apparatus":apparatus.duplicate(), "sources":sources.duplicate(), "seen":seen.duplicate(), "opened":opened.duplicate(), "stamps":stamps.duplicate(),"seals":seals.duplicate(),
 		"stories":stories.dump(), "papers":stories.map_ids(),"doors":doors.duplicate(),"baker":baker.dump(),
 		"power":power.duplicate(),"breaches":breaches.duplicate(),"settings":settings.duplicate(),"yards":yards.duplicate(),"road":road.duplicate(),"platform":platform.duplicate()}
 
@@ -173,6 +176,7 @@ func restore(data: Variant, day := 2147483647) -> bool:
 	for bin in data.stamps:
 		if (not BINS.has(bin) and not Roads.BINS.has(bin)) or not _whole(data.stamps[bin],1,day): return false
 		dates[bin] = int(data.stamps[bin])
+	if not data.get("seals") is Dictionary or not preload("res://raid/false_bottom.gd").valid(data.seals,dates): return false
 	if not preload("res://raid/trail_access.gd").valid(data.doors,data.seen): return false
 	if not Roads.valid(data.road,data.seen) or not Roads.valid(data.platform,data.seen,true): return false
 	if not preload("res://raid/yards.gd").valid(data.yards,data.seen): return false
@@ -203,6 +207,7 @@ func restore(data: Variant, day := 2147483647) -> bool:
 	seen = data.seen.duplicate()
 	opened = data.opened.duplicate()
 	stamps = dates
+	seals = data.seals.duplicate()
 	return true
 
 static func _whole(v: Variant, low: int, high: int) -> bool:
@@ -283,8 +288,6 @@ static func validate(data: Dictionary, items: Dictionary, places: Dictionary) ->
 		var row: Variant = data.segments[id]
 		if not _text(id) or not id.is_valid_ascii_identifier() or not row is Dictionary or not data.zones.has(row.get("zone")):
 			return "未定义地段或街区 " + str(id)
-		if id=="laundry" and (not row.get("items") is Array or not STAPLES.all(func(kind): return kind in row.items)):
-			return "晾衣巷缺少食堂餐水"
 		for field in ["name","detail","landmark"]:
 			if not _text(row.get(field)): return id + " 缺少 " + field
 		if not row.get("map") is Array or row.map.size() != 2 or not _whole(row.map[0],0,9999) or not _whole(row.map[1],0,9999):

@@ -40,8 +40,8 @@ func run() -> void:
 	game.step(.2)
 	var inventory=s.inv
 	var p=game.panel
-	for kind in ["receiver","turntable","port_box","desk_fan","scrap_radio","water","beef","wire","ledger"]:
-		var large:bool=kind in ["turntable","desk_fan","water"]
+	for kind in ["receiver","turntable","port_box","desk_fan","scrap_radio","water","beef","wire","ledger","lockpick"]:
+		var large:bool=kind in ["turntable","desk_fan","water","lockpick"]
 		game._apply_access({"large":large,"ink":large,"quiet_motion":true})
 		var id:String=inventory.add(kind,"bag",47,"码头")
 		check(id!="","add "+kind)
@@ -65,9 +65,15 @@ func run() -> void:
 		else:
 			check(view.scene.own_world_3d and view.scene.transparent_bg,"isolated viewport")
 			check(view.parts.size()>1 and view.notes.size()>=view.parts.size(),"parts "+kind)
+			if kind=="lockpick": check(view.parts.has_all(["布卷","探针","扭杆"]) and not s.skills.knows("pick"),"检视不替代学锁")
 			var start:=view.angle
 			var at:=view.get_rect().get_center()
 			await snap(kind)
+			if shots:
+				var px:int=detail.T.px(detail.T.BODY)
+				var next:Rect2=detail._options.next
+				var reset:Rect2=detail._options.reset
+				check(next.end.x<=reset.position.x and detail.T.FONT.get_string_size("Tab 看部件",0,-1,px).x+10<=next.size.x and detail.T.FONT.get_string_size("Home 复位",0,-1,px).x+10<=reset.size.x,"检视部件和复位键同字号且保留间距 "+kind)
 			if shots and kind in ["receiver","water","turntable"]:
 				check(detail._detail_limit==0,"short description fits "+kind)
 			if Device.MODELS.has(kind):

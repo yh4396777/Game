@@ -554,7 +554,7 @@ func read_ledger(s, id: String) -> void:
 	if s.away() and item.loc not in ["bag","office"]: return
 	if not s.away() and not s.inv.is_owned_location(item.loc): return
 	ledger_read = true
-	_record(s,"食堂值班簿 · 周五那格底下，压着周四的笔迹。")
+	_record(s,"食堂值班簿 · 送饭那格改过。纸面上是「四」，纸背还摸得到一道横。")
 
 func changed(s) -> void:
 	lines.reconcile(s)

@@ -6,7 +6,7 @@ const PORTS:={
 	"L":{"name":"白塔礁","buyer":"守灯人阿源","needs":["lamp","lantern","bulb","receiver","cell","compass"],
 		"return":"electronic","note":"塔脚的小窗亮起来了。守灯人阿源在回单背面画了张海图，标出两条进港的水道。"},
 	"R":{"name":"苇湾","buyer":"邮船长秋婶","needs":["grain","wine","beer","medicine","raincoat","satchel","travel_set"],
-		"return":"grape_seed","note":"邮船捎回一个新邮戳。秋婶说，上回有信到湾里，还是八年前。"},
+		"return":"grape_seed","note":"秋婶说，苇湾八年没来信了。打仗封航，海那头的邮差把信袋吊在房梁上。一封也没扔。"},
 	"T":{"name":"潮声剧场","buyer":"巡演领班孟叔","needs":["chime","sailboat","glass_ship","musicbox","craft","custom","watch","desk_fan"],
 		"return":"design","note":"回单里夹了张电影票。孟叔在背面写了一行字，「靠过道那把椅子，给你留着。」"}}
 const TIDES:=["LRT","RTL","TLR","LTR","TRL","RLT"]
@@ -262,7 +262,7 @@ func letter(s)->String:
 	if receipt.route[-1]=="T" and knows_xiaoman(s):
 		return "银幕前空着两把椅子。孟叔说，给你和小满的。下趟船，记得上岸。"
 	if stamps.get(receipt.route[-1],0)>1:
-		return {"L":"守灯人把收货的时辰都记在海图上。他说，照着这串记号，就知道该在什么时候给你留灯。","R":"秋婶又捎来一叠信。往常等船的只有邮差，这回堤上还站着好几个来接信的孩子。","T":"回单背面印着下场戏的开场时间。孟叔把散场那一栏划了，改成了回港的船期。"}[receipt.route[-1]]
+		return {"L":"守灯人把收货的时辰都记在海图上。他说，照着这串记号，就知道该在什么时候给你留灯。","R":"孩子们到堤上接信。有封没门牌，只画了一口歪灶。秋婶把信一翻，笑了。「我爹画锅，一向画不圆。」","T":"回单背面印着下场戏的开场时间。孟叔把散场那一栏划了，改成了回港的船期。"}[receipt.route[-1]]
 	return PORTS[receipt.route[-1]].note
 
 func charter(s,choice:String)->String:

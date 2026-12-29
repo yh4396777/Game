@@ -128,6 +128,8 @@ func _messages() -> void:
 		key(KEY_P)
 		hit("page/mail")
 		check(on_screen("收银台装好了吧") and not on_screen("听说你准备开杂货铺"),"only AM01")
+		hit("draft_sms/%d"%answer)
+		check(not s.flow.flags.has("reply"),"选中还没发出")
 		hit("sms/%d"%answer)
 		var f:Dictionary=s.flow.flags
 		check(f.get("reply")==answer and not f.get("asked_port",true) and not f.has("port"),"reply without registration %d"%answer)

@@ -8,6 +8,8 @@ const Lids = preload("res://ui/loot_lids.gd")
 const Local = preload("res://world/room_receptacle.gd")
 const PROPS = preload("res://art/opening_objects.png")
 const WOOD = preload("res://art/walnut_case.png")
+const TICKET = preload("res://art/freight_slip.png")
+const CLOSE_UP := Rect2(500,126,600,540)
 const OPEN_TIME := .32
 const CLOSE_TIME := .17
 const TAKE_TIME := .19
@@ -32,6 +34,14 @@ var _hover_left := .45
 var _over_grip := false
 var lit := false
 var transfers := {}
+var manual := false
+var unlatched := false
+var lifted := false
+var _clasp := 0.
+var _jam := false
+const LATCH_PULL := 124.
+const LID_PULL := 622.
+signal hardware(cue:String)
 
 func _init(loc: String, lamp: bool) -> void:
 	kind = Receptacles.kind(loc)
@@ -42,11 +52,70 @@ func _init(loc: String, lamp: bool) -> void:
 	elif style in Local.DURATION: opening_time = Local.DURATION[style]
 	metal = loc in ["tools","locker","trunk","cold","sealed","relay","lathe","fridge","circuit","tank"]
 	lit = lamp
-	phase = 1. if T.reduced else 0.
+	manual = loc=="opening_box"
+	phase = 1. if T.reduced and not manual else 0.
+
+# 阶段只属于这次打开的箱壳，库存始终留在原格。
+func sealed() -> bool:
+	return manual and not lifted
+
+func face(box:Rect2) -> Rect2:
+	if not manual or phase>=1.: return box
+	var f:=smoothstep(.56,1.,phase)
+	return Rect2(CLOSE_UP.position.lerp(box.position,f),CLOSE_UP.size.lerp(box.size,f))
+
+func engage() -> void:
+	if not sealed() or pulling: return
+	if unlatched:
+		lifted = true
+		hardware.emit("open_crate")
+		if T.reduced: phase = 1.
+	else:
+		unlatched = true
+		hardware.emit("latch")
+		if T.reduced: _clasp = 1.
+
+func _settle(dt:float) -> bool:
+	if pulling: return false
+	var old := Vector2(_clasp,phase)
+	_clasp = move_toward(_clasp,float(unlatched),dt/.15)
+	phase = move_toward(phase,float(lifted),dt/(.46 if lifted else .29))
+	return old!=Vector2(_clasp,phase)
+
+func grip_at(at:Vector2) -> bool:
+	var offset := at-Vector2(CLOSE_UP.get_center().x,CLOSE_UP.end.y)
+	if unlatched: return absf(offset.x)<300 and offset.y>=-196 and offset.y<=58
+	return absf(offset.x)<62 and offset.y>=-74 and offset.y<=66
+
+func handle(event:InputEventMouse) -> void:
+	var at:=event.position
+	_over_grip=grip_at(at)
+	if not pulling:
+		if not (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT): return
+		_jam = not unlatched and not _over_grip and CLOSE_UP.has_point(at) and at.y>CLOSE_UP.end.y-130
+		if not _over_grip and not _jam: return
+		pulling = true
+		_start = at
+		_progress = phase if unlatched else _clasp
+		return
+	if event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:
+		if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed: interrupt()
+		return
+	var distance:=_start.y-at.y
+	if unlatched:
+		phase=clampf(_progress+distance/LID_PULL,0.,.56)
+	else:
+		_clasp=clampf(_progress+distance/LATCH_PULL,0.,.08 if _jam else 1.)
+	if event is InputEventMouseButton and not event.pressed:
+		pulling=false
+		if not _jam and (_clasp>=.73 if not unlatched else phase>=.32): engage()
+		elif T.reduced: interrupt()
+		_jam=false
 
 func advance(dt: float, lamp: bool) -> bool:
 	if phase >= 1. and lit == lamp and transfers.is_empty(): return false
 	lit = lamp
+	if manual and phase<1.: return _settle(dt)
 	if T.reduced:
 		interrupt()
 	elif _over_grip and _hover_left>0.:
@@ -59,7 +128,9 @@ func advance(dt: float, lamp: bool) -> bool:
 	return true
 
 func interrupt() -> void:
-	phase = 1.
+	phase = 0. if sealed() else 1.
+	_clasp = float(unlatched)
+	_jam = false
 	pulling = false
 	_over_grip = false
 	transfers.clear()
@@ -178,6 +249,18 @@ func paint_box(c: CanvasItem, box: Rect2, area: Rect2) -> void:
 	var top := Rect2(box.position, Vector2(box.size.x,58))
 	T.carbon(c,top,.59 if not T.deep else .92)
 	var lock_at := Vector2(box.get_center().x,area.end.y+36)
+	if manual:
+		# 箱身保留锁座。提起的扣片只随盖子走。
+		var height:=56.*(1.-smoothstep(.56,1.,phase))
+		if height>1.:
+			var plank:=Rect2(r.position.x,r.end.y-2,r.size.x,height)
+			c.draw_texture_rect_region(PROPS,plank,BOARDS,Color("917b68"))
+			c.draw_texture_rect_region(PROPS,Rect2(plank.position,Vector2(53,height)),Rect2(69,942,60,52),Color("c4c5be"))
+			c.draw_texture_rect_region(PROPS,Rect2(plank.end-Vector2(53,height),Vector2(53,height)),Rect2(548,935,59,52),Color("c4c5be"))
+			c.draw_line(Vector2(plank.position.x,plank.end.y),plank.end,Color("170f0abb"),4.)
+			lock_at.y=lerpf(lock_at.y,plank.get_center().y,height/56.)
+		c.draw_texture_rect_region(PROPS,Rect2(lock_at-Vector2(27,27),Vector2(54,54)),CATCH,Color("bdb9b4"))
+		return
 	c.draw_texture_rect_region(PROPS,Rect2(lock_at-Vector2(27,27),Vector2(54,54)),CATCH)
 	var open := smoothstep(0.,.23,phase)
 	c.draw_set_transform(lock_at+Vector2(0,-18),open*1.14)
@@ -208,6 +291,52 @@ func _panel(c: CanvasItem, box: Rect2, angle: float, section: Rect2, uv: Rect2, 
 	if absf(points[0].y-points[2].y) > .15:
 		c.draw_polygon(points,PackedColorArray([tone]),coords,PROPS)
 
+# 清仓单和搭扣固定在盖板上。下沿绕箱后的铰链走，搭扣再绕自己的销轴转。
+func _bill(c:CanvasItem,r:Rect2,angle:float) -> void:
+	var top:=_point(r,angle,.5,.29)
+	var bottom:=_point(r,angle,.5,.61)
+	var span:float=_point(r,angle,.748,.45).x-_point(r,angle,.252,.45).x
+	if bottom.y-top.y<4.: return
+	var height:=(bottom.y-top.y)/174.
+	c.draw_set_transform((top+bottom)*.5,-.078*height,Vector2(span/306.,height))
+	var slip:=Rect2(-153,-87,306,174)
+	var uv:=Rect2(0,0,1122,789)
+	c.draw_texture_rect_region(TICKET,Rect2(slip.position+Vector2(4,7),slip.size),uv,Color("130f0b9c"))
+	c.draw_texture_rect_region(TICKET,slip,uv,Color("e4e6de"))
+	var ink:=Color("271f1a") if T.deep else Color("433833")
+	c.draw_string(T.story(),Vector2(-130,-7),"旧街清仓",HORIZONTAL_ALIGNMENT_CENTER,260,T.px(22),Color("753b30"))
+	c.draw_string(T.story(),Vector2(-130,29),"搬运　阿莫斯",HORIZONTAL_ALIGNMENT_CENTER,260,T.px(20),ink)
+	c.draw_string(T.story(),Vector2(-130,64),"木箱一只抵工钱",HORIZONTAL_ALIGNMENT_CENTER,260,T.px(20),ink)
+	for x in [-82,102]:
+		c.draw_texture_rect_region(PROPS,Rect2(x,-73,14,14),Rect2(553,934,18,18),Color("b7a795"))
+	c.draw_set_transform(Vector2.ZERO,0.)
+
+func _hasp(c:CanvasItem,r:Rect2,angle:float) -> void:
+	var anchor:=_point(r,angle,.5,.952)
+	var turn:=acos(1.-_clasp*1.91)
+	var light:=1. if _over_grip or pulling else .84
+	var shine:=sin(turn)
+	var width:=r.size.x/614.
+	var depth:=clampf(cos(angle),.08,1.)
+	var scale:=Vector2(width,width*cos(turn)*depth)
+	c.draw_set_transform(anchor,0.,Vector2(width,width*depth))
+	c.draw_texture_rect_region(PROPS,Rect2(-48,-38,96,43),Rect2(300,927,85,38))
+	if unlatched and phase<.08:
+		c.draw_line(Vector2(-71,23),Vector2(71,23),Color("180f0aca"),8.)
+		c.draw_line(Vector2(-69,18),Vector2(69,18),Color("d2ad7c"),2.)
+	var tilt:float=-.045*shine
+	var strap:=Rect2(-16,-8,32,87)
+	var brass:=Rect2(329,946,27,73)
+	c.draw_set_transform(anchor+Vector2(4+shine*8,9+shine*7)*width,tilt,scale)
+	c.draw_texture_rect_region(PROPS,strap,brass,Color("090607a6"))
+	c.draw_set_transform(anchor,tilt,scale)
+	c.draw_texture_rect_region(PROPS,strap,brass,Color(1.45,1.32,1.14)*Color(light,light,light))
+	c.draw_set_transform(anchor,0.,Vector2(width,width*depth))
+	var lip:=Vector2(-19,68*cos(turn))
+	c.draw_texture_rect_region(PROPS,Rect2(lip,Vector2(38,9+shine*6)),Rect2(311,928,58,9),Color(1.41,1.24,.99))
+	c.draw_line(lip+Vector2(3,1),lip+Vector2(35,1),Color("f3d6a5"),1.8,true)
+	c.draw_set_transform(Vector2.ZERO,0.)
+
 func paint_lid(c: CanvasItem, box: Rect2) -> void:
 	var r := box.grow(7)
 	if style=="manhole":
@@ -223,10 +352,17 @@ func paint_lid(c: CanvasItem, box: Rect2) -> void:
 	var reach := (rise*(1.-r.size.y/3400.)-r.size.y*r.size.y/6800.)/r.size.y
 	var turn := 1. - pow(1.-maxf(0.,(phase-.05)/.95),3.)
 	var angle := turn*(PI*.5 + asin(clampf(reach,-.14,.63)))
+	if manual and not retiring:
+		# 先抵消透视缩短，抬起时盖沿才会跟着手指走。
+		angle = acos(1.-phase*(1.+clampf(reach,-.14,.63)))
+		angle += pow(1.-phase,3.)*.22*smoothstep(.7,1.,_clasp)
 	var front := _point(r,angle,0.,1.)
 	var far := _point(r,angle,1.,1.)
 	if front.y>r.position.y:
 		c.draw_rect(Rect2(front.x,front.y,far.x-front.x,13.*sin(angle)),Color("100d09aa"))
+		if manual:
+			var edge:=Rect2(front,Vector2(far.x-front.x,17.*sin(angle)))
+			c.draw_texture_rect_region(PROPS,edge,Rect2(219,819,226,30),Color("897568"))
 	var inside := front.y < r.position.y
 	var dye := (Color("8299a6") if metal else Color("d7b894"))*tint
 	if inside: dye *= Color(.72,.75,.79)
@@ -235,9 +371,11 @@ func paint_lid(c: CanvasItem, box: Rect2) -> void:
 		_panel(c,r,angle,Rect2(0,i/float(boards),1,1./boards+.001),STEEL if metal else BOARDS,dye.lightened(.06 * (i%2)))
 	for x in ([.105,.835] if style=="band" else [.015,.19,.755,.93]):
 		_panel(c,r,angle,Rect2(x,0,.055,1.),BRACE,Color("c2cace"))
-	_panel(c,r,angle,Rect2(.426,.89,.148,.11),Rect2(300,927,85,38),Color.WHITE)
+	if manual and not inside: _bill(c,r,angle)
+	else: _panel(c,r,angle,Rect2(.426,.89,.148,.11),Rect2(300,927,85,38),Color.WHITE)
 	c.draw_line(front,far,Color("150f0e"),5,true)
 	c.draw_line(front-Vector2(0,2),far-Vector2(0,2),Color("bda47db2"),1.5,true)
+	if manual and not inside: _hasp(c,r,angle)
 	for x in [.22,.78]:
 		var anchor: Vector2 = r.position + Vector2(r.size.x*x,0)
 		c.draw_texture_rect_region(PROPS,Rect2(anchor-Vector2(24,11),Vector2(48,22)),Rect2(136,887,60,30))

@@ -15,7 +15,7 @@
   "dinner": {"name":"精制套餐","price":75,"grams":670,"shape":"11","tags":["食品","即食"],"sources":[],"description":"今天有一块像样的肉。"},
   "paste": {"name":"营养膏","price":23,"grams":120,"shape":"1","tags":["食品","即食"],"sources":[],"description":"味道很省成本。"},
   "meat": {"name":"鲜肉","price":40,"grams":500,"shape":"11","tags":["食品","肉类","原料"],"sources":[],"description":"还要下锅，最好冷藏。"},
-  "fish": {"name":"鲜鱼","price":36,"grams":410,"shape":"11","tags":["食品","水产","原料"],"sources":[],"description":"常温放不过夜。配一瓶水，用蒸煮锅熬两份浓汤。"},
+  "fish": {"name":"鲜鱼","price":36,"grams":410,"shape":"11","tags":["食品","水产","原料"],"sources":[],"description":"常温放不过夜。配一瓶水，用蒸烤炉熬两份浓汤。"},
   "vegetable": {"name":"蔬菜","price":18,"grams":260,"shape":"1","tags":["农产品","原料"],"sources":[],"description":"根上带着泥。"},
   "juice": {"name":"鲜榨果汁","price":25,"grams":430,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"果肉沉在瓶底。"},
   "milk": {"name":"鲜奶","price":25,"grams":430,"shape":"1","tags":["饮料","瓶装"],"sources":[],"description":"请放在冷柜里。"},
@@ -92,12 +92,12 @@
   "ledger": {
     "name": "食堂值班簿", "price": 4, "grams": 280, "shape": "1/1",
     "tags": ["线索", "值班簿"], "sources": ["office"],
-    "description": "周四的值班栏上压着周五的字迹。转手后只剩抄本。"
+    "description": "送饭那栏描了两遍，纸背还有铅笔压痕。转手后只剩抄本。"
   },
   "brass": {
     "name": "铜钥匙", "price": 12, "grams": 48, "shape": "1",
     "tags": ["线索", "钥匙"], "sources": ["trunk"],
-    "description": "齿缝里还有旧车的机油。带在身上可开铁柜，卖掉后也可以学撬锁。"
+    "description": "齿缝里还沾着机油，柄上打着公寓铁柜的柜号。"
   },
   "receiver": {
     "name": "手摇收音机", "price": 32, "grams": 950, "shape": "11/10",
@@ -292,7 +292,7 @@
   "grain": {
     "name": "谷物", "price": 24, "grams": 800, "shape": "11",
     "tags": ["作物", "酒坊"], "sources": ["farm", "vendor"],
-    "description": "蒸煮锅能做口粮、烤面包。留两份加一瓶水，也能酿啤酒。"
+    "description": "蒸烤炉能做口粮、烤面包。留两份加一瓶水，也能酿啤酒。"
   },
   "leaf": {
     "name": "雾叶", "price": 28, "grams": 200, "shape": "1",
@@ -370,12 +370,15 @@
     "description": "港区独有的珐琅纪念品，每件都有独立编号。"
   },
   "electronic": {"name": "废旧电子零件", "price": 65, "grams": 200, "shape": "1", "tags": ["电子产品", "材料"], "sources": [], "description": "从旧收银机里拆的板子，焊点还亮着。"},
+  "dynamo": {"name":"旧发电机","price":158,"grams":4600,"shape":"11/11","tags":["零件","金属"],"sources":[],"description":"水闸值班室的备用机。表针不动了，绕组还有亮铜。带回手作台分料。"},
+  "field_dynamo": {"name":"便携发电机","price":190,"grams":4700,"shape":"11/11","tags":["工具","夜探"],"sources":["workshop"],"description":"换了电刷和提带。插头刻着电车徽记，能给老泵房的电车道送电。"},
   "industrial_part": {"name":"工业零件","price":120,"grams":550,"shape":"11","tags":["零件","金属"],"sources":[],"description":"港区起重机的替换齿轮，纸包里还带着机油。"},
   "insulation": {"name":"绝缘材料","price":65,"grams":180,"shape":"1","tags":["化工商品","材料"],"sources":[],"description":"防潮纸裹着一卷绝缘带。"},
   "sealed_container": {"name":"密封容器","price":30,"grams":210,"shape":"1","tags":["日用品","容器"],"sources":[],"description":"诊所用的空样品盒，封条完好。"},
   "pipe": {"name": "塑料管", "price": 18, "grams": 175, "shape": "11", "tags": ["零件", "建造"], "sources": ["tank", "terminal"], "description": "截面用铅笔写着楼号。接雨水和装过滤器各用一根。"},
   "seal": {"name": "密封材料", "price": 16, "grams": 120, "shape": "1", "tags": ["化工商品", "建造"], "sources": ["tank", "terminal"], "description": "边缘粘着一小圈细砂，能封住水管接头。"},
   "filter": {"name": "过滤组件", "price": 38, "grams": 320, "shape": "11", "tags": ["零件", "净水"], "sources": ["tank", "terminal"], "description": "水箱里的过滤组件。可留给净水设备，也能配布料改成夜探用的备用滤芯。"},
+  "lockpick": {"name":"开锁针组","price":18,"grams":85,"shape":"1","tags":["工具","夜探"],"sources":["workshop"],"description":"旧发条磨出弯头，铜线缠柄。细针探簧片，宽片拧锁芯。"},
   "spare_filter": {"name": "备用滤芯", "price": 46, "grams": 390, "shape": "1", "tags": ["工具", "夜探"], "sources": [], "description": "手作台改过的滤芯。放在背包里，出门用一只，滤罐多 60 秒。自留的不用。"},
   "energy": {"name": "能源券", "price": 10, "grams": 10, "shape": "1", "tags": ["文件","能源"], "sources": [], "description": "背面盖着电站的蓝印。"},
   "distilled": {"name": "瓶装水", "price": 40, "grams": 540, "shape": "1", "tags": ["饮水", "瓶装"], "sources": [], "description": "水质以检测结果为准。"},
@@ -399,5 +402,9 @@
   "gloves": {"name":"线手套","price":22,"grams":90,"shape":"1","tags":["衣物","手套"],"sources":["workshop"],"description":"左手虎口补了两层。"},
   "tide_chronometer": {"name":"回潮航海钟","price":220,"grams":2340,"shape":"11/11","tags":["收藏","旧物"],"sources":[],"description":"船长室的红木钟。铜摆还在走，盘上刻着一道满潮线。"},
   "pilot_lantern": {"name":"赤铜引航灯","price":180,"grams":1720,"shape":"1/1","tags":["收藏","旧物"],"sources":[],"description":"赤铜护笼里嵌着一圈厚玻璃。灯光扫过来，能看见镜片上的细纹。"},
-  "harbor_compass": {"name":"北汐罗盘","price":200,"grams":710,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"海蓝色的刻度在暗处泛着微光。红针摆了几下，又指向北方。"}
+  "harbor_compass": {"name":"北汐罗盘","price":200,"grams":710,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"海蓝色的刻度在暗处泛着微光。红针摆了几下，又指向北方。"},
+  "pocket_watch": {"name":"航海怀表","price":84,"grams":120,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"黄铜底盖，表链磨得发白。贴近耳边听得见擒纵轮轻响。"},
+  "plate_camera": {"name":"座式老相机","price":116,"grams":930,"shape":"11/11","tags":["收藏","旧物"],"sources":[],"description":"旧皮套洗过，快门又能弹回去了。镜头边留着照相馆的花押。"},
+  "lamp_oil": {"name":"煤油灯","price":78,"grams":850,"shape":"1/1","tags":["收藏","旧物","照明"],"sources":[],"description":"棉芯吸满了灯油。带出门能照亮远处，巡逻的人也看得见光。"},
+  "old_print": {"name":"港口旧照","price":98,"grams":20,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"背面写着“卸盐十三班”。老吊车停在水边，远处一条船刚进港。"}
 }

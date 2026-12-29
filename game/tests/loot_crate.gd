@@ -8,17 +8,27 @@ func capture(label:String) -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var path := ProjectSettings.globalize_path(OUTPUT).simplify_path()
+	if OS.has_environment("FOG_TRAIL_SHOTS"): path=OS.get_environment("FOG_TRAIL_SHOTS")
 	DirAccess.make_dir_recursive_absolute(path)
 	ok(root.get_texture().get_image().save_png(path.path_join(label + ".png")) == OK, "保存实机 " + label)
 
+func press(at:Vector2,down:bool,button:=MOUSE_BUTTON_LEFT) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.global_position = at
+	event.button_index = button
+	event.pressed = down
+	root.push_input(event, true)
+
 func mouse(at:Vector2, button:=MOUSE_BUTTON_LEFT) -> void:
-	for down in [true,false]:
-		var event := InputEventMouseButton.new()
-		event.position = at
-		event.global_position = at
-		event.button_index = button
-		event.pressed = down
-		root.push_input(event, true)
+	for down in [true,false]: press(at,down,button)
+
+func pull(at:Vector2) -> void:
+	var event:=InputEventMouseMotion.new()
+	event.position=at
+	event.global_position=at
+	event.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(event,true)
 
 func play() -> void:
 	snap = DisplayServer.get_name() != "headless" and "--shots" in OS.get_cmdline_user_args()
@@ -34,18 +44,69 @@ func play() -> void:
 	travel("well")
 	for i in 134: g.step(1./60.)
 	visit_stall()
+	g.world.markers=false
+	g._apply_access({"show_keys":false})
 	travel("opening_box","pack")
 	var p = g.panel.pack
 	p.set_process(false)
 	var inv = g.s.inv
 	ok(inv.list_at("opening_box").size() == 8, "八件开局用品")
-	ok(p._crate != null, "夜间货箱显示实物")
+	ok(p._crate.manual and not p._keys, "旧街木箱单独操作，不依赖按键提示")
+	var untouched:Dictionary = inv.items.duplicate(true)
+	var latch:=Vector2(800,684)
+	var lip:=Vector2(650,641)
+	var cues: Array=[]
+	p.hardware.connect(func(cue): cues.append(cue))
+	p._process(8.)
+	mouse(p._take.get_center())
+	key(KEY_F)
+	key(KEY_RIGHT)
+	ok(not p._crate.unlatched and p._crate.phase==0. and not p._can_take_all() and inv.items==untouched,"等待、按键和点穿箱盖都拿不到货")
 	await capture("01-closed")
-	p._process(.102)
+	press(lip,true)
+	pull(lip+Vector2.UP*230)
+	press(lip+Vector2.UP*230,false)
+	p._process(.4)
+	ok(not p._crate.unlatched and p._crate.phase==0.,"直接掀盖会被搭扣挡住")
+	press(latch,true)
+	pull(latch+Vector2.UP*45)
+	ok(p._crate.pulling and p._crate._clasp>.25,"搭扣跟手")
+	await capture("01a-grip")
+	press(latch+Vector2.UP*45,false)
+	p._process(.25)
+	ok(not p._crate.unlatched and p._crate._clasp==0.,"提扣半途松手回落")
+	press(latch,true)
+	pull(latch+Vector2.UP*105)
+	p.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	press(latch+Vector2.UP*105,false)
+	ok(not p._crate.unlatched and not p._crate.pulling and cues.is_empty(),"失焦松扣不结算")
+	press(latch,true)
+	pull(latch+Vector2.UP*105)
+	press(latch+Vector2.UP*105,false)
+	p._process(.25)
+	ok(p._crate.unlatched and not p._crate.lifted and cues==["latch"],"解扣后盖仍在原位")
+	await capture("01b-latch")
+	press(lip,true)
+	pull(lip+Vector2.UP*110)
+	press(lip+Vector2.UP*110,false)
+	p._process(.25)
+	ok(p._crate.unlatched and p._crate.phase==0.,"抬盖半途松手，只落盖不复扣")
+	press(lip,true)
+	pull(lip+Vector2.UP*238)
+	key(KEY_ESCAPE)
+	press(lip+Vector2.UP*238,false)
+	ok(g.panel.page=="pack" and p._crate.phase==0. and inv.items==untouched,"按住盖时 Esc 只松手")
+	press(lip,true)
+	pull(lip+Vector2.UP*255)
 	await capture("02-hinge")
-	p._process(.36)
+	key(KEY_F)
+	ok(p._crate.phase>0. and not p._crate.lifted and inv.items==untouched,"掀盖时不能穿透拿货")
+	press(lip+Vector2.UP*255,false)
+	p._process(.135)
+	await capture("02a-reveal")
+	p._process(.5)
 	await capture("03-open")
-	ok(p._crate.phase == 1., "箱盖已打开")
+	ok(p._crate.phase==1. and p._crate.lifted and inv.items==untouched and cues==["latch","open_crate"], "手动翻开，清仓货全部留在原格")
 	key(KEY_RIGHT)
 	ok(p._focus_id() != "", "方向键聚焦")
 	p._process(.16)
@@ -69,7 +130,14 @@ func play() -> void:
 	p.set_process(false)
 	var grid: Dictionary = p._grids.opening_box
 	mouse(grid.area.position + Vector2(30,30))
-	ok(p._crate.phase==1. and p._selected!="" and inv.list_at("opening_box").size()==8,"箱盖动作中可直接选物")
+	ok(p._crate.sealed() and p._selected=="" and inv.items==untouched,"再访不能直接点穿箱盖")
+	key(KEY_ENTER)
+	key(KEY_F)
+	ok(p._crate.unlatched and not p._crate.lifted and inv.items==untouched,"键盘提扣未开盖")
+	key(KEY_ENTER)
+	p._process(.5)
+	mouse(grid.area.position + Vector2(30,30))
+	ok(p._crate.phase==1. and p._selected!="" and inv.list_at("opening_box").size()==8,"翻盖后可选物")
 	mouse(p._take.get_center())
 	ok(inv.list_at("bag").size()==8 and inv.list_at("opening_box").is_empty(),"鼠标全取只提交一次")
 	p._process(.10)
@@ -80,18 +148,23 @@ func play() -> void:
 	await capture("07-emptied")
 	mouse(p._close.get_center())
 	ok(g.panel.page=="","鼠标关闭立即返回")
-	g.panel.quiet_motion=true
+	g._apply_access({"large":true,"ink":true,"quiet_motion":true})
 	g.show_page("pack","opening_box")
 	p = g.panel.pack
 	p.set_process(false)
-	ok(p._crate.phase == 1., "减弱动态不翻盖")
+	await capture("07a-large")
+	ok(p._crate.phase==0. and p._crate.sealed(), "减弱动态不跳过开盖")
+	key(KEY_E)
+	await capture("07b-large")
+	key(KEY_E)
+	ok(p._crate.phase==1. and inv.list_at("opening_box").is_empty(),"空箱能开，减弱动态直接落位")
 	var source = inv.list_at("bag")[0]
 	ok(inv.move(source.id,"opening_box") == "", "放回一件")
 	key(KEY_F)
 	ok(inv.list_at("bag").size()==8 and p._crate.transfers.is_empty(),"键盘全取无动画")
 	key(KEY_TAB)
 	ok(g.panel.page=="","Tab 返回")
-	g.panel.quiet_motion=false
+	g._apply_access({})
 	g.show_page("pack","trail_box_shop")
 	ok(not g.panel.visible,"篷布辊不能按箱子打开")
 	var roadside := "trail_box_fish"

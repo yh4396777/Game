@@ -3,12 +3,25 @@ extends RefCounted
 const C=preload("res://shop/facility_catalog.gd")
 const T=preload("res://ui/theme.gd")
 const L=preload("res://ui/ledger.gd")
+const Goods=preload("res://pack/consumables.gd")
 
 static func product(inv,line:String,spec:Dictionary) -> String:
 	var name:=C.list_text(inv,spec.out)
-	if line=="fish_soup": name+="　·　鲜鱼"
-	if line=="soup": name+="　·　鲜肉"
+	if line in ["fish_soup","soup"]:
+		name=name.replace(" ×","（鱼） ×" if line=="fish_soup" else "（肉） ×")
 	return name
+
+# 每一小排对应一批，预览与完工托盘共用实物和计数。
+static func bundles(p,out:Dictionary,lots:int,x:int,y:int,width:int,side:int) -> void:
+	var kind:String=out.keys()[0]
+	var each:=int(out[kind]/lots)
+	var gap:=int(side*.35)
+	var pitch:=mini(int(side*.82),floori(float(width-side*lots-gap*(lots-1))/maxi(1,(each-1)*lots)))
+	var span:=side+(each-1)*pitch
+	var start:=x+floori((width-(span+gap)*lots+gap)*.5)
+	for lot in lots:
+		for index in each:
+			p._icon(kind,start+lot*(span+gap)+index*pitch,y-(index%2)*3,side)
 
 static func draft(id:String,info:Dictionary)->String:
 	return "auto:%s:%s:%s:%d:%d"%[id,info.line,info.bin,info.limit,int(info.refuel)]
@@ -42,27 +55,32 @@ static func _shared(s,id:String,info:Dictionary,spec:Dictionary)->String:
 		var kind:String=spec.out.keys()[0]
 		if recipe.need.has(kind):
 			return "成品入柜后，%s可接着用。"%f.units[other].name
-	return "整件投料，先用快过期的。"
+	for kind in spec.need:
+		if kind in Goods.NIGHTS: return "先用快过期的存货。"
+	return ""
 
 static func show(p,id:String,info:Dictionary)->void:
 	var s=p.s
 	var f=s.facilities
 	var u:Dictionary=f.units[id]
 	var active:bool=info.active
-	var spec:=C.machine_recipe(u,info.line)
+	var spec:=C.machine_recipe(u,info.line,info.lots)
+	var capacity:=C.lot_capacity(u,info.line)
 	var w:=1100 if p.large_type else 918
 	var wide:=w-92
 	var line:String=info.line
 	var bin:String=info.bin
 	p._card("自动补货　·　"+u.name,w,788)
+	p.card.set_meta("production_offer",info)
 	p._icon(spec.out.keys()[0],55,104,68)
 	var name:=product(s.inv,line,spec)
 	if not active and info.learned.size()>1: _pair(p,"recipe",id,142,108,w-190)
-	var duration:="每批 %d 晚"%spec.days if spec.days else "即时完成"
+	var duration:="%d 晚"%spec.days if spec.days else "即时完成"
+	if capacity>1: duration="%d 批 · "%info.lots+duration
 	p._label(name+"　·　"+duration,224,105,w-359,66,T.px(22)).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var need:=C.list_text(s.inv,spec.need)
 	p._label("用料　"+need,48,183,wide-185,54,T.px(18),T.SOFT)
-	p._label("耗 1 点储能",w-238,183,186,54,T.px(18),T.GOLD).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	p._label("共耗 1 点储能",w-238,183,186,54,T.px(18),T.GOLD).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	p._line(245)
 	p._label("取料和放货",48,258,184,58,T.px(19),T.SOFT)
 	p._label(_cabinet(s,bin),312,257,w-452,60,T.px(20)).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -81,12 +99,12 @@ static func show(p,id:String,info:Dictionary)->void:
 	p._line(459)
 	var status:String=info.reason if info.reason!="" else info.status
 	p._label(status,48,468,wide,54,T.px(21),T.RUST if info.reason!="" else T.MINT)
-	var notice:="每天早上收成品，少一整批就开工。"
-	if active:
-		notice="停用后不退料，这批做好了要亲手领。" if u.batch else "每天早上查库存，少一整批就做。"
-	if spec.need.has("water"): notice+="\n先留 %d mL 水，未检的要先验。自留和标记的货不动。"%s.body.WATER
-	elif spec.need.has("meal"): notice+="\n留一份口粮，留用和做过记号的货不动。"
-	else: notice+="　留用和做过记号的货不动。"
+	var notice:="早上收货，缺一整批再补。"
+	if capacity>1: notice="早上收货，最多同做 %d 批。"%mini(info.limit,capacity)
+	if active and u.batch: notice="停用不退料，做完要到机器旁取货。"
+	if spec.need.has("water"): notice+="\n先留 %d mL 饮水，不动自留和标记的货。"%s.body.WATER
+	elif spec.need.has("meal"): notice+="\n留一份口粮，不动自留和标记的货。"
+	else: notice+="　不动自留和标记的货。"
 	p._paragraph(notice,48,530,wide,86,T.px(18),T.SOFT)
 	var refuel:="缺电时用本柜能源券　·　1 张换 5 点"
 	if active:

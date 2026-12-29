@@ -8,6 +8,12 @@ const Air=preload("res://raid/air.gd")
 
 func _still(name:String)->void:
 	var card:Control=game.panel.card
+	if game.panel.page=="desk" and game.notice.visible:
+		var text_rect:Rect2=game.notice.get_global_rect()
+		for b in game.panel._choices:
+			check(not b.get_global_rect().intersects(text_rect),name+" 回执避开 "+b.get_meta("intent",""))
+		for l in card.find_children("*","Label",true,false):
+			check(not l.get_global_rect().intersects(text_rect),name+" 回执避开 "+l.text)
 	if card:
 		var spills:PackedStringArray=[]
 		for label in card.find_children("*","Label",false,false):
@@ -78,6 +84,10 @@ func _checks()->void:
 		var s=Session.new()
 		s.new_game(74)
 		_workshop(s)
+		if kind=="lockpick":
+			s.skills.saw_lock=true
+			s.skills.studied.pick=2
+			s.skills.progress.pick=0
 		for part in Craft.RECIPES[kind]:
 			var uid:String=s.inv.add(part,"shelf",63,"样料")
 			s.inv.items[uid].cost=5
@@ -220,8 +230,14 @@ func _play()->void:
 	_press_desk("desk/make:0:patch")
 	_press_desk(cmd,true)
 	check(s.inv.count_kind("patch")==1 and "背包" in game.notice.text and Craft.hint(s)=="","做成、收妥、提示收起")
+	check(_action("desk/make:0:gloves")!="" and _action("desk/make:0:flashlight")=="" and _action("desk/make:0:kit")=="" and _action("desk/make:0:spare_filter")=="","裁出布贴只接着看布活")
 	check(_action("desk/stock:0:cloth")!="","用完可查看旧货行")
 	await _still("made")
+	_press_desk("desk/make:1:patch",true)
+	check(_action("desk/make:0:flashlight")!="" and _action("desk/make:0:lockpick")=="","主动翻样册仍需亲手学撬锁")
+	await _still("book")
+	key(KEY_ESCAPE)
+	check(game.panel.arg=="make:0:patch" and _action("desk/make:0:flashlight")=="" and s.inv.count_kind("patch")==1,"收起样册回原件")
 	game.command(cmd)
 	check(s.inv.count_kind("patch")==1,"重复输入不加货")
 	_press_desk("desk/make:0:gloves",true)
@@ -235,6 +251,7 @@ func _play()->void:
 	s.inv.items[piece].cost=22
 	s.inv.items[fabric].cost=4
 	game.notice.hide()
+	_press_desk("desk/make:1:gloves")
 	_press_desk("desk/make:0:spare_filter",true)
 	check(_text_present("60 秒") and _text_present("过滤组件") and _text_present("材料成本 26 G"),"出门用途、材料和成本")
 	await _still("filter")
@@ -248,14 +265,18 @@ func _play()->void:
 	s.inv.add("cell","bag",88,"样料")
 	game.notice.hide()
 	game.panel.deep_ink=true
+	_press_desk("desk/make:1:spare_filter")
 	_press_desk("desk/make:0:flashlight",true)
 	await _still("full-ink")
 	game.panel.large_type=true
 	_press_desk("desk/rack",true)
 	await _still("first-large-ink")
 	game.panel.deep_ink=false
+	_press_desk("desk/make")
 	_press_desk("desk/make:0:spare_filter",true)
 	await _still("filter-large")
+	_press_desk("desk/make:1:spare_filter",true)
+	await _still("book-large")
 	_press_desk("desk/make:0:flashlight",true)
 	await _still("full")
 	_press_desk("desk/make:0:flashlight:fine")

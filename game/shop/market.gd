@@ -269,7 +269,7 @@ func morning(s) -> void:
 	if s.harbor.registered: legend["陈渡"]=true
 	if flags.get("handoff",false) and not flags.get("confirmed",false):
 		flags.confirmed = true
-		s.day.record("阿岑翻过原件，指了指压痕。「星期四送的。原本写的是星期五。」")
+		s.day.record("原件交出去了。等阿岑看过，再问那道压痕。")
 	s.industry.dawn(s)
 	if s.day.day==31 and not s.flow.modern:
 		var story := "老梁还没有消息。"

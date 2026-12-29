@@ -34,6 +34,11 @@ func cart(kind:String) -> void:
 		for item in inv.list_at(box):
 			if item.kind==kind: id=item.id
 		approach(box)
+		check(g.panel.pack and inv.field.concealed(id),"刚开箱时还没认出消防斧")
+		for n in 300:
+			if not g.panel.pack or not inv.field.concealed(id): break
+			g.step(.1)
+		check(g.panel.pack and not inv.field.concealed(id) and inv.items[id].loc==box,"翻找完斧头仍在原格")
 		key(KEY_F)
 		key(KEY_ESCAPE)
 		check(id!="" and inv.items[id].loc=="bag" and inv.items[id].home==box,"现场取斧不自动装备")

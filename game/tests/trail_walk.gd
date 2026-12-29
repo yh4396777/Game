@@ -170,8 +170,9 @@ func run() -> void:
 	check(s.enter("trail")=="","翌晚再出发")
 	g._sync(true)
 	cross_edge(1,"laundry")
-	check(t.stamps.get(bin_id)==s.day.day and not s.inv.list_at(bin_id).is_empty(),"次夜补货")
+	check(t.stamps.get(bin_id)==s.day.day-1 and s.inv.list_at(bin_id).size()==left,"修晾衣架的旧料次夜不再添")
 	cross_edge(1,"pump")
+	check(t.stamps.get(t.current().bin)==s.day.day and not s.inv.list_at(t.current().bin).is_empty(),"泵房次夜照旧补货")
 	check(s.run.patrols.size()==1 and not s.run.patrols[0].gone,"次夜重置巡逻")
 	# 测试从闩侧回店和读档后双向重走。
 	t.arrive("chain")

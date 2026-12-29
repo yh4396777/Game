@@ -57,7 +57,7 @@ static func render(p) -> void:
 		elif kind in ["ledger","clue"] and not s.market.flags.get("handoff",false):
 			warnings.append("卖了%s，就交不了原件了。"%name)
 		elif kind in ["brass","lab_record","old_map"]: warnings.append("原件将交给%s。"%guest.name)
-		elif kind=="flashlight" and s.torch==id: warnings.append("手电筒会熄灭。")
+		elif kind in ["flashlight","lamp_oil"] and s.torch==id: warnings.append(s.inv.info(kind).name+"会熄灭。")
 		var risks: Array=s.market.risks(s,bundle)
 		for risk in risks:
 			warnings.append("%s给%s的货还差 %d 份%s。"%[Relative.when(risk.due,s.day.day),risk.name,risk.after,name])

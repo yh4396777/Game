@@ -197,6 +197,8 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 			var drift: float=(sin(yaw+hip_yaw)-sin(yaw))*22.*sign_id+sin(yaw)*m.hips.position.z*pace
 			dx=(dx-drift)/cos(yaw+hip_yaw)
 		forward[i]=lerpf((24.+25.*m.guard_ready)*sign_id*planted,dx,pace)
+		# 床沿坐起时髋部向后，双脚仍踩在原处。
+		if m.bed_rest>0.: forward[i]-=m.hips.position.x
 		side[i]=(m.shift-7.*sign_id*(1.-pace))/LEG
 		up[i]=lift[i]*((52. if stairs else 32.)-7.*weight)
 		if phase=="walk" and cycle>stance:

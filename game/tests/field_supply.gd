@@ -122,6 +122,7 @@ func _desk()->void:
 		g.panel.deep_ink=mode=="ink"
 		g.show_page("facilities","plan:strain")
 		check(on_screen("水箱") and on_screen("还差"),"一级先看材料出处和差价")
+		check(not on_screen("雨巷") and not on_screen("地下室"),"只有规格，不提前指出没有去过的房间")
 		await _capture("strain-"+mode)
 	s.day.cash=390
 	g.show_page("facilities","plan:strain")

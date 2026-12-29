@@ -37,11 +37,14 @@ var serial:=0
 var festival:={}
 var handmade:=false
 var radio_refused:=0
+var antique:={"seen":0,"last":0,"goods":{},"loupe":false}
+var generator:={}
 
 func dump() -> Dictionary:
 	return {"rack":rack,"box":box,"sold":sold,"outside":outside,"jobs":jobs,"bought":bought,
 		"trust":trust,"sample":sample,"playing":playing,"history":history,
-		"last_intake":last_intake,"last_fan":last_fan,"serial":serial,"festival":festival,"handmade":handmade,"radio_refused":radio_refused}.duplicate(true)
+		"last_intake":last_intake,"last_fan":last_fan,"serial":serial,"festival":festival,"handmade":handmade,"radio_refused":radio_refused,
+		"antique":antique,"generator":generator}.duplicate(true)
 
 func restore(data:Dictionary,s) -> bool:
 	var sample_data:=dump()
@@ -55,6 +58,15 @@ func restore(data:Dictionary,s) -> bool:
 			if typeof(sample_data[k])!=typeof(data[k]): return false
 			set(k,data[k].duplicate(true) if data[k] is Dictionary or data[k] is Array else data[k])
 	if rack.size()>RACK or box.size()>BOX: return false
+	if generator:
+		if generator.size()!=4 or generator.get("source")!=preload("res://shop/landed_goods.gd").SLUICE: return false
+		if not generator.get("id") is String or not s.inv.issued(generator.id) or s.inv.items.has(generator.id): return false
+		for key in ["installed","last"]:
+			var value=generator.get(key)
+			if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or value!=int(value) or value<1 or value>s.day.day: return false
+			generator[key]=int(value)
+		if generator.last!=s.day.day or not s.harbor.trail.stamps.has(generator.source): return false
+	if not preload("res://shop/till_antique.gd").valid_stock(s,self): return false
 	if radio_refused>s.day.day or radio_refused>0 and bought.get("radio",0)==radio_refused: return false
 	if not festival.is_empty():
 		if not (festival.get("day") is int or festival.get("day") is float) or festival.day<1 or int(festival.day)!=festival.day: return false
@@ -560,6 +572,12 @@ func resolve(s,id:String,how:String) -> String:
 	else: return "这台要接回来修，还是赔给客人？"
 	_note(s,("赔付 " if how=="pay" else "返工 ")+title)
 	return ""
+
+# 当日换班前先充一格，续做与冷藏才能使用当夜的电。重进页面和读档都不触发。
+func charge(s) -> void:
+	if not generator or generator.last>=s.day.day: return
+	generator.last=s.day.day
+	s.power.energy+=1
 
 func morning(s) -> void:
 	for id in jobs:
