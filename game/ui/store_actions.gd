@@ -35,6 +35,9 @@ static func interact(g,id:String) -> bool:
 			"handover":
 				g.beat_hud.review()
 				return true
+			"return_crates":
+				g.show_page("retreat","crates")
+				return true
 			"road_stop":
 				if s.harbor.TrailRun.at_stop(s): g.show_page("retreat","station")
 				return true
@@ -572,6 +575,16 @@ static func command(g,op:String,param:String) -> bool:
 				g.toast("潮水或装备变了，再看一眼管口。")
 				return true
 			g._crossing(arg,action)
+			return true
+		"ride_crates":
+			if not p.visible or page!="retreat" or arg!="crates" or param!="" or g.world.stair or g.paused or g.focus_lost: return true
+			if not preload("res://ui/business_access.gd").offered(p,op): return true
+			var reply:String=s.harbor.TrailRun.Crates.board(s,p.card.get_meta("truck_receipt",[]))
+			if reply=="":
+				done(g,"车门又合上了。")
+				return true
+			g.world.quiet=false
+			done(g,reply,true)
 			return true
 		"board_home":
 			if page=="retreat" and arg=="station" and not g.world.stair and s.harbor.TrailRun.at_stop(s):

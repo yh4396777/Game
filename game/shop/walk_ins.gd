@@ -197,7 +197,7 @@ static func _shift_visit(s)->void:
 		if kind=="bread":
 			if bakery.source=="":
 				guest.line="码头伙房找人烤面包。我带两个去，多付 12 G，再给你留张收货票。"
-				guest.more="今天最多带 %d 个。票收在炉边，往后能叫脚夫替你送货。"%guest.shift_limit
+				guest.more="得留一个放凉，给夜班尝。今天最多带 %d 个。票搁炉边，往后能叫脚夫来收。"%guest.shift_limit
 			else:
 				guest.line="我替街坊带面包，最多 %d 个。两个多付 12 G。"%guest.shift_limit
 				guest.more=["船还没进港，今天人少。","一条船卸了货，有人得留到天黑。","船都靠岸了，夜里还要再换一班。"][int(bakery.demand(s)/2)-1]

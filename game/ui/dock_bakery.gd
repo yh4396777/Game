@@ -113,7 +113,10 @@ static func entry(p,id:String,y:int)->void:
 	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	b.draw.connect(func():
 		b.draw_line(Vector2(0,-5),Vector2(766,-5),T.RULE,1.)
-		b.draw_texture_rect_region(Art.Loads,Rect2(658,-1,94,60),Art.CASE))
+		if a.crate_at_home(p.s):
+			b.draw_texture_rect_region(Art.TRUCK,Rect2(670,1,70,58),Art.NINE)
+		elif not a.received_today(p.s):
+			b.draw_texture_rect_region(Art.Loads,Rect2(658,-1,94,60),Art.CASE))
 
 static func _cart(p,n:int,sent:bool,ready:bool,id:String)->void:
 	var art:=Wagon.new()
@@ -171,11 +174,15 @@ static func show(p,id:String,mode:String,n:int)->void:
 	elif sent: headline="伙房签收 %d 个　·　实收 %d G"%[a.count,net]
 	L.label(p,headline,51,108,808,56,21,T.MINT if sent else T.PAPER)
 	if complete:
-		var note:="脚夫收了 %d G。"%Bakery.WAGE if sent else "脚夫只在开门前来装货。"
+		var note:="脚钱 %d G。今晚干船坞还箱，车上能捎一人。"%Bakery.WAGE if sent else "脚夫只在开门前来装货。"
+		if sent and a.crate_at_home(p.s): note="脚钱 %d G。九号箱已经送回来了。"%Bakery.WAGE
 		L.label(p,note,51,170,800,49,18,T.SOFT)
 	else:
 		L.label(p,"后厨和包里有 %d 个能装车，留货不动。"%q.available if q.available else "只收后厨和包里的自烤面包，留货不动。",51,171,791,47,18,T.SOFT)
-		if q.reason=="" and q.basis>0: L.label(p,"这批面包的用料值 %d G。"%q.basis,51,225,804,46,18,T.SOFT)
+		if q.reason=="":
+			var terms:="今晚干船坞还箱，车上能捎一人。"
+			if q.basis>0: terms="用料 %d G。"%q.basis+terms
+			L.label(p,terms,51,225,804,46,18,T.SOFT)
 	var loaded:int=a.count if sent else (0 if closed else mini(n,int(q.available/2)*2))
 	if not complete:
 		for j in int(q.max/2):

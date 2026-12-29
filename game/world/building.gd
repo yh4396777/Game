@@ -220,6 +220,8 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	# 摊主和街坊站在通道后排。绕行走前排，不能带着街坊左右滑动或缩放。
 	var fixed:=actor._guest_id in RESIDENTS or actor._guest_id.begins_with("road_")
 	var depth:=lerpf(-72. if fixed else -30.,-132. if fixed else -119.,passing*float(m.stair_depth))
+	# 司机在临街的轮胎旁接人，站在车前沿，给老雷留半步错身。
+	if actor._guest_id=="road_driver": depth=-12.
 	var k := 1.-depth/FOCAL
 	var x := MID.x+(feet.x-MID.x)*k-camera.position.x/UNIT*(k-1.)
 	# Downstairs the floor's upper face is visible. Stand on the rear edge,

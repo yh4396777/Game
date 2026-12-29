@@ -27,7 +27,7 @@ SUITES = ("rules", "play", "expedition", "industry", "economy", "campaign", "sto
           "item_view", "opening_016", "overnight", "water_book", "side_streets", "raincoat_story", "phone_016", "settlement_016", "pack16", "facilities", "facilities_ui",
           "record_story", "record_live", "record_encounter", "record_visit", "night_resupply_016", "aid", "report_recovery", "ui_contract",
           "foley", "parcel", "window_display", "neighbourhood",
-          "handcraft", "retail_growth", "counter_growth_ui", "till_view", "counter_space", "till_antique", "dock_bakery", "dynamo", "transfer_advice", "production_flow", "production_ui",
+          "handcraft", "retail_growth", "counter_growth_ui", "till_view", "counter_space", "till_antique", "dock_bakery", "return_crates", "dynamo", "transfer_advice", "production_flow", "production_ui",
           "first_guidance", "field_supply", "daily_needs", "keeper_face", "walk_cycle", "keeper_controls",
           "air", "case_search", "false_bottom", "find_grade", "local_containers", "search_sound", "radio_freight", "night_pressure", "street_people", "night_tools", "pack_snap", "business_access", "sorting", "night_vigor", "dry_bag", "night_counter",
           "radio_deal", "reclaim_spring", "baker", "last_shift",

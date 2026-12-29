@@ -70,6 +70,8 @@ static func view(p,id:String,arg:String) -> void:
 			p.card.position.y=850.-p.card.size.y
 		"retreat":
 			if arg=="door": p._choice("现在回店？","回店就结束今晚的夜探。","回店","finish_at_door","继续夜探")
+			elif arg=="crates":
+				preload("res://ui/return_crates.gd").present(p)
 			elif arg=="station":
 				p._choice(s.harbor.title()+"站","上车就结束今晚的夜探。下次可从晾衣巷乘车回到这里。","乘车回店","board_home","继续夜探")
 			else: p._choice("撤回店铺","归还未用的搜获物，买下的物品保留，不退款。今晚不能再出门。","确认撤回","return_now")

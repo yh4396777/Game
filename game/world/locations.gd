@@ -83,6 +83,7 @@ static func object_rect(s, id: String) -> Rect2:
 		if id.begins_with("waybox_"):
 			var at:float=tr.Roads.spots(tr.road,s.level)[id][0]
 			return preload("res://raid/receptacles.gd").bounds(id,Vector2(at,765-150*s.level))
+		if id=="return_crates" and s.level==s.harbor.TrailRun.Crates.FLOOR and s.harbor.TrailRun.Crates.waiting(s): return preload("res://world/bakery_art.gd").PARKED
 		if id in ["road_board","road_stop"]: return Rect2((tr.Roads.BOARD if id=="road_board" else tr.Roads.STOP_X)-63,618-150*s.level,126,147)
 		if id in tr.Roads.SPURS and tr.road:
 			var portal:Dictionary=tr.Roads.portals(tr.road.line,tr.road.index)

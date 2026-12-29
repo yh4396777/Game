@@ -311,6 +311,8 @@ func _background(lost: bool) -> void:
 		world.gate_work={}
 		if panel.page=="lock" and panel.get_child_count()>0: panel.get_child(0).release_lock()
 		if panel.page=="family_print": panel.get_child(0).put_down()
+		if panel.page=="retreat" and panel.arg=="crates" and panel.card.has_node("CabDoor"):
+			panel.card.get_node("CabDoor").release()
 		if panel.salvage: panel.salvage.cancel()
 		if panel.antique: panel.antique.interrupt()
 		if panel.counter_tools: panel.counter_tools.interrupt()
@@ -1146,6 +1148,14 @@ func show_page(id: String, param := "") -> void:
 		if param=="call":
 			if not s.pickup.can_call(s) or panel.page!="phone" or panel.arg!=s.pickup.NUMBER: return
 		elif not s.pickup.ready(s,param): return
+	if id=="retreat" and param=="crates":
+		if panel.visible or opening.visible or paused or focus_lost or world.stair: return
+		if not s.harbor.TrailRun.Crates.beside(s) or world.nearby()!=s.harbor.TrailRun.Crates.PLACE: return
+		if not s.harbor.trail.People.can_talk(s):
+			toast("司机摆摆手，顾不上开门。")
+			return
+		world.facing=1
+		world.street.trail_stage.folk.speak()
 	if id=="family_print" and (panel.visible or opening.visible or paused or focus_lost or not world.places.has(id) or world.nearby()!=id or s.away() or world.stair): return
 	field_wheel.cancel()
 	if id in ["street_talk","stall_talk","baker"] and panel.page!=id:
@@ -1203,6 +1213,8 @@ func show_page(id: String, param := "") -> void:
 		s.day.record("见过这种锁眼。二楼手作台上有一把练习锁，针组也在那儿。")
 		checkpoint()
 	panel.view(id,param)
+	if id=="retreat" and param=="crates" and panel.page==id and panel.card.has_node("CabDoor"):
+		panel.card.get_node("CabDoor").follow(world.stage)
 	if id=="family_print" and panel.page==id:
 		panel.get_child(0).lift(world.house._home)
 	if not paused: audio.awning.sync(s,panel.page)

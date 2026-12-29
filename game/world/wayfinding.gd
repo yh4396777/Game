@@ -93,6 +93,7 @@ func name_for(m,id:String) -> String:
 	match id:
 		"road_board": return t.Roads.name_of(t.platform)+"站"
 		"road_stop": return "回程车站"
+		"return_crates": return "还箱的伙房车"
 		"road_spur_w","road_spur_e": return ("西巷 · " if id=="road_spur_w" else "东巷 · ")+m.places[id][2]
 		"road_spur_back": return t.Roads.NAMES[t.road.line]
 		"road_east","road_west":

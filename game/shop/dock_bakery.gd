@@ -35,7 +35,14 @@ static func demand(s)->int:
 func referred(s,customer:String)->void:
 	if source!="" or customer not in DRIVERS: return
 	source=customer
-	s.day.record("%s留了张伙房的收货票。「炉边收好。往后自家烤的面包，能托脚夫捎过去。」"%Cast.person(source).name)
+	s.day.record("%s把第二个面包包好，留给夜班。伙房的票搁在炉边，开门前能叫脚夫来收。"%Cast.person(source).name)
+
+func received_today(s)->bool:
+	return source in DRIVERS and trips>0 and shipped==s.day.day and count in [2,4,6]
+
+func crate_at_home(s)->bool:
+	# 和签收共用一只周转箱。当天没搭车或没出门，司机也照常在晚班后还箱。
+	return trips>0 and (shipped<s.day.day or (received_today(s) and s.day.raid=="returned"))
 
 func accessible(s,id:String)->bool:
 	return source!="" and s.flow.modern and s.flow.stage=="trading" and not s.ending and not s.flow.report \
@@ -101,6 +108,7 @@ func _ship(s,pieces:Array)->void:
 	s.day.post(count*PRICE,"尾款","码头伙房","bread",count,cost,count*PRICE)
 	s.day.post(-WAGE,"工资","装箱送货")
 	s.day.record("码头伙房签收面包 %d 个。付脚钱 %d G，实收 %d G。"%[count,WAGE,count*PRICE-WAGE])
+	if trips==1: s.day.record("脚夫捎话。「今晚从干船坞回西巷还箱子，车上还有个空座。」")
 
 func schedule(s,id:String,offer:Dictionary,start:bool)->String:
 	var q:=quote(s,id,offer.get("qty",0))

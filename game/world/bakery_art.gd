@@ -7,6 +7,17 @@ const BODY:=[Rect2(104,106,416,482),Rect2(700,26,484,561),Rect2(84,625,456,621)]
 const SHELVES:=[[390.],[398.,281.],[1054.,952.,851.]]
 const CART:=Rect2(626,930,620,236)
 const CASE:=Rect2(1028,691,500,319)
+const TRUCK=preload("res://art/bakery_truck.png")
+const NINE:=Rect2(681,45,420,348)
+const PARKED:=Rect2(260,644,284,119)
+
+static func parked(c:CanvasItem,light)->void:
+	for x in [325.,484.]:
+		light.shade(c,Vector2(x,PARKED.end.y),48.,32.,"metal")
+	c.draw_texture_rect(TRUCK,PARKED,false,light.tint(Color("e6e8eb"),"metal"))
+	for pt in [Rect2(38,430,71,110),Rect2(509,100,54,55),Rect2(1842,508,52,58)]:
+		var scale:=PARKED.size/TRUCK.get_size()
+		c.draw_texture_rect_region(TRUCK,Rect2(PARKED.position+pt.position*scale,pt.size*scale),pt)
 
 static func oven(c:CanvasItem,u:Dictionary,r:Rect2,dim:Color,tick:int)->void:
 	var tier:int=u.tier-1
@@ -59,7 +70,10 @@ static func cargo(c:CanvasItem,units:int,closed:bool)->void:
 		if i==2: x=164.
 		var dest:=Rect2(x,y-79,122,79)
 		c.draw_texture_rect_region(Loads,Rect2(dest.position+Vector2(0,4),dest.size),CASE,Color("130f0de0"))
-		c.draw_texture_rect_region(Loads,dest,CASE)
+		if i==int(units/2)-1:
+			c.draw_texture_rect_region(TRUCK,Rect2(dest.position+Vector2(10,-5),Vector2(102,84)),NINE)
+		else:
+			c.draw_texture_rect_region(Loads,dest,CASE)
 
 static func stores(c:CanvasItem,s,kitchen:Array,dim:Color)->void:
 	var level:=0
@@ -69,6 +83,9 @@ static func stores(c:CanvasItem,s,kitchen:Array,dim:Color)->void:
 		if u.level<0 or u.plan!="stove": continue
 		level=maxi(level,u.tier)
 		if u.batch.get("line")=="bread" and u.batch.left>0: loaded+=u.batch.lots
+	if s.facilities.production.bakery.crate_at_home(s):
+		c.draw_texture_rect_region(TRUCK,Rect2(849,577,44,36),NINE,Color("100e0c9c"))
+		c.draw_texture_rect_region(TRUCK,Rect2(846,575,44,36),NINE,dim)
 	if level==0: return
 	var grain:=0
 	var bread:=0

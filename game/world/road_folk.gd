@@ -4,9 +4,9 @@ const Folk=preload("res://raid/road_folk.gd")
 const Actor=preload("res://world/actor.gd")
 const Hands=preload("res://world/hand_props.gd")
 const T=preload("res://ui/theme.gd")
-const OBJECTS:={"print":"clue","sluice":"ledger","keel":"water","tank":"water","relay":"key",
+const OBJECTS:={"return_crates":"ledger","print":"clue","sluice":"ledger","keel":"water","tank":"water","relay":"key",
 	"platform":"clue","flies":"ledger","cinema":"clue","aerial":"radio","horn":"radio"}
-const HEIGHT:={"print":.94,"sluice":.99,"keel":1.04,"tank":.97,"relay":.98,
+const HEIGHT:={"return_crates":.97,"print":.94,"sluice":.99,"keel":1.04,"tank":.97,"relay":.98,
 	"platform":.94,"flies":.96,"cinema":1.02,"aerial":1.01,"horn":1.05}
 # 同一条街的手势表达相同的方位和帮助。三列为肩、肘、腕角。
 const REST:=[Vector3(-.34,-1.12,.06),Vector3(-.18,-.32,.35),Vector3(-.13,-.49,.0),
@@ -35,6 +35,10 @@ func sync(s,_scheme:Dictionary) -> void:
 			if not _site: continue
 			position=Vector2(_site.x+shift*Folk.Roads.WIDTH,765-150*_site.level)
 			break
+	elif s.harbor.TrailRun.Crates.waiting(s):
+		# 司机就在卸货侧点箱。沿用工人的骨架和夹账簿动作，交谈仍在同一扇门。
+		_site={"key":"return_crates","line":2,"face":"porter","done":true}
+		position=Vector2(s.harbor.TrailRun.Crates.DRIVER,765)
 	else:
 		_site=s.harbor.trail.People.resident(s)
 		if _site: position=Vector2(_site.x,765-150*_site.level)
@@ -59,8 +63,8 @@ func stage(map) -> void:
 	if person.picture_id!=_site.face:
 		person.setup("vendor" if _site.face=="vendor" else "buyer")
 		person.picture_id=_site.face
-		person._guest_id="road_"+_site.face
 		_saved.clear()
+	person._guest_id="road_driver" if _site.key=="return_crates" else "road_"+_site.face
 	if _slot.model: _slot.model.station=self
 	person.show()
 	var dt:float=clampf(map.phase-_time,0.,.12) if _time>=0. else 0.
@@ -107,7 +111,7 @@ func apply(m) -> void:
 				arm=REST[id]
 				_arm(m,"-1",Vector3(-.25,-.58,.03).lerp(Vector3(-.41,-1.95,-.1),reply))
 		2: # 港务员用钥匙打拍，赶车的小贩亮出票根。
-			if _site.key=="platform": arm=REST[id].lerp(SHOW[0],reply)
+			if _site.key in ["platform","return_crates"]: arm=REST[id].lerp(SHOW[0],reply)
 			elif not still: arm.z+=.32*reply*sin(9.*t)
 		3: # 另一只手挡住反光再把戏本翻给人看。
 			_arm(m,"-1",Vector3(-.13,-.62,0).lerp(Vector3(-1.08,-1.24,-.3),reply))

@@ -1,5 +1,18 @@
 # 雾港杂货铺 · 全场景美术与动态复查
 
+## 干船坞还箱车
+
+Godot 4.8，1280 × 720，关闭世界操作标记和按键提示。两套隔离会话分别从炉边试送和当晚返程核对。图中的余额、日期和炉子来自测试布置。
+
+| 现场 | 复查所见 |
+| --- | --- |
+| [核价](../output/return-crates/cart-large.png) → [发车](../output/return-crates/signed-large.png) | 大字下六只面包占三摞，签收后的顶箱露出 9，货款与脚钱分别列。再开收货票不重播脚夫 |
+| [没有送](../output/return-crates/no-truck.png) → [签收过](../output/return-crates/approach-normal.png) | 同一段下层街道。未签收时没有车、司机和隐藏点击区。有车时点车能走近，楼上看得见车，不能越层敲门 |
+| [司机](../output/return-crates/cab-normal.png) → [大字](../output/return-crates/cab-large.png) → [拉门](../output/return-crates/pull-normal.png) | 老雷站在箱号右边，司机站在后轮的临街一侧。两人对面说话。拉的是现场车门，松一半或失焦关回，未开出第二个车窗。键盘默认留下 |
+| [返店](../output/return-crates/empty-box.png) → [回票](../output/return-crates/receipt-ink.png) | 两个案例分别核对。常供送四只的当晚，分洪闸旧机随包回来，空箱在水池下。另一次送两只，深墨回票保留 52 G 和还箱结果 |
+
+测试走过鼠标、键盘、短拉、失焦、失效收据、复访、同版续玩及已有长街站点。未计入真人盲玩、自然经济下首次到达时长、全套天气与宽屏组合。司机对白为游戏内文字，完整的挪绳镜头和冷面包表演留在分镜。
+
 ## 《停火那晚》与短信
 
 本地试玩包 [FogHarbor.exe](../dist/truce-win64/FogHarbor.exe) 使用独立的 `FogHarborTruce` 目录。从新版开局，存档版本见[第七只桶](west-water.md)。抢先查看[片头](../dist/truce-win64/FogHarbor-Truce.mp4)或阅读[剧情分支](truce.md)会提前知道七号车的来历。

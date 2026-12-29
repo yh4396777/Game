@@ -3,6 +3,7 @@ const Layout = preload("res://raid/trail_layout.gd")
 const Receptacles = preload("res://raid/receptacles.gd")
 const Access = preload("res://raid/trail_access.gd")
 const Roads = preload("res://raid/avenues.gd")
+const Crates = preload("res://raid/return_crates.gd")
 const District=preload("res://raid/district_stock.gd")
 const Bottom=preload("res://raid/false_bottom.gd")
 const Decks = preload("res://raid/road_decks.gd")
@@ -43,6 +44,8 @@ static func places(s) -> Dictionary:
 		var box:=Roads.bin_id(trail.road)
 		if box!="": points[box][2]=box_label(s,box)
 		return points
+	if Crates.waiting(s) and s.level==Crates.FLOOR:
+		points[Crates.PLACE]=[Crates.STOP,Crates.FLOOR,"敲敲车门"]
 	if trail.at=="laundry" and not trail.platform.is_empty():
 		points.road_board=[Roads.BOARD,1,"搭车去"+Roads.name_of(trail.platform)]
 	if trail.at == trail.HOME:

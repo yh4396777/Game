@@ -165,6 +165,9 @@ func bind(street,s) -> void:
 		_add(trail.HOME_X,_floor,scheme.lamp,217,.91)
 		_add(873,_floor,scheme.lamp,173,.84)
 		_add(1096,_floor,COLD,164,.59)
+	if s.harbor.TrailRun.Crates.waiting(s):
+		_add(270,_floor-43,WARM,126,.66)
+		_add(338,_floor-100,Color("eeae60"),88,.52)
 	if _row.site!="": _add(_row.door,_floor,scheme.lamp,163,.82)
 	for gate in _gates.values():
 		var at_y:=765.-150.*Layout.floor_at(trail.at,gate)
@@ -387,6 +390,9 @@ func _stage() -> void:
 		if route.kind=="drain" and _s.harbor.tide(_s.day.day)=="east": state="flood"
 		var at:=Vector2(route.x,765-150*route.level)
 		Fittings.draw(c,at,route.kind,state,light_at(at),route.front)
+	if _s.harbor.TrailRun.Crates.waiting(_s):
+		const Cart=preload("res://world/bakery_art.gd")
+		Cart.parked(c,light_at(Cart.PARKED.get_center()))
 	_container()
 	for id in _props: relic(c,id,_props[id],key)
 

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Check the actual shared performer through consecutive costume changes.
 const Keeper=preload("res://world/keeper_3d.gd")
+const Jacket=preload("res://world/lei_jacket.gd")
 const Guests=preload("res://world/guest_tailor.gd")
 const Garments=preload("res://world/garment_layers.gd")
 const Gear=preload("res://world/opening_gear.gd")
@@ -101,12 +102,31 @@ func _run() -> void:
 		var role:=id if id in ["vendor","tao"] else "patrol" if id.begins_with("patrol") else "buyer"
 		if id!="vic": actor.as_guest(role,id,id)
 		var layer:MeshInstance3D=actor.spine.get_node("Layers")
-		var library:=Keeper.Profile.Field.PIECES
-		var expected:Mesh=library.get_item_mesh(library.find_item_by_name("Spine/Layers")) if id=="vic" else Garments.garments[id]
+		var expected:Mesh=Jacket._cut if id=="vic" else Garments.garments[id]
 		check(Garments.CUT.has(id) and layer.mesh==expected,id+" costume")
 		check(layer.material_override==actor.finish and layer.mesh.get_surface_count()==1,id+" material")
 		var bounds:=layer.mesh.get_aabb()
-		check(bounds.has_volume() and bounds.end.y>112. and bounds.end.y<145.,id+" collar")
+		if id=="vic":
+			# 新领背从后颈 149.4 起卷。旧低领仍由上面的原裁片检查覆盖。
+			var crest:float=Jacket.NECK[-1][0].y
+			check(bounds.has_volume() and absf(bounds.end.y-crest)<2.,"keeper raised collar")
+			for sign_id in [-1,1]:
+				var sleeve=layer.get_node_or_null("Shoulder"+str(sign_id))
+				check(sleeve is Jacket.Shoulder and sleeve.arm==actor.joints["Arm"+str(sign_id)],"keeper shoulder follows its arm")
+				if not sleeve: continue
+				check(sleeve.mesh==Jacket._shoulders[float(sign_id)] and sleeve.material_override==actor.finish,"shoulder leather")
+				var rest:Vector3=sleeve.arm.rotation
+				sleeve.arm.rotation.z=1.3
+				sleeve._process(0.)
+				var pivot:=Vector3(0,115,33*sign_id)
+				check(not sleeve.transform.basis.is_equal_approx(Basis.IDENTITY) and (sleeve.transform*pivot).is_equal_approx(pivot),"sleeve follows without leaving seam")
+				sleeve.arm.rotation.z=0.
+				sleeve._process(0.)
+				check(sleeve.transform.is_equal_approx(Transform3D.IDENTITY),"shoulder returns to rest")
+				sleeve.arm.rotation=rest
+		else:
+			check(bounds.has_volume() and bounds.end.y>112. and bounds.end.y<145.,id+" collar")
+			check(not layer.has_node("Shoulder1") and not layer.has_node("Shoulder-1"),id+" no keeper jacket")
 		var data:Array=layer.mesh.surface_get_arrays(0)
 		var indices:PackedInt32Array=data[Mesh.ARRAY_INDEX]
 		if id=="vic":
