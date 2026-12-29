@@ -2,9 +2,11 @@ extends RefCounted
 ## Only the wet street goes through glass. Door hardware and the warning
 ## in the listener's own room must remain intelligible with the door closed.
 const PATHS := {
+	"HarborBasin":0,"HarborFerry":0,
 	"HarborRain":0, "HarborPlant":0, "HarborDoor":1, "HarborThreat":1, "HarborStrike":4, "HarborFar":0
 }
 const SOURCES := {
+	"basin":&"HarborBasin",
 	"rain":&"HarborRain","drip":&"HarborPlant","ratchet":&"HarborPlant",
 	"shutter":&"HarborDoor","bell":&"HarborDoor","knock":&"HarborDoor",
 	"wire":&"HarborFar","rope":&"HarborFar","pipe":&"HarborFar","plate":&"HarborFar",
@@ -47,7 +49,7 @@ func setup(groups:Array) -> void:
 		lift.volume_db=[3.,0.,2.,5.,1.,0.][i]
 	for id in PATHS:
 		var bus:=_bus(id,groups[PATHS[id]])
-		if id in ["HarborRain","HarborPlant","HarborFar"]:
+		if id in ["HarborRain","HarborPlant","HarborFar","HarborFerry"]:
 			var muffled:AudioEffectLowPassFilter=_effect(bus,AudioEffectLowPassFilter.new())
 			muffled.db=AudioEffectFilter.FILTER_12DB
 			muffled.resonance=.35
@@ -65,6 +67,7 @@ func pan(id:String,side:float) -> void:
 func aperture(open:float,wind:float,delta:float) -> void:
 	_hatch=lerpf(_hatch,clampf(open,0.,1.),1.-exp(-delta*9.))
 	_filters.HarborRain.cutoff_hz=lerpf(540.,5500.,_hatch*_hatch)
+	_filters.HarborFerry.cutoff_hz=lerpf(270.,1900.,_hatch)
 	pan("HarborRain",lerpf(_position.HarborRain.pan,wind*.25,1.-exp(-delta*2.)))
 
 func machine(side:float,walls:float,db:float,delta:float) -> void:

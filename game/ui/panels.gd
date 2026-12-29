@@ -537,8 +537,16 @@ func _render(id: String, value: String) -> void:
 			add_child(surface)
 			surface.setup(self if id=="hands" else s)
 			surface.leave.connect(command.emit.bind("bench_exit"))
+		"pickup_visit":
+			var visit:=preload("res://ui/pickup_visit.gd").new()
+			add_child(visit)
+			visit.setup(self,value)
+		"family_print":
+			var print_view:=preload("res://ui/family_print.gd").new()
+			add_child(print_view)
+			print_view.setup(self)
 		"field_detail":
-			var detail := preload("res://ui/field_detail.gd").new()
+			var detail=preload("res://ui/field_detail.gd").new() if s.harbor.trail.stories.preview(s,value).is_empty() else preload("res://ui/archive_view.gd").new()
 			add_child(detail)
 			detail.setup(self,value)
 		"pack":
@@ -792,6 +800,7 @@ func conversation_allows(id: String) -> bool:
 
 # Save a place in this visit, never a pending purchase or a callback.
 func speech_position()->Dictionary:
+	if page=="pickup_visit": return {}
 	if not s.flow.modern or not s.trade.serving or s.trade.queue.is_empty() or not is_same(s.trade.queue[0],_visitor): return {}
 	var open:=page in ["dialog","more","talk"]
 	var back:String=page if open else _paused_view.get("page",_origin)
@@ -807,6 +816,9 @@ func speech_position()->Dictionary:
 	return place
 
 func reopen_speech(place:Dictionary,show_page:Callable)->void:
+	if s.trade.current().has("scene_id"):
+		show_page.call("dialog")
+		return
 	_visit()
 	if place.get("day")!=s.day.day or place.get("visit")!=s.trade.arrived or place.get("guest")!=_visitor.id:
 		show_page.call("dialog")
@@ -876,7 +888,7 @@ func focus_breakdown() -> void:
 const Dialogue=preload("res://shop/visitor_dialogue.gd")
 const TAO_REPLIES:={"open":"开。老时间。","night":"今晚得出去，开门怕是要晚点。"}
 const TAO_ANSWERS:={"open":"好，哪天下工早我就来。先看看今天的水吧。","night":"那我看见窗牌再进来。今天的水我先带上。"}
-const RAIN_ANSWERS:=["井边那个给你望风的。换件雨衣就认不出了？","街边打听个戴墨镜、脾气臭的老板，能有几个？","行，我长话短说。"]
+const RAIN_ANSWERS:=["七号仓，南门。你叫我替你望风，忘了？","井边一问，红夹克、脾气臭、刚开店。还能有谁？","行，我长话短说。"]
 
 func _water_available() -> bool:
 	if s.flow.modern: return s.inv.owned().any(func(i):return s.inv.liquid(i)=="water" and s.trade.offer_amount(s.inv,i.id)>0)

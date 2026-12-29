@@ -15,7 +15,7 @@ func _journal(s)->String:
 	var lines:=PackedStringArray()
 	var before:Dictionary=s.dump().duplicate(true)
 	for r in Journal.new().collect(s):
-		if r.title in ["第七只桶","签字的人","末班邮袋"]: lines.append(r.body)
+		if r.title in ["旧港口·七号仓","七号仓的两份《回家》","探访船的号码","末班邮袋"]: lines.append(r.body)
 	check(before==s.dump(),"翻手记不发信也不交货")
 	return "\n".join(lines)
 
@@ -34,12 +34,32 @@ func _close_mail()->void:
 	check(not g.panel.visible,"手机收起")
 
 func _tomorrow(s)->void:
-	s.finish(true)
+	if s.away(): s.finish(true)
 	s.body.consume(100,1500)
 	var today:int=s.day.day
 	check(s.close_day()=="" and s.day.day==today+1 and not s.away(),"成功过夜")
 	g._sync(true)
 	settle(6)
+
+func _examine(key_id:String)->void:
+	var stories=g.s.harbor.trail.stories
+	var view=g.panel.get_child(0)
+	check(view.get_script()==preload("res://ui/archive_view.gd") and not stories.read.has(key_id),"只拿到手上 "+key_id)
+	g.command("archive_seen/story_"+key_id)
+	check(not stories.read.has(key_id),"不能跳过实物 "+key_id)
+	match key_id:
+		"bucket_tag","pump_copy": press("turn")
+		"jetty_scale":
+			press("east")
+			view._process(7.)
+			check(not stories.read.has(key_id),"只放一盘不记第二盘")
+			press("west")
+			view._process(7.)
+		"carbon_leaf":
+			press("original")
+			view._process(7.)
+			check(not stories.read.has(key_id) and g.s.water_book.reel=="" and not button("field_choice/story_carbon_leaf"),"47 秒处看不到原片尾和拿取")
+			view._process(8.)
 
 func _walk(large:bool)->void:
 	var variant:="full" if large else "cover"
@@ -52,9 +72,13 @@ func _walk(large:bool)->void:
 	s.inv.field.mark("open_plate",s.inv.issue(),"installed")
 	check(not w.available(s) and not w.unread(s) and _journal(s)=="","单靠日期不寄信")
 	s.flow.flags.reply=1
-	check(w.unread(s) and _journal(s)=="","未读不预告")
+	place("laundry",659,1)
+	check(g.world.nearby()!="story_bucket_tag" and s.harbor.trail.stories.interact(s,"story_bucket_tag")=="","不能提前拿移交签")
+	s.pickup.milo_on=2
+	s.pickup.coffee="declined"
+	check(w.unread(s) and "移交签" not in _journal(s),"未读不预告")
 	_read_mail()
-	check(not w.asked and not w.unread(s) and "桶签" in _journal(s),"只有线索")
+	check(not w.asked and not w.unread(s) and "移交签" in _journal(s),"只有线索")
 	g.command("waybill/full")
 	check(w.filing=="","不许越过证词")
 	await shot(variant+"-tip")
@@ -72,19 +96,37 @@ func _walk(large:bool)->void:
 		check(g.world.nearby()==id,"能在脚下找到 "+id+" 实际 "+g.world.nearby())
 		if g.world.nearby()!=id: return
 		key(KEY_E)
+		_examine(pt[2])
 		check(t.stories.read.has(pt[2]) and g.panel.page=="field_detail","亲自查 "+id)
-		if pt[2] in ["bucket_tag","carbon_leaf","pump_copy"]: await shot(variant+"-"+pt[2])
+		await shot(variant+"-"+pt[2])
+		if pt[2]=="carbon_leaf":
+			check(not w.has_reel(s) and s.inv.items[w.reel].loc==w.ARCHIVE,"看完放映不自动取件")
+			var id0:String=w.reel
+			press("field_choice/story_carbon_leaf")
+			g.command("field_choice/story_carbon_leaf")
+			check(s.inv.items[id0].home==w.ARCHIVE and not w.has_reel(s),"原件入包且连点不放回")
+			_roundtrip(s,"原件在包")
+			var withdrawal=Session.new()
+			if withdrawal.restore(_copy(s)):
+				withdrawal.finish(false)
+				check(withdrawal.inv.items[id0].loc==w.ARCHIVE and not withdrawal.water_book.has_reel(withdrawal),"撤回原卷回放映台")
+			key(KEY_ESCAPE)
+			key(KEY_E)
+			press("field_choice/story_carbon_leaf")
+			check(s.inv.items[id0].loc==w.ARCHIVE,"放回原格")
+			key(KEY_ESCAPE)
+			key(KEY_E)
+			press("field_choice/story_carbon_leaf")
 		key(KEY_ESCAPE)
-	check(w.complete(s) and not w.asked,"只查完账")
+	check(w.complete(s) and not w.asked and "柜台底下没人" in _journal(s),"只查到原卷")
+	s.finish(true)
+	g._sync(true)
+	check(w.has_reel(s),"带出才入账")
 	_read_mail()
 	press("waybill/ask")
-	check(w.asked and not w.heard and "整班" in _journal(s),"追问才知道代签的原因")
+	check(w.asked and not w.heard and "扣在西岸" in _journal(s),"追问才知道去处")
 	press("waybill/listen")
-	check(w.heard and w.filing=="","听两边的顾虑不等于同意")
-	check("老梁" not in _journal(s),"没有到过安置点就不能替老梁添名")
-	s.harbor.registered=true
-	check("添个名" in _journal(s) and "遮个名" in _journal(s),"两件事都经历过才并排记下")
-	s.harbor.registered=false
+	check(w.heard and w.filing=="" and "封存" in _journal(s),"听到条件并不算签收")
 	await shot(variant+"-voices")
 	press("waybill/check_full")
 	key(KEY_ESCAPE)
@@ -96,17 +138,20 @@ func _walk(large:bool)->void:
 	press("waybill/"+variant)
 	g.command("waybill/"+variant)
 	check(w.filing==variant and not w.unread(s) and not w.read_result,"只签一次，不先到回信")
+	check(w.has_reel(s)==large and s.inv.items.has(w.reel)==large,"签收留实物，封存收走原件")
+	var trial=Session.new()
+	check(trial.restore(_copy(s)) and trial.water_book.sell_reel(trial)==large and not trial.water_book.sell_reel(trial),"无原件不能卖，不能重复卖")
 	_close_mail()
 	_roundtrip(s,"当夜")
 	_tomorrow(s)
-	check(w.unread(s) and "缝纫机" not in _journal(s),"隔夜来信，未读不代读")
+	check(w.unread(s) and w.result() not in _journal(s),"隔夜来信，未读不代读")
 	_read_mail()
-	check(w.read_result and "缝纫机" in _journal(s) and not w.unread(s),"真实选择带来不同回信")
+	check(w.read_result and w.result() in _journal(s) and not w.unread(s),"真实选择带来不同回信")
 	await shot(variant+"-response")
-	check(not w.remembered and "托儿所" not in _journal(s),"不替老雷发问")
+	check(not w.remembered and w.APRON not in _journal(s),"不替老雷发问")
 	if large:
 		press("waybill/vic")
-		check(w.remembered and "托儿所" in _journal(s),"只记听过的往事")
+		check(w.remembered and w.APRON in _journal(s),"只记听过的往事")
 		await shot(variant+"-vic")
 		key(KEY_ESCAPE)
 	_close_mail()
@@ -122,8 +167,8 @@ func _walk(large:bool)->void:
 	s.day.hour=18
 	s.flow.acknowledged=s.day.day
 	check(s.enter("trail")=="","另一次夜探")
-	place("laundry",659,1)
-	check(("缝纫机" if large else "手缝") in t.stories.interact(s,"story_bucket_tag"),"原地重访看见后果")
+	place("drydock",846,Sections.base("drydock"))
+	check(("带回铺子" if large else "封条") in t.stories.interact(s,"story_carbon_leaf"),"原地重访看见后果")
 	place("shop",769,1)
 	key(KEY_E)
 	check(not button("post/ask"),"第一次见邮差不托私事")
@@ -184,16 +229,20 @@ func _walk(large:bool)->void:
 func _follow_route()->void:
 	# 实走一整段，检出位置表正确但被几个相邻门、层梯或地沟抢走输入的情况。
 	start(8)
+	g.s.pickup.milo_on=2
+	g.s.pickup.coffee="declined"
 	g._apply_access({"quiet_motion":true,"show_keys":false})
 	g.world.markers=false
 	var t=g.s.harbor.trail
 	cross_edge(1,"laundry")
 	approach("story_bucket_tag")
-	check(g.panel.page=="field_detail" and t.stories.read.has("bucket_tag"),"在木架上看桶签")
+	_examine("bucket_tag")
+	check(g.panel.page=="field_detail" and t.stories.read.has("bucket_tag"),"在木架上看军衣移交签")
 	key(KEY_ESCAPE)
 	approach("bypass_drain")
 	check(t.at=="pump","钻排水渠到老泵房")
 	approach("story_pump_copy")
+	_examine("pump_copy")
 	check(t.stories.read.has("pump_copy"),"看底账，不误钻排水渠")
 	key(KEY_ESCAPE)
 	for i in 3600:
@@ -203,7 +252,8 @@ func _follow_route()->void:
 	check(t.at=="berth" and t.road.is_empty(),"沿卸盐路到引船桩")
 	if t.at!="berth": return
 	approach("story_jetty_scale")
-	check(t.stories.read.has("jetty_scale"),"摇地磅纸带")
+	_examine("jetty_scale")
+	check(t.stories.read.has("jetty_scale"),"两岸样片都放完")
 	key(KEY_ESCAPE)
 	approach("trail_sluice")
 	if g.s.level>0:
@@ -211,6 +261,7 @@ func _follow_route()->void:
 		settle(200)
 	cross_edge(1,"drydock")
 	approach("story_carbon_leaf")
+	_examine("carbon_leaf")
 	check(g.s.water_book.complete(g.s),"沿实路取齐四处证词")
 
 func run()->void:

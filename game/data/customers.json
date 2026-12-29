@@ -11,7 +11,7 @@
     {"id": "announcer", "type": "voice", "name": "电车售票员"},
     {"id": "sailor_mother", "type": "voice", "name": "离港少年的母亲", "face": "family"},
     {"id": "first", "type": "voice", "name": "街坊"},
-    {"id": "rain", "type": "voice", "name": "穿黑雨衣的陌生人"},
+    {"id": "rain", "type": "voice", "name": "黑雨衣"},
     {"id": "coffee_rush", "type": "voice", "name": "会所管事"},
     {"id": "unemployed", "type": "voice", "name": "失业工人"},
     {
@@ -67,10 +67,10 @@
       "minimum": 1,
       "percent": 100,
       "likes": ["tobacco", "spirits", "beer", "wine", "cigar"],
-      "more": "吃过。那会儿你踩着只矮凳收钱，一着急，找我两回零。你妈让我把多的那份压在秤底下，等你自己找。",
+      "more": "吃过。那天找了两回零。多的那枚，我压在秤底下了。你找找。",
       "speech": {
         "requests": ["老雷，陪我挑挑%s。今天老伙计们来。", "又凑齐了一桌人。%s还有吗？"],
-        "ask": "你也吃过我妈做的早饭？",
+        "ask": "你在这儿吃过早饭？",
         "missed_ask": "上回那帮人还聚吗？",
         "offer": "行。别又拿船票抵账。",
         "sold": "嚯，我才转身拿张凳子，老伙计们就给我分光了。",

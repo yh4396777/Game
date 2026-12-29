@@ -3,7 +3,7 @@ extends RefCounted
 ## selected item and rechecks it before changing the live object in the pack.
 const FOOD := {
 	"cracker":[15,0], "apple":[20,100], "grape":[20,100], "bread":[35,0],
-	"beef":[60,50], "meal":[100,0], "soup":[45,300], "dinner":[100,200], "paste":[50,0]
+	"peach":[36,120], "beef":[60,50], "meal":[100,0], "soup":[45,300], "dinner":[100,200], "paste":[50,0]
 }
 # Integer ticks divide evenly for every ambient, cold and upgraded cold lifetime.
 const LIFE := 1680
@@ -199,7 +199,7 @@ static func eat(inv,body,sample:Dictionary) -> String:
 	if not FOOD.has(sample.kind): return "这种原料不能直接吃。"
 	if factor(sample)==0.: return "已经变质，不能食用。"
 	var effect:Array=FOOD[sample.kind]
-	if sample.kind=="beef":
+	if sample.kind in ["beef","peach"]:
 		# Both cans have an identical mask and every personal store accepts both.
 		var can:Dictionary=inv.items[sample.id]
 		_reset_goods(can)

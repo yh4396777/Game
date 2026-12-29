@@ -122,12 +122,12 @@ func _messages() -> void:
 	var first=_day(1,1)
 	key(KEY_P)
 	hit("page/mail")
-	check(not on_screen("收银台装好了吧") and not first.flow.flags.has("reply"),"no early AM01")
+	check(not on_screen("听说你开店了") and not first.flow.flags.has("reply"),"no early AM01")
 	for answer in 3:
 		var s=_day(2,1)
 		key(KEY_P)
 		hit("page/mail")
-		check(on_screen("收银台装好了吧") and not on_screen("听说你准备开杂货铺"),"only AM01")
+		check(on_screen("听说你开店了") and not on_screen("听说你准备开杂货铺"),"only AM01")
 		hit("draft_sms/%d"%answer)
 		check(not s.flow.flags.has("reply"),"选中还没发出")
 		hit("sms/%d"%answer)
@@ -137,9 +137,9 @@ func _messages() -> void:
 		g.command("sms/%d"%((answer+1)%3))
 		check(f.get("reply")==answer and s.day.log.size()==before,"no changing or repeating SMS")
 		hit("ask_port")
-		check(on_screen("573-0914") and not f.has("port"),"learn number before dialing")
+		check(on_screen("682-3017") and not f.has("port"),"learn number before dialing")
 		if answer==2: await shot("messages")
-		hit("register_port/5730914")
+		hit("register_port/6823017")
 		check(f.has("port") and s.shop_level()==1 and on_screen(s.trade.LEVELS[2]) and not on_screen("Lv.2"),"register without unlocking")
 		g.panel.clear()
 		key(KEY_P)
@@ -149,7 +149,7 @@ func _messages() -> void:
 		var book=_book()
 		if not book: return
 		var note:=_entry(book,"阿莫斯")
-		check("573-0914" in note and s.flow.AMOS[answer] in note and "拨过" in _entry(book,"港口供货人"),"journal separates dialing and reply")
+		check("682-3017" in note and s.flow.AMOS[answer] in note and "拨过" in _entry(book,"港口供货人"),"journal separates dialing and reply")
 		var saved=_restore(s)
 		check(saved.flow.flags.get("reply")==answer and saved.flow.flags.has("port") and saved.flow.flags.get("asked_port",false),"persist AM01")
 
@@ -424,7 +424,7 @@ func _journal() -> void:
 	book=_book()
 	if not book: return
 	check("3,000 G" in _entry(book,"丢失的墨镜"),"known price")
-	check("573-0914" in _entry(book,"小贩的名片") and "573-0914" in _entry(book,"港口供货人") and "573-0914" in _entry(book,"阿莫斯"),"keep the actual sources after calling")
+	check("682-3017" in _entry(book,"小贩的名片") and "682-3017" in _entry(book,"港口供货人") and "682-3017" in _entry(book,"阿莫斯"),"keep the actual sources after calling")
 	var groups:=[]
 	for row in book.records:
 		if groups.is_empty() or row.group!=groups.back(): groups.append(row.group)

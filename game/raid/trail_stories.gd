@@ -81,14 +81,19 @@ static func _meets(id: String, found: Dictionary, locks: Dictionary) -> bool:
 	return true
 
 func _ready(s, id: String) -> bool:
+	if not _known(s,id): return false
 	if not _meets(id, read, s.harbor.trail.opened): return false
 	var rule: Dictionary = _book.objects[id].get("when", {})
 	return not rule.has("tide") or s.harbor.tide(s.day.day) == rule.tide
+
+func _known(s,id:String)->bool:
+	return _book.objects[id].arc!="waybill" or not s.flow.modern or s.pickup.met_milo()
 
 func props(s,segment:="") -> Dictionary:
 	var result := {}
 	if not s.harbor.roaming or s.harbor.area != "street" or not s.harbor.trail.road.is_empty(): return result
 	for id in _book.near.get(s.harbor.trail.at if segment=="" else segment, []):
+		if not _known(s,id): continue
 		var obj: Dictionary = _book.objects[id]
 		var paper: bool = obj.has("paper") and not has_map(obj.paper)
 		var done:bool=read.has(id) or (_book.other.has(id) and read.has(_book.other[id]))
@@ -117,12 +122,22 @@ func _within_reach(s, key: String) -> String:
 	if not key.begins_with(PREFIX): return ""
 	var id := key.trim_prefix(PREFIX)
 	var obj: Dictionary = _book.objects.get(id,{})
-	if obj.is_empty() or obj.segment != s.harbor.trail.at or obj.level != s.level or absf(s.feet.x-obj.x)>47: return ""
+	if obj.is_empty() or not _known(s,id) or obj.segment != s.harbor.trail.at or obj.level != s.level or absf(s.feet.x-obj.x)>47: return ""
 	return id
+
+# 拿起纸片、坐到放映台前只检查位置。翻到背面、看到片尾才交给 interact 记事。
+func preview(s,key:String)->Dictionary:
+	var id:=_within_reach(s,key)
+	if id=="" or _book.objects[id].arc!="waybill": return {}
+	var obj:Dictionary=_book.objects[id]
+	var done:bool=read.has(id)
+	var ready:=done or _ready(s,id)
+	return {"done":done,"ready":ready,"hint":"" if ready else obj.before,"label":obj.label}
 
 ## 同一张票只记实际交给哪一边。预览后可以先走，回到现场再选。
 func confirm(s,key:String) -> String:
 	var id:=_within_reach(s,key)
+	if id=="carbon_leaf": return s.water_book.move_reel(s)
 	if not _book.other.has(id) or read.has(id) or not _ready(s,id): return ""
 	read[id]=true
 	return _book.objects[id].line
@@ -149,6 +164,7 @@ func interact(s, key: String) -> String:
 		return pickup + obj.get("after", obj.line)
 	if not _ready(s,id): return pickup + obj.before
 	if _book.other.has(id): return obj.preview
+	if id=="carbon_leaf" and not s.water_book.reveal(s): return ""
 	read[id] = true
 	return pickup + obj.line
 

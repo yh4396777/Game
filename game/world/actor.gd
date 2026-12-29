@@ -104,6 +104,9 @@ func _interior(m, away: bool, dusk: float, rain: float) -> void:
 		if delta>87.: continue
 		_window(at.x,glass.size.x*.68+114.,power*(1.-smoothstep(49.,87.,delta)))
 	if not away:
+		if m.s.flow.modern:
+			var bulb:=preload("res://world/west_lane_home.gd").BULB
+			_lamp(bulb.x,465.,163.,Color("ffb35e"),.75 if late else .63)
 		for lamp: Vector3 in HOME:
 			var strength := .72 if lamp.x<1200. else .38
 			if late: strength*=.30

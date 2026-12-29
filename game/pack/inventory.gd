@@ -35,6 +35,7 @@ static var SIZES := _sizes()
 static func _sizes() -> Dictionary:
 	var sizes := {
 		"opening_box": Vector2i(6, 4), "freight": Vector2i(6, 4),
+		"sound_archive": Vector2i(2, 1),
 		"bag": Vector2i(8, 6), "kitchen": Vector2i(6, 4),
 		"shelf": Vector2i(6, 3), "store": Vector2i(12, 8)
 	}
@@ -197,6 +198,7 @@ func shift_bin(id:String,delta:int,include_disabled:=false) -> void:
 
 
 func sellable(item:Dictionary) -> bool:
+	if item.kind in ["archive_reel","lullaby"]: return false
 	if item.get("loc","") not in sale_locations() or item.get("home","")!="": return false
 	if item.kind in PROTECTED or item.kind=="disc_seat" or item.id in equipped.values(): return false
 	return fresh_factor(item)>0
@@ -388,6 +390,9 @@ func _stamp(taken: Dictionary, item: Dictionary, pos: Array) -> void:
 
 
 func _access(kind: String, loc: String, id: String) -> String:
+	if loc=="sound_archive" and kind!="archive_reel": return "放映台只放原带。"
+	if kind=="lullaby" and Field.is_box(loc): return "这是素秋寄存的带子。"
+	if kind=="archive_reel" and Field.is_box(loc): return "原带得放回声音馆的放映台。"
 	if field.concealed(id): return "还没摸清这件东西。"
 	if not _catalog.has(kind):
 		return "认不出这件货，先留在原处。"

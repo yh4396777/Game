@@ -7,7 +7,7 @@
   "empty_tall": {"name":"空塑料瓶","price":4,"grams":50,"shape":"1/1","tags":["日用品","容器"],"sources":[],"description":"提带还能用。"},
   "empty_jug": {"name":"空金属壶","price":8,"grams":100,"shape":"10/11","tags":["日用品","容器"],"sources":[],"description":"洗过的旧水壶。"},
   "empty_can": {"name":"空饮料罐","price":1,"grams":15,"shape":"1","tags":["金属","回收"],"sources":[],"description":"罐口很薄，只能回收。"},
-  "empty_beef": {"name":"空罐头盒","price":2,"grams":45,"shape":"11","tags":["金属","回收"],"sources":[],"description":"标签上的牛总算自由了。"},
+  "empty_beef": {"name":"空罐头盒","price":2,"grams":45,"shape":"11","tags":["金属","回收"],"sources":[],"description":"残着一圈锯口，留着还能装点零碎。"},
   "bread": {"name":"面包","price":18,"grams":160,"shape":"11","tags":["食品","即食"],"sources":[],"description":"掰开时还能闻到麦香。"},
   "cracker": {"name":"压缩饼干","price":9,"grams":90,"shape":"1","tags":["食品","即食"],"sources":[],"description":"结实得像压紧的纸箱。"},
   "apple": {"name":"苹果","price":12,"grams":200,"shape":"1","tags":["水果","即食"],"sources":[],"description":"咬开还有汁。"},
@@ -30,6 +30,7 @@
   "pellet": {"name":"气枪弹","price":5,"grams":10,"shape":"1","tags":["弹药"],"sources":[],"description":"一小颗，留给旧式气枪。"},
   "card": {"name":"普通通行卡","price":20,"grams":10,"shape":"1","tags":["卡片","通行凭证"],"sources":[],"description":"一次性的门卡。"},
   "document": {"name":"普通文件","price":8,"grams":10,"shape":"1","tags":["文件"],"sources":[],"description":"纸边有点卷。"},
+  "archive_reel": {"name":"第十一卷原带","price":1,"grams":480,"shape":"11","tags":["剧情","原卷"],"sources":[],"description":"雨声和人声各走一轨。过了四十七秒，还有人喊岚姐。"},
   "watch": {"name":"旧手表","price":21,"grams":130,"shape":"1","tags":["旧物","收藏","配件"],"sources":["office"],"description":"镜面微凸。隔着玻璃看，屋檐下的东西都倒过来了。"},
   "bird_neon": {"name":"红鸟霓虹灯","price":26,"grams":900,"shape":"11","tags":["旧物","照明","收藏"],"sources":["circuit"],"description":"旧戏院拆下的招牌，鸟喙上还有一点红漆。"},
   "bottle": {"name":"空玻璃瓶","price":9,"grams":280,"shape":"1/1","tags":["日用品","餐具"],"sources":["galley"],"description":"厚底的绿玻璃。风掠过瓶口，像远处的汽笛。"},
@@ -394,6 +395,7 @@
   "memory_ring": {"name":"纪念戒指","price":98,"grams":12,"shape":"1","tags":["饰品","收藏"],"sources":["vendor"],"description":"内圈一把小铜勺，跟酒吧招牌上的一样。"},
   "company_pin": {"name":"企业身份饰品","price":71,"grams":24,"shape":"1","tags":["饰品","收藏"],"sources":["vendor"],"description":"褪色的珐琅别针。企业采购员的衣领上也有一枚。"},
   "soap": {"name":"洗衣皂","price":20,"grams":100,"shape":"1","tags":["日用品","清洁"],"sources":["vendor"],"description":"纸包上印着雪白的衬衫。港口可没见过这颜色。"},
+  "peach": {"name":"拉环黄桃罐头","price":28,"grams":450,"shape":"11","tags":["食品","水果","即食"],"sources":[],"description":"不用罐头刀。糖水冰到结薄壳，拿勺背敲开。"},
   "coffee": {"name": "烘焙咖啡", "price": 45, "grams": 220, "shape": "1", "tags": ["饮料", "咖啡"], "sources": [], "description": "袋口一打开，楼上都能闻见。"},
   "plank": {"name":"短木板","price":30,"grams":800,"shape":"11","tags":["木材","建造"],"sources":[],"description":"从旧招牌背面撬下的两尺木板。"},
   "fitting": {"name":"金属零件","price":35,"grams":250,"shape":"1","tags":["零件","建造"],"sources":[],"description":"这对角码刚好能把薄柜钉在墙上。"},
@@ -406,5 +408,6 @@
   "pocket_watch": {"name":"航海怀表","price":84,"grams":120,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"黄铜底盖，表链磨得发白。贴近耳边听得见擒纵轮轻响。"},
   "plate_camera": {"name":"座式老相机","price":116,"grams":930,"shape":"11/11","tags":["收藏","旧物"],"sources":[],"description":"旧皮套洗过，快门又能弹回去了。镜头边留着照相馆的花押。"},
   "lamp_oil": {"name":"煤油灯","price":78,"grams":850,"shape":"1/1","tags":["收藏","旧物","照明"],"sources":[],"description":"棉芯吸满了灯油。带出门能照亮远处，巡逻的人也看得见光。"},
+  "lullaby": {"name":"渡口·童谣","price":1,"grams":72,"shape":"1","tags":["剧情"],"sources":[],"description":"外婆用老港话唱的数数歌。"},
   "old_print": {"name":"港口旧照","price":98,"grams":20,"shape":"1","tags":["收藏","旧物"],"sources":[],"description":"背面写着“卸盐十三班”。老吊车停在水边，远处一条船刚进港。"}
 }

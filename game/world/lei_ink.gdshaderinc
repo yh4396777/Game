@@ -34,7 +34,7 @@ float lei_cut(vec2 p,vec2 a,vec2 b,float size,float blur){
 	float w=size*(.36+2.52*t*(1.-t));
 	return (1.-smoothstep(max(0.,w-blur),w+blur,d))*min(1.,w/blur);
 }
-vec3 lei_skin_ink(vec3 c,vec3 p){
+vec3 lei_skin_ink(vec3 c,vec3 p,bool close_up){
 	float z=abs(p.z);
 	vec2 u=vec2(.84*(p.x+26.)+.55*(z-16.),p.y);
 	float grain=sin(dot(p,vec3(5.91,2.2,3.62))+.64*sin(p.y*4.1));
@@ -66,6 +66,7 @@ vec3 lei_skin_ink(vec3 c,vec3 p){
 		c+=vec3(.21,.12,.073)*nick;
 		c=mix(c,c*vec3(.31,.16,.21),h);
 	}
+	if(close_up) return c*(1.-.23*(1.-smoothstep(4.,21.,p.y)));
 	float cheek=lei_oval(u,vec2(3.,24.),vec2(8.,8.));
 	float rake=west_stroke(u.y*1.10+u.x*.57+.073*grain+.08*sin(u.x*2.),.18);
 	c*=1.-cheek*rake*(.26+.16*grain);

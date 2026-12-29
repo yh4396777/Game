@@ -364,7 +364,7 @@ func identity() -> bool:
 	t.dismiss(s.day)
 	t.start_service()
 	t.hear(s.day)
-	check(t.clues.has("number") and not s.flow.flags.has("port") and "573-0914" in t.current().more,"number heard, no registration")
+	check(t.clues.has("number") and not s.flow.flags.has("port") and "682-3017" in t.current().more,"number heard, no registration")
 	var bad:Dictionary=s.dump()
 	bad.trade.memories.tao.visits=-1
 	check(not Session.new().restore(bad),"reject invalid visit history")

@@ -3,6 +3,14 @@ extends RefCounted
 ## One mesh per costume, following the spine and sharing its cloth material.
 ## Collar cut, lining colour, collar rise, fastening, fastening colour.
 const CUT := {
+	"milo":["high",Color(.33,.44,.53),11,"stud",Color(.46,.34,.17)],
+	"patient":["coat",Color(.62,.49,.35),2,"",Color.BLACK],
+	"suqiu":["coat",Color(.43,.53,.65),3,"apron",Color(.45,.29,.19)],
+	"daughter":["coat",Color(.89,.63,.33),3,"",Color.BLACK],
+	"andre":["suit",Color(.90,.78,.62),4,"tie",Color(.20,.09,.07)],
+	"tape_dealer":["high",Color(.43,.41,.37),8,"",Color.BLACK],
+	"aunt_lan":["scarf",Color(.74,.69,.64),5,"knot",Color(.57,.52,.46)],
+	"coffee_rush":["suit",Color(.73,.78,.81),2,"stud",Color(.41,.4,.28)],
 	"vic":["leather",Color(.89,.35,.32),7,"stud",Color(.46,.33,.18)],
 	"tao":["scarf",Color(.51,.57,.63),6,"knot",Color(.45,.33,.23)],
 	"first":["coat",Color(.49,.49,.45),3,"stud",Color(.35,.29,.19)],

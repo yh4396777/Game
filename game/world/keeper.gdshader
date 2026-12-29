@@ -12,6 +12,7 @@ uniform sampler2D keeper_atlas : source_color, filter_linear_mipmap, repeat_disa
 varying vec3 paint_coord;
 uniform sampler2D uncovered_eye : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool bare_eyes=false;
+uniform bool close_up=false;
 uniform bool lei_actor=false;
 uniform vec3 skylight=vec3(.83,.9,1.);
 uniform vec3 lamp=vec3(.58,.42,.3);
@@ -165,7 +166,7 @@ void fragment() {
 		polish=leather*(.45+.62*wear+.31*relief_grain);
 	}
 	// 先按主光、顶光和材质把明暗分组。近景的人脸留住眼眶、胡茬和颧骨的中间调。
-	vec2 rub=painted?vec2(0.):rubbing(local);
+	vec2 rub=(painted || close_up)?vec2(0.):rubbing(local);
 	float skin=portrait_uv?.53:1.;
 	bool flesh=painted && (portrait_uv || finish_id==8.);
 	bool beard=painted && abs(UV.x-8.)<.1;
@@ -173,8 +174,8 @@ void fragment() {
 	bool hair=locks || (painted && (finish_id==6. || beard));
 	if(locks) cloth=west_hair(COLOR.rgb,UV,UV2,n,local);
 	if(painted && leather>.5) cloth=vec3(cloth.r*.85,cloth.g*.41,cloth.b*.57);
-	if(flesh && abs(UV.x-4.)<.1) cloth=lei_skin_ink(cloth,local);
-	if(beard) cloth=lei_stubble(cloth,local);
+	if(flesh && abs(UV.x-4.)<.1) cloth=lei_skin_ink(cloth,local,close_up);
+	if(beard) cloth=close_up?mix(cloth,vec3(dot(cloth,vec3(.24,.62,.14))),.4):lei_stubble(cloth,local);
 	if(hair) rub=vec2(0.);
 	float light_plane=dot(n,normalize(key+vec3(.21,.23,-.07)))+.075*rub.x;
 	float wash=max(.065,fwidth(light_plane)*.59);
@@ -264,7 +265,14 @@ void fragment() {
 	base+=(lamp*.145+skylight*.07)*key_edge*facing_lamp*(.85+.52*rub.x)*reflected_power;
 	base+=vec3(.014,.022,.032)*shade*(1.-smoothstep(.04,.22,pigment));
 	// 地面对半球环境光的遮挡止于靴帮。抬脚时自然脱离遮挡，楼梯由踏板投影接管。
-	if(lei_actor && (painted || locks || (UV.x<-.5 && UV.y<-.5 && leather>.5))) base=lei_finish(base,cloth,local,n,ndl,light_plane,skylight,lamp,flesh,hair,leather>.5,locks);
+	if(!close_up && lei_actor && (painted || locks || (UV.x<-.5 && UV.y<-.5 && leather>.5))) base=lei_finish(base,cloth,local,n,ndl,light_plane,skylight,lamp,flesh,hair,leather>.5,locks);
+	if(close_up){
+		float dim=1.-smoothstep(-.14,.77,light_plane);
+		base*=1.-(hair?.11:.28)*dim;
+		if(leather>.5) base*=vec3(.88,.87,.91);
+		if(flesh) base*=vec3(.99,.953,.933);
+		base+=vec3(.04,.066,.071)*rim*max(.15,n.y-.41*n.x);
+	}
 	float contact=grounded*(1.-smoothstep(.0,.058,height));
 	base*=1.-contact*(.44-.18*n.y);
 	ALBEDO=mix(base,vec3(.074,.097,.112),air*(1.-.56*contact));

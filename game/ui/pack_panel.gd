@@ -19,6 +19,7 @@ const Grid = preload("res://pack/grid.gd")
 const StockGrid = preload("res://ui/stock_grid.gd")
 const Icons = preload("res://ui/icons.gd")
 const ItemText = preload("res://ui/item_text.gd")
+const ItemView = preload("res://ui/item_view.gd")
 const Prices = preload("res://shop/street_prices.gd")
 const Consumables = preload("res://pack/consumables.gd")
 const ConsumptionDialog = preload("res://ui/consumption_dialog.gd")
@@ -110,6 +111,9 @@ var _pointer := Vector2(-1, -1)
 var _selected := ""
 var _held := ""
 var _consumption:ConsumptionDialog
+var _study:ItemView
+var _study_piece:Dictionary={}
+var _study_area:=Rect2()
 var _pour_source:Dictionary={}
 var _grip := Vector2i.ZERO
 var _rot := 0
@@ -511,6 +515,7 @@ func search_step(delta:float,quiet:bool) -> bool:
 	return found
 
 func _process(delta: float) -> void:
+	if _study_area.has_area(): _show_study()
 	if _crate and _windows[_loc].open and _crate.advance(delta,_session.lit()):
 		queue_redraw()
 	if _hover_id!="" and _hover_time<.15 and not _boxing and _held=="":
@@ -1263,6 +1268,8 @@ func _finish_use(error:String,note:String,committed:bool) -> void:
 	focus_mode=Control.FOCUS_ALL
 	if is_visible_in_tree(): grab_focus()
 	if _inv.items.get(source.id,{}).get("kind","")==source.kind: _selected=source.id
+	elif committed and source.loc=="bag" and _inv.items.get(source.id,{}).get("kind")=="empty_beef":
+		_selected=source.id
 	elif committed and source.get("loc","")=="kitchen" and _loc=="kitchen": _selected=_first_provision()
 	if error!="": _notice(error,true)
 	elif note!="": _notice(note)
@@ -1625,7 +1632,7 @@ func _sort_area(key:String) -> Rect2:
 	if key!="bag" and (_early() or _has_case() or (_session and _session.away()) or not _cabinet_access()): return Rect2()
 	if _inv.list_at(key).size()<2: return Rect2()
 	var box:Rect2=_windows[key].rect
-	return Rect2(box.position.x+7,box.end.y-65,112,58)
+	return Rect2(box.position.x+(26 if key=="bag" else 7),box.end.y-(74 if key=="bag" else 65),112,58)
 
 
 func _context(event:InputEventMouse,over:String) -> bool:
@@ -1846,6 +1853,8 @@ func _draw_lid() -> void:
 	_button(_close,_action(KeyMap.label(KEY_TAB),"关闭"),false)
 
 func _draw() -> void:
+	_study_area=Rect2()
+	if _study: _study.hide()
 	if _inv==null or _font==null: return
 	_scale_px=StockGrid.scale_factor(self)
 	if _grids.bag.area.size.y!=_display_size("bag").y*_grids.bag.step:
@@ -1902,7 +1911,7 @@ func _draw() -> void:
 		_inspect=Rect2()
 		return
 	var reason:=_preview() if _held!="" else ""
-	_footer(focus,reason)
+	var warning_visible:=_footer(focus,reason)
 	# Even the tallest movable bag ends at y=749. Keep actions beyond its last row.
 	var compact:=_compact_actions()
 	var details:=false
@@ -1910,7 +1919,7 @@ func _draw() -> void:
 		var current:Dictionary=_inv.items[focus]
 		# 取件后仍选中这件货。移向“放回”时也应看得到当前分与带回分。
 		details=_pinned or (_hover_id==focus and _hover_time>=.15) or _will_dampen(current)
-		if details: _draw_details(current,compact)
+		if details: _draw_details(current,compact,warning_visible)
 	if not _menu.is_empty():
 		_draw_overlay()
 		return
@@ -1987,6 +1996,14 @@ func _draw_window(key:String) -> void:
 		if _crate.kind=="crate" and _held=="":
 			if _windows.bag.open and _page_items(): T.carbon(self,_take,.94 if T.deep else .68)
 			if _has_case(): T.carbon(self,_inner,.94 if T.deep else .68)
+	elif key=="bag":
+		T.shade(self,box.grow(122),Vector2(.5,.5),.82)
+		StockGrid.bag(self,box,_grids.bag.area,_dark)
+	elif key=="gear":
+		T.shade(self,box.grow(94),Vector2(.5,.5),.79)
+		T.carbon(self,box,.97)
+		draw_style_box(_surface,box.grow(-9))
+		StockGrid.lining(self,box.grow(-9),Color("acbbc4") if _dark else Color.WHITE)
 	else:
 		T.shade(self,box.grow(84),Vector2(.5,.5),.58)
 		T.carbon(self,box,.95 if _dark else .84)
@@ -2049,13 +2066,9 @@ func _draw_gear() -> void:
 		var need:String=_session.body.daily_need() if _session.flow.stage=="trading" else _session.body.status()
 		_text(box.position.x+20,box.end.y-25,need,18,PAPER,box.size.x-40)
 	var extent:=area.size/Vector2(2,5)
-	draw_style_box(_surface,area)
-	Charcoal.paper(self,area,Color("252c2e") if _dark else Color("323a3c"))
 	for row in 6:
 		var start:=area.position+Vector2(0,extent.y*row)
-		Charcoal.line(self,start,start+Vector2(area.size.x,0),Color(Charcoal.SHEET,.34),1.3)
-	var spine:=area.position+Vector2(extent.x,0)
-	Charcoal.line(self,spine,spine+Vector2(0,area.size.y),Color(Charcoal.SHEET,.34),1.3)
+		Charcoal.line(self,start,start+Vector2(area.size.x,0),Color(Charcoal.SHEET,.42 if row in [0,5] else .17),1.2)
 	_slot_rects.clear()
 	for index in Inventory.SLOTS.size():
 		var label:String=Inventory.SLOTS[index]
@@ -2070,18 +2083,17 @@ func _draw_gear() -> void:
 		var side:=minf(extent.y-14,extent.x*.34)
 		var at:=Vector2(rect.position.x+extent.x*.215,rect.get_center().y)
 		var study:=Rect2(at-Vector2.ONE*side*.5,Vector2.ONE*side)
-		if id!="" or label=="背包": Charcoal.paper(self,study.grow(2),Color("a5acaa"))
 		if label=="背包":
-			Charcoal.item(self,"satchel",study)
+			Icons.stock(self,"satchel",study,Color(1.12,1.12,1.12))
 		elif id!="":
 			var piece:Dictionary=_inv.items[id]
-			Charcoal.item(self,Charcoal.study(piece),study)
+			Icons.stock(self,Charcoal.study(piece),study,Color(1.12,1.12,1.12))
 			if Equipment.LIMIT.has(piece.kind):
 				var ratio:=Equipment.left(piece)/float(Equipment.LIMIT[piece.kind])
 				var left:=at+Vector2(-side*.49,side*.5+2)
 				Charcoal.line(self,left,left+Vector2(side,0),Color(Charcoal.INK,.32),2.)
-				if ratio>0.: Charcoal.line(self,left,left+Vector2(side*ratio,0),Charcoal.INK,2.8)
-				else: Charcoal.line(self,at-Vector2.ONE*side*.32,at+Vector2.ONE*side*.32,Color("782e18"),3.)
+				if ratio>0.: Charcoal.line(self,left,left+Vector2(side*ratio,0),PAPER,2.8)
+				else: Charcoal.line(self,at-Vector2.ONE*side*.32,at+Vector2.ONE*side*.32,ERROR,3.)
 		else:
 			Charcoal.item(self,SLOT_STUDIES[index],study.grow(-4),Color(1.,1.,1.,.65 if hot else .39))
 		var text_at:=rect.position.x+extent.x*.425
@@ -2153,7 +2165,27 @@ func _detail_plan(item:Dictionary,compact:bool) -> Dictionary:
 	slip.position.y=clampf(bounds.position.y,24.,floor_y-slip.size.y)
 	return {"title":title,"title_px":title_px,"width":width,"mass":mass,"first":first,"lines":lines,"slip":slip,"px":px}
 
-func _draw_details(item:Dictionary,compact:bool) -> void:
+# 鼠标停稳或键盘选中后取检视用的同一件实物，只渲染一帧。
+# 不接管鼠标，也不启动检视的部件操作、声音或调频。
+func _show_study() -> void:
+	var item:Dictionary=_inv.items.get(_focus_id(),{})
+	var area:=_study_area
+	_study_area=Rect2()
+	if not _session or not item or not ItemView.supports(item) or is_queued_for_deletion(): return
+	if _study and (_study_piece!=item or _study.size!=area.size):
+		_study.queue_free()
+		_study=null
+	if not _study:
+		_study_piece=item.duplicate(true)
+		_study=ItemView.new()
+		add_child(_study)
+		_study.setup(item,area,_session.tuning)
+		_study.set_process(false)
+	else:
+		_study.position=area.position
+		_study.show()
+
+func _draw_details(item:Dictionary,compact:bool,warning_visible:=true) -> void:
 	var plan:=_detail_plan(item,compact)
 	var area:=Rect2(911,750,635,114) if compact else Rect2(911,622,635,201)
 	var height:float=(plan.px+9)*plan.lines.size()
@@ -2167,8 +2199,12 @@ func _draw_details(item:Dictionary,compact:bool) -> void:
 				break
 	area.size.y=864-area.position.y if compact else 823-area.position.y
 	# 大字时把短说明接在下方第二栏，保留两扇窗口的全部可见占格。
-	var left:=Rect2(276,622,635,126)
-	var wide:bool=not compact and not joined and plan.lines.size() in [1,2]
+	var left:=Rect2(276,750,635,114) if compact else Rect2(276,622,635,126)
+	# 扩容包占到最下沿时优先让给警告和价牌。平常把重量、用量留在
+	# 下面两栏，免得在另一扇柜窗的货物上压一条说明。
+	var bottom:bool=compact and not warning_visible and plan.lines.size()<=2
+	if bottom and not plan.lines.is_empty(): plan.first=plan.lines.pop_front()
+	var wide:bool=bottom or (not compact and not joined and plan.lines.size() in [1,2])
 	if wide:
 		for win in _windows.values():
 			if win.open and win.rect.intersects(left):
@@ -2177,12 +2213,29 @@ func _draw_details(item:Dictionary,compact:bool) -> void:
 	var x:=left.position.x+23 if wide else 934.
 	T.carbon(self,area,.965)
 	if wide: T.carbon(self,left,.965)
+	# 柜子可钉在任意位置。留得下时再把当前物件摊在文字旁边。
+	if not compact or bottom:
+		var study:=Rect2(x-215,area.position.y,192,114 if bottom else 137)
+		var clear:=true
+		for win in _windows.values():
+			if win.open and win.rect.intersects(study): clear=false
+		if clear:
+			T.carbon(self,study.grow_individual(0,0,32,0),.965)
+			if _session and not _early() and ItemView.supports(item) and DisplayServer.get_name()!="headless":
+				if _study and _study_piece==item and _study.size==study.size:
+					_study.position=study.position
+					_study.show()
+				else: _study_area=study
+			else:
+				var picture:=study.grow(-7)
+				Icons.stock(self,Charcoal.study(item),picture,Color(1.02,1.04,1.02))
+			Charcoal.line(self,study.end-Vector2(0,study.size.y-19),study.end-Vector2(0,20),Color(FAINT,.43),1.2)
 	var top:=area.position.y+(31 if compact else 40)
 	draw_string(T.story(),Vector2(x,top+plan.title_px*.35),plan.title,0,plan.width,plan.title_px,PAPER)
 	_text(x,top+T.px(20)*.35,plan.mass,20,FAINT,588,HORIZONTAL_ALIGNMENT_RIGHT)
 	if plan.first!="": draw_string(_font,Vector2(x,top+50+plan.px*.35),plan.first,0,588,plan.px,PAPER)
 	var slip:Rect2=plan.slip
-	if wide: slip.position=area.position+Vector2(0,5)
+	if wide: slip.position=area.position+Vector2(0,-4 if bottom else 5)
 	elif not joined and not plan.lines.is_empty(): T.carbon(self,slip,.985)
 	for i in plan.lines.size():
 		var at:=Vector2(934,top+50+plan.px*.35+(plan.px+9)*(i+1)) if joined else slip.position+Vector2(22,14+(plan.px+12)*(i+.79))
@@ -2238,7 +2291,7 @@ func _draw_grid(loc: String,focus: String) -> void:
 	if loc!="bag" and _other_hold()!="" and _held=="":
 		var other := _other_hold()
 		_button(_manifest,_container_title(other,NAMES.get(other,"箱边散落物")),true)
-	StockGrid.background(self,area,dims,step,_dark)
+	StockGrid.background(self,area,dims,step,_dark,loc=="bag")
 	if loc=="bag" and _inv.extra_slots>0:
 		var n:=_inv.extra_slots
 		var corner:=area.position+Vector2(n*step,(dims.y-1)*step)
@@ -2246,7 +2299,7 @@ func _draw_grid(loc: String,focus: String) -> void:
 		_text(corner.x+17,corner.y+42,"临时格",18,FAINT)
 	if area.has_point(_pointer) and focus=="":
 		var here:=area.position+Vector2(_cell(loc)-_offset(loc))*step
-		Charcoal.slot(self,Rect2(here,Vector2.ONE*step).grow(-2),true)
+		draw_rect(Rect2(here,Vector2.ONE*step).grow(-2),Color(PAPER,.12))
 	var visible_ids:={}
 	for item: Dictionary in _inv.list_at(loc):
 		if loc=="store" and int(item.y)>>3!=_page: continue
@@ -2285,20 +2338,21 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	if search and search.latest==item.id and item.loc==_loc and search.highlight>0. and not T.reduced:
 		var strength:=smoothstep(0.,.55,search.highlight)
 		var at:=origin+Vector2(cells[0])*step+Vector2(7,step-8)
-		Charcoal.line(self,at,at+Vector2((step-13)*strength,-2),Charcoal.INK,2.6)
-	if _crate and item.loc==_loc:
-		var lift := 2. if active and not T.reduced else 0.
-		Icons.draw_pack(self,Charcoal.study(item),origin+Vector2(2,2+lift),style.shape,orientation,step,Color(0,0,0,.28))
-		origin.y -= lift
-	if picked and _exchange!="":
+		Charcoal.line(self,at,at+Vector2((step-13)*strength,-2),PAPER,2.6)
+	if picked:
+		if _exchange=="":
+			StockGrid.imprint(self,origin,cells,step)
+			return
 		var other: Dictionary=_inv.items[_exchange]
 		var shape: String=_inv.info(other.kind).shape
-		StockGrid.outline(self,origin,Grid.cells(shape,Grid.orientation(other)),Charcoal.INK,step,2.5)
+		StockGrid.outline(self,origin,Grid.cells(shape,Grid.orientation(other)),PAPER,step,2.5)
 		Icons.draw_pack(self,Charcoal.study(other),origin,shape,Grid.orientation(other),step,Color(1.,1.,1.,.78))
 		return
 	var light:=StockGrid.light(active,focus!="")
-	var alpha:=1. if _held=="" else (.18 if active or picked else .54)
-	Icons.draw_pack(self,Charcoal.study(item),origin,style.shape,orientation,step,Color(light,light,light,alpha))
+	var alpha:=1. if _held=="" else (.18 if active else .54)
+	var lift:=2. if active and not T.reduced else 0.
+	var kind:=Charcoal.study(item)
+	Icons.draw_pack(self,kind,origin-Vector2(0,lift),style.shape,orientation,step,Color(light,light,light,alpha),lift)
 	var quantity:=_inv.stack(item.id).size()
 	var first:=origin+Vector2(cells[0])*step
 	if _price_tag(item)!="":
@@ -2307,21 +2361,21 @@ func _item(item: Dictionary,grid: Dictionary,focus: String) -> void:
 	if item.id in _batch and _batch.size()>1: StockGrid.selected(self,first,step)
 	if item.get("lock",false):
 		var at:=first+Vector2(step-11,11)
-		draw_arc(at,4,PI,TAU,12,Charcoal.INK,2.,true)
-		Charcoal.line(self,at-Vector2(5,-3),at+Vector2(5,3),Charcoal.INK,6.)
+		draw_arc(at,4,PI,TAU,12,PAPER,2.,true)
+		Charcoal.line(self,at-Vector2(5,-3),at+Vector2(5,3),PAPER,6.)
 	if _inv.held==item.id or item.get("personal",false) or item.get("marked",false):
 		var at:=first+Vector2(10,step-10)
 		draw_circle(at,6,Charcoal.SHEET)
 		draw_circle(at,4,Charcoal.INK,item.id==_inv.held,-1. if item.id==_inv.held else 2.,true)
 	if item.get("order","")!="" or not item.get("order_tags",[]).is_empty():
 		var tag:=origin+Vector2(cells[0])*step+Vector2(4,4)
-		for n in [5,10,15]: Charcoal.line(self,tag+Vector2(n,0),tag+Vector2(0,n),Charcoal.INK,2.8)
+		for n in [5,10,15]: Charcoal.line(self,tag+Vector2(n,0),tag+Vector2(0,n),PAPER,2.8)
 	elif _session and _session.trade.held_for(item.id)!="":
 		var tag:=origin+Vector2(cells[0])*step+Vector2(4,4)
-		Charcoal.line(self,tag+Vector2(3,0),tag+Vector2(3,18),Charcoal.INK,5.)
-		Charcoal.line(self,tag+Vector2(8,0),tag+Vector2(8,14),Charcoal.INK,5.)
+		Charcoal.line(self,tag+Vector2(3,0),tag+Vector2(3,18),PAPER,5.)
+		Charcoal.line(self,tag+Vector2(8,0),tag+Vector2(8,14),PAPER,5.)
 	elif _session and item.loc=="bag" and item.kind in ["flashlight","lamp_oil"] and _session.lit() and _session.torch==item.id:
-		draw_circle(origin+Vector2(11,11),5,Charcoal.INK,false,2.,true)
+		draw_circle(origin+Vector2(11,11),5,PAPER,false,2.,true)
 
 
 func _hatch(area: Rect2) -> void:
@@ -2341,7 +2395,7 @@ func _preview() -> String:
 	var shape: String=_inv.info(item.kind).shape
 	if dest=="":
 		var pos:=_pointer-(Vector2(_grip)+Vector2.ONE*0.5)*step
-		if _pointer.y>116 and _pointer.y<745: Icons.draw_pack(self,Charcoal.study(item),pos,shape,_rot,step,Color.WHITE)
+		if _pointer.y>116 and _pointer.y<745: Icons.draw_pack(self,Charcoal.study(item),pos,shape,_rot,step,Color.WHITE,5.)
 		return ""
 	var plan:=_placement(dest)
 	var anchor:Vector2i=plan.anchor
@@ -2369,15 +2423,15 @@ func _preview() -> String:
 		elif occupied.has(point):
 			blocked.append(area)
 		else:
-			Charcoal.paper(self,area,Color("acb3b3"))
-	StockGrid.outline(self,origin,mask,Charcoal.INK if _valid_drop else Color("782e18"),step,3.2)
-	Icons.draw_pack(self,Charcoal.study(item),origin,shape,rotation,step,Color.WHITE if _valid_drop else Color(0.76,0.76,0.76,0.65))
+			draw_rect(area,Color(PAPER,.16))
+	StockGrid.outline(self,origin,mask,VALID if _valid_drop else ERROR,step,3.2)
+	Icons.draw_pack(self,Charcoal.study(item),origin,shape,rotation,step,Color.WHITE if _valid_drop else Color(.76,.76,.76,.65),5.)
 	if exchange or _merge!="": return ""
 	for area in blocked: _hatch(area)
 	return reason
 
 
-func _footer(_focus:String,reason:String) -> void:
+func _footer(_focus:String,reason:String) -> bool:
 	var note:=reason if reason!="" else _hint
 	if note=="" and _session and _session.harbor.roaming and _menu.is_empty() and not _boxing:
 		if _inv.items.has(_focus): note=ReturnLoad.preview(_session,_inv.items[_focus])
@@ -2413,8 +2467,9 @@ func _footer(_focus:String,reason:String) -> void:
 				note="檐铃 %s    %s碰%s  %s    %s"%[tune,a,b,sound,weight]
 				if T.FONT.get_string_size(note,0,-1,T.px(20)).x>730:
 					note="檐铃 %s    包里 %s    %s"%[tune,sound,weight]
-	if note=="": return
+	if note=="": return false
 	var width:=minf(775.,T.FONT.get_string_size(note,0,-1,T.px(20)).x+50)
 	T.carbon(self,Rect2(92,765,width,72),.96)
 	var color:=ERROR if (_hint!="" and _warning) or reason!="" else PAPER
 	_text(114,810,note,20,color,738)
+	return true

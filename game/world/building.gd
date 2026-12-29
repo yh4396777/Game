@@ -126,7 +126,10 @@ func _residents_at(m) -> void:
 	var harbor = m.s.harbor
 	if harbor.area!="ferry": _receiving_run=0
 	var ids := []
-	if m.s.flow.stage=="walk": ids=["stallholder","neighbour"]
+	if m.s.flow.stage=="walk":
+		opening.ship(m)
+		ids=["stallholder"]
+		if opening.sailor_x<680.: ids.append("neighbour")
 	elif m.s.away():
 		match harbor.area:
 			"street":
@@ -143,8 +146,13 @@ func _residents_at(m) -> void:
 		if resident._guest_id!=ids[i]:
 			resident.setup(spec[0])
 			resident._guest_id = ids[i]
+		var previous:=resident.position.x
 		resident.position = spec[1]
-		resident.pose(spec[2],false)
+		if ids[i]=="neighbour" and opening.sailor_x>0.:
+			resident.position.x-=opening.sailor_x
+			resident.pose(-1,true)
+			resident.travel("walk",absf(previous-resident.position.x))
+		else: resident.pose(spec[2],false)
 		if ids[i]=="stallholder" and m.lens.speaker=="stall": resident.pose(1,false)
 		if harbor.area=="street" and harbor.roaming and not m.stair and m.s.level==1:
 			var gap_x:float=m.player.position.x-resident.position.x
@@ -166,7 +174,7 @@ func _residents_at(m) -> void:
 
 func _addressed(m,id:String) -> bool:
 	var who:String=m.lens.speaker
-	if who=="stall": return id=="stallholder"
+	if who=="stall": return id==("neighbour" if opening.sailor_talking else "stallholder")
 	if not who.begins_with("street_contact_"): return false
 	return m.s.local_trade.BONDS.get(who.trim_prefix("street_contact_"),{}).get("partner","")==id
 
@@ -194,12 +202,13 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	for pad in row.contacts: pad.visible = shown
 	if not shown: return
 	var look:String=actor.picture_id
+	if actor._guest_id=="neighbour": look="family"
 	if actor._guest_id=="patrol3" and m.s.harbor.area=="depot" and m.s.flow.modern:
 		look="announcer"
 	model.as_guest(actor._character(),actor._guest_id,look)
 	model.speaking=_addressed(m,actor._guest_id)
-	model.examining=(actor._guest_id=="liang" and m.s.harbor.area=="ferry") or actor._guest_id=="neighbour"
-	model.study_kind="water" if actor._guest_id=="neighbour" else ""
+	model.examining=actor._guest_id=="liang" and m.s.harbor.area=="ferry"
+	model.study_kind=""
 	var feet := actor.position
 	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
 	var gap:Vector2=actor.position-m.player.position

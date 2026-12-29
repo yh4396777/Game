@@ -4,6 +4,9 @@ const ATLAS := preload("res://art/fixtures.png")
 const ECHO := preload("res://art/echo.png")
 const Grid := preload("res://pack/grid.gd")
 const Charcoal:=preload("res://ui/charcoal.gd")
+const GOODS=preload("res://art/pack_goods.png")
+const RENDERS=preload("res://art/pack_goods.gd").CROPS
+const MASTER=preload("res://art/pack_goods_reel.png")
 const BRASS := preload("res://art/brass.png")
 const POCKET=preload("res://art/pocket.png")
 const WET_GOODS=preload("res://art/wet_goods.png")
@@ -50,7 +53,7 @@ const CROPS := {
 
 ## Preserve the exact quarter turn, including the orientation of square items.
 ## An L-shaped object's empty corner always belongs to a different cell.
-static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,rot: int,step: int,tone: Color) -> void:
+static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,rot: int,step: int,tone: Color,lift:=0.) -> void:
 	var bounds:=Grid.bounds(shape,rot)
 	var quarter:=posmod(rot,4)
 	var reflected:bool=bool(rot & 4)
@@ -63,8 +66,8 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 		var dust:=Color(Charcoal.INK,(.22 if cells.size()>1 else .13)*tone.a)
 		for cell in Grid.cells(shape,rot):
 			Charcoal.grain(c,Rect2(origin+Vector2(cell)*step,Vector2.ONE*step).grow(-4),grade,dust)
-	if kind in ["raw","water@empty_jug"] and shape=="10/11":
-		Charcoal.item(c,"raw",Rect2(origin,Vector2(bounds)*step),tone,reflected,quarter)
+	if model_key(kind)=="raw" and shape=="10/11":
+		stock(c,kind,Rect2(origin,Vector2(bounds)*step).grow(-5),tone,reflected,quarter,lift)
 		return
 	var block:=Rect2i(Vector2i.ZERO,size)
 	if cells.size()<size.x*size.y:
@@ -79,23 +82,57 @@ static func draw_pack(c: CanvasItem,kind: String,origin: Vector2,shape: String,r
 			block=Rect2i(1,0,1,3)
 		if reflected: block.position.x=size.x-block.end.x
 		center+=(Vector2(block.position)+Vector2(block.size)*0.5-Vector2(size)*0.5).rotated(PI*0.5*quarter)*step
-	var extent:=Vector2(block.size)*step-Vector2.ONE*9
-	Charcoal.item(c,kind,Rect2(center-extent*0.5,extent),tone,reflected,quarter)
+	var extent:=Vector2(block.size)*step-Vector2.ONE*8
+	stock(c,kind,Rect2(center-extent*0.5,extent),tone,reflected,quarter,lift)
+
+# 反复使用的壶和瓶保留容器。未检测的水不根据来源或水质换颜色。
+static func model_key(kind:String)->String:
+	if kind in ["distilled","rainwater"]: return "water"
+	if kind=="empty_jug" or kind.ends_with("@empty_jug"): return "raw"
+	if kind.ends_with("@flask"): return "flask"
+	if kind=="scrap_radio": return "receiver"
+	return kind
+
+# 两层阴影都沿用实物轮廓。提起时投影变浅、偏远，接触影随之松开。
+static func stock(c:CanvasItem,kind:String,area:Rect2,tone:=Color.WHITE,mirror:=false,quarter:=0,lift:=0.)->void:
+	if not area.has_area(): return
+	var key:=model_key(kind)
+	if tone.r>.2:
+		var scale:=clampf(minf(area.size.x,area.size.y)/55.,.53,3.2)
+		var offset:=Vector2(3.7+.39*lift,5.2+lift*1.41)*scale
+		var shade:=Rect2(area.position+offset,area.size)
+		_figure(c,key,shade,Color(.025,.044,.071,(.45-.025*lift)*tone.a),mirror,quarter)
+		shade.position=area.position+offset*.47
+		_figure(c,key,shade,Color(.012,.021,.028,(.72-.078*lift)*tone.a),mirror,quarter)
+	_figure(c,key,area,tone,mirror,quarter)
+
+static func _figure(c:CanvasItem,key:String,area:Rect2,tone:Color,mirror:bool,quarter:int)->void:
+	if RENDERS.has(key):
+		_render(c,key,area,tone,mirror,quarter)
+	elif CROPS.has(key) or CARRIED.has(key) or FOOD_ICONS.has(key) or SUNDRIES.has(key) or ANTIQUES.has(key) or key in ["old_print","open_plate","umbrella","field_dynamo","dynamo"]:
+		draw_item(c,key,area,tone,mirror,quarter)
+	else:
+		Charcoal.stock_sample(c,key,area,tone,mirror,quarter)
+
+static func _render(c:CanvasItem,key:String,area:Rect2,tone:Color,mirror:bool,quarter:int,shelf:=false)->void:
+	var source:Rect2=RENDERS[key]
+	var size:=source.size*minf(area.size.x/source.size.x,area.size.y/source.size.y)
+	var center:=area.get_center()
+	if shelf: center.y=area.end.y-size.y*.5
+	c.draw_set_transform(center,quarter*PI*.5,Vector2(-1 if mirror else 1,1))
+	c.draw_texture_rect_region(GOODS,Rect2(-size*.5,size),source,tone)
+	c.draw_set_transform(Vector2.ZERO)
 
 # 提带留在竖边，右上方的空格仍可放进另一件。
 static func draw_jug(c:CanvasItem,area:Rect2,tone:Color,mirror:bool,quarter:int) -> void:
-	c.draw_set_transform(area.get_center(),PI*.5*quarter,Vector2(-1 if mirror else 1,1)*(area.size.x/130.))
-	var rope:=PackedVector2Array([Vector2(-52,9),Vector2(-54,-38),Vector2(-50,-49),
-		Vector2(-44,-54),Vector2(-32,-55),Vector2(-26,-50),Vector2(-18,-37),Vector2(-19,9)])
-	c.draw_polyline(rope,Charcoal.INK*tone,6,true)
-	c.draw_polyline(rope,Charcoal.SHEET*tone,2,true)
-	c.draw_texture_rect_region(ATLAS,Rect2(-57,3,114,57),CROPS.raw,tone)
-	for j in 4:
-		c.draw_line(Vector2(-51,5+j*3),Vector2(-16,6+j*3),Color("929c9c")*tone,2,true)
-	c.draw_set_transform(Vector2.ZERO,0)
+	_render(c,"raw",area,tone,mirror,quarter)
 
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0, on_shelf:=false) -> void:
 	if not rect.has_area(): return
+	var key:=model_key(kind)
+	if RENDERS.has(key) and kind not in ["scrap_radio","lockpick"]:
+		_render(canvas,key,rect,tone,mirror,quarter,on_shelf)
+		return
 	kind=kind.get_slice("@",0)
 	if kind in ANTIQUES or kind=="old_print":
 		var ratio:=maxf(.0,minf(rect.size.x/(.49 if kind=="lamp_oil" else 1.),rect.size.y))
@@ -149,6 +186,10 @@ static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color
 	if sundry: tex=CARVING if kind=="sailboat" else COUNTER
 	canvas.draw_texture_rect_region(tex,Rect2(-dims*0.5,dims),source,tone)
 	canvas.draw_set_transform(Vector2.ZERO,0)
+
+static func archive_reel(c:CanvasItem,tone:=Color.WHITE)->void:
+	var size:=MASTER.get_size()*(204./MASTER.get_width())
+	c.draw_texture_rect(MASTER,Rect2(-size*.5,size),false,tone)
 
 # Catalogue additions share the shop's worn paint, grain and tin textures.
 # Local coordinates use a 100-unit pitch, also on the small exchange sprite.

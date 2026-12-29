@@ -5,6 +5,7 @@ const KEEPER=preload("res://art/anatomy/lei.res")
 const BASE_HEAD=preload("res://art/anatomy/vic.res")
 const LEFT=preload("res://art/anatomy/left.res")
 const RIGHT=preload("res://art/anatomy/right.res")
+const Visitors=preload("res://world/visitor_profiles.gd")
 
 # Face, height in cm, shoulder/hip width ratio, beard, grey, sun, feminine.
 # Only stable casting keys enter this collection, never order/visit numbers.
@@ -50,7 +51,11 @@ static func guest(m,look:String) -> void:
 	var key:String=look if CAST.has(look) else m.role
 	if key=="patrol": key="patrol1" if look.hash()%2 else "patrol2"
 	if look=="rain_return": key="rain"
-	var data:Array=CAST[key]
+	Visitors.clear_hair(m)
+	var data:Array=Visitors.fit(m,look,CAST) if Visitors.PORTRAITS.has(look) else CAST[key]
+	if look=="dockworker" and (m.guest_name in ["dockworker","dockreturn"] or m.guest_name.begins_with("pickup")):
+		# 码头老工人保留出工和取货时的旧模，鬓角、下巴与晒痕跟片头的年轻人有别。
+		data=[data[0],data[1],data[2],.78,.61,.24,0.]
 	var part:MeshInstance3D=m.head.get_node("Skull")
 	part.mesh=data[0]
 	m.complexion.set_shader_parameter("features",Vector4(data[3],data[4],data[5],data[6]))

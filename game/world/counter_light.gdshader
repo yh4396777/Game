@@ -13,6 +13,7 @@ uniform float draft = 0.0;
 uniform float rain = 0.62;
 uniform float wet = 0.0;
 uniform float seconds = 0.0;
+uniform vec2 headlights;
 uniform float speaker = 0.0;
 
 void fragment() {
@@ -61,6 +62,18 @@ void fragment() {
 	float storm = smoothstep(.24,1.,rain);
 	col *= mix(vec3(1.),vec3(.61,.76,.87),window*storm);
 	col *= 1.-.113*storm*(1.-pool);
+	if (headlights.y>.001) {
+		// 窗框截住车灯。入射角变化时，同一束光在潮湿地板上拉长。
+		vec2 pane = room+vec2(898.,239.);
+		float x = mix(-110.,735.,headlights.x);
+		float transom = 1.-smoothstep(2.,12.,abs(pane.x-183.));
+		float slot = (1.-transom)*(1.-smoothstep(336.,350.,pane.x));
+		slot += entry*smoothstep(366.,388.,pane.x)*(1.-smoothstep(519.,545.,pane.x));
+		float glass = slot*exp(-length((pane-vec2(x,387.))/vec2(96.,62.)));
+		float reflected = exp(-length((pane-vec2(x+76.,657.))/vec2(145.,34.)));
+		float earth = reflected*(.35+.58*glint)*(.5+.5*entry);
+		col += vec3(.64,.57,.38)*headlights.y*(glass+.65*earth);
+	}
 	// The strip is off after the shopkeeper returns.
 	float strip = 1.-smoothstep(.95,1.2,max(abs(room.x/112.),abs(room.y/9.)));
 	col *= 1.-strip*night*.71;

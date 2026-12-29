@@ -11,6 +11,13 @@ const Walk = preload("res://art/gangway.png")
 const Icons = preload("res://ui/icons.gd")
 const Shop = preload("res://art/opening.png")
 const Front = preload("res://art/thresholds.png")
+const WATER = preload("res://art/west_lane/dry.png")
+const PAILS := [
+	Vector2(721,983),Vector2(712,920),Vector2(761,919),Vector2(760,935),
+	Vector2(803,935),Vector2(800,903),Vector2(806,897),Vector2(881,897),
+	Vector2(889,902),Vector2(884,923),Vector2(953,923),Vector2(960,929),
+	Vector2(947,989),Vector2(897,989),Vector2(885,947),Vector2(877,988),
+	Vector2(816,988),Vector2(808,950),Vector2(798,985)]
 const Pier = preload("res://art/pier.png")
 const OXIDE := Rect2(908,263,489,213)
 const PAINT := Rect2(886,516,355,173)
@@ -32,6 +39,37 @@ static func porch(c:CanvasItem,at:Vector2) -> void:
 	_glow(c,Vector2(0,-136),Vector2(128,101),Color("ffb84a60"))
 	_glow(c,Vector2(5,2),Vector2(135,13),Color("ffb156ad"))
 	c.draw_set_transform(Vector2.ZERO)
+	pails(c,at+Vector2(-117,-1),.267,Color("9c9faf"))
+
+# 片头那口磕瘪的水桶在门框阴影里，铁丝把手单独画，圈里能看见后墙。
+static func pails(c:CanvasItem,foot:Vector2,k:float,tint:Color) -> void:
+	var center:=foot+Vector2(111*k,0)
+	_glow(c,center,Vector2(312,33)*k,Color("040609eb"))
+	for handle in [Vector2(123,84),Vector2(205,61)]:
+		var pivot:=foot+Vector2(handle.x,-handle.y)*k
+		var r:=k*(39. if handle.x<200 else 29.)
+		c.draw_arc(pivot,r,PI,TAU,20,DARK,1.65,true)
+		c.draw_arc(pivot-Vector2.ONE*.48,r,3.34,5.09,13,tint*.72,.58,true)
+	preload("res://world/district_decor.gd")._cutout(c,WATER,foot-Vector2(0,6*k),k,PAILS,tint)
+
+# 棚沿两处缺口会汇水，滴下后在脚边溅开。干天不留下垂直的水线。
+static func runoff(c:CanvasItem,lip:Vector2,floor_y:float,air,t:float) -> void:
+	var strength:float=air.intensity
+	if strength<.03 or preload("res://ui/theme.gd").reduced: return
+	for j in 6:
+		var f:=fposmod(t*(.68+.041*j)+j*.426,1.)
+		var spread:=1.5*sin(47.*j)
+		var v:=minf(1.,f/.72)
+		var x:float=lip.x+spread+v*v*air.wind*27.
+		var p:=Vector2(x,lerpf(lip.y,floor_y,v*v))
+		var hue:=Color("bcdded",.62*strength)
+		if v<1.:
+			c.draw_line(p,p+Vector2(.3,minf(floor_y-p.y,1.+v*8.)),hue,.69,true)
+		else:
+			var a:=(f-.72)/.28
+			c.draw_set_transform(p,0,Vector2(1,.21))
+			c.draw_arc(Vector2.ZERO,2.+a*11.,0,TAU,17,Color(hue,hue.a*(1.-a)),1.4,true)
+			c.draw_set_transform(Vector2.ZERO)
 
 static func linen(c:CanvasItem,at:Vector2,paper:bool,done:bool) -> void:
 	c.draw_set_transform(at)

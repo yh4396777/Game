@@ -869,6 +869,7 @@ func submit(s,id:String,selection:Dictionary,decline:=false) -> String:
 func _finish_order(s,o:Dictionary,success:bool,submitted:Array) -> void:
 	_complete(s,o,success,submitted)
 	s.trade.order_result(o,success,s.day.day)
+	if o.id=="milo": s.pickup.coffee="kept" if success else "broken"
 	s.day.record("%s「%s」"%[o.name,s.trade.Dialogue.response(o,success)])
 	if o.id=="worker" and success: s.trade.worker_helped(s.day)
 	if o.id=="coffee":

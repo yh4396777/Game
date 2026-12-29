@@ -31,7 +31,7 @@ static func allows(s,key:String) -> bool:
 	match key:
 		"upgrade": return established or days>0 or s.local_trade.progress or allows(s,"management") or _knows_street(f)
 		"coast": return established or days>0 or not s.local_trade.progress.is_empty() or s.coast.trips>0 or _knows_street(f)
-		"phone": return established or f.flags.has("port") or s.trade.clues.has("number") or (f.flags.has("reply") and f.flags.get("asked_port",false))
+		"phone": return s.pickup.news_on>0 or established or f.flags.has("port") or s.trade.clues.has("number") or (f.flags.has("reply") and f.flags.get("asked_port",false))
 		"facilities": return established or days>=2 or s.facilities.known or s.facilities.units
 		"neighbours":
 			return established or days>=2 or s.foley.accepted or s.parcel.accepted or s.display.accepted or s.neighbours.casebook.active

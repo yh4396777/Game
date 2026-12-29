@@ -1,13 +1,20 @@
 extends RefCounted
-## 西巷的水单。现场证词归夜路，回信和交货单独记账。翻手记不会替人发信。
+## 米洛指出的两版样片。看过场记、拿到原带、从出口带回及转手各自核对。
 const Contacts=preload("res://shop/street_contacts.gd")
 const Coast=preload("res://shop/coastal.gd")
 const ENDPOINTS:=["bucket_tag","pump_copy","jetty_scale","carbon_leaf"]
 const RECIPIENTS:={"house":"周婶","bunk":"石师傅","keep":"谁也不捎"}
-const REPLY:="我写的。停火了，厂里的征水令还没撤。你妈报缺水，领班叫我填停领。不填，整班扣钱。那晚我连她的眼睛都没敢看。"
-const VOICES:="周婶说，六家的欠条还压在粮本里，求你交整页，好补钱。石师傅托我遮住末行。厂里也要看原单，搭铺一露，四个人就没处睡了。"
-const VIC:="你把车钥匙拔了，说等你妈回来。后排小许递给你张托儿所的条子，接晚一刻，多收一班钱。你又把钥匙插上了。"
-const APRON:="你妈把粥端到车窗边。我只吃了两口，她硬退给我半碗钱。老雷，她是心疼我，还是怕我往后不敢进门？"
+const REPLY:="岚姐，槐树街九号开铺的。她还活着，扣在西岸，说她替东岸收军报。探访船联络处 316-6042。"
+const VOICES:="场记是我写的。那天漏雨，岚姐脱了件小雨衣给机器披上。第十一卷只剩一盘了。你自己保管，还是交回馆里封存？封了谁也借不走。"
+const VIC:="她是来录老港话的。第十一卷，街坊怎么叫孩子进门避雨。那年我们挨家敲门。就她把我们喊进屋，还给每人倒了杯水。"
+const APRON:="那两箱黄桃，我搬来的。拍完她还拉住我，说你等会儿，把你那件雨衣带走。"
+const ARCHIVE:="sound_archive"
+const REEL:="archive_reel"
+const ORIGIN:="雾港地方声音馆 · 旧城采录组"
+const TAKEN:="原带装好了。中途撤回，带子会留在这儿。"
+const RETURNED:="原带放回去了。分机号我记着。"
+var reel:=""
+var sold:=false
 
 var public_name:=false
 var asked_print:=false
@@ -25,25 +32,26 @@ var bottle:=""
 var read_note:=false
 
 func request_text()->String:
-	var lead:="水摊上你签了名。今早有人拿着拓下来的字找我。" if public_name else "老水队散了。工会来找我清账。"
-	return lead+"那年买水的钱能补，唯独西巷写着自愿停领。你妈那张桶签，晾衣巷木架上还有吗？"
+	return "老雷，七号仓在旧港口引船桩。晾衣巷有两件旧军衣，袖子上挂着移交签。记个号，老泵房就能查到底单。"
 
 func dump()->Dictionary:
 	return {"public_name":public_name,"asked_print":asked_print,"seen_tip":seen_tip,"asked":asked,"heard":heard,"filing":filing,"filed_on":filed_on,
 		"read_result":read_result,"remembered":remembered,"met_on":met_on,"recipient":recipient,"sent_on":sent_on,
-		"bottle":bottle,"read_note":read_note}
+		"bottle":bottle,"read_note":read_note,"reel":reel,"sold":sold}
 
 func restore(data:Dictionary,s,used:Dictionary)->bool:
 	var fields:=dump().keys()
 	if data.size()!=fields.size() or not data.has_all(fields): return false
-	for k in ["public_name","asked_print","seen_tip","asked","heard","read_result","remembered","read_note"]:
+	for k in ["public_name","asked_print","seen_tip","asked","heard","read_result","remembered","read_note","sold"]:
 		if not data[k] is bool: return false
 	if data.asked_print and (not s.flow.modern or not s.flow.flags.has_all(["mobile","read_tip"])): return false
 	if data.public_name and (not s.flow.modern or s.flow.stage=="intro" or not s.flow.flags.has_all(["read_tip","lost","plan"])): return false
 	for k in ["filed_on","met_on","sent_on"]:
 		if not s.flow.whole(data[k]) or data[k]<0 or data[k]>s.day.day: return false
-	for k in ["filing","recipient","bottle"]:
+	for k in ["filing","recipient","bottle","reel"]:
 		if not data[k] is String: return false
+	if s.flow.modern and s.harbor.trail.stories.read.has(ENDPOINTS[0]) and not s.pickup.met_milo(): return false
+	if not _valid_reel(s,data,used): return false
 	if data.seen_tip and not available(s): return false
 	if data.asked and (not data.seen_tip or not complete(s)): return false
 	if data.heard and not data.asked: return false
@@ -61,12 +69,56 @@ func restore(data:Dictionary,s,used:Dictionary)->bool:
 	for k in fields: set(k,int(data[k]) if k.ends_with("_on") else data[k])
 	return true
 
+func _valid_reel(s,data:Dictionary,used:Dictionary)->bool:
+	for item in s.inv.items.values():
+		if item.kind==REEL and item.id!=data.reel: return false
+		if item.kind!=REEL and (item.loc==ARCHIVE or item.home==ARCHIVE): return false
+	if (data.reel!="")!=complete(s): return false
+	if data.reel=="": return not data.sold
+	if not s.inv.issued(data.reel) or data.reel==data.bottle: return false
+	if data.sold or data.filing=="cover":
+		return not (data.sold and data.filing=="cover") and not s.inv.items.has(data.reel) and not used.has(data.reel)
+	var original:Dictionary=s.inv.items.get(data.reel,{})
+	if original.get("kind")!=REEL or original.origin!=ORIGIN or original.q!=78 or original.get("order","")!="": return false
+	if original.loc==ARCHIVE: return original.home=="" and data.filing==""
+	if original.home!="": return original.home==ARCHIVE and original.loc=="bag" and s.away() and data.filing==""
+	return s.inv.is_owned_location(original.loc)
+
+func reveal(s)->bool:
+	if reel!="": return false
+	reel=s.inv.add(REEL,ARCHIVE,78,ORIGIN)
+	return reel!=""
+
+func has_reel(s)->bool:
+	var item:Dictionary=s.inv.items.get(reel,{})
+	return not sold and filing!="cover" and item.get("kind")==REEL and item.home=="" and s.inv.is_owned_location(item.loc)
+
+func sell_reel(s)->bool:
+	if s.away() or not has_reel(s): return false
+	s.inv.remove(reel)
+	sold=true
+	s.changed()
+	return true
+
+func reel_action(s)->String:
+	var item:Dictionary=s.inv.items.get(reel,{})
+	if item.get("loc")==ARCHIVE: return "原带装包"
+	if item.get("home")==ARCHIVE: return "放回原带"
+	return ""
+
+func move_reel(s)->String:
+	if not complete(s) or reel_action(s)=="" or s.run.carrying(): return ""
+	var take:bool=s.inv.items[reel].loc==ARCHIVE
+	var why:String=s.inv.move(reel,"bag" if take else ARCHIVE)
+	if why!="": return why+"。原带在放映台上，要腾出相邻两格，留出 480 克。"
+	s.changed()
+	return TAKEN if take else RETURNED
+
 func complete(s)->bool:
 	return s.harbor.trail.stories.read.has_all(ENDPOINTS)
 
 func available(s)->bool:
-	if not s.flow.modern or s.flow.stage!="trading" or not s.flow.flags.has("sign"): return false
-	return s.harbor.trail.stories.read.has("bucket_tag") or (s.flow.acknowledged>=2 and s.flow.flags.has("reply"))
+	return s.flow.modern and s.flow.stage=="trading" and s.flow.flags.has("sign") and s.pickup.met_milo()
 
 func unread(s)->bool:
 	return available(s) and (not seen_tip or (filed_on>0 and s.day.day>filed_on and not read_result)
@@ -84,23 +136,32 @@ func reply(s,what:String)->bool:
 		"ask":
 			if asked: return false
 			asked=true
+			s.pickup.learn_address(s)
 		"listen":
 			if not asked or heard: return false
 			heard=true
 		"full","cover":
-			if not heard: return false
+			if not heard or not can_file(s,what): return false
+			if what=="cover":
+				s.inv.remove(reel)
+				s.changed()
 			filing=what
 			filed_on=s.day.day
-			s.day.record("第七只桶 · "+sent_line())
+			s.day.record("第十一卷 · "+sent_line())
 		_: return false
 	return true
 
+func can_file(s,what:String)->bool:
+	if sold or filing!="" or not heard or s.away(): return false
+	if what=="full": return has_reel(s)
+	return what=="cover" and (has_reel(s) or s.inv.items.get(reel,{}).get("loc")==ARCHIVE)
+
 func sent_line()->String:
-	return "我托阿莫斯把整页照片交给工会。四个名字和住处都在。" if filing=="full" else "我遮住搭铺那一行，托阿莫斯只交六户的照片。"
+	return "第十一卷由我保管。我给馆里签了收条。" if filing=="full" else "第十一卷交回声音馆封存。不能取回，也不能再卖。"
 
 func result()->String:
-	if filing=="full": return "钱补给六户了。周婶拿去赎了缝纫机。库房也贴了清铺条。石师傅把铺盖卷扛到车棚，问我，雨大了往哪挪？"
-	return "没露出搭铺的地址，四张床还在。工会退回了照片，说裁过的不算。周婶把欠条折回粮本里。她那台缝纫机还押在当铺。"
+	if filing=="full": return "收条入册了。馆里留下场记，原带的去向归你作主。"
+	return "第十一卷封进了铁柜。钥匙也交了。往后谁来问，我只能给他看场记本。"
 
 func outcome()->String:
 	match recipient:
@@ -148,38 +209,42 @@ func delivery_line()->String:
 	return "托邮差给%s带了一瓶半升的饮用水。没收钱。"%RECIPIENTS[recipient]
 
 func revisit(s,id:String)->String:
-	if id=="jetty_scale" and public_name:
-		return "磅房窗上贴着水摊那张纸的拓印。我的名字底下，有人写「那天我在后头排队。看见你拔钥匙了。」"
-	if not filed_on or s.day.day<=filed_on: return ""
 	if id=="carbon_leaf":
-		return "玻璃底下塞了一张清铺条。石师傅把它翻过来，在背面画了车棚哪一块不漏雨。" if filing=="full" else "玻璃上多了个杯底印。库房门缝里透着光，还有人在铺上翻身。"
-	if id=="bucket_tag":
-		return "木架旁多了一段新缝的背带。踩缝纫机的声音隔着雨棚，一阵紧一阵慢。" if filing=="full" else "周婶在檐下用手缝背带。蜡线太粗，得拿牙咬着针往外拔。"
+		if sold: return "架上只有场记本。第十一卷已经交给安德烈了。"
+		if filing=="cover": return "铁柜上多了两道封条。放映台只剩一张机位图。"
+		if has_reel(s): return "原卷已经带回铺子。机位图上那两箱黄桃，画得比机器还大。"
+		if s.inv.items.get(reel,{}).get("home")==ARCHIVE: return "原带在包里。放映台上留着一道空印子。"
 	return ""
 
 func update(s,book)->void:
 	if not available(s): return
 	var read:Dictionary=s.harbor.trail.stories.read
 	if not read.has("bucket_tag"):
-		if seen_tip: book._add("第七只桶","阿莫斯问起断水那年西巷的旧桶签。晾衣巷木架旁那根旧绳，兴许还系着。","","document","","主线")
+		var route:="米洛在旧港口七号仓拆过西岸的货。他听见了咱家那截楼梯。"
+		if seen_tip: route+="\n\n"+request_text()
+		book._add("旧港口·七号仓",route,"","document","","主线")
 		return
-	if not complete(s): return
 	for row in book.records:
 		if row.get("id")!="trail_waybill": continue
-		if not asked: row.body+="\n\n手机里找阿莫斯。那一趟他掌方向盘，我坐他旁边。"
-		elif filing=="": row.body+="\n\n工会还在等照片。我还没回话。"
-		else: row.body+="\n\n"+sent_line()
-		if read_result: row.body+="\n\n阿莫斯回信\n"+result()+"\n\n"+("出门遇见雨巷邮差，可以问问两家近况。" if not met_on else "邮差认得两家人。")
+		if read.has("jetty_scale"):
+			row.body+="\n\n573-0914。两版都没剪干净。第十一卷移到了干船坞。\n她在电话里叫过我维克。片子里没有。"
+		if not complete(s): break
+		row.body+="\n\n槐树街九号，岚。\n我还是想在她名字后头添个人。"
+		if sold: row.body+="\n\n原带卖给了安德烈。"
+		elif filing!="": row.body+="\n\n"+sent_line()
+		elif has_reel(s): row.body+="\n\n原带已经带回铺子。"
+		elif s.inv.items.get(reel,{}).get("home")==ARCHIVE: row.body+="\n\n原带放进了背包，要从出口带回去。"
+		else: row.body+="\n\n原带还在干船坞的放映台。"
+		if not asked: row.body+="\n\n采录组分机 16。给米洛回个信，托他打听岚的下落。"
+		if read_result: row.body+="\n\n馆员回信\n"+result()
 		break
 	if asked:
-		var words:=REPLY
+		var words:=REPLY+"\n\n岚还活着。我给米洛捎了信。"
 		if heard: words+="\n\n"+VOICES
-		if heard and s.harbor.registered:
-			words+="\n\n老梁怕安置点把他漏了，托我添个名。石师傅怕厂里找到他，托我遮个名。"
-		if remembered: words+="\n\n我问他，那一晚我干了什么。\n\n"+VIC+"\n\n"+APRON
-		book._add("签字的人","我问阿莫斯，那两个字是谁写的。\n\n阿莫斯\n"+words,"","document","","人物")
+		if remembered: words+="\n\n"+VIC+"\n\n"+APRON
+		book._add("探访船的号码",words,"","document","","人物")
 	if met_on:
 		var action:="雨巷邮差的车架只能再捆一瓶水。周婶替街坊排过队，石师傅值夜走不开。原封半升、验过能喝的水放包里，铺门口就能交给邮差。"
 		if sent_on: action=delivery_line()
-		if read_note: action+="\n\n阿莫斯回信\n"+outcome()
+		if read_note: action+="\n\n邮差回信\n"+outcome()
 		book._add("末班邮袋",action,"","water","","支线")

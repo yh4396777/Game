@@ -613,7 +613,7 @@ func _view_actions() -> void:
 		T.shade(self,Rect2(x-36,669,span+72,146),Vector2(.5,.5),.94)
 		for n in lines.size():
 			T.text(self,lines[n],x,748+(n-(lines.size()-1)*.5)*(px+8),px,T.GOLD,span,HORIZONTAL_ALIGNMENT_CENTER)
-		accessibility_description=title+"　"+note+"。"+accessibility_description
+		accessibility_description=title+"　"+note.trim_suffix("。")+"。"+accessibility_description
 	T.shade(self,Rect2(x-44,743,span+88,150),Vector2(.5,.5),.96)
 	var button_w:=186.
 	var next_x:=x+span-2*button_w
@@ -632,14 +632,18 @@ func _details() -> void:
 	var y:=area.position.y+76
 	var leading:=T.px(36)
 	T.shade(self,Rect2(-129,-80,1870,1060),Vector2(.46,.48),.93)
-	var plate:=Rect2(63,113,area.position.x-99,668)
-	var center:=plate.get_center()
-	# Preserve the silhouette of the original. The small cast shadow is
-	# painted in its own coordinates, well away from the item description.
-	draw_set_transform(center+Vector2(14,207),-.035,Vector2(1.0,.15))
-	for n in 6: draw_circle(Vector2.ZERO,213-n*21,Color(T.DEEP,.16),true,-1,true)
-	draw_set_transform(Vector2.ZERO)
-	if not _model_view: preload("res://ui/icons.gd").draw_item(self,item.kind,plate)
+	# 拿近后仍看得到包内摊开的布，留出暗边读字。
+	preload("res://ui/stock_grid.gd").lining(self,Rect2(0,0,1600,900),Color(1.,1.,1.,.88 if host.deep_ink else .73))
+	if _model_view:
+		# 轮廓来自同一帧，相机拉近、物件翻转或部件高亮都不另开视口。
+		var pose:=_model_view.get_rect()
+		var silhouette:=_model_view.scene.get_texture()
+		for height in [25.,19.,14.,10.,6.]:
+			draw_texture_rect(silhouette,Rect2(pose.position+Vector2(.63,1.)*height,pose.size),false,Color(.008,.015,.025,.26))
+	else:
+		var plate:=Rect2(84,94,area.position.x-154,574)
+		var figure:=preload("res://ui/charcoal.gd").study(item)
+		preload("res://ui/icons.gd").stock(self,figure,plate)
 	var inv=host.s.inv
 	var facts:=ItemText.facts(inv,item)
 	facts.push_front(ItemText.weight(inv.grams_of(item)))
@@ -655,7 +659,7 @@ func _details() -> void:
 		if amount>0: prices.push_front("出价 "+ItemText.price(amount))
 	var source:=ItemText.source(item.get("origin",""))
 	var context:=[]
-	if source!="" and source!=info.name: context.append(source)
+	if source!="" and source!=info.name and source not in facts: context.append(source)
 	var description:=ItemText.detail(info,item)
 	if description=="水质以检测结果为准。": description=""
 	if kind=="receiver": description="%.1f MHz"%(host.s.tuning*.1)
@@ -674,8 +678,9 @@ func _details() -> void:
 	var inset:=maxf(0.,floorf((area.size.y-214-leading*rows.size())*.5))
 	area=area.grow_individual(0,-inset,0,-inset)
 	y=area.position.y+62
-	T.carbon(self,area,.8 if host.deep_ink else .68)
+	T.carbon(self,area,.94 if host.deep_ink else .74)
 	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(ItemText.NAME_PX),T.PAPER)
+	preload("res://ui/charcoal.gd").line(self,Vector2(x,y+16),Vector2(x+width,y+16),Color(T.SOFT,.34),1.3)
 	y+=leading+12
 	var footer:=area.end.y-103
 	var count:=1+floori((footer-24-y)/leading)

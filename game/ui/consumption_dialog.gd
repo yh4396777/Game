@@ -132,7 +132,7 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 		if gain:
 			_preview.text="饱腹 +%d"%gain+("，还差 %d"%(gap-gain) if gain<gap else "，吃完就饱了")
 		if water: _preview.text+="　补水 %d mL"%water
-		if item.kind=="beef": _preview.text+="　留下空罐"
+		if item.kind in ["beef","peach"]: _preview.text+="　留下空罐"
 	elif action=="drink":
 		var gap:=ceili(session.body.WATER-session.body.water)
 		_preview_drink(mini(item.ml,gap))
@@ -282,7 +282,7 @@ func _commit() -> void:
 			if reason=="":
 				var gap:=ceili(_s.body.FOOD-_s.body.food)
 				note="饱腹还差 %d 点。"%gap if gap else "今天吃饱了。"
-				if _sample.kind=="beef": note+="留下一个空罐。"
+				if _sample.kind in ["beef","peach"]: note+="留下一个空罐。"
 		"drink","measure":
 			var before:int=_s.body.illness
 			reason=C.drink(inv,_s.body,_sample,int(_qty.value) if _qty else -1)

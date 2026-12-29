@@ -9,7 +9,7 @@ const Portrait=preload("res://ui/street_portrait.gdshader")
 const FirstDay=preload("res://art/portraits.png")
 const LINE:=Color("e6e4db")
 const LOW:=Color("b9c2c4")
-const ASK:="井就在旁边，还得买水？"
+const ASK:="你认识老板娘？她叫什么？"
 const Stock=preload("res://shop/supplies.gd")
 
 static func render(p,arg:String) -> void:
@@ -90,25 +90,31 @@ static func post_action(g,param:String)->void:
 
 static func stall(p,part:String) -> void:
 	if part=="notice":
-		var memory:="我逃过海峡，靠那张救济单吃上了饭。上头写「一户」，港里认门牌，你妈认一口锅。我跟她搭伙。\n排过队的人想找押车人。你签了名，我就挂在摊前，谁都看得见。"
-		_show(p,"vendor","卖水人","港湾街",memory,[
-			["stall_price","先别挂，回头再说水价。"],
-			["stall_name","车是我押的。签真名，回去开店。"],
-			["back","让我静一静。"]
-		],"老雷　这张纸上怎么有七号车？")
+		var memory:="你要她留名，她跑得比谁都快。她进店买罐头，谁会问她姓什么？\n你肯留自己的名，我就把纸挂摊前。来往的人可都看得见。"
+		_show(p,"vendor","邻店老板","旧街水摊",memory,[
+			["stall_price","先别挂。"],
+			["stall_name","签上维克·雷恩。回去开店。"],
+			["back","我再想想。"]
+		],"老雷　我留个名，她好找我。")
 		var sheet:=Control.new()
 		sheet.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		p.card.add_child(sheet)
 		sheet.draw.connect(preload("res://ui/water_papers.gd").witness.bind(sheet,p.get_meta("speaker_left",false)))
-		sheet.accessibility_name="西巷六户寻找停火那晚七号水车的押车人，请他留名作证。"
+		sheet.accessibility_name="槐树街九号，等人来取货。落款还空着。"
 		return
 	var replies:=[["stall_ask",ASK],["back","我就看看。"]]
-	var body:="半升一瓶，%d G。\n洗脸啊？后头那桶随便舀。"%p.s.inv.info("water").price
-	if part=="price":
-		var water:Dictionary=Stock.LOCAL.water
-		body="打仗炸断了水道，井里全是锈水。\n我从北岸过西巷，下夜班的还得跟我多走两条街。你开铺，我顺路卸货。一天最多 %d 瓶，一瓶收你 %d G。"%[water.limit,water.cost]
-		replies=[["stall_decide","只谈卸货。回信开店。"],["back","我再转转。"],["stall_notice","这张纸上怎么有七号车？"]]
-	_show(p,"vendor","卖水人","港湾街",body,replies,"老雷　"+ASK if part=="price" else "")
+	if part!="price":
+		p.set_meta("waiting_ship",true)
+		var question:="五七三，零九一四。原先接电话的那家铺子，还开吗？\n我来取黄桃罐头。得带拉环的，跟她说好了。"
+		_show(p,"family","女船工","西岸口音",question,replies,"邻店老板　水，半升一瓶，%d G。"%p.s.inv.info("water").price)
+		return
+	if p.get_meta("waiting_ship",false):
+		p.remove_meta("waiting_ship")
+		if p.sound: p.sound.harbor_horn(true)
+	var water:Dictionary=Stock.LOCAL.water
+	var body:="两边还在抓逃兵呢，谁敢留名？\n她们认那块营业牌。船进港，看见店开着，就进来取。\n你开店，我给你送水。一天最多 %d 瓶，一瓶收你 %d G。"%[water.limit,water.cost]
+	replies=[["stall_decide","我挂上牌，等她来取。"],["back","我再转转。"],["stall_notice","我留个名，她好找我。"]]
+	_show(p,"vendor","邻店老板","旧街水摊",body,replies,"女船工　……下趟船我再来吧。")
 
 static func _show(p,who:String,speaker:String,place:String,body:String,options:Array,prior:="") -> void:
 	var left:bool=p.get_meta("speaker_left",false)
@@ -171,7 +177,11 @@ static func _choice(b:Button,answer:Label,n:Label) -> void:
 
 static func _portrait(p,who:String,x:int,start:int,speaker:String,place:String) -> void:
 	var sheet:Texture2D=FirstDay if who=="vendor" else Faces.PAINT
-	var crop:=Rect2(1184,0,590,887) if who=="vendor" else Faces.crop(who)
+	var crop:=Rect2(1184,0,590,887)
+	if who=="family":
+		sheet=Faces.EXTRA
+		crop=Rect2(Vector2.ZERO,sheet.get_size()*.5).grow(-4.)
+	elif who!="vendor": crop=Faces.crop(who)
 	var head:=Node2D.new()
 	p.card.add_child(head)
 	var h:=minf(start-47.,291.)

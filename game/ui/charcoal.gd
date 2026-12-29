@@ -41,6 +41,7 @@ const SPECIAL:=[
 	"wine","medicine","industrial_part","sealed_container","spare_filter","cap","boots","gloves","lockpick"
 ]
 const LIMITED:=[
+	"archive_reel","lullaby",
 	"dynamo","field_dynamo",
 	"tide_chronometer","pilot_lantern","harbor_compass",
 	"turntable","desk_fan","port_box","port_tone","disc_night","disc_boat","tester_pro",
@@ -63,6 +64,25 @@ static func rarity(kind:String) -> int:
 static func study(piece:Dictionary) -> String:
 	if preload("res://shop/landed_goods.gd").special_cord(piece): return "cord@hawser"
 	return "gloves@braid" if piece.get("braided",false) else piece.kind
+
+# 没有实体模型的线描沿用旧纸上的排线。各取实物本色，不按稀有度着色。
+static func stock_tint(kind:String)->Color:
+	match kind:
+		"wire","coil","musicbox","clock","company_pin": return Color(1.27,.79,.48)
+		"cord","cord@hawser","gloves","gloves@braid","wax","document","lab_record","old_map": return Color(1.21,1.08,.86)
+		"crate","plank","boots","ledger","grain","tobacco": return Color(1.16,.86,.64)
+		"oilskin","cap","insulation","leaf","leaf_seed": return Color(.75,1.06,.83)
+		"kit","patch","fire_axe": return Color(1.18,.69,.51)
+		"lens","bulb","glass_ship","pipe","tester_pro","tester_basic": return Color(.81,1.04,1.15)
+		"memory_ring","travel_set","dock_badge","fitting": return Color(1.24,1.02,.65)
+	return Color(1.06,1.04,.99)
+
+static func stock_sample(c:CanvasItem,kind:String,area:Rect2,tone:Color,mirror:bool,quarter:int)->void:
+	var dye:=tone*stock_tint(kind)
+	if minf(area.size.x,area.size.y)>PITCH and not mirror and quarter==0:
+		_source(c,kind,area,dye,false,0)
+	else:
+		item(c,kind,area,dye,mirror,quarter)
 
 static var _grain:Dictionary={}
 static var _fibres:Texture2D

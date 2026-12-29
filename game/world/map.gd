@@ -218,6 +218,7 @@ func refresh(reset := false) -> void:
 		if not _objects[id].has_area():
 			_objects[id]=Rect2(places[id][0]-23,765-150*places[id][1]-67,46,65)
 	if places.has("sign"): _objects.sign=Rect2(223,498,52,46)
+	if places.has("family_print"): _objects.family_print=preload("res://world/west_lane_home.gd").PAPERS
 	if places.has("bedside"): _objects.bedside=Rect2(288,351,60,54)
 	if s.flow.stage=="intro" and places.has("closet_home"): _objects.closet_home=Rect2(396,354,68,86)
 	if places.has("board"): _objects.board=preload("res://world/threshold.gd").BOARD
@@ -256,7 +257,9 @@ func refresh(reset := false) -> void:
 	weather.setup(s.away(),s.day.hour >= 18,s)
 	if street.visible: street.setup(s,weather)
 	elif pier.visible: pier.setup(s,weather)
-	elif house.visible: house.setup(s.away(),s.day.hour >= 18,s,weather)
+	elif house.visible:
+		house.setup(s.away(),s.day.hour >= 18,s,weather)
+		house._home.has_print=s.pickup.photo_on>0
 	_ferry.visible = s.away() and s.harbor.area=="ferry" and not s.harbor.boarded
 	details.queue_redraw()
 	fixtures.queue_redraw()
@@ -407,6 +410,7 @@ func nearby() -> String:
 		# worktop accepts the installation action, including the clock end.
 		if k=="till" and not s.away() and s.flow.stage=="setup" and not s.flow.flags.has("till"):
 			delta=clampf(player.position.x,448.,702.)-player.position.x
+		if k=="family_print" and absf(delta)>24.: continue
 		if k in ["handbench","build"] and places.has("handbench"):
 			var desk:Rect2=_objects[k]
 			if player.position.x<desk.position.x or player.position.x>=desk.end.x: continue
@@ -690,7 +694,8 @@ func _update_focus(delta: float) -> void:
 	elif active and not s.away() and markers and not closeup.visible and not _placing:
 		target = _hover_id if _hover_id!="" else goal
 		if target=="" and destination<0:
-			if s.flow.guiding(s) and building.opening.scene=="":
+			if here=="family_print": target=here
+			elif s.flow.guiding(s) and building.opening.scene=="":
 				target=opening_target
 			elif _label_time>0 and (here!="door" or not s.flow.modern or s.day.raid=="fresh"): target=here
 		if not _objects.has(target) or (target!=opening_target and not _on_screen(pin(target))): target=""
@@ -890,6 +895,7 @@ func _verb(id: String, _locked:=false, _empty:=false) -> String:
 	if s.flow.modern:
 		if not s.away() and s.flow.stage=="trading" and id in ["kitchen","shelf"]: return places[id][2]
 		match id:
+			"family_print": return "看合照和退件" if s.pickup.photo_on>0 else "翻看退件"
 			"bedside": return "拿起手机"
 			"closet_home":
 				if s.flow.stage=="intro": return "背上旧包"

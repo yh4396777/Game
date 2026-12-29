@@ -105,6 +105,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 		_lighting.gradient.offsets = PackedFloat32Array([0,0.23,0.59,1])
 		_outlook.install(self)
 		_home=Home.new()
+		_home._lamp=_lighting
 		add_child(_home)
 		_glass = Node2D.new()
 		add_child(_glass)
@@ -113,8 +114,10 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 	if _home.visible:
 		_home.bare=_bare_counter
 		_home.tint=_tint
+		_home._night=_night
 		_home.queue_redraw()
 	_panes.clear()
+	if _home.visible: _panes.append_array(Home.GLASS)
 	for pane: Rect2 in (RAID_GLASS if _raid else SHOP_GLASS):
 		var row := 0
 		var cuts := RAID_CUTS if _raid else SHOP_CUTS
@@ -517,12 +520,14 @@ func _process(delta: float) -> void:
 	if _glass and is_visible_in_tree():
 		_rain = _air.intensity
 		_dusk = smoothstep(13.,19.,_air.hour)
+		if _home.visible: _home.advance(delta,_rain)
 		if _raid: _outlook.track(to_local(Vector2(800,450))-Vector2(800,450),_air.visibility,_air.hour)
 		_glass.queue_redraw()
 
 
 func _rain_on_glass() -> void:
 	_lanterns()
+	if _home.visible: _home.air(_glass,_age,_rain,_air.wetness,T.reduced)
 	if not _raid: _eaves()
 	var wind := _air.wind
 	var rain := PackedVector2Array()

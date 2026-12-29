@@ -310,6 +310,7 @@ func _background(lost: bool) -> void:
 	if lost:
 		world.gate_work={}
 		if panel.page=="lock" and panel.get_child_count()>0: panel.get_child(0).release_lock()
+		if panel.page=="family_print": panel.get_child(0).put_down()
 		if panel.salvage: panel.salvage.cancel()
 		if panel.antique: panel.antique.interrupt()
 		if panel.counter_tools: panel.counter_tools.interrupt()
@@ -320,6 +321,9 @@ func _background(lost: bool) -> void:
 		field_wheel.cancel()
 		world.cancel_walk()
 	if lost==focus_lost: return
+	if panel.page=="field_detail" and panel.get_child_count()>0:
+		var detail:=panel.get_child(0)
+		if detail.has_method("suspend"): detail.suspend(lost)
 	focus_lost=lost
 	keepsake_audio.suspend(lost or paused or opening.visible)
 	if overnight.visible:
@@ -333,9 +337,15 @@ func _background(lost: bool) -> void:
 		return
 	if lost:
 		if paused or panel.page=="end": return
+		# 交票的确认页失焦须收手，实物检视仍停在原件、原面和原放映位置。
+		if panel.page=="field_detail" and panel.get_child_count()>0 and panel.get_child(0).get_script()==preload("res://ui/field_detail.gd"):
+			for choice in panel._choices:
+				if str(choice.get_meta("intent","")).begins_with("field_choice/"):
+					command("pause")
+					return
 		# Keep the actual container and its selected item on the stack. Losing
 		# focus cancels a drag, never the player's independent pause reason.
-		if (panel.page=="night" and panel.arg=="filter") or panel.page in preload("res://ui/handset.gd").PAGES or panel.page in ["report","pack","inspect","echo","lock","radio","trunk","hold","desk","hands","sew","foley","parcel","vitrine","neighbours","coast","listening","salvage","stall_talk","street_talk"]:
+		if (panel.page=="night" and panel.arg=="filter") or panel.page in preload("res://ui/handset.gd").PAGES or panel.page in ["report","pack","family_print","field_detail","pickup_visit","inspect","echo","lock","radio","trunk","hold","desk","hands","sew","foley","parcel","vitrine","neighbours","coast","listening","salvage","stall_talk","street_talk"]:
 			_holding_surface=true
 			panel.process_mode=Node.PROCESS_MODE_DISABLED
 			audio.suspend(true)
@@ -791,7 +801,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				else: world.request(id)
 			elif id!="" and s.flow.guiding(s) and id==Threshold.guide(s):
 				_follow_lesson()
-			elif s.flow.modern and not s.away() and not world.stair and world.places.has(id) and id in ["handbench","bed","closet_home","build"]:
+			elif s.flow.modern and not s.away() and not world.stair and world.places.has(id) and id in ["handbench","bed","closet_home","build","family_print"]:
 				if world.nearby()==id: interact(id)
 				else: world.request(id)
 			elif id.begins_with("unit_"):
@@ -935,6 +945,9 @@ func interact(id: String) -> void:
 	if id=="" or world.nearby()!=id or panel.visible or layout.visible: return
 	if world.building.opening.scene=="well": return
 	if world.goal!="": world.cancel_walk()
+	if id=="family_print":
+		show_page(id)
+		return
 	if s.flow.stage=="intro" and id in ["bedside","closet_home"]:
 		if absf(s.feet.x-world.places[id][0])>.1:
 			world.request(id)
@@ -1031,6 +1044,11 @@ func interact(id: String) -> void:
 			checkpoint()
 		return
 	if s.away() and s.harbor.roaming and id.begins_with("story_"):
+		var view:Dictionary=s.harbor.trail.stories.preview(s,id)
+		if not view.is_empty():
+			panel.set_meta("field_line","")
+			show_page("field_detail",id)
+			return
 		var line: String = s.harbor.trail.stories.interact(s,id)
 		if line != "":
 			world.refresh()
@@ -1121,6 +1139,14 @@ func interact(id: String) -> void:
 const RETIRED:=["sew","skills","skill","slots","slot_write","slot_read","load_menu","review","supper","industry","work"]
 
 func show_page(id: String, param := "") -> void:
+	if id=="dialog" and s.flow.modern and s.trade.serving and s.trade.current().has("scene_id"):
+		param=s.trade.current().scene_id
+		id="pickup_visit"
+	if id=="pickup_visit":
+		if param=="call":
+			if not s.pickup.can_call(s) or panel.page!="phone" or panel.arg!=s.pickup.NUMBER: return
+		elif not s.pickup.ready(s,param): return
+	if id=="family_print" and (panel.visible or opening.visible or paused or focus_lost or not world.places.has(id) or world.nearby()!=id or s.away() or world.stair): return
 	field_wheel.cancel()
 	if id in ["street_talk","stall_talk","baker"] and panel.page!=id:
 		world.lens.dialogue_left=world.stage.to_global(world.player.position).x>=755.
@@ -1177,6 +1203,8 @@ func show_page(id: String, param := "") -> void:
 		s.day.record("见过这种锁眼。二楼手作台上有一把练习锁，针组也在那儿。")
 		checkpoint()
 	panel.view(id,param)
+	if id=="family_print" and panel.page==id:
+		panel.get_child(0).lift(world.house._home)
 	if not paused: audio.awning.sync(s,panel.page)
 	if id!="pause":
 		world.closeup.reading_space(id in ["talk","more"] and panel._slip.size.y>=750,panel.large_type,panel.quiet_motion,id in ["retail","antique"])
@@ -1237,6 +1265,18 @@ func _restore_item(id:String) -> void:
 		panel.pack.queue_redraw()
 
 func _back() -> void:
+	if panel.page=="pickup_visit":
+		if panel.get_child(0).retract(): return
+		if panel.arg=="call":
+			show_page("phone",s.pickup.NUMBER)
+			return
+		s.trade.serving=false
+		world.closeup.next_visit=""
+		world.closeup.leave_desk()
+		panel.clear()
+		_sync()
+		checkpoint()
+		return
 	if panel.page=="antique":
 		if panel.antique and panel.antique.back(): return
 		panel.return_to_speaker(show_page)
@@ -1444,9 +1484,52 @@ func command(id: String) -> void:
 			if not paused and not focus_lost and panel.visible and panel.page=="baker":
 				preload("res://ui/baker.gd").act(self,param)
 			return
+		"call_lan":
+			if paused or focus_lost or panel.page!="phone" or panel.arg!=s.pickup.NUMBER or not s.pickup.can_call(s): return
+			if not preload("res://ui/business_access.gd").offered(panel,id): return
+			show_page("pickup_visit","call")
+			return
+		"visit_done":
+			if paused or focus_lost or panel.page!="pickup_visit" or not panel.visible or not panel.get_child_count(): return
+			var dialogue=panel.get_child(0)
+			if not dialogue.confirms(s,param): return
+			if panel.arg=="call":
+				if param!="hang" or not s.pickup.connected(s,dialogue.beat.heard): return
+				audio.cue("latch")
+				show_page("phone")
+				checkpoint()
+				return
+			var visit:String=panel.arg
+			var why:String=s.pickup.resolve(s,visit,param)
+			if why!="":
+				toast(why)
+				return
+			if t.serving and t.current().has("sale_visit"):
+				panel.sale_ids.clear()
+				panel.set_meta("sale_versions",{})
+				panel._origin="dialog"
+				show_page("retail")
+				checkpoint()
+				return
+			if param in ["ordered","sold"]: audio.cue("coin")
+			elif param in ["stored","returned"]: audio.cue("insert")
+			_next_guest()
+			Actions.done(self)
+			return
+		"archive_seen":
+			if paused or focus_lost or not panel.visible or panel.page!="field_detail" or panel.arg!=param: return
+			if panel.get_child_count()==0 or world.nearby()!=param: return
+			var surface=panel.get_child(0)
+			if surface.get_script()!=preload("res://ui/archive_view.gd") or not surface.witnessed(param): return
+			var state:Dictionary=s.harbor.trail.stories.preview(s,param)
+			if state.is_empty() or state.done or not state.ready: return
+			if s.harbor.trail.stories.interact(s,param)!="":
+				world.refresh()
+				checkpoint()
+			return
 		"field_choice":
 			if paused or focus_lost or not panel.visible or panel.page!="field_detail" or panel.arg!=param: return
-			if not panel._choices.any(func(b): return b.get_meta("intent","")==id): return
+			if not panel._choices.any(func(b): return b.is_visible_in_tree() and not b.disabled and b.get_meta("intent","")==id): return
 			if world.nearby()!=param: return
 			var line:String=s.harbor.trail.stories.confirm(s,param)
 			if line!="":
@@ -1510,7 +1593,7 @@ func command(id: String) -> void:
 			return
 		"phone":
 			if panel.page not in ["open","market","phone","mobile","mail"] or s.away() or (not s.flow.modern and d.shop=="open"): return
-			if param!="" and not Phone.contacts().has(param): return
+			if param!="" and not Phone.known(s,param): return
 			show_page("phone",param)
 			return
 		"order_call":
@@ -2033,7 +2116,7 @@ func command(id: String) -> void:
 			# 开业这早只说一次吃喝，避免刚报完位置又随机抱怨没饭吃。
 			if s.body.hungry(): s.body.spoken.hunger=d.day
 			if s.body.thirsty(): s.body.spoken.thirst=d.day
-			toast("阿莫斯　「欠你妈的早饭，连本带利 100 G。吃喝搁一楼%s了。」"%s.inv.bin_name())
+			toast("阿莫斯　「开业礼，100 G。吃喝搁一楼%s了。」"%s.inv.bin_name())
 			countdown=4.
 	if d.pressure>=5 and op!="new": show_page("end")
 	elif not s.flow.modern and op=="settle" and d.day==31: show_page("review")

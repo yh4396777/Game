@@ -5,6 +5,7 @@ const Weather = preload("res://world/weather.gd")
 const Signs = preload("res://world/passage_signs.gd")
 const Walker = preload("res://world/keeper_3d.gd")
 const HATCH = preload("res://art/trunk.png")
+const FLASK=preload("res://art/harbor_props.png")
 const WALK_DEPTH:=21.5
 var passer:Walker
 var advert:Sprite3D
@@ -25,6 +26,12 @@ var _open := false
 var _light := 0.0
 
 func quay(shop) -> void:
+	# 杯子搁在秤的左边，货架顶层以上，不占售货格。旧壶的把手朝柜内。
+	for row in [[Rect2(115,421,222,378),Rect2(687,193,43,73)],
+			[Rect2(468,500,338,268),Rect2(724,234,42,33)]]:
+		var box:Rect2=row[1]
+		shop._plane(FLASK,Rect2(box.position+Vector2(3,2),box.size),13.89,4,row[0]).modulate=Color("06090bae")
+		shop._plane(FLASK,box,13.81,4,row[0]).modulate=Color("b1afa6")
 	# The ferry advert hangs under the eaves opposite the store. Its hooks,
 	# hull and neon letters all belong to the same painted sign.
 	var crop:Rect2=Signs.PLAQUES.ferry
@@ -129,6 +136,11 @@ func tick(shop, delta: float, air: Weather) -> void:
 	shop._lens.set_shader_parameter("rain",rain)
 	shop._lens.set_shader_parameter("wet",_wet)
 	shop._lens.set_shader_parameter("seconds",shop.clock)
+	# 雨天街上的车灯从左向右掠过。关门后只有固定窗透光。
+	var pass_time:=fposmod(shop.clock+1.7,21.7)
+	var arc:=pass_time/3.8
+	var beam:=0. if shop.T.reduced or arc>=1. else sin(PI*arc)*film
+	shop._lens.set_shader_parameter("headlights",Vector2(arc,beam))
 
 func waiting_window(shop) -> void:
 	var c: Node2D = shop.spray

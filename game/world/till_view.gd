@@ -103,7 +103,9 @@ func _pose(actor:Keeper,spot:Vector3,yaw:float,walk:float,phase:float,light:floa
 	actor.perform("walk" if walk>.01 else "idle",phase,-1,0.,false,_rain>.45,_clock)
 	actor.rotation.y=PI*.5-actor.root.rotation.y+yaw
 	# 横版原姿态仰头看高柜。正面接待时看向老雷，翻货时目光落回木台。
-	if actor==_lead: actor.complexion.set_shader_parameter("utterance",0.)
+	if actor==_lead:
+		actor.complexion.set_shader_parameter("utterance",0.)
+		actor.complexion.set_shader_parameter("smile",0.)
 	if actor.speaking:
 		actor.head.rotation.z+=.155+.145*smoothstep(770.,930.,_x)
 		if _testing:
@@ -111,7 +113,13 @@ func _pose(actor:Keeper,spot:Vector3,yaw:float,walk:float,phase:float,light:floa
 			actor.head.rotation.x=.07 if _doubt else .02
 		_reach(actor,spot)
 		actor.head.rotation.y=-.095-clampf((_x-800.)/FOCAL,-.16,.16)
-		if not T.reduced and neighbour: neighbour.act(actor)
+		if not T.reduced:
+			# 钱落到柜沿，先看零钱再抬眼致意。撤单没有交接动作。
+			if handoff.amount>0:
+				var t:=handoff.elapsed
+				actor.head.rotation.z+=.17*smoothstep(.01,.19,t)*(1.-smoothstep(.35,.55,t))
+				actor.complexion.set_shader_parameter("smile",.63*smoothstep(.27,.54,t)*(1.-smoothstep(.55,.8,t)))
+			elif neighbour: neighbour.act(actor)
 	for mat in [actor.surface,actor.finish,actor.complexion]:
 		mat.set_shader_parameter("air",.04+.2*(1.-light))
 		mat.set_shader_parameter("window_light",Vector4(.24,.32,.39,-.78))

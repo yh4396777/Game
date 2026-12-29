@@ -4,17 +4,19 @@ extends "res://world/bench_cast.gd"
 const Stock=preload("res://pack/consumables.gd")
 const Surface=preload("res://world/item_surface.gdshader")
 const Glass=preload("res://world/item_glass.gdshader")
+const Canvas=preload("res://world/item_canvas.gdshader")
 const TIN:="adaba0"
 const BRASS:="bc8750"
 const DARK:="342e2c"
 const BLUE:="183d57"
 const PAPER:="ead6a0"
+const PERSONAL:=["lullaby","archive_reel","spare_filter","shades","medicine","flashlight","screw","brass","compass","satchel"]
 var parts:Dictionary={}
 var notes:Dictionary={}
 
 static func supports(item:Dictionary)->bool:
 	var kind:String=item.get("kind","")
-	return kind in ["cup","beef","empty_beef","lantern","cell","test_cell","lockpick"] or kind in Stock.BOTTLES or ("@" in kind and kind.get_slice("@",1) in Stock.BOTTLES)
+	return kind in PERSONAL or kind in ["cup","beef","peach","empty_beef","lantern","cell","test_cell","lockpick"] or kind in Stock.BOTTLES or ("@" in kind and kind.get_slice("@",1) in Stock.BOTTLES)
 
 func build(item:Dictionary)->void:
 	for child in get_children(): child.free()
@@ -25,11 +27,19 @@ func build(item:Dictionary)->void:
 	_finish(TIN,METAL)
 	var kind:String=item.kind
 	match kind:
+		"archive_reel","lullaby": _tape(kind=="archive_reel")
+		"medicine","satchel": _bag(kind=="medicine")
+		"shades": _shades()
+		"screw": _screws()
+		"brass": _key()
+		"spare_filter": _filter()
+		"compass": _compass()
+		"flashlight": _torch()
 		"cup": _mug()
 		"lockpick": _pick_roll()
 		"lantern": _lantern()
 		"cell","test_cell": _battery(item)
-		"beef","empty_beef","soda","empty_can": _can(item)
+		"beef","peach","empty_beef","soda","empty_can": _can(item)
 		_:
 			var shell:String=kind.get_slice("@",1) if "@" in kind else kind
 			var vessel:String=item.get("vessel",Stock.BOTTLES[shell][2])
@@ -52,6 +62,13 @@ func _coat(color:String,opacity:=1.) -> ShaderMaterial:
 		m.set_shader_parameter("tint",Color(color))
 		m.set_shader_parameter("opacity",opacity)
 	return m
+
+func _canvas(color:String)->ShaderMaterial:
+	var cloth:=ShaderMaterial.new()
+	cloth.shader=Canvas
+	cloth.set_shader_parameter("patina",_patina)
+	cloth.set_shader_parameter("pigment",Color(color))
+	return cloth
 
 # 车削剖面从底心沿外壁向上，再从内沿回到底心。顶面可留空。
 # UV 保留车床磨损坐标，UV2 给绕瓶一周的封签。
@@ -135,6 +152,10 @@ func _label(p:Node3D,r:float,h:float,span:float,theme:String,caption:String,bg:S
 			art+='<path d="M%d %d q45 -35 90 0 t90 0" fill="none" stroke="#%s" stroke-width="6"/>'%[i-90,166+22*n,trim]
 	art+='<path d="M500 199l25 -12 25 12-25 12zm486 0 25-12 25 12-25 12z"/>'
 	match theme:
+		"peach":
+			art+='<path d="M770 112q-64-33-78 9-13 46 53 78l26 7q75-15 77-70 0-51-78-24Z" fill="#f3b146"/>'
+			art+='<path d="M754 108q31 38 10 89 35-48 2-90zM761 98q-45-4-64-43 48-5 64 43M767 99q25-60 80-41-40 37-80 41" fill="#405f46"/>'
+			art+='<path d="M708 122q-7 29 14 39" stroke="#fff0ae" stroke-width="8" stroke-linecap="round" fill="none"/>'
 		"beef":
 			art+='<path d="M660 100l36 18 18-29 89 5 32 19 27-21 21 9-7-30 19 35-4 27-19 4-16 26-21-4-9-21-23 21 6 37h-13l-17-41-47 3-17 41h-14l8-46-20-23-4 47-7 6z"/>'
 		"wine":
@@ -179,31 +200,51 @@ func _mug()->void:
 		nick.rotation.y=a
 
 func _can(item:Dictionary)->void:
-	var beef:bool=item.kind in ["beef","empty_beef"]
+	var peach:bool=item.kind=="peach"
+	var food:bool=peach or item.kind in ["beef","empty_beef"]
 	var opened:bool=item.kind in ["empty_can","empty_beef"] or (item.has("ml") and item.ml<item.capacity)
-	var r:=1.22 if beef else .72
-	var h:=.91 if beef else 1.32
-	var lip:=r if beef else r*.87
-	var p:=_part("罐身","薄铁皮压出加强筋，底下留着一道卷边。" if beef else "罐身很薄，两头往里收了一圈。")
+	var r:=1.22 if food else .72
+	var h:=.91 if food else 1.32
+	var lip:=r if food else r*.87
+	var p:=_part("罐身","薄铁皮压出加强筋，底下留着一道卷边。" if food else "罐身很薄，两头往里收了一圈。")
 	_turn(p,[0,-h+.06,lip-.13,-h+.058,lip-.055,-h,lip,-h+.01,r,-h+.15,r,h-.18,lip,h-.016,lip-.034,h-.016,r-.045,h-.19,r-.045,-h+.17,lip-.094,-h+.096,0,-h+.096],_finish(TIN,METAL))
 	for side in [-1,1]:
 		_rim(p,lip,side*h,.042,TIN)
 		_rim(p,r-.001,side*(h-.2),.022,TIN)
-	var label:=_part("罐标","红底纸签上印着一头牛。" if beef else "罐子上的海浪已经晒褪色了。")
-	if beef: _label(label,r+.009,0,1.29,"beef","合成牛肉","963329",PAPER,"da9a50")
-	else: _label(label,r+.008,0,2.16,"soda","海风","376974","f1e5c6","e9a14e")
-	if beef and opened:
-		_rim(p,lip-.029,h-.03,.016,"5b493b")
+	if food and opened:
+		# 黄桃和牛肉都回收成同一种空罐。撕去纸签后，只剩卷边和接缝。
+		var edge:=_part("开口","盖子已经揭掉，卷边里还留着小豁口。")
+		_rim(edge,lip-.029,h-.03,.016,"5b493b")
+		_block(edge,Vector3(.025,h-.04,lip-.041),Vector3(.139,.078,.064),"7c6548",.032,METAL)
+		for offset in [-.49,-.33,.33,.49]: _rim(p,r,offset,.022,"a8a18c")
+		var seam:=_part("接缝","接缝上还粘着一小条纸。")
+		_block(seam,Vector3(0,0,r),Vector3(.079,1.719,.049),"957751",.021,METAL)
+		for i in 9:
+			var w:=.086+.131*absf(sin(i*2.4))
+			_block(seam,Vector3(-w*.5,.258-i*.064,r+.017),Vector3(w,.069,.019),PAPER,.01,MATTE)
 		return
-	var lid:=_part("拉环" if not opened else "开口","拉环压在铆钉底下。" if not opened else "薄薄的罐口已经拉开了。")
+	var label:=_part("罐标","红底纸签上印着一头牛。" if food else "罐子上的海浪已经晒褪色了。")
+	if peach:
+		notes["罐标"]="一颗黄桃，两片绿叶。"
+		_label(label,r+.009,0,1.29,"peach","拉环黄桃","f6de9e","852d1a","bf4a29")
+	elif food: _label(label,r+.009,0,1.29,"beef","合成牛肉","963329",PAPER,"da9a50")
+	else: _label(label,r+.008,0,2.16,"soda","海风","376974","f1e5c6","e9a14e")
+	var lid:=_part("拉环" if not opened else "开口","指甲刚好能伸到环底下。" if not opened else "薄薄的罐口已经拉开了。")
 	_plate(lid,h-.045,lip,.048,TIN)
-	for i in 3 if beef else 1: _rim(lid,lip-.112-i*.092,h-.019,.012,"938577")
+	for i in 3 if food else 1: _rim(lid,lip-.112-i*.092,h-.019,.012,"938577")
 	if opened:
 		var hole:=_disc(lid,Vector3(0,h-.016,.267),.145,.018,"201c1a",MATTE)
 		hole.rotation.x=PI*.5
 		hole.scale.y=1.32
-	_block(lid,Vector3(0,h+.009,-.136),Vector3(.285,.531,.053),"dedcd4",.136,METAL,.057).rotation.x=PI*.5
-	_plate(lid,h+.027,.068,.037,"c4beb3")
+	if food:
+		var tab:=_pivot(lid,Vector3(0,h,.093))
+		tab.rotation.y=.12
+		_block(tab,Vector3(0,.012,-.232),Vector3(.514,.868,.06),"d9ba83" if peach else "dedcd4",.245,METAL,.09).rotation.x=PI*.5
+		_block(tab,Vector3(0,.012,.043),Vector3(.371,.225,.058),"d0b987" if peach else "cac7bc",.071,METAL).rotation.x=PI*.5
+		_plate(tab,.053,.084,.048,"c4beb3")
+	else:
+		_block(lid,Vector3(0,h+.009,-.136),Vector3(.285,.531,.053),"dedcd4",.136,METAL,.057).rotation.x=PI*.5
+		_plate(lid,h+.027,.068,.037,"c4beb3")
 
 func _battery(item:Dictionary)->void:
 	var test:bool=item.kind=="test_cell"
@@ -227,19 +268,45 @@ func _cap(p:Node3D,h:float,r:float,tint:String)->void:
 	_rim(p,r-.017,h-.037,.023,tint,ENAMEL)
 
 func _jug(item:Dictionary,wrapped:bool)->void:
-	var p:=_part("壶身","布贴裹住了搪瓷内杯。" if wrapped else "壶底撞出一圈磨痕，壶身还能盛水。")
+	if not wrapped:
+		_flat_jug(item)
+		return
+	var p:=_part("壶身","布贴裹住了搪瓷内杯。")
 	_turn(p,[0,-1.24,.72,-1.24,.81,-1.2,.864,-1.07,.864,.69,.84,.811,.715,.929,.464,1.,.418,1.11,.408,1.2,0,1.2],_finish("a6a39c",METAL))
 	_rim(p,.809,-1.163,.035,"7b604e")
-	if wrapped:
-		_turn(p,[.877,-1.03,.877,.688],_finish("74644e",CLOTH))
-		for h in [-1.041,.698]: _rim(p,.858,h,.04,"594131")
-	else:
-		for h in [-.859,-.776,.485,.568]: _rim(p,.863,h,.018,TIN)
-		_text_arc(p,"%d"%item.get("capacity",500),.873,0,.201,"67523a")
-		var handle:=_part("壶把","折弯的铁条铆在壶身两侧。")
-		_bend(handle,[Vector3(.82,.553,0),Vector3(1.17,.57,0),Vector3(1.35,.423,0),Vector3(1.35,-.47,0),Vector3(1.17,-.66,0),Vector3(.82,-.66,0)],.055,.152,TIN)
+	_turn(p,[.877,-1.03,.877,.688],_canvas("74644e"))
+	for h in [-1.041,.698]: _rim(p,.858,h,.04,"594131")
 	var lid:=_part("壶盖","螺纹外沿磨得发亮。")
-	_cap(lid,1.105,.48,BLUE if wrapped else "5a5950")
+	_cap(lid,1.105,.48,BLUE)
+
+# 左边的铁提梁高出壶身。右上方是背包里还放得下一件小货的缺口。
+func _flat_jug(item:Dictionary)->void:
+	var body:=_part("壶身","底沿蹭掉了一圈绿漆，肚子上还看得清容量。")
+	var center:=Vector3(0,-.882,0)
+	_block(body,center,Vector3(3.14,1.284,.881),"62877a",.292,ENAMEL,0.,.197)
+	_block(body,center,Vector3(3.166,1.319,.082),"9d8b6d",.303,METAL)
+	for side in [-1.,1.]:
+		var face:Vector3=center+Z*side*.434
+		_block(body,face,Vector3(2.691,.877,.089),"3b6661",.216,ENAMEL,0.,.049)
+		_block(body,face+Z*side*.035,Vector3(2.447,.687,.061),"80988a",.154,ENAMEL,.045)
+		_ink(body,face+Z*side*.051,str(item.get("capacity",500))+" mL",.29,"d5c398",side<0)
+	for side in [-1.,1.]:
+		_block(body,Vector3(1.264*side,-1.486,0),Vector3(.365,.118,.799),"76604a",.053,METAL)
+	var handle:=_part("壶把","提梁折回壶肩，底下铆了两枚铜钉。")
+	var path:=[Vector3(-1.382,-.205,0),Vector3(-1.382,.905,0)]
+	for j in 15:
+		var u:=PI*j/14.
+		path.append(Vector3(-.849-.534*cos(u),.905+.466*sin(u),0))
+	path.append(Vector3(-.315,-.205,0))
+	_bend(handle,path,.074,.141,"9a947e")
+	_bend(handle,path.slice(5,13),.113,.164,"67432d",MATTE)
+	for x in [-1.382,-.315]:
+		_block(handle,Vector3(x,-.216,0),Vector3(.283,.299,.369),"37645b",.08,ENAMEL)
+		_disc(handle,Vector3(x,-.191,0),.072,.402,BRASS)
+	var lid:=_part("壶盖","盖子藏在提梁下面，侧面有一圈防滑齿。")
+	lid.position.x=-.848
+	_plate(lid,-.152,.258,.194,"98724e")
+	_cap(lid,-.068,.323,"793322")
 
 func _bottle(item:Dictionary,vessel:String)->void:
 	var glass:=vessel=="bottle"
@@ -383,3 +450,181 @@ func _lantern()->void:
 	_bend(strap,arch,.033,.071,"725735",CLOTH)
 	for i in [-1.,1.]:
 		_rod(strap,Vector3(.042*i,1.543,.078),Vector3(.084*i,1.543,.078),.089,PAPER,CLOTH)
+
+# 带盘贴紧内壳。窗口看得到磁带余圈，轴孔与两面的盖板同心。
+func _tape(archive:bool)->void:
+	var case:=_part("铁盒" if archive else "带壳","盒角磨出了铁皮的亮色。" if archive else "盒盖边缘有一处磨白的小口。")
+	var tint:="8e5030" if archive else "26545e"
+	_block(case,Vector3.ZERO,Vector3(3.52,2.06,.36),"373433",.15,MATTE)
+	for side in [-1.,1.]:
+		_block(case,Z*.183*side,Vector3(3.54,2.07,.136),tint,.15,ENAMEL,.134)
+		_block(case,Z*.212*side,Vector3(3.34,1.91,.068),tint,.11,ENAMEL)
+		for x in [-1.52,1.52]:
+			for y in [-.83,.83]:
+				_disc(case,Vector3(x,y,.25*side),.065,.045,TIN)
+				_block(case,Vector3(x,y,.275*side),Vector3(.09,.018,.009),DARK)
+	var reels:=_part("卷轴","窄窄一条磁带，边缘沾了灰。")
+	if not archive:
+		_cassette(case,reels)
+		return
+	_block(reels,Vector3(0,.096,.25),Vector3(2.96,1.286,.095),"d1b684",.108,MATTE)
+	_block(reels,Vector3(0,.096,.301),Vector3(2.81,1.143,.04),"161918",.09,MATTE)
+	for side in [-1.,1.]:
+		var at:=Vector3(side*.76,.096,.33)
+		for n in 10:
+			_disc(reels,at+Z*.002*n,.537-n*.039,.048,"552f23" if n%2==0 else "37201b",VINYL)
+		_disc(reels,at+Z*.05,.499,.046,"afa48e",METAL,.045)
+		for j in 5:
+			var ray:=Vector3(cos(TAU*j/5.+side),sin(TAU*j/5.+side),0.)
+			_rod(reels,at+Z*.053+ray*.11,at+Z*.053+ray*.461,.044,"c4baa3")
+		_disc(reels,at+Z*.067,.18,.078,"cbb890",METAL,.08)
+	var strip:=_part("纸签","声音馆的旧签，左边印了一道红杠。")
+	_block(strip,Vector3(0,-.694,.251),Vector3(2.45,.334,.028),PAPER,.023,MATTE)
+	_ink(strip,Vector3(-.449,-.681,.269),"第十一卷",.211,"372215")
+	_ink(strip,Vector3(.63,-.699,.269),"地方声音馆",.146,"6c5743")
+	_block(strip,Vector3(.136,-.697,.269),Vector3(.013,.252,.01),"926642")
+	_block(strip,Vector3(-1.043,-.697,.269),Vector3(.128,.331,.012),"963723")
+	for j in 2:
+		_block(case,Vector3(.0,-.91+j*.085,-.257),Vector3(2.34,.035,.046),DARK,.01)
+	for i in 8:
+		_block(case,Vector3(-.49+.14*i,-1.034,0.),Vector3(.082,.01,.183),"181515")
+
+func _cassette(case:Node3D,reels:Node3D)->void:
+	var strip:=_part("纸签","歌名只写在 A 面。")
+	for side in [-1.,1.]:
+		var label:=_pivot(strip,Vector3(0,.219,.249*side))
+		if side<0.: label.rotation.y=PI
+		_block(label,Vector3.ZERO,Vector3(2.967,1.153,.038),"dfcb9c",.13,MATTE)
+		_block(label,Vector3(0,-.244,.016),Vector3(2.967,.383,.029),"cf7536",.019,MATTE)
+		_block(label,Vector3(0,-.478,.02),Vector3(2.84,.055,.019),"7e3320")
+		_ink(label,Vector3(-1.231,.342,.022),"A" if side>0 else "B",.269,"98472e")
+		if side>0.: _ink(label,Vector3(.087,.332,.022),"渡口·童谣",.261,"283435")
+		var base:=_pivot(reels,Vector3(0,.112,.298*side))
+		if side<0.: base.rotation.y=PI
+		_block(base,Vector3.ZERO,Vector3(2.529,.67,.048),"252525",.323,MATTE)
+		_block(base,Z*.028,Vector3(.859,.414,.043),"604934",.085,VINYL)
+		for x in [-.911,.911]:
+			_disc(base,X*x+Z*.052,.229,.04,"ebe1c2",MATTE,.074)
+			for j in 6:
+				var a:float=TAU*j/6.+x
+				_block(base,X*x+Z*.052+Vector3(cos(a),sin(a),0)*.139,Vector3(.086,.054,.041),"d1c5a5",.014).rotation.z=a
+		for n in 7:
+			_block(base,Vector3(-.301+n*.1,.153,.059),Vector3(.012,.122 if n==3 else .059,.012),"e6d9b9")
+		var foot:=_pivot(case,Vector3(0,-.771,.258*side))
+		_block(foot,Vector3.ZERO,Vector3(2.31,.523,.105),"2d5d60",.102,MATTE)
+		for x in [-.886,-.521,.521,.886]:
+			_disc(foot,X*x,.082,.109,"191d1e",MATTE)
+	for x in [-.82,-.368,0.,.368,.82]:
+		_block(case,Vector3(x,-1.033,0.),Vector3(.224,.028,.219),"130e0c")
+
+func _bag(first_aid:bool)->void:
+	var cloth:=_part("油布","包底的折角磨得发白，线脚还结实。")
+	var canvas:="b54a33" if first_aid else "766244"
+	var textile:=_canvas(canvas)
+	_block(cloth,Vector3(0,-.036,0),Vector3(3.19,1.844,1.13),canvas,.273,CLOTH,0.,.194).material_override=textile
+	_block(cloth,Vector3(0,.34,.525),Vector3(3.12,1.09,.244),canvas,.162,CLOTH,0.,.115).material_override=textile
+	for side in [-1.,1.]:
+		var seam:=_pivot(cloth,X*1.526*side)
+		seam.rotation.y=PI*.5*side
+		_block(seam,Vector3.ZERO,Vector3(.727,1.384,.154),canvas,.131,MATTE,.043)
+		for i in 10:
+			_block(seam,Vector3(.291,.528-i*.116,.082),Vector3(.019,.061,.008),"c9976c")
+	_block(cloth,Vector3(0,-.22,.603),Vector3(2.83,.058,.064),"4b2c21",.024)
+	for i in 24:
+		_block(cloth,Vector3(-1.35+i*.116,-.098,.658),Vector3(.057,.018,.012),"e0b674")
+	if first_aid:
+		_block(cloth,Vector3(0,.309,.649),Vector3(.65,.21,.018),"e6dac0",.02)
+		_block(cloth,Vector3(0,.309,.652),Vector3(.21,.65,.018),"e6dac0",.02)
+	var straps:=_part("皮带扣","铆钉吃进了皮革，提带下面还留着铜绿。")
+	_bend(straps,[Vector3(-.548,.83,0),Vector3(-.44,1.136,0),Vector3(.44,1.136,0),Vector3(.548,.83,0)],.073,.153,"543524",MATTE)
+	for side in [-1.,1.]:
+		_block(straps,Vector3(1.055*side,.085,.655),Vector3(.258,1.65,.068),"502f1c",.034)
+		_block(straps,Vector3(1.055*side,-.275,.711),Vector3(.363,.32,.068),"c59553",.052,METAL,.046)
+		_disc(straps,Vector3(1.055*side,-.55,.694),.058,.05,BRASS)
+		_block(straps,Vector3(1.055*side,.018,-.565),Vector3(.26,1.78,.068),"513522",.03)
+
+func _shades()->void:
+	var glass:=_part("镜片","镜片上多了道细划痕。")
+	var bridge:=_part("铜缝","左边的镜腿补过，铜色还没磨掉。")
+	_bend(bridge,[Vector3(-.219,.134,0),Vector3(-.085,.218,0),Vector3(.085,.218,0),Vector3(.219,.134,0)],.041,.059,BRASS)
+	for side in [-1.,1.]:
+		var pos:Vector3=X*side*.799
+		var lens:=_pivot(glass,pos)
+		lens.rotation.x=PI*.5
+		lens.scale=Vector3(1.23,1.,1.)
+		_turn(lens,[0,-.014,.2,-.031,.404,-.056,.54,-.08,.54,-.018,.436,.041,.21,.089,0,.102],_coat("164150",.87))
+		_disc(bridge,pos-Z*.053,.582,.133,"563f2b",METAL,.06).scale.x=1.23
+		var hinge:Vector3=pos+Vector3(side*.656,.198,-.087)
+		_rod(bridge,hinge,hinge-Z*.271,.065,BRASS)
+		var arm:=Vector3(-side*1.226,-.151,-.601+side*.069)
+		_rod(bridge,hinge-Z*.271,arm,.049,DARK,MATTE)
+		_rod(bridge,arm,arm+Vector3(-.142*side,-.161,.025),.061,DARK,MATTE)
+		if side>0:
+			for i in 4:
+				var at:Vector3=(hinge-Z*.271).lerp(arm,.084+.031*i)
+				_rod(bridge,at,at+Vector3(-.044,-.007,-.004),.071,"c27c4c")
+			_rod(glass,pos+Vector3(.245,.288,.048),pos+Vector3(.311,.125,.062),.005,"9bafaf")
+
+func _key()->void:
+	var bow:=_part("匙柄","指头捏的地方露出铜本色。")
+	_disc(bow,Vector3(-.96,0,0),.535,.173,"d19c50",METAL,.158)
+	var edge:=_part("匙齿","齿缝里有机油。")
+	_block(edge,Vector3(.44,0,0),Vector3(2.03,.286,.157),"d8a350",.048,METAL)
+	_block(edge,Vector3(.41,.078,.081),Vector3(2.03,.039,.018),"84552f",.015,METAL)
+	for i in 3:
+		_block(edge,Vector3(1.361-.236*i,-.196,0),Vector3(.158,.527-.112*i,.15),"ca9442",.041,METAL)
+
+func _screws()->void:
+	var top:=_part("槽口","螺丝刀打滑，槽沿磕掉一点。")
+	var thread:=_part("螺纹","牙口上还有铜屑。")
+	for i in 3:
+		var pos:=Vector3(-.59+i*.58,.225 if i!=1 else -.074,.064 if i==1 else 0.)
+		var color:="c68b50" if i==1 else "b0b3b1"
+		var axis:=Vector3(.262 if i!=1 else -.223,-1.,-.49).normalized()
+		_rod(thread,pos,pos+axis*1.552,.136,color)
+		var head:=_disc(top,pos,.281,.213,color)
+		head.quaternion=Quaternion(Z,-axis)
+		for n in 2: _block(head,Z*.108,Vector3(.368,.063,.007),DARK,.016).rotation.z=n*PI*.5+.148*i
+		for j in 11:
+			var band:=_disc(thread,pos+axis*(.27+j*.11),.176,.052,color)
+			band.quaternion=Quaternion(Z,(-axis+.159*X).normalized())
+
+func _filter()->void:
+	var filter:=_part("滤芯","褶纹里夹着一小片棉絮。")
+	_turn(filter,[0,-.7,.93,-.7,.93,.42,0,.42],_canvas("d1b07a"),56,.072)
+	var collar:=_part("外壳","压边有钳子的咬痕，胶圈还能封住口。")
+	for h in [-.696,.401]:
+		_plate(collar,h,1.012,.154,"326767",ENAMEL)
+		_rim(collar,1.004,h,.026,"b69257")
+	_plate(collar,.526,.64,.11,"274348",ENAMEL)
+	_plate(collar,.627,.46,.132,BRASS)
+	_plate(collar,.701,.379,.015,DARK)
+	for i in 8:
+		_block(collar,Vector3(0,.716,-.224+i*.064),Vector3(.526,.009,.026),"766859")
+
+func _compass()->void:
+	var case:=_part("黄铜壳","边框里嵌着一圈铜丝。")
+	_disc(case,Vector3.ZERO,1.07,.391,"a36a31")
+	_disc(case,Z*.2,1.051,.117,"d8a751",METAL,.105)
+	_disc(case,Z*.221,.948,.028,"233f47",ENAMEL)
+	_disc(case,Y*1.156,.231,.084,BRASS,METAL,.061)
+	for i in 32:
+		var a:=TAU*i/32.
+		_block(case,Vector3(cos(a),sin(a),0)*.803+Z*.246,Vector3(.18 if i%4==0 else .081,.025,.014),PAPER,.006).rotation.z=a
+	var hand:=_part("磁针","漆红的半截稍微翘起。")
+	for side in [-1.,1.]:
+		_block(hand,Vector3(.152*side,.351*side,.269),Vector3(.136,.815,.071),"e45139" if side>0 else PAPER,.067).rotation.z=-.41
+	_disc(hand,Z*.329,.144,.07,BRASS)
+
+func _torch()->void:
+	var grip:=_part("握把","防滑纹磨掉了几条，拇指下的漆最薄。")
+	_turn(grip,[0,-1.62,.413,-1.62,.457,-1.576,.457,.464,.694,.763,.699,1.185,.638,1.246],_finish("385257",ENAMEL),32,.018)
+	for h in [-1.467,-1.387,.399,.798,.906,1.151]:
+		_rim(grip,.461 if h<.41 else .7,h,.039,"b69053" if h>.86 else DARK)
+	_block(grip,Vector3(0,.035,.484),Vector3(.26,.464,.087),DARK,.095,MATTE)
+	_block(grip,Vector3(0,.09,.535),Vector3(.195,.254,.057),"d48835",.041)
+	var face:=_part("灯口","灯泡外面还有一层玻璃。")
+	_plate(face,1.198,.68,.088,"bcb9ac")
+	_plate(face,1.247,.562,.018,"c7e4dc",ENAMEL)
+	_rim(face,.594,1.256,.029,"60523e")
+	_plate(face,1.266,.234,.041,"fff1ca",ENAMEL)

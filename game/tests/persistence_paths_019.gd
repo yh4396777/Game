@@ -74,7 +74,7 @@ func _dialogue() -> void:
 	g.command("draft_sms/1")
 	g.command("sms/1")
 	g.command("ask_port")
-	g.command("register_port/5730914")
+	g.command("register_port/6823017")
 	var contacts=_read("speech")
 	check(contacts.flow.flags.has_all(["reply","asked_port","port"]),"SMS thread and number committed before leaving phone")
 	var rain:int=s.trade.queue.find_custom(func(guest):return guest.id=="rain")

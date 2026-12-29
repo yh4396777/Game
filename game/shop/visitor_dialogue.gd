@@ -177,6 +177,7 @@ static func callback(id:String,row:Dictionary) -> Dictionary:
 
 static func pickup_line(o:Dictionary,label:String) -> String:
 	match o.id:
+		"milo": return "三包。那两个家伙跟我打赌，说我认错了铺子。"
 		"coffee": return "早班快开了。说好的三袋咖啡，给我带上吧。"
 		"worker": return "说好给丫头留的口粮，我带钱来了。"
 		"tao": return "老雷，来拿你答应留给我的水。"
@@ -187,6 +188,7 @@ static func pickup_line(o:Dictionary,label:String) -> String:
 	return "来取订好的%s，%d 份。"%[label,o.qty]
 
 static func response(o:Dictionary,kept:bool) -> String:
+	if o.id=="milo": return "你还真给留了。" if kept else "那我就跟他俩说，没买着。"
 	if o.id=="worker":
 		return "趁热给丫头送去。改天我再来。" if kept else "我去食堂碰碰运气。别等我了。"
 	if o.id=="coffee":

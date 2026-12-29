@@ -431,6 +431,7 @@ static func command(g,op:String,param:String) -> bool:
 				return true
 			if to=="mail" and param!="mail:notices": return true
 			if to=="local_stock":
+				p.set_meta("dock_stock",false)
 				if not Stock.local_open(s) or page not in ["mobile","mail","phone","suppliers","gate","cart"]: return true
 				p.set_meta("local_item","")
 				g.show_page(to,page+":"+arg)
@@ -509,7 +510,9 @@ static func command(g,op:String,param:String) -> bool:
 				var rows:=Stock.STOCK.keys().filter(func(k):return Stock.allowed(s,k))
 				g.show_page("supply",str(floori(rows.find(link.kind)/5.)))
 			else:
-				if link.page=="local_stock": p.set_meta("local_item","")
+				if link.page=="local_stock":
+					p.set_meta("local_item","")
+					p.set_meta("dock_stock",link.kind in Stock.DOCK_GOODS)
 				g.show_page(link.page)
 			return true
 		"order_item","order_submit","order_decline":
@@ -607,7 +610,7 @@ static func command(g,op:String,param:String) -> bool:
 		"ask_port":
 			if page!="mail" or arg!="" or not f.flags.has("reply") or Handset.has_port_message(f.flags): return true
 			f.flags.asked_port=true
-			d.record("阿莫斯 · 港口供货人 573-0914")
+			d.record("阿莫斯 · 港口供货人 682-3017")
 		"register_port":
 			if page not in ["phone","mail"] or arg!="" or param!=Handset.PORT_NUMBER or s.away(): return true
 			if page=="mail" and not Handset.has_port_message(f.flags): return true
@@ -643,8 +646,14 @@ static func command(g,op:String,param:String) -> bool:
 			elif param==g.world.nearby(): g.interact(param)
 			else: g.world.request(param)
 			return true
+		"dock_stock":
+			if page=="local_stock" and Stock.local_open(s) and Stock.dock_stock(s) and preload("res://ui/business_access.gd").offered(p,op+"/"+param):
+				p.set_meta("dock_stock",param=="next")
+				p.set_meta("local_item","")
+				g.show_page(page,arg)
+			return true
 		"local_buy":
-			if page!="local_stock" or param.get_slice_count(":")!=3: return true
+			if page!="local_stock" or param.get_slice_count(":")!=3 or not preload("res://ui/business_access.gd").offered(p,op+"/"+param): return true
 			var kind:=param.get_slice(":",0)
 			error=Plan.buy_error(p,kind,true)
 			var receipt:={}

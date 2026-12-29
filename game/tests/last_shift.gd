@@ -3,24 +3,61 @@ const Film=preload("res://ui/last_shift.gd")
 
 func render_movie()->void:
 	var screen:=Film.new()
-	root.add_child(screen)
+	# Windows 会把大于桌面的窗口夹到工作区，用独立视口原生渲染母版。
+	var aperture:=SubViewport.new()
+	var width:=1600
+	for opt in OS.get_cmdline_user_args():
+		if opt.begins_with("--master="): width=clampi(opt.get_slice("=",1).to_int(),1600,3200)
+	aperture.size=Vector2i(width,roundi(width*9./16.))
+	aperture.size_2d_override=Vector2i(1600,900)
+	aperture.size_2d_override_stretch=true
+	aperture.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	root.add_child(aperture)
+	aperture.add_child(screen)
 	screen.begin(false,false,false,false,true)
 	var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
 	if folder.is_empty() or DirAccess.make_dir_recursive_absolute(folder)!=OK:
 		quit(1)
 		return
-	for i in int(Film.DURATION*24.):
+	var total:=int(Film.DURATION*24.)
+	var first:=0
+	var stop:=total
+	# 复拍时只写指定的帧区间，首帧包含在内，尾帧不含。
+	for option in OS.get_cmdline_user_args():
+		if option.begins_with("--from="): first=clampi(option.get_slice("=",1).to_int(),0,total)
+		if option.begins_with("--to="): stop=clampi(option.get_slice("=",1).to_int(),0,total)
+	print("Render ",aperture.size," / ",screen._set.size)
+	if first>=stop:
+		quit(1)
+		return
+	for i in range(first,stop):
 		screen.seek_picture(i/24.)
 		await process_frame
 		await RenderingServer.frame_post_draw
-		var pixels:=root.get_texture().get_image()
+		var pixels:=aperture.get_texture().get_image()
 		if pixels.save_jpg(folder.path_join("%04d.jpg"%i),.975)!=OK:
 			quit(1)
 			return
 		if i%96==0: print("Last shift frame ",i)
 	quit()
 
+func contacts()->void:
+	var view:=Film.new()
+	root.add_child(view)
+	view.begin(false,false,false,false,true)
+	var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
+	DirAccess.make_dir_recursive_absolute(folder)
+	for t in [.65,1.7,3.5,4.1,4.3,4.9,5.7,6.8,8.,9.46,10.87,11.56,12.,13.05,13.41,13.77,14.2,14.57,14.84,15.11,15.38,16.,16.6,18.2,19.8,21.66,22.95,23.66,26.5,27.49,28.0,28.88,29.42,30.31,32.55,36.55,41.71,43.91,45.55,47.2,49.1,51.29,52.68,53.34,53.71,54.99,56.18,56.95,57.69,58.43,59.33,59.96,60.2,61.79,62.68,64.3,65.75,66.72,68.05,68.5,71.8,72.96,73.8,75.2,76.44,76.97,77.24,78.2,79.56]:
+		view.seek_picture(t)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(folder.path_join("%04d.png"%roundi(t*10)))
+	quit()
+
 func run()->void:
+	if "--contacts" in OS.get_cmdline_user_args():
+		await contacts()
+		return
 	if "--film" in OS.get_cmdline_user_args():
 		await render_movie()
 		return
@@ -35,22 +72,23 @@ func run()->void:
 	key(KEY_ENTER)
 	check(g.opening.visible and f.visible and not g.world.visible,"标题进入片头")
 	check(f._sound.stream!=null and is_equal_approx(f._sound.stream.get_length(),Film.DURATION),"环境音与画面等长")
-	check(f._voice.stream!=null and is_equal_approx(f._voice.stream.get_length(),Film.DURATION),"老雷与环境等长")
-	check(f._sound.bus==&"HarborAmbience" and f._voice.bus==&"HarborDialogue","环境、英语独白单独调音")
+	check(f._voice.stream!=null and is_equal_approx(f._voice.stream.get_length(),Film.DURATION),"对白与环境等长")
+	check(f._sound.bus==&"HarborAmbience" and f._voice.bus==&"HarborDialogue","环境、英语对白单独调音")
 	var low=g.audio.doorway
 	check(low.in_film and low.playing and low.bus==&"HarborMusic" and low.stream.loop,"低音独立受音乐音量控制")
 	check(f.accessibility_name.is_empty(),"雨声开场不抢念白")
-	check(Film.SHOTS.size()+1==Film.CUTS.size() and Film.CUTS.back()==Film.DURATION,"每个镜头都有终点")
-	check("停火" in Film.CUES[0][2] and "西巷" in Film.CUES[1][2] and Film.CUES[1][1]<8.,"先听到两道相抵的命令")
-	check(Film.DURATION<50. and Film.SHOTS[2]==18 and Film.SHOTS[4]==19,"先见排队的人再认桶签")
+	check(Film.CUTS.back()==Film.DURATION and Film.DURATION==80.,"镜头与末句对齐")
+	check(Film.DIGITS.size()==7 and Film.DIGITS[2]<14. and Film.DIGITS[3]>14.5,"停一口气，义指先按后四位")
+	check(Film.RINGS.size()==6 and Film.RINGS.back()<29.31,"第六响接通")
 	var width:=T_width()
+	check(f._hint_time<0.,"开场不摆暂停或跳过提示")
 	check(width<1448,"大字字幕单行放得下")
 	g.step(1.2)
 	key(KEY_SPACE)
 	var at:float=f.elapsed
 	g.step(5.)
 	check(f.elapsed==at and f.paused and f._sound.stream_paused and f._voice.stream_paused,"暂停画面和两条音轨")
-	check(low.stream_paused,"低音与独白同时暂停")
+	check(low.stream_paused,"低音与对白同时暂停")
 	g._background(true)
 	g.step(8.)
 	key(KEY_ESCAPE)
@@ -66,18 +104,13 @@ func run()->void:
 	var last:=0.
 	for i in Film.CUES.size():
 		var cue:Array=Film.CUES[i]
+		check(not str(cue[2]).contains("〔") and not str(cue[2]).contains("岸话") and not str(cue[2]).contains("\n"),"只显示一句听得见的对白")
 		check(last<=cue[0] and cue[0]<cue[1] and cue[1]<=Film.DURATION,"念白按序落在片内")
 		g.step((cue[0]+cue[1])*.5-f.elapsed)
 		check(f.accessibility_name==cue[2],"字幕 "+str(i))
 		await shot("shift-%02d"%i)
-		if i==1:
-			g.step(6.81-f.elapsed)
-			await shot("shift-mother")
 		g.step(cue[1]-f.elapsed+.001)
 		check(f.accessibility_name.is_empty(),"停顿不留上一句")
-		if i==2:
-			g.step(11.98-f.elapsed)
-			await shot("shift-thread")
 		last=cue[1]
 	g.command("new")
 	key(KEY_E)
@@ -105,7 +138,7 @@ func run()->void:
 	g._apply_access({"large":true,"ink":true,"quiet_motion":true,"show_keys":false})
 	g._title_action("begin")
 	g.command("new")
-	g.step(45.2)
+	g.step(41.96)
 	check(f.visible and f.quiet and f.large and not f.keys,"减弱动态、大字和键位")
 	await shot("shift-quiet")
 	key(KEY_SPACE)
@@ -122,5 +155,6 @@ func run()->void:
 
 func T_width()->float:
 	var width:=0.
-	for line in Film.CUES: width=maxf(width,Film.T.story().get_string_size(line[2],0,-1,46).x)
+	for line in Film.CUES:
+		for row in str(line[2]).split("\n"): width=maxf(width,Film.T.story().get_string_size(row,0,-1,43).x)
 	return width

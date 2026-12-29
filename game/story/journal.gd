@@ -139,16 +139,16 @@ func _stories(s, entries: Array[Dictionary]) -> void:
 		_add("留下的口粮",worker,"","meal","","支线")
 	if f.has("reply"):
 		var words:String="听说我开店，阿莫斯问我会不会跟顾客说话。\n\n我回他「%s」"%s.flow.AMOS[int(f.reply)]
-		if f.get("asked_port",false): words+="\n\n他给了个号码，573-0914。"
+		if f.get("asked_port",false): words+="\n\n他给了个号码，682-3017。"
 		_add("阿莫斯",words,"","","","人物")
 	if f.has("port"):
-		var details:="573-0914。我拨过了。"
+		var details:="682-3017。我拨过了。"
 		if s.flow.rank<2: details+="小店先从旧街摊补货，升到 Lv.2 再走港口批发。"
 		else: details+="打烊后能找他订货，几家的货可以凑一箱。"
 		if s.facilities.source(s,"packer")!="": details+="\n\n他还留了一份食品包装台蓝图，去设施商城领。"
 		_add("港口供货人",details,"","","","人物")
 	if t.clues.has("number"):
-		_add("小贩的名片","挑担小贩给我看了张名片。我抄下了港口供货人的号码，573-0914。","","","","人物")
+		_add("小贩的名片","挑担小贩给我看了张名片。我抄下了港口供货人的号码，682-3017。","","","","人物")
 	if t.clues.has("dealer"):
 		_add("旧货买家","他在废线夜市收旧机器，拆开再拼。倒是跟我以前那份活儿有点像。\n\n"+counter.ROUTE,"subway","","","人物")
 	if s.market.flags.has("bad_drink"):

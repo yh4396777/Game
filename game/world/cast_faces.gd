@@ -7,6 +7,10 @@ const PAINT=preload("res://art/regulars.png")
 # Depth, torso length, shoulder breadth. Counter-scale adjustments
 # stop at the neck, so a wide overcoat doesn't widen the wearer's face.
 const BUILD := {
+	"milo":Vector3(.91,1.02,.96), "patient":Vector3(.88,1.01,.91),
+	"suqiu":Vector3(1.02,.99,1.05), "daughter":Vector3(.93,.98,.90),
+	"andre":Vector3(1.01,1.03,1.04), "tape_dealer":Vector3(1.07,.96,1.03),
+	"aunt_lan":Vector3(.98,.95,.91), "coffee_rush":Vector3(.97,1.,.98),
 	"porter":Vector3(1.09,.99,1.08), "john":Vector3(1.05,.97,1.04),
 	"bar":Vector3(1.04,.97,.96), "office":Vector3(.93,1.03,.95),
 	"broker":Vector3(.95,1.06,1.02), "engineer":Vector3(1.01,.94,.96),
@@ -22,6 +26,10 @@ const BUILD := {
 }
 const CUTS = preload("res://art/cuts.png")
 const CLOTHES := {
+	"milo":[3,.73,-.015], "patient":[0,.73,-.035],
+	"suqiu":[6,1.08,.018], "daughter":[5,.81,-.025],
+	"andre":[5,.84,.02], "tape_dealer":[8,.71,.067],
+	"aunt_lan":[8,.94,-.015], "coffee_rush":[8,1.08,.045],
 	"porter":[0,.89,.06], "liang":[0,.83,.09], "dockworker":[0,.68,-.02],
 	"office":[1,1.13,-.08], "steward":[1,.85,.00], "keeper":[1,1.08,.08],
 	"john":[2,.90,.09], "family":[2,.88,.01], "broker":[3,.96,-.07],
@@ -89,6 +97,8 @@ static func key(g:Dictionary) -> String:
 	return preload("res://core/cast.gd").face_for(g)
 
 static func bind_head(actor,role:String,id:String) -> void:
+	# 眼线和下颌的校准取自同一张底稿。近景的发型、脸形和工装由各人单独绑定。
+	id=preload("res://world/visitor_profiles.gd").PORTRAITS.get(id,id)
 	var face: ShaderMaterial=actor.complexion
 	var paint:Texture2D=PAINT
 	var tile:Rect2

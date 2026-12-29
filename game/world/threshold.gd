@@ -31,8 +31,10 @@ static func places(m) -> void:
 		return
 	for id in a.keys():
 		if not f.floor_open(s,a[id][1]): a.erase(id)
+	var papers:="合照和退件" if s.pickup.photo_on>0 else "床头的退件"
 	if f.stage=="intro":
 		a.clear()
+		a.family_print=[250,2,papers]
 		match f.guide(s):
 			"bedside": a.bedside=[343,2,"床头的手机"]
 			"closet_home": a.closet_home=[403,2,"旧背包"]
@@ -41,6 +43,7 @@ static func places(m) -> void:
 	if f.stage in ["setup","ready"]:
 		for key in a.keys():
 			if key not in ["door","bed","closet_home","till","shelf"]: a.erase(key)
+	if f.floor_open(s,2): a.family_print=[250,2,papers]
 	a.sign=[249,1,"营业牌"]
 	if f.stage=="setup":
 		a.erase("bed")

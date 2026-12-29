@@ -11,7 +11,7 @@ const ROUTE := {"rub":2,"fold":2,"tick":2,"clip":2,"hawser":2,"ceramic":2,"tray"
 	"find_plain":2,"find_green":2,"find_blue":2,"find_purple":2,"find_gold":2,"find_red":2,
 	"impact":4,"muffled":4,"echo_hit":4,"puff":4,"skid":4,"glass":4,"well":4,
 	"latch":4,"dial":4,"static":4,"beacon":5,"pipe":0,"plate":0,"rope":0,"wire":0,
-	"drip":0,"ratchet":0,"bottle":4,"coin":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
+	"basin":0,"drip":0,"ratchet":0,"bottle":4,"coin":4,"lid":4,"enamel":4,"keys":4,"wet":4,"register":4}
 const RATE := 12000
 const TRIM := {
 	"keys":-10.,"wet":-6.,"well":-6.,"warn":-3.,"skid":-6.,"impact":-5.,"knock":-4.,
@@ -20,6 +20,7 @@ const TRIM := {
 }
 # Delay, main frequency, decay time and strike level.
 const NOTES := {
+	"basin":[[0,1180,.035,.031,.09],[.013,675,.046,.073,.026],[.031,1791,.015,.127,.011]],
 	"bell": [[0.14, 733, 0.115, 0.107], [0.28, 980, 0.082, 0.073]],
 	"patience": [[0, 624, 0.06, 0.16]],
 	"limit": [[0, 713, 0.054, 0.15], [0.14, 535, 0.048, 0.13]],
@@ -140,6 +141,10 @@ var _work_db:=-48.
 var _work_wall:=0.
 var _work_side:=0.
 var _session:=0
+var _impacts:=-1
+var _horn_wait:=19.
+var _ferries:=0
+var _wind_time:=0.
 
 
 func _ready() -> void:
@@ -162,6 +167,12 @@ func _ready() -> void:
 		add_child(player)
 		_players[key] = player
 	if not _headless:
+		var title_bass:=AudioStreamPlayer.new()
+		title_bass.bus=BUSES[3]
+		title_bass.stream=preload("res://art/west_lane/doorway.ogg")
+		title_bass.volume_db=-12.
+		_players.title_bass=title_bass
+		add_child(title_bass)
 		_prepare_receiver()
 		_players.shutter.stream=_shutter()
 		_players.bell.stream=_contact_bell()
@@ -170,6 +181,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	doorway.clear()
+	awning.stop()
 	score.stop()
 	for player in _players.values():
 		player.stop()
@@ -195,6 +208,7 @@ func end_run() -> void:
 
 func suspend(value: bool) -> void:
 	_paused = value
+	_impacts=-1
 	_program.stream_paused=value
 	score.suspend(value)
 	awning.stream_paused=value
@@ -222,7 +236,9 @@ func title_mode(enabled: bool) -> void:
 		stage.aperture(.88,0.,1.)
 		_loop(_players.rain,true,1.,.82)
 		_loop(_players.air,false,.87,.38)
+		if not _headless: _players.title_bass.play()
 	else:
+		if not _headless: _players.title_bass.stop()
 		_title=false
 		_resume_world=true
 		_opening=.82
@@ -242,7 +258,7 @@ func sync(s, map, page: String) -> void:
 		elif page!="radio": radio(1. if audible else -1.)
 	score.sync(self,s,map,page)
 	awning.sync(s,page)
-	doorway.sync(s,page,score.radio or _counter_radio)
+	doorway.sync(s,page,score.radio or _counter_radio,score)
 	if _resume_world:
 		# A restored lower floor has no new descent. Keep the day's
 		# "already played" mark without playing a historical pickup.
@@ -263,6 +279,15 @@ func sync(s, map, page: String) -> void:
 	var outside: bool = ground in ["street","pier","yard","roof"] or (ground=="apartment" and s.feet.x>1318)
 	_roof=1. if outside else .28
 	if map is Node:
+		var home=map.house._home if s.level==2 and not s.away() and s.flow.modern else null
+		if home and home.is_visible_in_tree():
+			if not baseline and _impacts>=0 and home.impacts>_impacts:
+				stage.pan("HarborBasin",(home.POOL.x-s.feet.x)/530.)
+				_players.basin.pitch_scale=[1.,.94,1.07,.98][home.impacts%4]
+				_players.basin.volume_db=-10. if page!="" else -4.5
+				cue("basin")
+			_impacts=home.impacts
+		else: _impacts=-1
 		# 屋檐下仍会听到外面的雨。即使雨带已走，排水声也比雨声晚停。
 		var rain: float = map.weather.intensity
 		_wind=map.weather.wind
@@ -377,6 +402,9 @@ func _legacy(s,ground:String) -> void:
 
 func reset_session() -> void:
 	awning.stop()
+	_impacts=-1
+	_horn_wait=19.
+	_ferries=0
 	# Keep the player's mixer settings and the sample cache. A newly loaded
 	# dialogue or receipt is historical, so it cannot enqueue any old cues.
 	for id in _players:
@@ -456,6 +484,14 @@ func _process(delta: float) -> void:
 	if _paused or _title:
 		return
 	score.advance(delta)
+	# 听得到港口才有汽笛。来客、收音机和过场在说话时跳过这班船。
+	if _place=="harbor" and _session and not doorway.in_film:
+		_horn_wait-=delta
+		if _horn_wait<=0.:
+			_ferries+=1
+			_horn_wait=49.+float((_ferries*23)%41)
+			if not _occupied and not score.talking and not score._duck and _ground in ["","yard","roof"]:
+				harbor_horn(true)
 	if levels[1]<=0.:
 		_pending=0
 		_announce=0.
@@ -483,7 +519,11 @@ func _process(delta: float) -> void:
 		_opening = move_toward(_opening,_target,delta*(5.0 if _target>_opening else 1.75))
 		_players.air.volume_linear = 1.0 - 0.55 * _opening
 	stage.aperture(_opening,_wind,delta)
-	_players.rain.volume_linear = maxf(.17,_opening)*_rain_strength
+	_wind_time+=delta
+	var gust:=.96+.065*sin(.35*_wind_time)+.043*sin(.79*_wind_time+_wind)
+	_players.rain.volume_linear = maxf(.17,_opening)*_rain_strength*gust
+	if _players.has("harbor_horn") and _players.harbor_horn.playing and _players.harbor_horn.bus==&"HarborFerry":
+		_players.harbor_horn.volume_db=lerpf(-14.,-5.,_opening)-8.*float(score.talking)
 
 
 # UI taps stay available in pause/settings. The environmental bus and the
@@ -517,7 +557,7 @@ func focus_tick() -> void:
 	_paper("tick")
 
 # 河面上传来的短汽笛，先起气压，再留下远岸回声。沿用环境音量与失焦暂停。
-func harbor_horn()->void:
+func harbor_horn(distant:=false)->void:
 	if _headless or _paused or _title or levels[0]<=0.: return
 	if not _players.has("harbor_horn"):
 		var samples:=PackedFloat32Array()
@@ -535,7 +575,12 @@ func harbor_horn()->void:
 		horn.stream=_pcm(samples,false)
 		add_child(horn)
 		_players.harbor_horn=horn
-	_players.harbor_horn.play()
+	var source:AudioStreamPlayer=_players.harbor_horn
+	source.bus=&"HarborFerry" if distant else BUSES[0]
+	source.volume_db=lerpf(-14.,-5.,_opening) if distant else 0.
+	source.pitch_scale=[.84,1.,.92][_ferries%3] if distant else 1.
+	if distant: stage.pan("HarborFerry",.36 if _ferries%2 else -.53)
+	source.play()
 
 func cue(key: String) -> void:
 	if _paused or _title or levels[ROUTE.get(key,1)] == 0:
@@ -561,7 +606,8 @@ func cue(key: String) -> void:
 		player.bus=BUSES[0] if _place=="rain" else &"HarborPlant"
 	if player.stream == null:
 		player.stream = _contact(key) if CONTACTS.has(key) else _chime(NOTES[key])
-	player.pitch_scale = 0.97 + (now % 7) * 0.01 if key in ["click","skid","impact","drip","ratchet","glass"] else 1.0
+	if key!="basin":
+		player.pitch_scale = 0.97 + (now % 7) * 0.01 if key in ["click","skid","impact","drip","ratchet","glass"] else 1.0
 	if key=="rummage":
 		player.pitch_scale=.91+.036*posmod(now,6)
 		player.play(.17*posmod(now,4))
@@ -794,19 +840,21 @@ func _ambience(rain: bool) -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9617 if rain else 8461
 	var samples := PackedFloat32Array()
-	samples.resize(RATE * 8)
+	samples.resize(RATE * (13 if rain else 11))
 	var wash := 0.0
 	for i in samples.size():
 		var noise := rng.randf_range(-1, 1)
 		wash = lerpf(wash, noise, 0.16 if rain else 0.055)
 		# A passing wave under the wharf, a steadier hiss in the alley.
-		var swell := 0.82 - 0.18 * cos(TAU * i / samples.size())
-		var fade := minf(1.0, mini(i, samples.size() - i - 1) / 90.0)
-		samples[i] = fade * (wash * 0.11 * swell + (0.025 * noise if rain else 0.0))
+		var swell := 0.86 - 0.11 * cos(TAU * i / samples.size())
+		samples[i] = wash * 0.11 * swell + (0.025 * noise if rain else 0.0)
 		if not rain:
 			# A low, gently beating compressor motor under the filtered rain.
 			var sec := float(i)/RATE
-			samples[i] += fade*(.005*sin(TAU*61.*sec)+.003*sin(TAU*122.375*sec))
+			samples[i] += .005*sin(TAU*61.*sec)+.003*sin(TAU*(122.+4./11.)*sec)
+	# 在循环起点接上上一圈的低通余振，避免每一圈都短暂静音。
+	var seam:=samples[-1]-samples[0]
+	for i in 90: samples[i]+=seam*(1.-smoothstep(0.,90.,i))
 	# Long, decorrelated reflections widen the street without moving near
 	# effects such as a heel or the register away from the counter.
 	if rain:

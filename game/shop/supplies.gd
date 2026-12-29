@@ -24,14 +24,25 @@ const LOCAL:={
 	"water":{"cost":10,"limit":4},
 	"meal":{"cost":10,"limit":2},
 	"bread":{"cost":12,"limit":1},
-	"cup":{"cost":4,"limit":1}
+	"cup":{"cost":4,"limit":1},
+	"peach":{"cost":19,"limit":2},
+	"coffee":{"cost":54,"limit":3}
 }
+const DOCK_GOODS:=["peach","coffee"]
+
+static func dock_stock(s)->bool:
+	return s.flow.flags.has("sign") and s.flow.stage=="trading"
+
+static func local_rows(s,dock:bool)->Array:
+	if dock and dock_stock(s): return DOCK_GOODS.duplicate()
+	return LOCAL.keys().filter(func(k):return k not in DOCK_GOODS)
 
 static func local_open(s) -> bool:
 	return s.flow.modern and s.flow.stage=="trading" and not s.away() and s.day.shop!="open" and not s.flow.report and not s.ending
 
 static func local_left(s,kind:String) -> int:
-	if not LOCAL.has(kind): return 0
+	if not LOCAL.has(kind) or (kind in DOCK_GOODS and not dock_stock(s)): return 0
+	if kind=="coffee": return LOCAL.coffee.limit-int(s.flow.flags.get("dock_coffee",0))
 	var bought:Dictionary=s.flow.flags.get("local_purchases",{})
 	var used:int=int(bought.get(kind,0)) if bought.get("day")==s.day.day else 0
 	return LOCAL[kind].limit-used
@@ -66,7 +77,8 @@ static func local_buy(s,kind:String,date:int,left:int,receipt:Dictionary={}) -> 
 	s.day.post(-cost,"采购","旧街摊",kind,1)
 	var flags:Dictionary=s.flow.flags
 	if flags.get("local_purchases",{}).get("day")!=date: flags.local_purchases={"day":date}
-	flags.local_purchases[kind]=LOCAL[kind].limit-left+1
+	if kind=="coffee": flags.dock_coffee=LOCAL.coffee.limit-left+1
+	else: flags.local_purchases[kind]=LOCAL[kind].limit-left+1
 	receipt.uid=uid
 	return ""
 
@@ -257,10 +269,13 @@ static func prepare(s) -> bool:
 	return valid(s.flow,s.inv)
 
 static func valid(f,inv) -> bool:
+	if f.flags.has("dock_coffee"):
+		var count=f.flags.dock_coffee
+		if not _whole(count) or count<1 or count>LOCAL.coffee.limit or not f.flags.has("sign"): return false
 	var bought=f.flags.get("local_purchases",{})
 	if not bought is Dictionary: return false
 	for key in bought:
-		if not _whole(bought[key]): return false
+		if not _whole(bought[key]) or key=="coffee" or (key=="peach" and not f.flags.has("sign")): return false
 		if key!="day" and (not LOCAL.has(key) or bought[key]>LOCAL[key].limit): return false
 	if bought and bought.get("day",0)<1: return false
 	var seen:={}

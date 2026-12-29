@@ -19,6 +19,117 @@ func inspect(id: String) -> void:
 func detail() -> Detail:
 	return g.panel.get_child(0) as Detail
 
+func papers(stories) -> void:
+	g.world.markers=false
+	g._apply_access({"show_keys":false,"large":false,"ink":false,"quiet_motion":false})
+	for id in ["receipt","oar","mast","splice"]:
+		inspect(id)
+		check(detail()._leaf and not detail()._leaf.seen and not detail()._reverse and not stories.read.has(id),"只看封皮，不提前露出内容 "+id)
+		await shot("detail-"+id+"-early")
+		key(KEY_ESCAPE)
+	for id in ["desk","lightbox","mast","splice","knot","lost","kite_request","ticket"]:
+		inspect(id)
+		detail()._process(.6)
+		check(stories.read.has(id),"实物首读 "+id)
+		if detail()._leaf: await shot("detail-"+id)
+		key(KEY_ESCAPE)
+	inspect("ticket")
+	var pages:Array=stories.map_ids()
+	detail()._process(.6)
+	click(detail()._flip.get_global_rect().get_center())
+	await create_timer(.4).timeout
+	check(detail()._reverse.visible and "请让座" in detail()._face_text.text and pages==stories.map_ids(),"车票翻背不重复收图")
+	await shot("detail-ticket-return")
+	key(KEY_ESCAPE)
+
+func fittings(stories) -> void:
+	g.world.markers=false
+	g._apply_access({"show_keys":false,"large":false,"ink":false,"quiet_motion":false})
+	for id in ["float","tap","shift_bell"]:
+		inspect(id)
+		check(detail()._fitting and not detail()._fitting.seen and not stories.read.has(id),"提前到达不显示通水或试铃 "+id)
+		await shot("detail-"+id+"-before")
+		key(KEY_ESCAPE)
+	for id in ["sluice_wheel","float","ice","tap","punch","roof_wire","spindle","receipt","shift_bell"]:
+		inspect(id)
+		check(stories.read.has(id),"按顺序才能见结果 "+id)
+		detail()._process(.6)
+		if id in ["tap","float","shift_bell","punch","receipt"]: await shot("detail-"+id)
+		key(KEY_ESCAPE)
+	g._apply_access({"show_keys":false,"large":true,"ink":true,"quiet_motion":true})
+	for id in ["gauge","float","tap","shift_bell"]:
+		inspect(id)
+		check(detail()._fitting and detail()._fitting.seen and detail().phase==1. and not detail().is_processing(),"大字静态重访 "+id)
+		await shot("detail-"+id+"-large")
+		key(KEY_ESCAPE)
+	for latch in ["anchor","tram","hoist","beacon"]: g.s.harbor.trail.opened[latch]=true
+	inspect("oar")
+	check(detail()._leaf.seen,"过闩后能看花卷的签名")
+	await shot("detail-oar-large")
+	key(KEY_ESCAPE)
+	inspect("receipt")
+	var recorded:Dictionary=stories.dump().duplicate(true)
+	click(detail()._flip.get_global_rect().get_center())
+	check(detail()._reverse.visible and "铜丝" in detail()._face_text.text and recorded==stories.dump(),"检修单背后可看领料数量")
+	await shot("detail-receipt-back-large")
+	key(KEY_ESCAPE)
+	inspect("cat")
+	check(detail()._fitting.seen and stories.read.has("cat"),"花卷送回铃舌后才挂上")
+	await shot("detail-bell-return")
+	key(KEY_ESCAPE)
+
+func supper(stories) -> void:
+	g.world.markers=false
+	g._apply_access({"show_keys":false,"large":false,"ink":false,"quiet_motion":false})
+	for id in ["wage_ticket","apron_lamp","meal_basket","supper_bell"]:
+		inspect(id)
+		check(not detail()._supper.ticket and not detail()._supper.pending and not detail()._supper.seen,"先到不出票 "+id)
+		key(KEY_ESCAPE)
+	for id in ["pier_tape","apron_lamp"]:
+		inspect(id)
+		detail()._process(.6)
+		await shot("detail-"+id)
+		key(KEY_ESCAPE)
+	for large in [false,true]:
+		g._apply_access({"show_keys":false,"large":large,"ink":large,"quiet_motion":large})
+		var suffix:="-large" if large else ""
+		inspect("meal_basket")
+		detail()._process(.6)
+		var kept:Dictionary=stories.dump().duplicate(true)
+		check(detail()._supper.ticket and detail()._front.visible and not detail()._reverse.visible and "我妈" in detail()._face_text.accessibility_name and "我儿" not in detail()._face_text.accessibility_name,"学徒写在正面")
+		check("dry dock" in book.objects.meal_basket.front_ink and "干船坞" in detail()._face_text.text.replace("\n",""),"正面英文字迹和中文译文都通往干船坞")
+		await shot("detail-meal-front"+suffix)
+		if large:
+			detail()._flip.grab_focus()
+			key(KEY_ENTER)
+		else:
+			click(detail()._flip.get_global_rect().get_center())
+			await create_timer(.36).timeout
+		check(detail()._reverse.visible and "我儿" in detail()._face_text.accessibility_name and "我妈" not in detail()._face_text.accessibility_name,"翻面只见母亲的字")
+		check("granary" in book.objects.meal_basket.back_ink and "粮仓外沿" in detail()._face_text.text.replace("\n",""),"背面英文和中文译文都通往粮仓外沿")
+		click(Vector2(320,532))
+		check(detail()._near and "我儿" in detail()._face_text.accessibility_name,"放大不翻回去，朗读跟着当前面")
+		await shot("detail-meal-reverse"+suffix)
+		click(Vector2(320,532),MOUSE_BUTTON_RIGHT)
+		check(not g.panel.visible and stories.dump()==kept,"看完不交票")
+		for id in ["supper_bell","wage_ticket"]:
+			inspect(id)
+			check(detail()._supper.pending and not detail()._supper.seen and button("back").has_focus(),"交票前先收手 "+id)
+			await shot("detail-"+id+"-preview"+suffix)
+			key(KEY_ENTER)
+			check(not g.panel.visible and stories.dump()==kept,"回车不代作决定 "+id)
+	inspect("wage_ticket")
+	press("field_choice/story_wage_ticket")
+	check(detail()._supper.seen and detail()._supper.first and not detail()._supper.pending,"拉闸后才有赔煤单")
+	await shot("detail-fingerprint")
+	key(KEY_ESCAPE)
+	var final_read:Dictionary=stories.dump().duplicate(true)
+	for id in ["wage_ticket","meal_basket","supper_bell"]:
+		inspect(id)
+		check(not detail()._supper.first and not detail()._supper.ticket and not detail()._supper.pending and stories.dump()==final_read,"重访不再出票 "+id)
+		await shot("detail-"+id+"-return")
+		key(KEY_ESCAPE)
+
 func run() -> void:
 	g = Main.new()
 	g.sandbox = true
@@ -86,6 +197,9 @@ func run() -> void:
 	key(KEY_U)
 	check(not g.panel.visible,"改键收起")
 	Main.KeyMap.restore({})
+	await papers(stories)
+	await fittings(stories)
+	await supper(stories)
 	g.queue_free()
 	await create_timer(.15).timeout
 	print("Field detail ",checks," checks, ",failed," failed")

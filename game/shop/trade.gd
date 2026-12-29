@@ -13,7 +13,7 @@ var memories:={}
 var clues:={}
 var callbacks:={}
 const RAIN_REPLIES:=["你是谁？","你怎么找到这里的？","有屁快放。"]
-const RAIN_MEMORY:=["是我，井边给你望风的。还认得这件雨衣吧？","这回不用打听，循着你门上的招牌就找着了。","别急着骂，我买完就走。"]
+const RAIN_MEMORY:=["上回没报名字。你那趟车进门，是我开的闸。","这回没打听。门上那块牌子，我认得了。","别急着骂，今儿我来买东西。"]
 var rain_pending:=false
 var rain_reply:=-1
 var rain_return:=0
@@ -437,7 +437,7 @@ func coffee_guest() -> Dictionary:
 		"story":true,"seller":false,"offers":[],"budget":540}
 
 const FIRST_HELLO:="开门啦？我每天都在这檐下歇脚。下夜班，回雨巷。三年没开门了。窗都漏风了。有吃的吗？"
-const FIRST_SIGNED:="七号车……水摊上是你签的名吧？我也排过队。常在这檐下歇。下夜班，回雨巷。窗漏风了。有吃的吗？"
+const FIRST_SIGNED:="摊上那张纸，签的是你的名吧？常在这檐下歇。下夜班，回雨巷。窗漏风了。有吃的吗？"
 const FIRST_REPLY:="我换了晾衣绳。长的捆车了。往东，晾衣巷有个木架。剩的旧料谁都能挑。雾里戴滤罐。回来我认你家门灯。"
 
 func teach(public_name:=false) -> void:
@@ -623,7 +623,7 @@ func _vendor(date: int,seed_value: int) -> Dictionary:
 	var person: Dictionary = _guests().vendor
 	var note:Dictionary={}
 	if event_driven and not clues.has("number"):
-		note={"topic":"number","more":"进货的名片你抄一下。港口，573-0914。拨过去问。"}
+		note={"topic":"number","more":"进货的名片你抄一下。港口，682-3017。拨过去问。"}
 	elif event_driven:
 		var visits:int=memories.get("vendor",{}).get("visits",0)
 		note.more=["扁担上压出两道槽了。明天得换头挑。","摊位挪到了桥底下，雨天能少淋半边。","到了港口，认准那块缺个角的招牌。"][visits%3]
@@ -1041,6 +1041,7 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 		s.day.record("邱平在柜台上装好电池，按下红键。「我叫邱平。那晚我替班，车是我放进厂的。」")
 	if g.id=="coffee_rush": s.market.flags.coffee_sold=true
 	queue[0].outcome="sold"
+	if g.get("sale_visit")=="meal": s.pickup.fed=true
 	s.market.sold(s,deal.items,g,deal.price,false)
 	s.bench.concert_sale(s,g,deal.items)
 	s.changed()
@@ -1323,7 +1324,7 @@ func restore(data: Dictionary) -> bool:
 		if not guest.get("regular",false) is bool: return false
 		var priority = guest.get("priority",6)
 		if not (priority is int or priority is float) or int(priority)!=priority or priority<1 or priority>6: return false
-		if data.closing and not guest.get("important",false) and not guest.has("pickup"): return false
+		if data.closing and not guest.get("important",false) and not guest.has("pickup") and not guest.has("sale_visit"): return false
 	if data.level>=LEVELS.size() or data.total>10: return false
 	paid = int(data.paid)
 	received = int(data.received)

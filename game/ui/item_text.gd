@@ -5,6 +5,7 @@ const Consumables=preload("res://pack/consumables.gd")
 const Device=preload("res://shop/device.gd")
 const StockText=preload("res://core/stock_text.gd")
 const NAME_PX := 26
+const RECORDINGS:=["archive_reel","lullaby"]
 
 static func source(origin:String) -> String:
 	return StockText.source(origin)
@@ -15,6 +16,10 @@ static func weight(grams:int) -> String:
 # 货格只抄实物和已知价格。完整来历、分类和描述留给检视。
 static func facts(inv,item:Dictionary) -> Array[String]:
 	var rows:Array[String]=[]
+	if item.kind in RECORDINGS:
+		var from:=source(item.get("origin",""))
+		if from!="": rows.append(from)
+		return rows
 	if inv.liquid(item)!="water":
 		rows.append("品相 %d　%s"%[item.q,preload("res://raid/find_grade.gd").name_of(item)])
 	var state:=state_text(item,false)
@@ -23,6 +28,7 @@ static func facts(inv,item:Dictionary) -> Array[String]:
 
 static func prices(inv,item:Dictionary) -> Array[String]:
 	var rows:Array[String]=[]
+	if item.kind in RECORDINGS: return rows
 	var known:bool=inv.liquid(item)!="water" or item.get("proof",0)>0
 	if known and inv.fresh_factor(item)>0:
 		var unit:="基础单价 " if Inventory.STACKS.has(item.kind) else "基价 "
@@ -41,6 +47,11 @@ static func order_notes(s,item:Dictionary) -> Array[String]:
 	var legacy:String=item.get("order","")
 	if legacy!="" and not ids.has(legacy): ids.append(legacy)
 	var result:Array[String]=[]
+	# 先接过原件，才写下老雷实际答应的事。
+	if item.kind=="archive_reel" and item.id==s.water_book.reel and s.water_book.filing=="full":
+		result.append("我给馆里签了收条。")
+	if item.kind=="lullaby" and item.id==s.pickup.tape_id and s.pickup.tape=="stored" and s.pickup.mother_on:
+		result.append("留给素秋的闺女")
 	for id in ids:
 		var order:Dictionary=s.market.orders.get(id,{})
 		if order: result.append("%s交给%s"%[Relative.when(order.due,s.day.day),order.name])
@@ -68,6 +79,7 @@ static func wrap_fields(fields,font:Font,px:int,width:float) -> Array[String]:
 	return lines
 
 static func properties(info: Dictionary,item: Dictionary) -> String:
+	if item.kind in RECORDINGS: return weight(Inventory.mass(info.grams,item))
 	var q: int=item.q
 	var grade: String="珍藏" if q>=95 else ("上乘" if q>=80 else ("优良" if q>=60 else ("良好" if q>=40 else "普通")))
 	var text:="%s　%s %d 分"%[weight(Inventory.mass(info.grams,item)),grade,q]

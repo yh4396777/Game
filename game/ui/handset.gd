@@ -388,7 +388,7 @@ func _home() -> void:
 		card.set_meta("entry",true)
 		card.grab_focus()
 	elif s.water_book.unread(s):
-		_reply("阿莫斯 · 第七只桶","waybill/open",notice).set_meta("entry",true)
+		_reply("米洛 · 七号仓","waybill/open",notice).set_meta("entry",true)
 	elif s.facilities.units.values().any(func(u):return u.has("eta") and u.eta<=s.day.day):
 		_button("摆放已到货的家具","shop/pending",notice,true)
 	elif f.deliveries.any(func(row):return row.eta<=s.day.day):
@@ -709,21 +709,24 @@ func _rank() -> void:
 func _local_stock() -> void:
 	var single:bool=s.inv.sale_locations().slice(2)==[s.inv.SALES_BIN]
 	var destination:String=s.inv.bin_name() if single else ""
-	_text("直送"+destination if single and destination.length()<=5 else "直送售货柜",EDGE,TOOL_Y,230,TOOL_H,body_px)
+	var dock:bool=Stock.dock_stock(s) and p.get_meta("dock_stock",false)
+	if Stock.dock_stock(s):
+		_button("‹  食水杂货" if dock else "咖啡 · 黄桃  ›","dock_stock/"+("back" if dock else "next"),Rect2(EDGE,TOOL_Y,245,TOOL_H))
+	else: _text("直送"+destination if single and destination.length()<=5 else "直送售货柜",EDGE,TOOL_Y,230,TOOL_H,body_px)
 	_balance()
 	var recent:String=p.get_meta("local_item","")
 	var blocked:=""
 	var purchasable:=false
 	var available:=false
 	var y:=131
-	for kind in Stock.LOCAL:
+	for kind in Stock.local_rows(s,dock):
 		var spec:Dictionary=Stock.LOCAL[kind]
 		var left:=Stock.local_left(s,kind)
 		var name:String=s.inv.info(kind).name
 		_item_icon(kind,EDGE,y+15,50)
 		var title:String="饮用水 500 mL" if kind=="water" else name
 		_text(title,COPY_X,y,211,45,body_px)
-		var availability:="今日余 %d"%left
+		var availability:="寄卖余 %d 袋"%left if kind=="coffee" else "今日余 %d"%left
 		if kind=="water": availability+=" 水质≥60"
 		elif Stock.Goods.FOOD.has(kind): availability+=" 饱腹+%d"%Stock.Goods.FOOD[kind][0]
 		if left>0: _text(availability,COPY_X,y+43,211,34,detail_px,SEA)
@@ -733,7 +736,7 @@ func _local_stock() -> void:
 		available=available or left>0
 		var reason:=Plan.buy_error(p,kind,true)
 		if reason!="": caption=reason
-		elif left==0: caption="今日售罄"
+		elif left==0: caption="寄卖已清" if kind=="coffee" else "今日售罄"
 		elif shortfall>0: caption=T.money(spec.cost)+"\n还差 "+T.money(shortfall)
 		elif no_space:
 			caption=T.money(spec.cost)+"\n柜里放不下"
@@ -745,6 +748,9 @@ func _local_stock() -> void:
 		button.disabled=reason!="" or left==0 or shortfall>0 or no_space
 		if not button.disabled and (kind==recent or recent=="" and p.has_meta("sourcing_order") and p.get_meta("sourcing_kind","")==kind): button.set_meta("entry",true)
 		y+=100
+	if dock:
+		_text("烘焙铺只寄了三袋，卖完就没了。",21,377,451,60,detail_px,SEA,1)
+		_text("送到"+destination if single else "直送售货柜",21,439,451,53,detail_px,SEA,1)
 	p.set_meta("no_space_kind",blocked)
 	if blocked!="" and Stock.private_bins(s):
 		_button("到理货台恢复副柜售货","go_stock/till",Rect2(19,530,449,60),true)
@@ -1087,8 +1093,26 @@ func _caller(contact:String,code:String) -> void:
 
 func _dial() -> void:
 	digits=p.arg
+	if digits=="5730914":
+		_caller("槐树街九号","573-0914")
+		_text("您拨的号码已停用。",19,225,448,80,body_px,SEA,1)
+		_button("挂断","phone",Rect2(18,515,450,65))
+		return
+	if digits==s.pickup.NUMBER and s.pickup.news_on:
+		_caller("探访船联络处",s.pickup.NUMBER_PRINT)
+		if s.pickup.can_call(s):
+			_text("探访哪一位？",18,183,450,76,body_px,SEA,1)
+			_button("转接岚","call_lan",Rect2(19,350,448,74),true)
+		else:
+			var why:="等打烊了再打。"
+			if not s.pickup.returned_on: why="等米洛下船，先给他捎个信。"
+			elif s.pickup.broker!="told" and s.day.day<s.pickup.news_on+3:
+				why="现只接持证探访。\n民用长途%s恢复。"%("明天" if s.day.day==s.pickup.news_on+2 else "过几天")
+			_text(why,18,194,450,141,body_px,SEA,1)
+		_button("挂断","phone",Rect2(18,515,450,65))
+		return
 	if digits==PORT_NUMBER and f.flags.has("port"):
-		_caller("港口供货人","573-0914")
+		_caller("港口供货人","682-3017")
 		if s.day.shop=="open":
 			_text("有客人在吧？打烊了再给我打过来。",21,204,438,166,body_px)
 		elif f.rank>=2 and f.supply_serial==0:
@@ -1131,7 +1155,7 @@ func _dial() -> void:
 		return
 	number=_text("输入号码",19,56,449,62,body_px,SEA,1)
 	if Phone.known(s,PORT_NUMBER):
-		_button("港口供货人 573-0914","pad:"+PORT_NUMBER,Rect2(13,56,294,56))
+		_button("港口供货人 682-3017","pad:"+PORT_NUMBER,Rect2(13,56,294,56))
 		number.position.x=312
 		number.size.x=167
 	for i in (5 if f.rank>=2 else 0):
@@ -1143,8 +1167,11 @@ func _dial() -> void:
 	for i in 12:
 		var key:String="123456789*0#"[i]
 		var wide:bool=f.rank<2
-		var b:=_button(key,"pad:"+key,Rect2((20 if wide else 286)+(152 if wide else 64)*(i%3),127+floori(i/3.)*94,142 if wide else 59,86))
+		var b:=_button(key,"pad:"+key,Rect2((20 if wide else 286)+(152 if wide else 64)*(i%3),127+floori(i/3.)*(89 if s.pickup.news_on else 94),142 if wide else 59,83 if s.pickup.news_on else 86))
 		b.add_theme_stylebox_override("normal",T.box(Color(INK,.068)))
+	if s.pickup.news_on:
+		var rank_one:bool=f.rank<2
+		_button("探访船  "+s.pickup.NUMBER_PRINT,"pad:"+s.pickup.NUMBER,Rect2(17,480 if not rank_one else 491,266 if not rank_one else 450,43))
 	_call=_button("拨打","pad:#",Rect2(EDGE,530,215,60),true)
 	_button("清空","pad:clear",Rect2(249,530,218,60))
 
@@ -1193,6 +1220,9 @@ func _navigate(k:int,focus:Control)->void:
 
 func _turn_page(direction:int)->bool:
 	if chat: return chat.turn(direction)
+	if p.page=="local_stock" and Stock.dock_stock(s):
+		p.command.emit("dock_stock/"+("back" if direction<0 else "next"))
+		return true
 	if p.page not in ["supply","supply_log","cart","bulletin"]: return false
 	var cmd:="page/%s:%d"%[p.page,int(p.arg)+direction]
 	for b:Button in p._choices:

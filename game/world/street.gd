@@ -3,6 +3,7 @@ const NightFrame=preload("res://world/night_frame.gd")
 ## 旧港街。背景随相机缓慢漂移，栈桥、阶梯和地面实景与角色共用脚点。
 const Weather = preload("res://world/weather.gd")
 const Signs = preload("res://world/passage_signs.gd")
+const Marks=preload("res://world/waymarks.gd")
 const City = preload("res://raid/districts.gd")
 const T = preload("res://ui/theme.gd")
 const PORT = preload("res://art/port.png")
@@ -340,6 +341,7 @@ func _deck() -> void:
 	for x in STEPS: _stairs(c,x)
 	if _session.flow.stage=="walk":
 		# 水摊搭在两段码头之间，后排的人和前排路过的鞋底各有一条踏面。
+		Marks.pails(c,Vector2(366,614),.25,Color("a4a7a2"))
 		for y in [602,609]:
 			c.draw_texture_rect_region(STREET,Rect2(523,y,225,7),Rect2(92,753,342,14),Color("808589"))
 			_line(c,523,y,748,y,INK,1.)
@@ -497,6 +499,12 @@ func _weather() -> void:
 		if not trail_stage.inside:
 			_air.showers(c,area,Rect2(-360,-300,2348,1320),1180)
 		return
+	if _session.flow.stage=="walk":
+		Marks.runoff(c,Vector2(416,478),618.,_air,_age)
+		Marks.runoff(c,Vector2(566,478),617.,_air,_age+1.7)
+		var flame:=.84 if T.reduced else .82+.13*sin(_age*4.3)+.05*cos(_age*7.1)
+		_glow(c,Vector2(697,540),76.,72.,Color("ffae59",.33*flame))
+		_glow(c,Vector2(696,613),110.,16.,Color("f8a645",.28*flame*_air.wetness))
 	# Reflections break up with swell. The house lights go out, while repaired
 	# return lights and beacons remain visible even at the end of a trip.
 	for i in 3:

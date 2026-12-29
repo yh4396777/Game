@@ -3,8 +3,7 @@ extends Control
 const T=preload("res://ui/theme.gd")
 const Stock=preload("res://shop/supplies.gd")
 const Faces=preload("res://world/cast_faces.gd")
-const PHOTO=preload("res://art/west_lane/family.png")
-const WATER=preload("res://art/west_lane/red_thread.png")
+const WATER=preload("res://art/echo.png")
 const SKY=preload("res://art/far.png")
 const TOP=Color("17282d")
 const SEA=Color("b4c8ca")
@@ -12,9 +11,9 @@ const PALE=Color("f1f3eb")
 const JADE=Color("9bcfba")
 const INK=Color("112326")
 const LINE=Color("aec5c630")
-const ASK:="妈向来签全名，怎么会按手印？"
-const PRINT:="我也认得她的字。你还记得，那晚她端了碗粥到车窗边吗？"
-const OPENING:="收银台装好了吧？就你那张嘴，能留住客人吗？"
+const ASK:="你在哪儿翻到这号码的？"
+const PRINT:="拍卖那张报纸，翻过来。背面印了半页老电话簿。"
+const OPENING:="听说你开店了？你确定自己知道怎么跟顾客说话？"
 const ANSWERS:=["那会儿有几个回头客？","那你可得学会找零。","还是那副臭脾气。"]
 const TOP_H:=106
 const W:=487
@@ -53,7 +52,9 @@ func setup(phone)->void:
 	if code.begins_with("letter:"):
 		contact=s.neighbours.sender(code.get_slice(":",1))
 		topic=contact
-	elif code.begins_with("water"): topic="阿莫斯 · 第七只桶"
+	elif code.begins_with("water"):
+		contact="米洛"
+		topic="米洛 · 七号仓"
 	elif code=="notices": topic="通知"
 	_text(self,topic,Rect2(30,43,W-60,60),px,PALE,1)
 	if code=="":
@@ -121,17 +122,15 @@ func _text(host,body:String,r:Rect2,font:int,color:Color,align:=0)->Label:
 	return l
 
 func _face(c:CanvasItem,at:Vector2,r:float,who:String)->void:
-	# 阿莫斯还用小时候在铺子里吃早饭那张照片。其余人沿用到店时的肖像。
-	var tex:Texture2D=PHOTO
-	var area:=Rect2(916,114,218,218)
+	var tex:Texture2D=preload("res://art/counter_goods.png")
+	var area:=preload("res://ui/icons.gd").SUNDRIES.scrap_radio
 	if who in ["foley","vitrine"]:
 		tex=Faces.PAINT
 		area=Faces.crop("xiaoman" if who=="foley" else "announcer")
 	elif who=="water":
 		tex=WATER
-		area=Rect2(722,761,347,347)
+		area=Rect2(730,171,561,561)
 	elif who in ["case","parcel"]:
-		tex=preload("res://art/counter_goods.png")
 		area=preload("res://ui/icons.gd").SUNDRIES["document" if who=="case" else "card"]
 	var poly:=PackedVector2Array()
 	var uv:=PackedVector2Array()
@@ -177,7 +176,7 @@ func _tip(l:Label,sent:bool,fill:Color)->void:
 	var dx:=1. if sent else -1.
 	l.draw_colored_polygon(PackedVector2Array([Vector2(x-dx,13),Vector2(x+dx*9,21),Vector2(x-dx,29)]),fill)
 	if not sent and code!="notices":
-		_face(l,Vector2(-40,24),24,code.get_slice(":",1) if code.begins_with("letter:") else "amos")
+		_face(l,Vector2(-40,24),24,code.get_slice(":",1) if code.begins_with("letter:") else ("water" if code.begins_with("water") else "amos"))
 
 func _key(title:String,cmd:String,r:Rect2,row:=true)->Button:
 	var b:=T.button(self,title,r,p.command.emit.bind(cmd),false,px)
@@ -232,9 +231,9 @@ func _composer(body:String,cmd:String,draft:=false)->void:
 func _first()->void:
 	y=5
 	_stamp("今天  07:00" if s.day.day==1 else "第 1 日  07:00")
-	_bubble(f.OLD_SLIP+"\n上头有你妈的手印。")
-	_bubble("活没找着，先别卖房。\n旧街搬货抵了个木箱。")
-	_bubble("二楼的旧包还在吧？\n带上，去废井后头取。")
+	_bubble(f.OLD_SLIP+"\n被寻人：妈。请填姓名。")
+	_bubble("573-0914，槐树街九号。\n店里那部公用电话停了。")
+	_bubble("背上二楼的包。\n废井后头有个箱子给你。")
 	if s.water_book.asked_print:
 		_bubble(ASK,true)
 		_bubble(PRINT)
@@ -261,8 +260,8 @@ func _shop()->void:
 	_bubble(ANSWERS[pick]+"缺货找旧街摊，他们送上门。")
 	if h.has_port_message(f.flags):
 		_bubble("成箱的货找谁？",true)
-		_bubble("港口 573-0914，提我。")
-		if not s.away(): _options([["拨打  573-0914","register_port/"+h.PORT_NUMBER]])
+		_bubble("港口 682-3017，提我。")
+		if not s.away(): _options([["拨打  682-3017","register_port/"+h.PORT_NUMBER]])
 	else:
 		var opts:=[]
 		if Stock.local_open(s): opts.append(["旧街补货","page/local_stock"])
@@ -277,15 +276,15 @@ func _inbox()->void:
 		var latest:String=w.request_text()
 		if w.read_note or w.sent_on and s.day.day>w.sent_on: latest=w.outcome()
 		elif w.read_result or w.filed_on and s.day.day>w.filed_on: latest=w.result()
-		elif w.filed_on: latest="我跑一趟工会。等我回信。"
+		elif w.filed_on: latest="收条递过去了。等馆里回话。"
 		elif w.heard: latest=w.VOICES
 		elif w.asked: latest=w.REPLY
-		rows.append(["阿莫斯 · 第七只桶",latest,"waybill/open",w.unread(s),"water"])
+		rows.append(["米洛 · 七号仓",latest,"waybill/open",w.unread(s),"water"])
 	for job in n.letters(s):
 		rows.append([n.sender(job),n.subject(job),"letter/"+job,n.unread(s,job),job])
 	var latest:=OPENING
 	if f.flags.has("reply"):
-		latest="港口 573-0914，提我。" if h.has_port_message(f.flags) else ANSWERS[int(f.flags.reply)]+"缺货找旧街摊，他们送上门。"
+		latest="港口 682-3017，提我。" if h.has_port_message(f.flags) else ANSWERS[int(f.flags.reply)]+"缺货找旧街摊，他们送上门。"
 	rows.append(["阿莫斯",latest,"page/mail:amos",f.amos_unread(s),"amos"])
 	var step:=mini(112,552/rows.size())
 	for i in rows.size():
@@ -320,7 +319,7 @@ func _neighbour(job:String)->void:
 
 func _notices()->void:
 	if f.flags.has("prints"): _bubble("收银台、薄柜蓝图各领一份。")
-	if f.flags.has("port"): _bubble("已保存港口供货人   573-0914")
+	if f.flags.has("port"): _bubble("已保存港口供货人   682-3017")
 	var ready:int=f.deliveries.filter(func(row):return row.eta<=s.day.day).size()
 	if ready: _bubble("配送箱到货 · %d 件"%ready)
 	if ready<f.deliveries.size(): _bubble("另有 %d 件配送中。"%(f.deliveries.size()-ready))
@@ -333,33 +332,39 @@ func _water()->void:
 	var w=s.water_book
 	if code in ["water_full","water_cover"]:
 		var full:=code=="water_full"
-		_bubble("整页交给工会，六户能补水钱。库房四个人的名字和铺位也会交给厂里。递进去就撤不回了。" if full else "遮住名字和铺位，厂里找不到这四个人。工会只认整页，六户的钱怕是补不成了。递进去就撤不回了。")
-		var choices:=[["等会儿，我再想想。","back"],["交整页，不遮名。" if full else "遮住最后一行再交。","waybill/"+("full" if full else "cover")]]
+		_bubble("签了收条，原带留在你手里。以后卖不卖由你定，馆里不再收回。" if full else "原带交回声音馆封存。以后取不回，也卖不了。你还留着场记。")
+		var choices:=[["等等，我再想想。","back"],["签收，原带我留着。" if full else "交还原带，封存。","waybill/"+("full" if full else "cover")]]
 		if not full: choices.reverse()
 		_options(choices,"",0 if full else 1)
 		return
 	_bubble(w.request_text())
 	if w.asked:
-		_bubble("「停领」谁写的？",true)
-		_bubble(w.REPLY)
+		_bubble("机位图上的分机，替我问问馆员。岚姐在哪儿？",true)
+		_bubble("馆员回话了。"+w.REPLY)
 	if w.heard:
-		_bubble("现在两头怎么说？",true)
-		_bubble(w.VOICES)
+		_bubble("那件小雨衣是怎么回事？",true)
+		_bubble("他这么说的。"+w.VOICES)
 	if w.filed_on:
-		_bubble("整页递上去。" if w.filing=="full" else "把最后那行遮了再交。",true)
-		_bubble("我跑一趟工会。等我回信。")
+		_bubble("签收，原带我留着。" if w.filing=="full" else "交还原带，封存。",true)
+		_bubble("收条递过去了。等馆里回话。")
 	if w.read_result:
 		_bubble(w.result())
-		_bubble("雨巷邮差天天往那两家跑。入夜你出门碰上他，问他一句。")
+		_bubble("雨巷邮差捎了个口信。周婶和石师傅都缺水，他想碰面问问你。")
 		if code=="water_vic":
-			_bubble("那一晚，我就没吭声？",true)
+			_bubble("再问问馆员。那天来录什么？",true)
 			_bubble(w.VIC)
 			_bubble(w.APRON)
 			return
-		if w.read_note: _bubble(w.outcome())
-		_options([["重看那晚的回话" if w.remembered else "那一晚，我就没吭声？","waybill/vic"]])
+		if w.read_note: _bubble("邮差捎话了。"+w.outcome())
+		_options([["再听馆员讲那天" if w.remembered else "那天来录什么？","waybill/vic"]])
 	elif w.filed_on: return
-	elif w.heard: _options([["整页交，厂里会查到谁？","waybill/check_full"],["遮去名字，还能补钱吗？","waybill/check_cover"]])
-	elif w.asked: _options([["现在两头怎么说？","waybill/listen"]])
-	elif w.complete(s): _options([["给他看存根，问谁写的停领。","waybill/ask"]])
-	elif s.harbor.trail.stories.read.has("bucket_tag"): _stamp("桶签找到了。手记里还有没对完的账。")
+	elif w.heard:
+		if w.sold: _stamp("原带已经卖给安德烈了。")
+		elif s.away(): _stamp("等回店再给馆里回话。")
+		elif w.can_file(s,"full"): _options([["我保管，要签什么？","waybill/check_full"],["交回馆里，还能借吗？","waybill/check_cover"]])
+		elif w.can_file(s,"cover"):
+			_bubble("原带还在干船坞的放映台。要留，得过去拿。")
+			_options([["留在馆里封存？","waybill/check_cover"]])
+	elif w.asked: _options([["问问那件小雨衣。","waybill/listen"]])
+	elif w.complete(s): _options([["托米洛问岚姐的下落。","waybill/ask"]])
+	elif s.harbor.trail.stories.read.has("bucket_tag"): _stamp("下一处记在手记上了。")

@@ -1,5 +1,5 @@
 extends RefCounted
-## One transport at 72 BPM for all parts. The clock is musical time, not
+## A common bar reference for the score. The clock is musical time, not
 ## world time. Muting leaves phase intact. If a pack does not stop a
 ## patrol, it must not stop the approaching footfalls or musical pulse.
 const BEAT := 60.0 / 72.0
@@ -7,6 +7,7 @@ const BAR := 4.0 * BEAT
 signal struck(key: String,pitch: int,level: float)
 const SCENES := {
 	"quay":[4,-3.], "sign":[2,-2.],
+	"dusk":[6,-4.],
 	"morning":[6,-2.0], "shop":[16,0.0], "yard":[8,-3.0], "night":[24,-4.0],
 	"question":[1,-2.0], "reply":[2,-2.0], "safe":[1.5,-2.0], "lost":[0.9,-5.0]
 }
@@ -52,6 +53,8 @@ var _last_stage:=""
 var _well:=false
 var _day_step:=0
 var _sound
+var _tempo:=1.
+var _harbor:=false
 
 func setup(audio) -> void:
 	_sound = weakref(audio)
@@ -155,6 +158,8 @@ func _play(next: String, gap := 0.0) -> void:
 	elif scene!="question": _resume.clear()
 	var release := .60 if scene=="morning" else (.30 if scene in ["question","reply"] else .43)
 	scene = next
+	# 晨间留出呼吸，落闸后放慢。街上不重新起拍，遇险只改变同一只鼓的密度。
+	_tempo={"morning":.80,"shop":1.09,"yard":.91,"dusk":.73,"night":.88}.get(scene,1.) if _harbor else 1.
 	round_id = 0
 	_wait = gap
 	time = 0.0
@@ -176,6 +181,7 @@ func duck(event: String, db: float, seconds: float) -> void:
 func sync(audio, s, map, page: String) -> void:
 	var day = s.day
 	var away: bool = s.away()
+	_harbor=s.flow.modern
 	if _session_id != s.get_instance_id() or _last_day != day.day:
 		_session_id = s.get_instance_id()
 		_last_day = day.day
@@ -201,7 +207,7 @@ func sync(audio, s, map, page: String) -> void:
 	if held!=freeze:
 		held = freeze
 		suspend(false)
-	talking = page in ["dialog","talk","more","supper"]
+	talking = page in ["dialog","talk","more","supper","street_talk","stall_talk","baker"]
 	if talking: _hold_line=.3
 	radio = audio._radio_target >= 0
 	urgent = away and not s.run.untimed and s.run.remaining <= 60
@@ -258,6 +264,10 @@ func sync(audio, s, map, page: String) -> void:
 	elif day.shop=="fresh" and not _morning and (s.level<3 or map.stair<0):
 		_morning = true
 		_play("morning")
+	elif _harbor and _last_shop=="open" and day.shop=="closed":
+		_play("dusk",1.15)
+	elif scene=="dusk" and time<SCENES.dusk[0]*BAR:
+		pass
 	elif day.hour<18 and day.shop in ["closed","missed"]:
 		_play("yard",1.6)
 	elif day.hour>=18 and scene not in ["safe","lost"]:
@@ -306,7 +316,7 @@ func advance(delta: float) -> void:
 	if _wait>0:
 		_wait = maxf(0.0,_wait-delta)
 		return
-	time += delta
+	time += delta*_tempo
 	if time >= SCENES[scene][0]*BAR:
 		if scene not in ["shop","yard","night"]:
 			if _tick!=-2:
@@ -343,8 +353,23 @@ func _play_step(step: int) -> void:
 		"question","reply":
 			if step in [0,2,4]: _note("felt",[62,65,64][step>>1],0.71)
 			if step==12 and scene=="reply": _note("reed",57,0.38)
+		"dusk":
+			if half==0: _note("bow",[38,41,36,33,36,38][bar],.15)
+			if step in [2,7,12,20,23,33,37] and not talking:
+				_note("felt",{2:65,7:64,12:60,20:55,23:57,33:52,37:50}[step],.27)
+			if step in [9,24,39]: _note("guitar",{9:57,24:52,39:57}[step],.17)
 		"morning","yard","shop":
 			if scene=="shop" and _quiet_shop: return
+			if _harbor and scene=="shop":
+				if half==0: _note("pluck",root,.54)
+				if talking: return
+				if half==5 and bar%3!=1: _note("pluck",root+7,.28)
+				if half in [2,6]: _note("brush",56+index,.19 if half==2 else .11)
+				if half==3 and bar%2==0:
+					_note("felt",root+19,.21)
+					_note("felt",root+24,.12)
+				if half==7 and _crowd>0.: _note("wood",51,.14)
+				return
 			if half==0: _note("bow",root,0.2 if scene=="shop" else 0.16)
 			if not talking and (half==2 or (half==5 and bar%3==0)):
 				_note({"morning":"felt","yard":"nylon","shop":"pluck"}[scene],PIANO[index]-(7 if half==5 else 0),0.35)
@@ -356,11 +381,14 @@ func _play_step(step: int) -> void:
 		"night":
 			# Three synchronous parts, all use this same 24-bar grid.
 			if half==0: _note("bow",root,0.26-0.11*_tension)
-			if round_id%2==0 and bar<6 and half in [0,1,4]:
+			if round_id%2==0 and bar<6 and half in [0,1,4] and not (_harbor and danger):
 				_note("guitar",root+[24,31,29][[0,1,4].find(half)],0.25)
 			if bar%4==2 and half==6 and _sound.get_ref()!=null:
 				_sound.get_ref().cue({"apartment":"pipe","ferry":"plate","depot":"rope","pier":"rope","factory":"pipe","subway":"plate"}.get(_room,"wire"))
 			if half==0 or (half==4 and not urgent): _note("drum",38,0.46*_tension)
+			if _harbor and danger and half in [[2,5,7],[1,3,6],[2,6],[3,5,7]][bar%4]:
+				_note("drum",31+index,.31*_tension)
+				if half>4: _note("box",36+bar%3,.13*_tension)
 		"safe":
 			if step==0 and _sound.get_ref()!=null: _sound.get_ref().cue("keys")
 			if step in [0,1,4,8]: _note("wood",{0:50,1:57,4:62,8:65}[step],0.53)

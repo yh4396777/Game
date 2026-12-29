@@ -1,5 +1,5 @@
 extends AudioStreamPlayer
-## 片头和床头共用一个播放头。进入街巷时把低音交给码头弦乐。
+## 从驾驶室、床头一路保留同一段低音。小节间奏、收摊和夜归只变远近。
 var in_film:=false
 var _target:=0.
 
@@ -27,16 +27,31 @@ func clear()->void:
 	stop()
 	stream=null
 
-func sync(s,page:String,radio:bool)->void:
+func sync(s,page:String,radio:bool,score)->void:
 	if in_film: return
-	if s.flow.stage=="intro":
-		if not playing: _start(-4.)
-		_target=-36. if radio else (-12. if page!="" else -4.)
-	elif playing:
+	if not s.flow.modern:
 		_target=-60.
+		return
+	if s.flow.stage=="intro":
+		_target=-12. if page!="" else -4.
+	elif s.flow.stage=="walk":
+		_target=-32. if s.flow.flags.has("lost") else -15.
+	elif s.away():
+		_target=-13. if score.danger else -7.
+	elif s.day.raid=="returned":
+		_target=-17. if score.scene=="safe" and score.time<4. else -8.
+	elif s.day.shop=="open":
+		_target=-15. if score._wait<=0. else -9.
+	elif s.day.shop=="fresh":
+		_target=-12. if score.scene in ["morning","sign"] else -8.
+	else: _target=-9.
+	if score.talking or page in ["street_talk","stall_talk","baker","mail"]:
+		_target=minf(_target,-22.)
+	if radio: _target=-56.
+	if not playing: _start(_target)
 
 func _process(delta:float)->void:
 	if not playing or stream_paused: return
-	var fall:=22. if _target<-45. else 10.
+	var fall:=114. if _target<-45. else (54. if _target<=-22. else 10.)
 	volume_db=move_toward(volume_db,_target,delta*(fall if volume_db>_target else (28. if volume_db<-16. else 5.)))
 	if volume_db<=-59.: clear()

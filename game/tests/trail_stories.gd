@@ -17,6 +17,9 @@ func check(ok: bool, label: String) -> void:
 func _session():
 	var s = Session.new()
 	s.start(7721)
+	s.day.day=2
+	s.pickup.milo_on=2
+	s.pickup.coffee="declined"
 	s.day.hour = 18
 	s.day.shop = "closed"
 	preload("res://tests/trading_fixture.gd").prepare(s)
@@ -95,7 +98,12 @@ func _chapters() -> void:
 					check(_use(s,next) == book.objects[next].before and not st.read.has(next), "不可漏查第二条线索")
 	check(st.entries(s).size() == book.arcs.size() and book.arcs.size() >= 5, "独立支线全部完成")
 	check(_use(s,"garden") == book.objects.garden.line, "双支线联动彩蛋")
-	check(s.inv.dump() == stock, "剧情只记经历，不生成商品")
+	var examined:Dictionary=s.inv.dump()
+	var w=s.water_book
+	check(examined.items[w.reel].loc==w.ARCHIVE and not w.has_reel(s),"原带仍在声音馆")
+	examined.items.erase(w.reel)
+	examined.serial-=1
+	check(examined == stock, "除放映台原带外，翻阅不发货")
 	var restored = Session.new()
 	check(restored.restore(JSON.parse_string(JSON.stringify(s.dump()))), "全会话恢复")
 	check(restored.harbor.trail.stories.entries(restored) == st.entries(s), "读档后日志相同")

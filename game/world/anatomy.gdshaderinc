@@ -6,6 +6,7 @@ uniform vec2 grip=vec2(.2);
 uniform vec2 held_size=vec2(0.);
 uniform float blink=0.;
 uniform float utterance=0.;
+uniform float smile=0.;
 float band(float x,float center,float width) {
 	return 1.-smoothstep(.1,1.,abs(x-center)/width);
 }
@@ -47,6 +48,10 @@ vec3 articulate(vec3 p,vec2 slot,inout vec3 n) {
 	if(abs(slot.x-4.)<.1){
 		float lid=band(p.y,37.6,3.4)*band(abs(p.z),8.4,6.)*(1.-smoothstep(-25.,-19.,p.x));
 		p.y-=blink*lid*2.6;
+		if(smile>0.){
+			float cheek=band(abs(p.z),10.,8.)*(1.-smoothstep(-24.,-10.,p.x));
+			p.y+=smile*cheek*(1.84*band(p.y,16.,9.)+.61*band(p.y,31.,6.));
+		}
 		if(utterance>0.){
 			// 下颌向耳根回收。上唇固定，运动在耳前、嘴角与咽喉逐渐消失。
 			float chin=(1.-smoothstep(-26.,-7.,p.x))*(1.-smoothstep(13.6,16.7,p.y));
@@ -88,7 +93,7 @@ vec3 pigment(vec3 p,vec2 slot) {
 		return mix(vec3(.048,.032,.023),vec3(.68,.60,.49),iris);
 	}
 	float front=1.-smoothstep(-24.,-9.,p.x);
-	float y=p.y;
+	float y=p.y-smile*front*band(z,10.,8.)*(1.84*band(p.y,16.,9.)+.61*band(p.y,31.,6.));
 	float orbit=front*band(z,8.6,9.1);
 	float eye=orbit*band(y,35.9,5.);
 	float brow=orbit*band(y,39.6+.20*z-.012*z*z,2.);
@@ -106,7 +111,7 @@ vec3 pigment(vec3 p,vec2 slot) {
 	cells+=dot(cells,cells.yzx+33.33);
 	float pores=fract((cells.x+cells.y)*cells.z)-.5;
 	vec3 face=skin*(.98+.026*pores-.37*eye-.43*nose+.09*cheekbone-.12*temple);
-	face*=1.-(.44+.64*features.y)*(.14*crow+.22*under_eye+.18*crease);
+	face*=1.-(.44+.64*features.y)*(.14*crow+.22*under_eye+.18*crease)-smile*(.18*crow+.13*crease);
 	face+=vec3(.039,-.013,-.012)*flush;
 	face=mix(face,vec3(.45,.176,.145),lips*(.71+.18*features.w));
 	face*=1.-front*band(z,0.,10.2)*band(y,16.1+.04*z,.75)*.47;

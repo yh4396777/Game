@@ -482,23 +482,24 @@ func relic(c:Node2D,id:String,obj:Dictionary,key:String) -> void:
 	light.shade(c,foot,58,55)
 	var ink:=light.tint(Color("9ba5a1") if obj.done else Color("dfc592"),"paper")
 	c.draw_texture_rect_region(BITS,Rect2(x-47,y-70,78,70),Rect2(5,25,481,476),light.tint(Color("bcbab4")))
-	if id=="story_bucket_tag":
-		# 旧水壶搁在木架上，桶签系在壶把。交单后回到相同地点，先看见织带或尚未收针的布。
-		const Atlas=preload("res://ui/icons.gd")
+	if id in ["story_bucket_tag","story_pump_copy","story_jetty_scale","story_carbon_leaf"]:
+		const Archive=preload("res://ui/archive_art.gd")
 		var bill=_s.water_book
-		var later:bool=bill.filed_on>0 and _s.day.day>bill.filed_on
-		var cord:=PackedVector2Array([Vector2(x-45,y-135),Vector2(x-30,y-125),Vector2(x-13,y-120),Vector2(x+7,y-117),Vector2(x+15,y-102)])
-		c.draw_texture_rect_region(Atlas.ATLAS,Rect2(x-37,y-123,50,55),Atlas.CROPS.raw,light.tint(Color("ddd8c9")))
-		c.draw_polyline(cord,Color("372b21"),3.4,true)
-		c.draw_polyline(cord,Color("bd4933"),1.7,true)
-		c.draw_set_transform(Vector2(x+12,y-99),-.16)
-		c.draw_texture_rect_region(Atlas.COUNTER,Rect2(-14,-8,33,34),Atlas.SUNDRIES.document,ink)
-		c.draw_set_transform(Vector2.ZERO)
-		if later:
-			if bill.filing=="full":
-				c.draw_texture_rect_region(Atlas.COUNTER,Rect2(x-49,y-78,32,30),Atlas.SUNDRIES.seal,light.tint(Color.WHITE))
-			else:
-				c.draw_texture_rect_region(Atlas.ATLAS,Rect2(x-49,y-80,38,28),Atlas.CROPS.cloth,light.tint(Color.WHITE))
+		if id=="story_bucket_tag":
+			c.draw_texture_rect(Archive.CLOTH,Rect2(x-61,y-142,109,73),false,light.tint(Color("e3ded1")))
+			c.draw_line(Vector2(x+4,y-117),Vector2(x+10,y-105),Color("bb402f"),2.,true)
+			c.draw_texture_rect(Archive.TAG,Rect2(x-1,y-109,22,33),false,ink)
+		elif id=="story_pump_copy":
+			c.draw_texture_rect(Archive.PAPER,Rect2(x-38,y-105,54,39),false,light.tint(Color("96978a")))
+			c.draw_texture_rect(Archive.PAPER,Rect2(x-34,y-110,50,40),false,ink)
+			for r in 3: c.draw_line(Vector2(x-27,y-97+7*r),Vector2(x+10,y-97+7*r),Color("645650"),1.,true)
+		else:
+			c.draw_texture_rect(Archive.MACHINE,Rect2(x-60,y-136,102,68),false,light.tint(Color.WHITE))
+			if id=="story_carbon_leaf" and bill.filing=="cover":
+				c.draw_texture_rect_region(Archive.PAPER,Rect2(x-49,y-112,63,13),Rect2(27,100,702,128),ink)
+			elif obj.ready or id=="story_jetty_scale" or bill.reel_action(_s)=="原带装包":
+				c.draw_rect(Rect2(x-53,y-121,69,32),light.tint(Color("5e706b")))
+				c.draw_circle(Vector2(x+28,y-103),2.,Color("dc9948"))
 		light.paint(c,foot,58,101)
 		return
 	var p:=Vector2(x,y-64)
@@ -525,6 +526,17 @@ func relic(c:Node2D,id:String,obj:Dictionary,key:String) -> void:
 
 func _lighting() -> void:
 	if not _current(): return
+	if not avenue.visible and _row.id=="shop":
+		var x:float=_s.harbor.trail.HOME_X
+		for offset in [-133.,148.]:
+			Marks.runoff(_spill,Vector2(x+offset,_floor-153.),_floor+3.,_street._air,_age+offset)
+		# 门缝的暖光在路面逐段断开，反射跟着水膜消退。
+		var film:float=_street._air.wetness
+		var t:=0. if ThemeArt.reduced else _age
+		for j in 29:
+			var at:=Vector2(x+sin(j*19.6+t*1.15)*(10.+j*.71),_floor+4.+j*2.75)
+			var w:=20.+29.*absf(cos(j*.78+t))
+			_street._glow(_spill,at,w,6.+sin(j*2.),Color("ffbf6b",.47*film*(1.-j/29.)))
 	if not avenue.visible and _props.has("story_gauge"):
 		var gauge:=Vector2(_props.story_gauge.x,_floor-76)
 		var pulse:=0. if ThemeArt.reduced else pow(maxf(sin(_age*2.2),0.),28.)

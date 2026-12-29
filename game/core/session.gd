@@ -10,6 +10,7 @@ const Air = preload("res://raid/air.gd")
 var local_trade=preload("res://shop/street_trade.gd").new()
 var coast=preload("res://shop/coastal.gd").new()
 var neighbours=preload("res://shop/neighbourhood.gd").new()
+var pickup=preload("res://story/pickup.gd").new()
 var water_book=preload("res://story/water_book.gd").new()
 var foley=preload("res://shop/foley.gd").new()
 var parcel=preload("res://shop/parcel.gd").new()
@@ -47,6 +48,7 @@ var torch := ""
 var restore_issue := ""
 
 func new_game(seed_value:int) -> void:
+	pickup=preload("res://story/pickup.gd").new()
 	water_book=preload("res://story/water_book.gd").new()
 	draw_seed=seed_value
 	run_id=Crypto.new().generate_random_bytes(16).hex_encode()
@@ -211,7 +213,9 @@ func close_day(use_can := false,supper_cost:=0) -> String:
 			neighbours.morning(self)
 			coast.morning(self)
 		if tutorial: trade.teach(water_book.public_name)
-		if flow.modern: prepare_counter()
+		if flow.modern:
+			pickup.schedule(self)
+			prepare_counter()
 		if flow.modern:
 			feet=Vector2(284,465)
 			level=2
@@ -310,6 +314,7 @@ func sell(id: String, delegate := false) -> String:
 	var err: String = trade.sell(day,inv,id,delegate)
 	if err=="":
 		market.sold(self,items,guest,amount,delegate)
+		if guest.get("sale_visit")=="meal": pickup.fed=true
 		records.changed(self)
 		bench.concert_sale(self,guest,items)
 		for item in items:
@@ -341,7 +346,7 @@ func shortage() -> void:
 
 func dump() -> Dictionary:
 	return {"run_id":run_id,"body":body.dump(),"power":power.duplicate(),"ending":ending.duplicate(true),
-		"water_book":water_book.dump(),
+		"water_book":water_book.dump(),"pickup":pickup.dump(),
 		"local_trade":local_trade.dump(),"coast":coast.dump(),"neighbours":neighbours.dump(),"foley":foley.dump(),"display":display.dump(),"parcel":parcel.dump(),"flow":flow.dump(),"facilities":facilities.dump(),"records":records.dump(),"bench":bench.dump(),"stitch":stitch.dump(),"gear":gear.dump(),"skills":skills.dump(), "harbor":harbor.dump(), "market":market.dump(), "industry":industry.dump(), "day":day.dump(), "trade":trade.dump(), "inventory":inv.dump(), "run":run.dump(),
 		"world":{"seed":draw_seed, "x":feet.x, "floor":level, "tao":tao, "note":note, "relief":relief,
 			"installs":installs.duplicate(true),"broadcast":broadcast,"unlocked":unlocked,"tuning":tuning,"torch":torch}}
@@ -354,7 +359,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	for part in ["inventory","day","trade","run","world","harbor","market","industry","facilities","records","gear","skills","bench","stitch","local_trade","coast","neighbours","foley","display","parcel","body","power","ending"]:
 		if not data.get(part) is Dictionary: return false
-	if not data.get("water_book") is Dictionary: return false
+	if not data.get("water_book") is Dictionary or not data.get("pickup") is Dictionary: return false
 	if not data.get("run_id") is String or (data.flow.get("modern")==true and data.run_id.is_empty()): return false
 	if not data.power.has("energy") or not data.ending.is_empty(): return false
 	if not data.inventory.get("field") is Dictionary or not data.inventory.field.has("originals"): return false
@@ -426,8 +431,14 @@ func restore(data: Dictionary) -> bool:
 	harbor.lines.reconcile(self)
 	if not local_trade.restore(data.local_trade,self): return false
 	if not coast.restore(data.coast,self): return false
+	if not pickup.restore(data.pickup,self):
+		restore_issue="取货人的来访记录与订单对不上。"
+		return false
 	if not water_book.restore(data.water_book,self,in_use):
-		restore_issue="西巷水单缺页，或交出的水对不上。"
+		restore_issue="第十一卷的来历或交接记录对不上。"
+		return false
+	if not pickup.consistent(self,in_use):
+		restore_issue="柜台来客、寄存物和原带的交接记录不符。"
 		return false
 	torch = w.torch
 	if flow.modern:

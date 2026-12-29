@@ -19,6 +19,26 @@ var _impact:=Callable()
 var _stall:Sprite3D
 var _notice:Sprite3D
 var _name:Label3D
+var _walk_id:=0
+var _depart:=-1.
+var sailor_x:=0.
+var sailor_talking:=false
+
+# 汽笛一响，她先回头，再沿来路离开。收回问题可重听，作出决定后读档不重演。
+func ship(m)->void:
+	var trip:int=m.s.get_instance_id()
+	var settled:bool=m.s.flow.flags.has("plan")
+	if _walk_id!=trip:
+		_walk_id=trip
+		_depart=m.phase-8. if settled else -1.
+	var host=m.get_parent()
+	var speaking:bool=m.lens.speaker=="stall"
+	sailor_talking=speaking and "panel" in host and host.panel.arg==""
+	if not settled and (not speaking or sailor_talking):
+		_depart=-1.
+	elif _depart<0.:
+		_depart=m.phase
+	sailor_x=0. if _depart<0. else maxf(0.,m.phase-_depart-.34)*128.
 
 func begin(id:String,impact:=Callable())->void:
 	stop()
@@ -108,9 +128,11 @@ func pose(b,m)->void:
 			_ash.rotation.z=d*6.
 		return
 	if scene=="well":
-		# 双脚留在井沿。探身时镜架滑下，摸空才低头看水面。
-		k.spine.rotation.z+=.23*bend()
-		k.head.rotation.z+=.58*bend()+.21*smoothstep(.8,1.16,t)*(1.-smoothstep(1.48,2.,t))
+		# 义腿在矮栏前卡了两下，镜架滑下。伸手摸空，直起身还回头看一眼。
+		var hitch:=sin(PI*clampf((t-.08)/.20,0.,1.))+sin(PI*clampf((t-.34)/.21,0.,1.))
+		k.spine.rotation.z+=.23*bend()+.08*hitch
+		k.head.rotation.z+=.58*bend()+.21*smoothstep(.8,1.16,t)*(1.-smoothstep(1.48,2.,t))+.06*hitch
+		k.head.rotation.y+=.42*sin(PI*clampf((t-1.53)/.59,0.,1.))
 		var grasp:=smoothstep(.58,.87,t)*(1.-smoothstep(1.08,1.48,t))
 		if grasp>0.:
 			var target:Vector3=(k.head.transform*Vector3(-43.,18.,-12.)).lerp(Vector3(-137.,18.,-24.),smoothstep(.8,1.2,t))
@@ -154,9 +176,9 @@ func _water_stall(b,m)->void:
 		_notice.alpha_cut=SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 		var title:=Label3D.new()
 		_notice.add_child(title)
-		title.text="七号车"
+		title.text="槐树街九号"
 		title.font=preload("res://ui/theme.gd").story()
-		title.font_size=38
+		title.font_size=23
 		title.outline_size=0
 		title.pixel_size=b.UNIT
 		title.modulate=Color("63271d")
