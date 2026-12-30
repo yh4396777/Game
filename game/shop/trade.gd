@@ -436,9 +436,12 @@ func coffee_guest() -> Dictionary:
 		"more":"听说你替人留着？明天的事明天再说吧。",
 		"story":true,"seller":false,"offers":[],"budget":540}
 
-const FIRST_HELLO:="开门啦？我每天都在这檐下歇脚。下夜班，回雨巷。三年没开门了。窗都漏风了。有吃的吗？"
-const FIRST_SIGNED:="摊上那张纸，签的是你的名吧？常在这檐下歇。下夜班，回雨巷。窗漏风了。有吃的吗？"
-const FIRST_REPLY:="我换了晾衣绳。长的捆车了。往东，晾衣巷有个木架。剩的旧料谁都能挑。雾里戴滤罐。回来我认你家门灯。"
+const FIRST_HELLO:="老板，有吃的吗？"
+const FIRST_SIGNED:="雷师傅？水摊上那张纸是你签的吧？"+FIRST_HELLO
+const FIRST_ASK:="有钱吗？"
+const FIRST_BUDGET:="有，105 G。刚下码头夜班。在你檐下等车回雨巷。来点现成的。嚯，你这窗漏风。"
+const FIRST_WINDOW:="七号仓还用吗？我缺点料补窗。"
+const FIRST_REPLY:="七号仓？我们班在拆。往东，晾衣巷。木架上的旧工衣边料谁都能挑。雾里戴滤罐。回来认门灯。"
 
 func teach(public_name:=false) -> void:
 	if queue.is_empty(): return

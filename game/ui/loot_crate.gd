@@ -9,6 +9,13 @@ const Local = preload("res://world/room_receptacle.gd")
 const PROPS = preload("res://art/opening_objects.png")
 const WOOD = preload("res://art/walnut_case.png")
 const TICKET = preload("res://art/freight_slip.png")
+# 和摊前清运单上的箱号、货物、地址相同。签名留在清运单上。
+const BILL_PRINT := 296
+const BILL_ROWS := [
+	["CANTEEN  27",22,-13],
+	["COUNTER + SIGN",20,26],
+	["9 WEST LANE",20,64],
+]
 const CLOSE_UP := Rect2(500,126,600,540)
 const OPEN_TIME := .32
 const CLOSE_TIME := .17
@@ -293,20 +300,20 @@ func _panel(c: CanvasItem, box: Rect2, angle: float, section: Rect2, uv: Rect2, 
 
 # 清仓单和搭扣固定在盖板上。下沿绕箱后的铰链走，搭扣再绕自己的销轴转。
 func _bill(c:CanvasItem,r:Rect2,angle:float) -> void:
-	var top:=_point(r,angle,.5,.29)
-	var bottom:=_point(r,angle,.5,.61)
-	var span:float=_point(r,angle,.748,.45).x-_point(r,angle,.252,.45).x
+	var top:=_point(r,angle,.5,.28)
+	var bottom:=_point(r,angle,.5,.62)
+	var span:float=_point(r,angle,.775,.45).x-_point(r,angle,.225,.45).x
 	if bottom.y-top.y<4.: return
-	var height:=(bottom.y-top.y)/174.
-	c.draw_set_transform((top+bottom)*.5,-.078*height,Vector2(span/306.,height))
-	var slip:=Rect2(-153,-87,306,174)
+	var slip:=Rect2(-170,-93,340,186)
+	var height:=(bottom.y-top.y)/slip.size.y
+	c.draw_set_transform((top+bottom)*.5,-.078*height,Vector2(span/slip.size.x,height))
 	var uv:=Rect2(0,0,1122,789)
 	c.draw_texture_rect_region(TICKET,Rect2(slip.position+Vector2(4,7),slip.size),uv,Color("130f0b9c"))
 	c.draw_texture_rect_region(TICKET,slip,uv,Color("e4e6de"))
 	var ink:=Color("271f1a") if T.deep else Color("433833")
-	c.draw_string(T.story(),Vector2(-130,-7),"旧街清仓",HORIZONTAL_ALIGNMENT_CENTER,260,T.px(22),Color("753b30"))
-	c.draw_string(T.story(),Vector2(-130,29),"搬运　阿莫斯",HORIZONTAL_ALIGNMENT_CENTER,260,T.px(20),ink)
-	c.draw_string(T.story(),Vector2(-130,64),"木箱一只抵工钱",HORIZONTAL_ALIGNMENT_CENTER,260,T.px(20),ink)
+	for row in BILL_ROWS:
+		var tint:=Color("753b30") if row==BILL_ROWS[0] else ink
+		c.draw_string(T.story(),Vector2(-BILL_PRINT*.5,row[2]),row[0],HORIZONTAL_ALIGNMENT_CENTER,BILL_PRINT,T.px(row[1]),tint)
 	for x in [-82,102]:
 		c.draw_texture_rect_region(PROPS,Rect2(x,-73,14,14),Rect2(553,934,18,18),Color("b7a795"))
 	c.draw_set_transform(Vector2.ZERO,0.)

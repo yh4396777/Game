@@ -1,21 +1,20 @@
 extends Control
 
-static func at_bench(panel)->bool:
-	var s=panel.s
-	return panel.get_meta("desk_origin",[])==["counter_stock",""] and s.level==1 and s.feet.x<=820 and s.flow.modern and s.flow.stage=="trading" and s.bench.available(s)
-
 const Props=preload("res://ui/counter_props.gd")
 const Goods=preload("res://ui/till_goods.gd")
-const Access=preload("res://ui/business_access.gd")
 const T=preload("res://ui/theme.gd")
 const Radio=preload("res://shop/device.gd")
 const Room=preload("res://art/behind_till.png")
 const RADIO:=Rect2(1058,498,196,128)
-const BENCH:=Rect2(1290,705,226,165)
+const SHIPMENT:=Rect2(1021,675,197,177)
+const NOTES:=Rect2(791,687,188,157)
+const Waybill=preload("res://art/freight_slip.png")
+const Tag=preload("res://art/pickup/slips.png")
 const SHELF:=Rect2(0,136,178,390)
-const SHOW:=Rect2(250,468,187,190)
+const SHOW:=Rect2(216,288,187,190)
+const VISITOR_RADIO:=Rect2(881,343,196,128)
 const LOUPE:=Rect2(1080,393,130,67)
-const LABEL:={"drawer":"拉开抽屉","close":"推回去","cash":"点零钱","paper":"翻存根","glass":"把放大镜搁到窗前收旧货","bench":"转身去工作台","shelf":"转身挑货","radio":"听港务台","offer":"拿近些看","lens":"拿放大镜","leave":"收起"}
+const LABEL:={"freight":"翻运单","notes":"街坊的托付","drawer":"拉开抽屉","close":"推回去","cash":"点零钱","paper":"翻存根","glass":"把放大镜搁到窗前收旧货","shelf":"转身挑货","radio":"听港务台","offer":"拿近些看","lens":"拿放大镜","leave":"收起"}
 var host
 var s
 var stock
@@ -61,13 +60,12 @@ static func receiver(state)->String:
 			if item.device.owner=="" and Radio.tuned(item.device): return item.id
 	return ""
 
-func can_work()->bool:
-	return idle and host.page=="counter_stock" and s.level==1 and s.feet.x<=820 and Access.allows(s,"desk","rack")
-
 func _ready_to_use()->bool:
 	return idle or (host._responses and host._flow and not host._flow.reading and not host._flow.reviewing)
 
 func _drawer()->Vector2:
+	# 说话时抽屉归收银机下方，正文留在中间，打烊在抽屉下。
+	if not idle: return Vector2(1278,633)
 	return Vector2(650,683) if idle and stock._frame().intersects(Rect2(105,701,304,187)) else Vector2(105,701)
 
 func _zones()->void:
@@ -81,9 +79,10 @@ func _zones()->void:
 			_spots[["cash","paper","glass"][i]]=Rect2(at+Vector2(10+93*i,3),Vector2(91,130))
 		_spots.close=Rect2(at+Vector2(0,133),Vector2(304,54))
 	else: _spots.drawer=Rect2(at,Vector2(304,91))
-	if _station!="": _spots.radio=RADIO
+	if _station!="": _spots.radio=RADIO if idle else VISITOR_RADIO
 	if idle:
-		if can_work(): _spots.bench=BENCH
+		if s.coast.available(s): _spots.freight=SHIPMENT
+		if s.neighbours.has_invitation(s): _spots.notes=NOTES if at.x<500 else Rect2(686,503,188,157)
 	else:
 		if "goods" in host._active_answers.get("actions",[]) and not s.trade.current().get("seller",false): _spots.shelf=SHELF
 		if "antique" in host._active_answers.get("actions",[]): _spots.offer=SHOW
@@ -146,9 +145,11 @@ func _activate(key:String)->void:
 			if fresh: host.command.emit("loupe_placed")
 			_info="放大镜搁在窗前。街坊瞧见，就知道这儿收旧货。" if fresh else "窗前这把放大镜，是收旧货的招牌。"
 			_info_time=3.4
-			if _spots.has("offer"): host.command.emit("antique")
-		"bench":
-			if can_work(): host.command.emit("counter_bench")
+			if _spots.has("offer") and not _opened: host.command.emit("antique")
+		"freight","notes":
+			if not idle or not _spots.has(key): return
+			if host.sound: host.sound.cue("paper")
+			host.command.emit("coast" if key=="freight" else "neighbours")
 		"shelf":
 			host.set_meta("shelf_turn",true)
 			host.command.emit("goods")
@@ -199,7 +200,7 @@ func handle(ev:InputEvent)->bool:
 			else: _slide(false)
 			return true
 		if _pressed!="": return true
-		var key:String={KEY_D:"close" if _opened else "drawer",KEY_R:"radio",KEY_W:"bench",KEY_S:"shelf",KEY_L:"lens"}.get(ev.keycode,"")
+		var key:String={KEY_D:"close" if _opened else "drawer",KEY_R:"radio",KEY_V:"freight",KEY_N:"notes",KEY_S:"shelf",KEY_L:"lens"}.get(ev.keycode,"")
 		if _opened:
 			key={KEY_1:"cash",KEY_2:"paper",KEY_3:"glass"}.get(ev.keycode,key)
 		if _spots.has(key):
@@ -288,6 +289,35 @@ func _receipts()->void:
 	if rows.size()>5:
 		draw_string(T.FONT,Vector2(504,718),"‹    %d / %d    ›"%[_page+1,ceili(rows.size()/5.)],HORIZONTAL_ALIGNMENT_CENTER,590,px,T.SOFT)
 
+func _paper_on_till(kind:String)->void:
+	var r:Rect2=_spots[kind]
+	var bill:=kind=="freight"
+	var hot:=_hot==kind
+	var down:=_pressed==kind
+	var drift:=0. if host.quiet_motion else (3. if down else (-5. if hot else 0.))
+	var face:=Rect2(-84,-61,168,122) if bill else Rect2(-57,-80,114,160)
+	var tilt:=-.118 if bill else PI*.5+.112
+	var at:=r.get_center()+Vector2(0,drift)
+	var texture:=Waybill if bill else Tag
+	for i in range(3,0,-1):
+		draw_set_transform(at+Vector2(3,2)*i,tilt)
+		draw_texture_rect(texture,face,false,Color("05080a52"))
+	draw_set_transform(at+Vector2(5,5),tilt-.09)
+	draw_texture_rect(texture,face,false,Color("918979"))
+	draw_set_transform(at,tilt)
+	draw_texture_rect(texture,face,false,Color.WHITE if hot else Color("cfc6af"))
+	if not bill: draw_set_transform(at,tilt-PI*.5)
+	var ink:=Color("342f29")
+	var caption:=("回程单" if s.coast.receipt else ("运 单" if s.flow.rank>=3 else "样 单")) if bill else "托  付"
+	draw_string(T.story(),Vector2(-64 if bill else -47,9),caption,HORIZONTAL_ALIGNMENT_CENTER,128 if bill else 94,23,ink)
+	if bill and s.coast.receipt:
+		draw_set_transform(at+Vector2(45,34),tilt-.25)
+		draw_string(T.story(),Vector2(-30,5),"到港",HORIZONTAL_ALIGNMENT_CENTER,60,17,Color("783325"))
+	else:
+		for i in 2:
+			draw_line(Vector2(-39,23+i*8),Vector2(48-i*29,23+i*8),Color(ink,.44),1.2)
+	draw_set_transform(Vector2.ZERO)
+
 func _draw()->void:
 	if idle: draw_texture_rect(Room,Rect2(0,0,1600,900),false)
 	_zones()
@@ -303,12 +333,10 @@ func _draw()->void:
 	if _show_glass:
 		draw_texture_rect_region(Room,Rect2(1063,450,178,13),Rect2(Vector2(458,742)*Room.get_size()/size,Vector2(237,19)*Room.get_size()/size))
 		Props.grounded(self,"glass",LOUPE)
-	if _station!="" and mode!="radio": Props.grounded(self,"radio",RADIO,Color.WHITE if _hot=="radio" else Color("d1cbc1"))
-	if can_work():
-		Props.shadow(self,Vector2(1400,839),189.)
-		Goods.draw(self,"kit",BENCH.grow(-13))
-		Goods.draw(self,"screw",Rect2(1271,800,67,62))
-	if _spots.has("offer"):
+	if _spots.has("radio"): Props.grounded(self,"radio",_spots.radio,Color.WHITE if _hot=="radio" else Color("d1cbc1"))
+	for paper in ["freight","notes"]:
+		if _spots.has(paper): _paper_on_till(paper)
+	if _spots.has("offer") and not _opened:
 		var kind:String=s.trade.current().antique
 		Props.shadow(self,Vector2(SHOW.get_center().x,SHOW.end.y-14),146.)
 		Goods.draw(self,kind,SHOW)
@@ -332,8 +360,9 @@ func _draw()->void:
 		return
 	if _info_time>0.: Props.caption(self,_info,Vector2(810,156),762)
 	elif _hot in _spots:
-		var key:String={ "drawer":"D","close":"D","radio":"R","bench":"W","shelf":"S","lens":"L","cash":"1","paper":"2","glass":"3" }.get(_hot,"")
+		var key:String={ "drawer":"D","close":"D","radio":"R","notes":"N","freight":"V","shelf":"S","lens":"L","cash":"1","paper":"2","glass":"3" }.get(_hot,"")
 		var label:String=LABEL.get(_hot,"")
+		if _hot=="freight": label="挑回程货" if s.coast.receipt else ("街坊生意" if s.flow.rank<3 else "沿海货运")
 		if _hot=="glass" and _show_glass: label="翻存根"
 		if _hot=="lens" and not _spots.has("offer"): label="收旧货"
 		var r:Rect2=_spots[_hot]

@@ -6,6 +6,7 @@ const WOOD := ["wood","plank","crate","clock","sailboat","musicbox"]
 const PADS := ["cloth","cord","patch","oilskin","satchel","gloves","raincoat","cap"]
 const VOICE := {"m":"铛","g":"叮","w":"笃"}
 const SAMPLE := {"m":"enamel","g":"bottle","w":"timber"}
+const Grid = preload("res://pack/grid.gd")
 
 static func material(kind:String) -> String:
 	if "@" in kind: kind=kind.get_slice("@",1)
@@ -18,7 +19,21 @@ static func words(notes:String) -> String:
 	return VOICE[notes[0]]+" · "+VOICE[notes[1]] if notes.length()==2 else "无声"
 
 static func strike(inv,facing:int=1) -> Dictionary:
-	var cells:Dictionary=inv.occupied("bag",inv.held)
+	return _contact(inv,inv.occupied("bag",inv.held),facing)
+
+# 只把试放的实格盖到临时占位图。无效落点不出结果，合法但无声时 pair 为空。
+static func trial(inv,id:String,anchor:Vector2i,turn:int,facing:int=1) -> Dictionary:
+	if id==inv.held or not inv.items.has(id) or inv.items[id].loc!="bag": return {}
+	if inv.placement_error(id,"bag",anchor.x,anchor.y,turn)!="": return {}
+	var cells:Dictionary=inv.occupied("bag",id)
+	if inv.held!="":
+		for p in cells.keys():
+			if cells[p]==inv.held: cells.erase(p)
+	for offset in Grid.cells(inv.info(inv.items[id].kind).shape,turn):
+		cells[anchor+offset]=id
+	return {"pair":_contact(inv,cells,facing)}
+
+static func _contact(inv,cells:Dictionary,facing:int) -> Dictionary:
 	var padded:Dictionary={}
 	var seams:Dictionary={}
 	for p:Vector2i in cells:

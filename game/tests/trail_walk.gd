@@ -152,8 +152,7 @@ func run() -> void:
 	var cloth:String=s.inv.add("cloth","shelf",68,"旧街")
 	var cash:int=s.day.cash
 	var quote:int=s.local_trade.quote(s,"R",s.inv.items[cloth])
-	g.show_page("shop_rank")
-	press("coast")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻阅理货台上的运单")
 	press("voyage/sample:R")
 	press("voyage/send:R:"+cloth)
 	press("voyage/deal:R")

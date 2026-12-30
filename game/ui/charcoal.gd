@@ -1,4 +1,5 @@
 extends RefCounted
+const Parts=preload("res://art/loose_parts.gd")
 ## 港务旧簿上的炭笔。稀缺看货源，不看当件成色或售价；不写入库存和存档。
 const Studies=preload("res://ui/workbench_studies.gd")
 const PACK=preload("res://art/pack_studies.png")
@@ -62,8 +63,7 @@ static func rarity(kind:String) -> int:
 	return 0
 
 static func study(piece:Dictionary) -> String:
-	if preload("res://shop/landed_goods.gd").special_cord(piece): return "cord@hawser"
-	return "gloves@braid" if piece.get("braided",false) else piece.kind
+	return "gloves@braid" if piece.get("braided",false) else Parts.piece(piece)
 
 # 没有实体模型的线描沿用旧纸上的排线。各取实物本色，不按稀有度着色。
 static func stock_tint(kind:String)->Color:
@@ -177,7 +177,9 @@ void fragment(){
 """
 
 static func _source(c:CanvasItem,kind:String,area:Rect2,tone:Color,mirror:bool,quarter:int) -> void:
-	if kind=="raw":
+	if Parts.CUTS.has(kind):
+		Parts.draw(c,kind,area,tone,mirror,quarter)
+	elif kind=="raw":
 		load("res://ui/icons.gd").draw_jug(c,area,tone,mirror,quarter)
 	elif kind in BENCH_KINDS or kind in ["gloves@braid","cord@hawser"]:
 		var key:=kind.get_slice("@",1) if "@" in kind else kind
@@ -204,13 +206,15 @@ static func _prepare(c:CanvasItem) -> void:
 	catalog["open_plate@back"]=catalog.open_plate
 	catalog["gloves@braid"]=catalog.gloves
 	catalog["cord@hawser"]=catalog.cord
+	catalog["cloth@green"]=catalog.cloth
 	for other in ["heart","lungs"]: catalog[other]={"shape":"1"}
 	for kind:String in catalog:
 		var i:=_cuts.size()
 		var origin:=Vector2(i%COLS,floori(i/float(COLS)))*PITCH
 		var size:=Vector2(Grid.bounds(catalog[kind].shape))
 		if "0" in catalog[kind].shape: size=Vector2.ONE
-		if kind in BENCH_KINDS: size=Vector2.ONE
+		if Parts.CUTS.has(kind): size=Parts.CUTS[kind].size
+		elif kind in BENCH_KINDS: size=Vector2.ONE
 		elif Studies.CROPS.has(kind): size=Studies.CROPS[kind].size
 		elif CROPS.has(kind): size=CROPS[kind].size
 		elif POCKET_CROPS.has(kind): size=POCKET_CROPS[kind].size
@@ -236,7 +240,7 @@ static func _prepare(c:CanvasItem) -> void:
 
 static func item(c:CanvasItem,kind:String,area:Rect2,tone:=Color.WHITE,mirror:=false,quarter:=0) -> void:
 	if not area.has_area(): return
-	if kind not in ["gloves@braid","cord@hawser"]: kind=kind.get_slice("@",0)
+	if kind not in ["gloves@braid","cord@hawser","cloth@green"]: kind=kind.get_slice("@",0)
 	if kind=="lockpick" and area.size.x>144:
 		# 桌上的针组直接用原幅排线，避免将背包缩图放大。
 		_source(c,kind,area,tone,mirror,quarter)

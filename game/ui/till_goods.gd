@@ -23,6 +23,7 @@ const CM:={
 	"clock":24,"chime":28,"musicbox":17,"sailboat":26,"glass_ship":29,"bird_neon":30,
 	"ledger":25,"clue":21,"brass":7,"relic":8,"design":30,"card":9,"document":29,"old_map":30,"lab_record":25,
 	"watch":14,"compass":10,"craft":25,"custom":18,"star_tide":24,"star_legacy":24,"star_night":26,
+	"archive_reel":17,"peach":11,"lullaby":10,
 	"disc_night":30,"disc_boat":30,"disc_seat":30,"open_plate":21,"old_lcd":10,"dock_badge":8,
 	"pocket_radio":14,"memory_ring":2.4,"company_pin":4,"energy":5,"tide_chronometer":31,
 	"pilot_lantern":34,"harbor_compass":19,

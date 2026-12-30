@@ -60,7 +60,7 @@ static func render(p) -> void:
 				var title:String=p.store.slot_info(n)
 				var blocked:=title in ["空档","存档损坏",p.store.WRONG_VERSION]
 				p._label("%02d"%n,44,y,55,62,T.px(20),T.SOFT)
-				p._label(title,110,y,w-475,62,T.px(20) if blocked else px,T.SOFT if blocked else T.PAPER)
+				p._label(title,110,y,w-475,62,px,T.SOFT if blocked else T.PAPER)
 				var read:Button=p._btn("读取","slot_read/"+str(n),w-354,y,146,false,62,px)
 				read.disabled=blocked
 				read.focus_mode=Control.FOCUS_NONE if blocked else Control.FOCUS_ALL

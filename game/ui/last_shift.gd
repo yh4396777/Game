@@ -1,7 +1,5 @@
-extends Control
-## 《等我来取》。表演按秒定位，换镜、控制权和台词各用各的落点。
-signal finished
-const T=preload("res://ui/theme.gd")
+extends "res://ui/film_controls.gd"
+## 封存的战地试拍，仅供独立放映与回归复查。
 const PEACH=preload("res://art/pickup/peaches.png")
 const Phone=preload("res://world/shed_handset.gd")
 const ROOM=preload("res://art/pickup/receipt.png")
@@ -16,31 +14,15 @@ var _room:SubViewport
 var _set:SubViewport
 var _gate:=Sprite2D.new()
 var _negative:=ShaderMaterial.new()
-const SKIP:=Rect2(1404,18,176,73)
-const HOLD:=Rect2(1163,18,238,73)
-var elapsed:=0.
-var paused:=false
-var background:=false
-var quiet:=false
-var large:=false
-var deep:=false
-var keys:=true
-var preview:=false
-var _hover:=-1
-var _press:=-1
 var _caption:=-1
 var _lamp:=GradientTexture2D.new()
 var _sound:=AudioStreamPlayer.new()
 var _voice:=AudioStreamPlayer.new()
-var doorway:AudioStreamPlayer
 var _delay:=0.
-var _hint_time:=0.
 var _t:=0.
 
 func _ready()->void:
-	size=Vector2(1600,900)
-	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	mouse_filter=MOUSE_FILTER_STOP
+	super()
 	_lamp.width=96
 	_lamp.height=96
 	_lamp.fill=GradientTexture2D.FILL_RADIAL
@@ -131,51 +113,14 @@ func advance(delta:float)->void:
 
 func finish()->void:
 	if not visible: return
-	set_process_input(false)
 	for track in [_sound,_voice]:
 		track.stop()
 		track.stream=null
-	if doorway and not preview: doorway.handover()
-	hide()
-	finished.emit()
+	super()
 
 func suspend(lost:bool)->void:
-	background=lost
-	if doorway and not preview: doorway.stream_paused=lost or paused
-	_press=-1
+	super(lost)
 	for track in [_sound,_voice]: track.stream_paused=lost or paused
-	queue_redraw()
-
-func _action(id:int)->void:
-	if id==1: finish()
-	elif id==0:
-		paused=not paused
-		_hint_time=elapsed+1.8
-		suspend(background)
-
-func _input(event:InputEvent)->void:
-	if not visible: return
-	get_viewport().set_input_as_handled()
-	if background: return
-	if event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_ESCAPE: _action(1)
-			KEY_SPACE: _action(0)
-	if event is InputEventMouse:
-		if (event is InputEventMouseMotion and event.relative.length()>1.) or event is InputEventMouseButton:
-			_hint_time=elapsed+1.6
-		# 视口的输入已经换算成逻辑坐标。
-		var at:Vector2=get_global_transform().affine_inverse()*event.position
-		_hover=1 if SKIP.has_point(at) else (0 if HOLD.has_point(at) else -1)
-		mouse_default_cursor_shape=CURSOR_POINTING_HAND if _hover>=0 else CURSOR_ARROW
-		queue_redraw()
-		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-			if event.pressed: _press=_hover
-			else:
-				var id:=_press
-				_press=-1
-				if id==_hover: _action(id)
-
 
 func _plate(tex:Texture2D,frame:int,scale_factor:=1.,aim:=Vector2(.5,.5))->void:
 	var cell:=tex.get_size()/Vector2(2,3)
@@ -279,12 +224,6 @@ func _weather()->void:
 			lines.append(p+Vector2(2.4,-11.-speed*.009))
 		draw_multiline(lines,Color("bbd7e0",.103 if elapsed<4.23 or elapsed>=60. else .058),1.13,true)
 
-func _words(body:String,r:Rect2,px:int,tint:Color,face:Font)->void:
-	var center:=r.get_center().y+(face.get_ascent(px)-face.get_descent(px))*.5
-	var origin:=Vector2(r.position.x,roundf(center))
-	draw_string(face,origin+Vector2(2,3),body,HORIZONTAL_ALIGNMENT_CENTER,r.size.x,px,Color("02070a",tint.a))
-	draw_string(face,origin,body,HORIZONTAL_ALIGNMENT_CENTER,r.size.x,px,tint)
-
 func _draw()->void:
 	if not visible: return
 	_weather()
@@ -301,10 +240,4 @@ func _draw()->void:
 		var line_height:=63 if rows.size()>1 else 110
 		for n in rows.size():
 			_words(rows[n],Rect2(50,830-line_height*rows.size()*.5+n*line_height,1500,line_height),43 if large else 34,Color(Color.WHITE if deep else Color("eee9db"),opacity),T.story())
-	if preview or (elapsed>_hint_time and not paused): return
-	for j in 2:
-		var title:String=("继续" if paused else "暂停") if j==0 else "跳过"
-		if keys: title=("空格  " if j==0 else "Esc  ")+title
-		var r:Rect2=HOLD if j==0 else SKIP
-		_words(title,r,31 if large else 24,Color.WHITE if j==_hover or deep else Color("b9c6c4"),T.FONT)
-		if j==_hover: draw_rect(Rect2(r.position.x+32,83,r.size.x-64,2),Color.WHITE)
+	_buttons()

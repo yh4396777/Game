@@ -48,8 +48,16 @@ static func _linked(step:Dictionary) -> bool:
 
 static func _offer(p,step:Dictionary,x:int,y:int,w:int,main:=false) -> void:
 	if not step: return
-	if step.has("target") and p.s.facilities.roof_station:
-		p._label(step.label.replace("去","前往"),x,y,w,56,T.px(18),T.SOFT)
+	if step.has("target"):
+		var target:String=step.target
+		var unit:Dictionary=p.s.facilities.units.get(target,{})
+		var clue:String=step.label.trim_prefix("去")
+		if not unit.is_empty(): clue=unit.name+" · "+C.room_name(unit.level,unit.x)
+		elif target=="delivery": clue="货在一楼配送箱"
+		elif target=="kitchen": clue="一楼 · "+p.s.inv.bin_name(target)
+		elif target=="shelf": clue="一楼 · 主陈列柜"
+		elif target=="store": clue="仓库里有料"
+		p._label(clue,x,y,w,56,T.px(18),T.SOFT)
 	elif _linked(step):
 		p.set_meta("facility_step",step)
 		_button(p,step.label,"next",x,y,w,main)
@@ -221,7 +229,7 @@ static func _page(p,tab:String,ix:int,all_plans:=false) -> void:
 				p._label("已到货" if ready else "预计%s送到"%Relative.when(u.eta,s.day.day),142,y+43,530,38,T.px(17),T.MINT if ready else T.SOFT)
 				if ready: _button(p,"开始摆放","place:"+key,689,y+12,221,true)
 				continue
-			var detail:String=C.room_name(u.level,u.x)+"　"+f.state(key,p.s) if u.level>=0 else ""
+			var detail:String=f.state(key,p.s) if u.level>=0 else ""
 			var auto:Dictionary=f.auto_info(s,key)
 			if auto.get("active",false) and not u.batch:
 				detail="自动补货　"+auto.status
@@ -230,10 +238,11 @@ static func _page(p,tab:String,ix:int,all_plans:=false) -> void:
 			var tray:Dictionary=f.tray(s,key)
 			if detail!="": p._label(detail,142,y+43,550,37,T.px(17),T.RUST if tray.get("life",-1) in [0,1] else T.SOFT)
 			if u.level<0: _button(p,"重新摆放","place:"+key,689,y+12,221,true)
-			elif tray.get("spoiled",false): _button(p,"清理托盘","locate:"+key,689,y+12,221)
 			else:
-				var pickup:bool=u.batch and not u.batch.left
-				_button(p,"去领取" if pickup else "查看位置","locate:"+key,689,y+12,221,pickup)
+				# 手机上的安装簿只列机器的实际房间，不给寻路命令。
+				var room:Label=p._label(C.room_name(u.level,u.x),700,y+13,198,56,T.px(19),T.SOFT)
+				room.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+				room.set_meta("installed_unit",key)
 			continue
 		var is_plan:=tab in ["shop","unlocked"]
 		var row:Array=C.PLANS[key] if is_plan else C.EXTRA[key]
@@ -423,7 +432,7 @@ static func _unit(p,id:String,action:String) -> void:
 		p._label(auto.status,55,347,748,60,T.px(22),T.MINT)
 		p._label("%s　·　现有 %d 件，补到 %d 件"%[p.s.inv.bin_name(auto.bin),auto.stock,auto.target],55,421,748,59,T.px(19),T.SOFT)
 		_button(p,"管理自动补货","auto_open:"+id,501,578,306,true).set_meta("entry",true)
-		if not f.roof_station: _button(p,"去柜边","bin_walk:"+id,55,578,226)
+		if not f.roof_station: p._label(Production._cabinet(p.s,auto.bin),55,578,430,56,T.px(18),T.SOFT)
 	elif u.plan in ["test_station","power"] and not u.batch:
 		p._label("店内储能　%d 点"%p.s.power.energy,55,325,396,56,T.px(22))
 		_energy(p,id,445,325,353)
@@ -955,7 +964,7 @@ static func view(p,value:String) -> void:
 			p._card("回到做过这批货的机器旁。",640,220)
 			return
 		Production.show(p,id,info)
-		if not info.active and p.s.power.energy<1 and not f.available(p.s,{"energy":1}):
+		if not info.active and info.coupon=="" and p.s.power.energy<1 and not f.available(p.s,{"energy":1}):
 			_energy(p,id,246,693,int(p.card.size.x)-568,true)
 	elif tab=="fill":
 		var ids:=_selected(value)
@@ -1122,17 +1131,13 @@ static func act(g,param:String) -> void:
 				error=f.fit_spring(s,id,g.panel.card.get_meta("spring_offer",{}))
 				if error!="": back(g)
 				target="use:"+id
-		"auto_open","auto_set","auto_stop","bin_walk","recipe","bin","target","refuel":
+		"auto_open","auto_set","auto_stop","recipe","bin","target","refuel":
 			if not (f.near(s,id) or f.remote(s,id)) or arg.get_slice(":",1)!=id: return
 			var info:=Production.info_for(s,arg)
 			if not info: return
 			if op=="auto_open":
 				if arg!="use:"+id: return
 				target=Production.draft(id,info)
-			elif op=="bin_walk":
-				if not info.active or arg not in ["use:"+id,Production.draft(id,info)] or f.roof_station: return
-				_walk(g,info.bin)
-				return
 			elif arg!=Production.draft(id,info): return
 			elif op=="auto_stop":
 				if not info.active: return
@@ -1177,9 +1182,7 @@ static func act(g,param:String) -> void:
 			if step.has("plan"):
 				g.panel.set_meta("facility_listing",arg)
 				target="plan:"+step.plan
-			elif step.has("target"):
-				_walk(g,step.target)
-				return
+			else: return
 		"redeem":
 			if arg!="plan:"+id: return
 			error=f.redeem(s,id)
@@ -1285,9 +1288,6 @@ static func act(g,param:String) -> void:
 								g.layout.cycle(n-g.layout.current)
 								break
 				return
-		"locate":
-			_walk(g,id)
-			return
 		"name": error=f.rename_unit(s,id,g.panel.card.get_node("UnitName").text)
 		"stow","destroy":
 			error=f.stow(s,id) if op=="stow" else f.dismantle(s,id,arg=="remove:"+id)
@@ -1387,13 +1387,3 @@ static func act(g,param:String) -> void:
 	if op=="expand": g.toast("从二楼东侧外梯上屋顶" if id=="roof" else C.EXTRA[id][0]+"扩建好了，可以摆设备了。")
 	if op=="commit" and arg.get_slice(":",2)!="upgrade" and g.halls.hall=="roof":
 		g.work_action.open_roof_valve(g,id)
-
-static func _walk(g,id:String) -> void:
-	var u:Dictionary=g.s.facilities.units.get(id,{})
-	var target:="roof_access" if u.get("level")==4 else id
-	if not g.world.places.has(target) or g.halls.visible:
-		g.toast("回店后再布置。")
-		return
-	g.panel.clear()
-	g._sync()
-	g.world.request(target)

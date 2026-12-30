@@ -1,19 +1,19 @@
 extends RefCounted
 ## 只保存不能由 Day、Trade 和真实库存还原的里程碑。金币始终由 Day 记账。
-const VERSION := "design-v0.30.0"
+const VERSION := "design-v0.31.0"
 const Growth=preload("res://shop/growth.gd")
 const Prices=preload("res://shop/street_prices.gd")
 const COST := [0,0,390,1100,2800,6400,13600,28000]
 const KIT := ["plank","plank","fitting","electronic","beef","water","cup","open_plate"]
 const PARTS := {"till":["plank","electronic"],"shelf":["plank","fitting"],"sign":["open_plate"]}
 const AMOS := ["我以前也经常跟人谈生意。","只要他们肯付钱。","滚。"]
-const INTRO_LINE:="拍卖行把钥匙给我了。槐树街九号，妈那间杂货铺。攒的钱一分没剩。"
-const PHONE_LINE:="阿莫斯？这会儿他那边才几点？"
-const OLD_SLIP:="查询处第三次退件。"
+const INTRO_LINE:="最后一根。没酒，没烟，没钱。账单倒他妈管够。"
+const PHONE_LINE:="又是海通。"
+const OLD_SLIP:="七号仓 · 复核结果"
 const BAG_LINE:="肩带缝好了。比我那条腿结实。"
-const WALK_LINE:="三年，十一个港口。米洛那张画像都快给我摸白了。"
-const FIRST_SHIFT:="雨巷那位街坊换了晾衣绳，长的捆车去了。晾衣巷木架上剩的旧料，谁用得上都能挑。"
-const FOG_ROUTE:="他说从铺门往东走。他戴着滤罐走过，回来认的是我家门灯。"
+const WALK_LINE:="随便转转。总不能真饿死在家里。"
+const FIRST_SHIFT:="老丁那班在拆七号仓。晾衣巷木架上有工衣拆下来的旧料，谁用得上都能挑。"
+const FOG_ROUTE:="他说从铺门往东走，戴好滤罐。回来认我家门灯。"
 var modern := false
 var stage := ""
 var rank := 0
@@ -48,7 +48,7 @@ func floor_open(s,n:int) -> bool:
 
 func can_leave(s) -> String:
 	if not s.ending.is_empty(): return "营业终止"
-	if stage=="intro": return "" if flags.has_all(["mobile","read_tip","bag"]) else objective(s)
+	if stage=="intro": return "" if flags.has_all(["mobile","bag"]) else objective(s)
 	if stage!="trading": return objective(s)
 	if s.day.shop=="open": return "店还开着呢，要不干脆把钱也留在柜台上？"
 	if acknowledged!=s.day.day: return "今天还没开张。" if s.day.shop=="fresh" else "请完成营业并确认打烊报告。"
@@ -60,7 +60,6 @@ func plans_waiting()->bool:
 	return stage=="setup" and not flags.has("prints")
 
 func phone_task()->String:
-	if stage=="intro" and flags.has("mobile") and not flags.has("read_tip"): return "读短信"
 	if plans_waiting(): return "看图纸"
 	return ""
 
@@ -72,7 +71,7 @@ func pocket(key:String) -> bool:
 	return not modern or stage!="intro" or flags.has(key)
 
 func amos_unread(s) -> bool:
-	if stage=="intro": return not flags.has("read_tip")
+	if stage=="intro": return flags.has("mobile") and not flags.has("read_tip")
 	return s.day.day>=2 and not flags.has("read_shop_sms") and not flags.has("reply")
 
 func unread_count(s) -> int:
@@ -109,17 +108,16 @@ func guide(s) -> String:
 	return ""
 
 func objective(s) -> String:
-	if stage=="intro" and phone_task()!="": return "阿莫斯发来了短信。"
-	if plans_waiting(): return "手机里有阿莫斯发来的图纸。"
+	if plans_waiting(): return "营业牌背后有图号，拿手机查查。"
 	if stage!="trading":
 		match guide(s):
 			"bedside": return "手机还在床头充电。"
 			"closet_home": return "缝好的旧包挂在二楼柜门上。"
 			"door": return "一楼的门通往旧街。"
 			"well": return "废井边的路障挡着路。"
-			"stall": return "水摊前有人在问路。听口音是西岸来的。"
+			"stall": return "前面那家店还卖水。"
 			"opening_box":
-				if s.inv.list_at("bag").is_empty(): return "清仓的木箱在水摊后头。"
+				if s.inv.list_at("bag").is_empty(): return "食堂搬走了，木箱在水摊后头。"
 				return "木箱里还有%s没装进包。"%missing_parts(s)
 			"exit": return "开店的东西齐了，沿来路回家。"
 			"till": return "一楼柜台还缺台收银机。"
@@ -191,32 +189,32 @@ func do_step(s,key:String) -> String:
 		"mobile":
 			if stage!="intro" or flags.has(key): return objective(s)
 			flags.mobile=true
-			d.record("战友里只有阿莫斯还跟我通电话。托他打听个号码，他把整张旧报纸都寄来了。")
+			d.record("海通的理赔处又给我发了条消息。")
 			return PHONE_LINE
 		"bag":
-			if stage!="intro" or not flags.has_all(["mobile","read_tip"]) or flags.has(key): return objective(s)
+			if stage!="intro" or not flags.has("mobile") or flags.has(key): return objective(s)
 			flags.bag=true
 			flags.cabinet=true
-			d.record("被寻人姓名，妈。查询处退回来第三回了。\n阿莫斯替人搬货，抵了个木箱给我。过了废井去取。")
+			d.record("柜子空了，倒还剩个包。下楼找点吃的。")
 			return BAG_LINE
 		"well":
 			if stage!="walk" or flags.has("lost"): return objective(s)
 			s.harbor.drop_shades(s)
 			flags.lost=true
 			d.hour=11
-			d.record("丢失的墨镜 · 左镜腿那道铜缝还是我自己补的。戴了十几年。行，咱俩都退了吧。")
+			d.record("墨镜掉进废井了。左镜腿那道铜缝还是我自己补的。戴了十几年。\n行，咱俩都退了吧。")
 			return "……那副眼镜比我这条腿还贵。"
 		"stall","stall_name":
 			if not flags.has("lost") or stage!="walk" or flags.has("plan"): return objective(s)
 			s.water_book.public_name=key=="stall_name"
 			flags.plan=true
 			d.hour=13
-			var note:="船工来取黄桃罐头，得带拉环的。还没问出妈的名字，她就走了。下趟船进港，我把营业牌翻过来等她。"
+			var note:="两升水卖八十，壶还是人家的。我家楼下空着，天天有人在檐下等车。开个店得了。\n女船工要带拉环的黄桃罐头。她认识槐树街的岚姨。下趟船看见营业牌，她就来。"
 			if s.water_book.public_name:
-				d.record(note+"\n我在摊上那张纸上签了名。维克·雷恩，槐树街九号。")
-				return "这回换她来找我了。"
+				d.record(note+"\n食堂的清运单上签了名。维克·雷恩，西巷九号。")
+				return "连牌子一起拿。省得再跑一趟。"
 			d.record(note)
-			return "操。找人还能挣着钱。"
+			return "现成的架子。能省一笔。"
 		"prints":
 			if stage!="setup" or flags.has(key): return objective(s)
 		"till","shelf":
@@ -230,10 +228,10 @@ func do_step(s,key:String) -> String:
 			s.inv.opening_kit=false
 			stage="ready"
 			d.hour=21
-			d.record("我七岁那年，外面下大雨。我藏在柜台底下，妈从楼上下来。\n灯里头有只蛾子，撞了两下。\n这事我记得准。")
+			d.record("从我家柜台底下望出去，只有电车道，哪来的桥？\n住院时画的那两盏灯，还在二楼。")
 		_: return objective(s)
 	flags[key]=true
-	return {"prints":"两块板，一块搭台，一块做柜子。","till":"……原来她站这儿，看得见我。","shelf":"这窗缝漏风，货得往里搁点。","sign":"从明天起，老子就是个正经生意人了。……真他妈恶心。"}.get(key,"")
+	return {"prints":"两块板，一块搭台，一块做柜子。","till":"……她那儿比这儿矮。","shelf":"这窗缝漏风，货得往里搁点。","sign":"从明天起，老子就是个正经生意人了。……听着真他妈恶心。"}.get(key,"")
 
 func return_home(s) -> String:
 	if stage!="walk" or not flags.has("plan") or not complete(s): return objective(s)
@@ -341,7 +339,7 @@ func restore(data:Dictionary,s) -> bool:
 	flags=data.flags.duplicate(true)
 	if not counter_book.restore(data.counter_book,s): return false
 	if not Prices.valid(s,flags): return false
-	if stage=="intro" and flags.has("bag") and not flags.has_all(["mobile","read_tip"]): return false
+	if stage=="intro" and flags.has("bag") and not flags.has("mobile"): return false
 	if flags.has("hand_hint"):
 		if stage!="trading" or not flags.hand_hint is String or flags.hand_hint not in preload("res://shop/handcraft.gd").DISCOVERY: return false
 	for key in ["mobile","read_tip","bag","read_shop_sms","tried_feature"]:

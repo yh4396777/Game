@@ -3,6 +3,7 @@ extends Node
 const REEL = preload("res://art/foley/archive_reel.wav")
 const BRAKE = preload("res://art/foley/archive_brake.wav")
 const REWIND = preload("res://art/foley/archive_return.wav")
+var mix_audio:=DisplayServer.get_name()!="headless"
 var _spool:AudioStreamPlayer
 var _key:AudioStreamPlayer
 var _limit:=0.
@@ -23,13 +24,13 @@ func start(original:bool,side:int)->void:
 		_key=_player()
 	stop()
 	_limit=REEL.get_length() if original else 7.
-	_spool.play()
+	if mix_audio: _spool.play()
 
 func _press(sound:AudioStream,rate:=1.)->void:
 	_key.stop()
 	_key.stream=sound
 	_key.pitch_scale=rate
-	_key.play()
+	if mix_audio: _key.play()
 
 func hold(paused:bool)->void:
 	if _lost or _limit==0. or _held==paused: return
@@ -51,6 +52,7 @@ func sync(seconds:float)->void:
 		_press(BRAKE,.92)
 		return
 	# 放映时钟由画面持有。正常混音延迟无需逐帧寻址，卡顿后只追到当前帧。
+	if not mix_audio: return
 	var position:=_spool.get_playback_position()+AudioServer.get_time_since_last_mix()
 	if absf(position-seconds)>.12 and seconds<_limit-.08:
 		_spool.play(maxf(0.,seconds))

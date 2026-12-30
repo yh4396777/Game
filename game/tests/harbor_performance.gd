@@ -9,6 +9,7 @@ func run()->void:
 	g._apply_access({"instant":true,"show_keys":false,"quiet_motion":false})
 	await process_frame
 	var audio=g.audio
+	audio.doorway.mix_audio=true
 	var s=g.s
 	_frames(10)
 	var home=g.world.house._home
@@ -98,11 +99,49 @@ func run()->void:
 			check(voice.playing and voice.stream==(voice.SIGNED if signed_name else voice.REGULAR),"首客按亲眼见过的事开口")
 			check(absf(voice.stream.get_length()*24.-voice._beats.length())<1.,"首客口型与录音同长")
 			if signed_name:
-				check(voice.mouth(1.10)>.2 and voice.mouth(2.54)==0. and voice.mouth(3.36)>.2,"问过名字，停顿后再提屋檐")
+				check(voice.mouth(.56)>.2 and voice.mouth(1.23)==0. and voice.mouth(2.0)>.2,"问过名字，停顿后才提清运单")
 				check(g.panel._speech.visible_characters==t.FIRST_SIGNED.find("？")+1,"署名对白首句与音轨同步")
-			g.show_page("more")
-			voice.speak(s,g.panel,g.world.closeup.desk_view)
-			check(voice.playing and voice.stream==voice.CLOTHESLINE and absf(voice.stream.get_length()*24.-voice._beats.length())<1.,"两种开场都能追问晾衣绳")
+			g.command("first_cash")
+			check(g.panel._spoken==t.current().line,"说话中不代问预算")
+			for retry in 4: g.panel.advance_line()
+			g.command("first_cash")
+			check(g.panel._spoken==t.FIRST_BUDGET and voice.playing and voice.stream==voice.CASH,"问过才报一百零五")
+			check(g.panel._speech.text==t.FIRST_ASK and voice.mouth(.72)==0. and voice.mouth(1.60)>.15,"老雷开口，老丁先听再应")
+			check(absf(voice.stream.get_length()*24.-voice._beats.length())<1.,"问价口型和声音同长")
+			if signed_name:
+				voice._follow_caption(1.62)
+				check(g.panel._speech.accessibility_name=="老丁" and g.panel._speech.visible_characters=="有，105 G。".length(),"老丁报钱才换说话人")
+				if DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args():
+					await RenderingServer.frame_post_draw
+					check(root.get_texture().get_image().save_png("user://ding-cash.png")==OK,"拍摄老丁第一句报钱与姓名的位置")
+				voice._follow_caption(12.8)
+				check(g.panel._speech.visible_characters==-1,"掉帧后依录音位置补完窗边的半句")
+				var desk=g.world.closeup.desk_view
+				desk.neighbour=null
+				_frames(1)
+				voice.perform(desk._lead,2.4)
+				check(not desk._lead._rest_arm.is_empty(),"老丁报钱时伸手")
+				_frames(1)
+				var looking:float=desk._lead.head.rotation.y
+				voice.perform(desk._lead,12.5)
+				check(desk._lead.head.rotation.y>looking+.3,"提起漏风的窗时侧头看窗")
+			else:
+				var resume:Dictionary=JSON.parse_string(JSON.stringify(g._snapshot().reading))
+				check(resume.phrase.replace("\n","")==t.FIRST_BUDGET and resume.history[1].body==t.FIRST_ASK,"老雷问价时保存的是老丁接下来要说的话")
+				voice.stop()
+				g.panel.clear()
+				t.queue[0]=t.queue[0].duplicate(true)
+				g.panel.reopen_speech(resume,g.show_page)
+				check(not voice.playing and g.panel._spoken==t.FIRST_BUDGET and not t.current().get("heard",false),"续读不重复问价，也不冒认问过七号仓")
+			for retry in 4: g.panel.advance_line()
+			g.command("first_cash")
+			check(g.panel._responses and "first_cash" not in g.panel._active_answers.actions and "more" in g.panel._active_answers.actions,"问过一次就能追问，不能再问价")
+			g.command("more")
+			check(voice.playing and voice.stream==voice.CLOTHESLINE and absf(voice.stream.get_length()*24.-voice._beats.length())<1.,"两种开场都能追问七号仓")
+			check(g.panel._speech.text==t.FIRST_WINDOW and voice.mouth(3.)==0. and voice.mouth(5.1)>.1,"追问的头几秒不让老丁替老雷说话")
+			for retry in 4: g.panel.advance_line()
+			g.command("repeat_line")
+			check(g.panel._speech.text!=t.FIRST_WINDOW and g.panel._reply_text=="","请他复述不重放老雷的追问")
 			voice.sync(s,"goods")
 			check(not voice.playing,"切入挑货，首客收声")
 		s.day.shop="closed"

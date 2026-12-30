@@ -207,7 +207,7 @@ func sync(audio, s, map, page: String) -> void:
 	if held!=freeze:
 		held = freeze
 		suspend(false)
-	talking = page in ["dialog","talk","more","supper","street_talk","stall_talk","baker"]
+	talking = page in ["dialog","talk","more","supper","listening","field_talk","street_talk","stall_talk","baker"]
 	if talking: _hold_line=.3
 	radio = audio._radio_target >= 0
 	urgent = away and not s.run.untimed and s.run.remaining <= 60

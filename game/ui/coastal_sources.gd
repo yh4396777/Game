@@ -59,7 +59,6 @@ static func _coat(p,goal:String)->void:
 		else: _action(p,"查看采购清单","list:R")
 	elif not s.local_trade.tailor_here(s):
 		note+="\n料齐了，在一楼理货台交给裁缝。"
-		_action(p,"走到理货台","walk:R")
 	else:
 		note+="\n用完这两份料，雨衣直接收进背包。"
 		_action(p,"核对用料和工钱","tailor:R:"+goal)
@@ -108,11 +107,10 @@ static func detail(p,k:String,goal:String)->void:
 			note="手作台已收工。下次歇业时，去二楼试机。"
 		elif link.begins_with("rack"):
 			note="已有旧机。上二楼，在手作台把它移到灯下试机，合上后收回库存。"
-			_action(p,"查看手作台上的旧机","machine:"+k)
 		elif link!="":
 			var fee:int=s.bench.offer_price(s,link.get_slice(":",2))
 			note="旧货行有"+("旧收音机，修好后再调频。" if k=="L" else "客房台扇，先试试高档。")+"二楼手作台可试机，试好后收回库存。"
-			_action(p,"看旧货行的报价   "+T.money(fee),"machine:"+k)
+			note+="　报价 "+T.money(fee)
 		else: note="这批旧机已卖完。旧街摊也收旧机，买回来在二楼手作台试。"
 		L.paragraph(p,note,554,334,533,166,19)
 	if not home and p.get_meta("coast_note","")=="":

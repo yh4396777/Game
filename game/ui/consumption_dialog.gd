@@ -53,7 +53,8 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	_preview=T.label(self,"",Rect2(428,463-inset,744,50),T.px(20))
 	_risk=T.label(self,warning,Rect2(428,519-inset,744,48),T.px(19),T.RUST)
 	var verb:String={"measure":"喝下","drink":"喝下","pour":"倒入","eat":"吃掉","cell":"装入电池","test":"检测水质"}[action]
-	_ok=T.button(self,"还是喝" if warning!="" else verb,Rect2(890,601-inset,282,70),_commit,warning=="",T.px(23))
+	_ok=T.button(self,"还是喝" if warning!="" else verb,Rect2(890,601-inset,282,70),_commit,warning=="",T.px(T.ACTION))
+	_ok.add_theme_font_override("font",T.story())
 	_cancel=T.button(self,"算了" if warning!="" else "取消",Rect2(428,601-inset,158,70),cancel)
 	if action=="test":
 		_change=T.button(self,"更换电池",Rect2(621,601-inset,242,70),_switch.bind("cell"),false,T.px(21))

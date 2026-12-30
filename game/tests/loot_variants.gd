@@ -12,7 +12,7 @@ func point(at: Vector2, down: bool) -> void:
 	event.pressed = down
 	root.push_input(event,true)
 
-func pull(p, loc: String, kind: String) -> void:
+func pull_variant(p, loc: String, kind: String) -> void:
 	var r: Rect2 = p._windows[loc].rect.grow(7)
 	var from: Vector2 = r.position+r.size*GRIPS[kind]
 	var to := from+Vector2(0,75 if kind in ["safe","locker"] else -93)
@@ -118,7 +118,7 @@ func visit(zone: String) -> void:
 		g.interact(row.bin)
 		p = g.panel.pack
 		p.set_process(false)
-		pull(p,row.bin,kind)
+		pull_variant(p,row.bin,kind)
 		key(KEY_ESCAPE)
 		ok(inv.items[item.id].loc==row.bin,"拖动没有结算 "+kind)
 		g.interact(row.bin)
@@ -156,11 +156,11 @@ func visit(zone: String) -> void:
 	ok(p._crate.phase==1. and inv.items[item.id].loc=="bag","重开已搜过的箱子可直接全取 "+kind)
 	key(KEY_TAB)
 	ok(g.panel.page=="" and inv.items[item.id].loc=="bag","转移中收起只结算一次")
-	g._apply_access({"large":true,"ink":true,"quiet_motion":true})
+	g._apply_access({"large":true,"ink":true,"quiet_motion":true,"show_keys":false})
 	g.interact(row.bin)
 	ok(g.panel.pack._crate.phase==1. and inv.list_at(row.bin).is_empty(),"减弱动态直接打开空箱")
 	key(KEY_ESCAPE)
-	g._apply_access({})
+	g._apply_access({"show_keys":false})
 
 func play() -> void:
 	snap = DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args()
@@ -169,6 +169,8 @@ func play() -> void:
 	root.add_child(g)
 	g.set_process(false)
 	g.command("new")
+	g.world.markers=false
+	g._apply_access({"show_keys":false})
 	var s = g.s
 	s.flow.stage = "trading"
 	s.flow.rank = 2

@@ -40,7 +40,8 @@ static func title(item:Dictionary,ordinary:String) -> String:
 	if item.get("printed",false): return PRINT_COAT
 	if special_oilskin(item) or item.get("origin")==PRINT_SOURCE and item.get("kind")=="oilskin": return PRINT_CLOTH
 	if item.get("braided",false): return BRAID
-	if special_cord(item): return "系缆绳"
+	# 栓在桩上、拆下在途和带回是同一根绳。做手套仍须由 special_cord 核对收货来处。
+	if special_cord(item) or item.get("kind")=="cord" and (item.get("loc")==BERTH or item.get("home")==BERTH): return "系缆绳"
 	return ordinary
 
 static func hawser(s) -> String:

@@ -2,7 +2,7 @@ extends "res://ui/foley_props.gd"
 ## Cut the working tape in place; edits do not affect the copy delivered to Xiaoman.
 const F=preload("res://shop/foley.gd")
 const Audio=preload("res://world/foley_audio.gd")
-const TRACK=Rect2(210,599,1300,154)
+const TRACK=Rect2(210,582,1300,182)
 const FORCE=Rect2(1170,247,330,42)
 const EXIT=Rect2(1416,39,118,52)
 const RECORD=Rect2(75,778,163,64)
@@ -13,7 +13,7 @@ const SUBMIT=Rect2(1159,455,346,62)
 const STRIKE=Rect2(1159,300,346,54)
 const X0=210
 const CH_W=1300
-const ROW:=22
+const ROW:=26
 var p
 var s
 var f
@@ -386,13 +386,15 @@ func _track() -> void:
 	var events:Array=f.master if playing_master else f.draft
 	for j in 11:
 		var x:=X0+CH_W*j*.1
-		T.text(self,"%02d"%(j*2),x-24,588,T.px(16),T.SOFT,48,1)
-		draw_line(Vector2(x,599),Vector2(x,755),T.RULE,1.)
+		T.text(self,"%02d"%(j*2),x-24,TRACK.position.y-10,T.px(16),T.SOFT,48,1)
+		draw_line(Vector2(x,TRACK.position.y),Vector2(x,TRACK.end.y),T.RULE,1.)
 	for n in f.available():
 		var y:float=TRACK.position.y+n*ROW
 		if n==selected: draw_rect(Rect2(70,y,1440,ROW),Color(T.PAPER,.047))
-		var label:String=("%d  "%(n+1) if T.hints else "")+F.SOUNDS[n]
-		T.text(self,label,77,y+17,20 if T.large else 17,Audio.COLORS[n],133)
+		var px:=T.px(16)
+		var baseline:=y+ROW*.5+px*.35
+		if T.hints: T.text(self,str(n+1),52,baseline,px,T.SOFT,21,1)
+		T.text(self,F.SOUNDS[n],77,baseline,px,Audio.COLORS[n],X0-80)
 	for i in events.size():
 		var hit:Dictionary=events[i]
 		var box:=_hit_rect(hit)
@@ -408,8 +410,8 @@ func _track() -> void:
 		if i==active_clip and not playing_master: draw_rect(box,T.PAPER,false,1.)
 	var x:float=X0+float(cursor)*CH_W/Audio.LIMIT
 	var color:=T.RUST if deck.live else T.GOLD
-	draw_line(Vector2(x,596),Vector2(x,757),color,2.)
-	draw_colored_polygon([Vector2(x-5,592),Vector2(x+5,592),Vector2(x,602)],color)
+	draw_line(Vector2(x,TRACK.position.y-3),Vector2(x,TRACK.end.y+1),color,2.)
+	draw_colored_polygon([Vector2(x-5,TRACK.position.y-7),Vector2(x+5,TRACK.position.y-7),Vector2(x,TRACK.position.y+3)],color)
 
 func _inspector() -> void:
 	var n:=selected

@@ -4,12 +4,20 @@ const C=preload("res://shop/facility_catalog.gd")
 const T=preload("res://ui/theme.gd")
 const L=preload("res://ui/ledger.gd")
 const Goods=preload("res://pack/consumables.gd")
+const Icons=preload("res://ui/icons.gd")
 
 static func product(inv,line:String,spec:Dictionary) -> String:
 	var name:=C.list_text(inv,spec.out)
 	if line in ["fish_soup","soup"]:
 		name=name.replace(" ×","（鱼） ×" if line=="fish_soup" else "（肉） ×")
 	return name
+
+# 原料、报价和完工托盘沿用随身包里的实物与接触影。
+static func _stock(p,kind:String,x:int,y:int,side:int)->void:
+	var prop:=Node2D.new()
+	prop.position=Vector2(x,y)
+	p.card.add_child(prop)
+	prop.draw.connect(func(): Icons.stock(prop,kind,Rect2(0,0,side,side)))
 
 # 每一小排对应一批，预览与完工托盘共用实物和计数。
 static func bundles(p,out:Dictionary,lots:int,x:int,y:int,width:int,side:int) -> void:
@@ -21,7 +29,7 @@ static func bundles(p,out:Dictionary,lots:int,x:int,y:int,width:int,side:int) ->
 	var start:=x+floori((width-(span+gap)*lots+gap)*.5)
 	for lot in lots:
 		for index in each:
-			p._icon(kind,start+lot*(span+gap)+index*pitch,y-(index%2)*3,side)
+			_stock(p,kind,start+lot*(span+gap)+index*pitch,y-(index%2)*3,side)
 
 static func draft(id:String,info:Dictionary)->String:
 	return "auto:%s:%s:%s:%d:%d"%[id,info.line,info.bin,info.limit,int(info.refuel)]
@@ -59,6 +67,32 @@ static func _shared(s,id:String,info:Dictionary,spec:Dictionary)->String:
 		if kind in Goods.NIGHTS: return "先用快过期的存货。"
 	return ""
 
+static func _materials(p,spec:Dictionary,info:Dictionary,busy:bool,wide:int)->void:
+	# 柜名放在料的上方。每一件只比较这批用量与本柜真正可投的数量。
+	var cost_width:=193 if p.large_type else 155
+	var pitch:=floori(float(wide-cost_width)/spec.need.size())
+	var side:=42 if spec.need.size()>3 else 56
+	var x:=48
+	for kind in spec.need:
+		var label:=C.material_name(p.s.inv,kind)+" ×"+str(spec.need[kind])
+		var size:=pitch-side-10
+		_stock(p,kind,x,354-(side>>1),side)
+		p._label(label,x+side+6,334 if busy else 314,size,42,T.px(18))
+		if not busy:
+			var available:int=info.usable[kind]
+			var tone:=T.SOFT if available>=spec.need[kind] else T.RUST
+			p._label("可用 %d"%available,x+side+6,353,size,42,T.px(18),tone)
+		x+=pitch
+	var cost:="每次 1 点储能"
+	var can_start:bool=info.ready and not info.active and info.reason==""
+	if busy and info.active: cost="已耗 1 点储能"
+	elif can_start: cost="共耗 1 点储能"
+	var billing:bool=can_start and info.coupon!=""
+	var right:=48+wide-cost_width
+	p._label(cost,right,314 if billing else 334,cost_width,42,T.px(18),T.GOLD).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	if billing:
+		p._label("先兑 1 张券",right,353,cost_width,42,T.px(18),T.SOFT).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+
 static func show(p,id:String,info:Dictionary)->void:
 	var s=p.s
 	var f=s.facilities
@@ -72,33 +106,34 @@ static func show(p,id:String,info:Dictionary)->void:
 	var bin:String=info.bin
 	p._card("自动补货　·　"+u.name,w,788)
 	p.card.set_meta("production_offer",info)
-	p._icon(spec.out.keys()[0],55,104,68)
+	_stock(p,spec.out.keys()[0],51,97,76)
 	var name:=product(s.inv,line,spec)
 	if not active and info.learned.size()>1: _pair(p,"recipe",id,142,108,w-190)
 	var duration:="%d 晚"%spec.days if spec.days else "即时完成"
 	if capacity>1: duration="%d 批 · "%info.lots+duration
 	p._label(name+"　·　"+duration,224,105,w-359,66,T.px(22)).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var need:=C.list_text(s.inv,spec.need)
-	p._label("用料　"+need,48,183,wide-185,54,T.px(18),T.SOFT)
-	p._label("共耗 1 点储能",w-238,183,186,54,T.px(18),T.GOLD).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	p._line(245)
-	p._label("取料和放货",48,258,184,58,T.px(19),T.SOFT)
-	p._label(_cabinet(s,bin),312,257,w-452,60,T.px(20)).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	if not active and info.bins.size()>1: _pair(p,"bin",id,230,256,w-276)
-	p._label("柜内已有 %d 件"%info.stock,48,332,268,55,T.px(19),T.SOFT)
+	p._line(178)
+	p._label("取料和放货",48,181,184,58,T.px(19),T.SOFT)
+	p._label(_cabinet(s,bin),312,180,w-452,60,T.px(20)).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	if not active and info.bins.size()>1: _pair(p,"bin",id,230,176,w-276)
+	p._label("同款成品 %d 件"%info.stock,48,253,242,55,T.px(19),T.SOFT)
 	if active:
-		p._label("补到 %d 件"%info.target,314,332,w-451,55,T.px(22),T.MINT).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		p._label("补到 %d 件"%info.target,314,253,w-451,55,T.px(22),T.MINT).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	else:
 		var step:=floori((w-340.)/info.max)
 		for n in range(1,info.max+1):
-			var b:Button=p._btn("补到 %d 件"%(n*info.amount),"facility/target:%s:%d"%[id,n],294+(n-1)*step,328,step-6,false,60,T.px(19))
+			var b:Button=p._btn("补到 %d 件"%(n*info.amount),"facility/target:%s:%d"%[id,n],294+(n-1)*step,250,step-6,false,60,T.px(19))
 			L.mark(b,n==info.limit)
 			if n==info.limit: b.set_meta("entry",true)
+	_materials(p,spec,info,not u.batch.is_empty(),wide)
 	var advice:=_shared(s,id,info,spec)
 	p._label(advice,48,399,wide,50,T.px(18),T.SOFT)
 	p._line(459)
 	var status:String=info.reason if info.reason!="" else info.status
-	p._label(status,48,468,wide,54,T.px(21),T.RUST if info.reason!="" else T.MINT)
+	var waiting:bool=not active and not info.ready and info.reason==""
+	p._label(status,48,468,wide-170 if waiting else wide,54,T.px(21),T.RUST if info.reason!="" else T.MINT)
+	if waiting:
+		p._label("暂不扣料",w-206,468,158,54,T.px(19),T.SOFT).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var notice:="早上收货，缺一整批再补。"
 	if capacity>1: notice="早上收货，最多同做 %d 批。"%mini(info.limit,capacity)
 	if active and u.batch: notice="停用不退料，做完要到机器旁取货。"
@@ -121,11 +156,8 @@ static func show(p,id:String,info:Dictionary)->void:
 	p._label("储能剩 %d 点"%s.power.energy,48,690,201,63,T.px(18),T.GOLD)
 	if f.available(s,{"energy":1}):
 		p._btn("用 1 张能源券  +5","facility/charge:"+id,243,690,299,false,62,T.px(18))
-	elif active and not f.roof_station:
-		var go:Button=p._btn("去柜边","facility/bin_walk:"+id,248,690,228,true,62,T.px(20))
-		go.set_meta("entry",true)
 	var intent:="facility/"+("auto_stop:" if active else "auto_set:")+id
-	var action:Button=p._btn("停止自动补货" if active else "开启自动补货",intent,w-313,690,261,not active,62,T.px(21))
+	var action:=L.entry(p,"停止自动补货" if active else "开启自动补货",intent,w-313,690,261,not active,62,21)
 	action.disabled=info.reason!=""
 	if active:
 		for b in p.card.get_children():

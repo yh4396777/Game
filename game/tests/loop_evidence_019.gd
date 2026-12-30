@@ -108,15 +108,19 @@ func _retired()->void:
 	s.flow.rank=3
 	s.market.flags.shop_rank=3
 	g._sync(true)
+	g.show_page("shop_rank")
 	g.show_page("management")
 	for item in ["industry/queue","industry/staff","skills/bench","review","slots","slot_write/1","slot_read/1","sew","market/expand","hall/garden","hall/mill","hall/brew","load_menu","supper"]:
 		var before:Dictionary=s.dump().duplicate(true)
 		g.command(item)
-		verify(g.panel.page=="management" and not g.halls.visible and s.dump()==before,"retired command "+item)
+		verify(g.panel.page=="shop_rank" and not g.halls.visible and s.dump()==before,"retired command "+item)
 	for retired in Game.RETIRED:
 		g.show_page(retired)
-		verify(g.panel.page=="management","retired page "+retired)
+		verify(g.panel.page=="shop_rank","retired page "+retired)
 	g.command("build")
+	verify(g.panel.page=="shop_rank" and not g.world.goal,"手机不能隔空打开陈设")
+	verify(preload("res://tests/shop_gesture.gd").stand(g,"build"),"陈设工作台")
+	g.interact("build")
 	verify(g.panel.page=="build","decoration page")
 	for b in g.panel._choices:
 		verify(not b.get_meta("intent","").get_slice("/",0) in Game.RETIRED,"retired control")

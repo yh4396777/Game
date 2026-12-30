@@ -57,6 +57,12 @@ static func button(p,title:String,action:String,x:int,y:int,w:int,main:=false,h:
 	var b:Button=p._btn(title,action,col(p,x),y,col(p,w),main,h,T.px(24 if main and size==22 else size))
 	return b
 
+# 排在同一处的动作可以随备货和风险改变强调，不随默认项换字号、换字体。
+static func entry(p,title:String,action:String,x:int,y:int,w:int,accent:bool,h:=56,size:=T.BODY) -> Button:
+	var b:Button=p._btn(title,action,col(p,x),y,col(p,w),accent,h,T.px(size))
+	b.add_theme_font_override("font",T.FONT)
+	return b
+
 static func mark(b:Button,selected:bool,row:=false) -> Button:
 	b.set_meta("selected",selected)
 	b.add_theme_color_override("font_color",T.FOCUS if selected else T.SOFT)
@@ -72,7 +78,7 @@ static func mark(b:Button,selected:bool,row:=false) -> Button:
 static func tabs(p,entries:Dictionary,current:String,prefix:String) -> void:
 	var n:=0
 	for id in entries:
-		var btn:=button(p,entries[id],prefix+id,44+168*n,97,152,false,64 if p.large_type else 52,20)
+		var btn:=button(p,entries[id],prefix+id,44+168*n,97,152,false,64 if p.large_type else 52,T.TAB)
 		mark(btn,current==id)
 		n+=1
 

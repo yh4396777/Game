@@ -10,9 +10,9 @@ const PAPER = preload("res://art/lunch.png")
 const INK := Color("10171c")
 const BRASS := Color("efc27e")
 const EDGE := Color("94a7a3")
-const MACHINES=preload("res://art/harbor_salvage.png")
+const Rack=preload("res://world/rack_parts.gd")
 
-static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: PropLight.Light = null) -> void:
+static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: PropLight.Light = null, part:="",loose:=false) -> void:
 	if light==null: light = PropLight.sample()
 	var kind := Receptacles.kind(loc)
 	var style := Receptacles.style(loc)
@@ -30,8 +30,20 @@ static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: P
 		var rect:=Receptacles.bounds(loc,foot)
 		var tint:=light.tint(Color("ddd7d0"),"metal")
 		light.shade(c,foot,rect.size.x,rect.size.y,"metal")
-		c.draw_texture_rect_region(MACHINES,rect,Receptacles.Salvage.PARTS[style].src,tint if full else tint.darkened(.55))
-		if full: light.paint(c,foot,rect.size.x,rect.size.y,"metal")
+		var source:Rect2=Receptacles.Salvage.PARTS[style].src
+		Rack.base(c,style,source,rect,tint if full and not loose else tint.darkened(.55))
+		if loose:
+			var base:=foot+Vector2(rect.size.x*.31,4)
+			var side:=61. if part=="wood" else (44. if part=="metal" else 34.)
+			light.shade(c,base,side,side*.56,"wood")
+			const Pieces=preload("res://art/loose_parts.gd")
+			var media:String="metal" if part in ["cell","wire","spring","filter","metal","lens"] else "wood"
+			var size:=Vector2(side,side*.31) if part=="wood" else Vector2(side,side)
+			Pieces.draw(c,part,Rect2(base-Vector2(side*.5,size.y),size),light.tint(Color("e1d8c6"),media),false,0,true)
+			light.paint(c,base,side,side*.54,"wood")
+		elif full:
+			Rack.in_place(c,style,source,rect,part,tint)
+			light.paint(c,foot,rect.size.x,rect.size.y,"metal")
 		return
 	var material := "wood" if kind=="crate" else ("paper" if kind=="parcel" else "metal")
 	var paint := light.tint(Receptacles.tint(loc),material)

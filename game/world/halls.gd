@@ -313,7 +313,7 @@ func _scene() -> void:
 	if hall=="garden" and id>0 and id<=s.industry.fields.size(): point.y=308.
 	elif absf(targets[id][0]-place)<110: point.x+=159 if place<800 else -159
 	var label: String=preload("res://ui/keymap.gd").hint(KEY_E,targets[id][2],id==proximity and controller.panel.show_keys)
-	var px:=30 if controller.panel.large_type else 21
+	var px:=T.px(T.BODY)
 	var width:=T.FONT.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+36.
 	point.x=clampf(point.x,22+width*.5,1578-width*.5)
 	var bounds:=Rect2(point.x-width*.5,point.y-px-10,width,px+27)

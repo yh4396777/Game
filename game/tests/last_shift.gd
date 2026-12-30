@@ -62,9 +62,13 @@ func run()->void:
 		await render_movie()
 		return
 	g=Main.new()
+	g.film.free()
+	g.film=Film.new()
 	g.sandbox=true
 	root.add_child(g)
 	g.set_process(false)
+	# 归档试片专测音乐与对白交接。无头回归也要实际启动这路引擎混音。
+	g.audio.doorway.mix_audio=true
 	g.show_title()
 	await process_frame
 	var f=g.film
@@ -119,7 +123,7 @@ func run()->void:
 	check(not f.visible and not g.opening.visible and g.world.visible and not f._sound.playing and f._voice.stream==null,"片尾落到二楼")
 	check(low.playing and not low.in_film and g._bedroom_cut.visible,"房间延续低音并打开画幅")
 	check(g.s.flow.stage=="intro" and not g.s.flow.flags and g.s.day.cash==0 and g.s.level==2,"没有代拿手机")
-	check(g.s.day.hour==7 and g.s.weather_name()=="雨天" and not g.notice.visible,"七点，檐下还在下雨，旁白说完不再重复")
+	check(g.s.day.hour==7 and g.s.weather_name()=="雨天" and g.notice.visible and g.notice.text==g.s.flow.INTRO_LINE,"七点，檐下还在下雨，落回当前二楼开局")
 	g.step(.56)
 	var gear=g.world.building.opening.gear
 	check(gear.mobile.visible and gear.signal_glow.modulate.a>.3 and absf(gear.mobile.rotation.z-PI*.5)<.01,"床头亮着同一部横放的手机")
@@ -147,6 +151,7 @@ func run()->void:
 	check(not f.visible and g.s.flow.stage=="intro" and not g.s.flow.flags,"鼠标跳过不穿透")
 	check(not g._bedroom_cut.visible and low.playing and not low.stream_paused,"跳过时立即给出操作，低音继续")
 	check(g.notice.visible and g.notice.text==g.s.flow.INTRO_LINE,"跳过仍留一句生计的缘由")
+	g.audio.end_run()
 	g.queue_free()
 	await process_frame
 	await create_timer(.25).timeout

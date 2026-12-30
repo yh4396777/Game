@@ -3,6 +3,7 @@ extends SceneTree
 const Session=preload("res://core/session.gd")
 const Stock=preload("res://shop/supplies.gd")
 const Growth=preload("res://shop/growth.gd")
+const Meeting=preload("res://story/pickup_lines.gd")
 const WalkIns=preload("res://shop/walk_ins.gd")
 var failures:=0
 var checks:=0
@@ -23,12 +24,12 @@ func shop(seed_id:int,extras:bool) -> Session:
 	s.new_game(seed_id)
 	var f=s.flow
 	f.do_step(s,"bag")
-	check(not f.pocket("bag") and not f.pocket("mobile") and s.enter()!="","来信前不能取包出门")
+	check(not f.pocket("bag") and not f.pocket("mobile") and s.enter()!="","没拿到手机不能取包出门")
 	f.do_step(s,"mobile")
+	check(f.pocket("mobile") and not f.pocket("bag") and f.unread(s) and s.enter()!="","手机拿在手上，还有一条未读，不能空手出门")
 	f.do_step(s,"bag")
-	check(f.pocket("mobile") and not f.pocket("bag") and f.unread(s),"先读短信")
-	f.flags.read_tip=true
-	f.do_step(s,"bag")
+	check(f.pocket("bag") and f.unread(s) and not f.flags.has("read_tip"),"取包不用拆信，拿包不代读")
+	check(copy(s).flow.unread(s),"续玩保留未读消息")
 	check(s.enter()=="","出门")
 	for step in ["well","stall"]: f.do_step(s,step)
 	for item in s.inv.list_at("opening_box"):
@@ -46,6 +47,27 @@ func shop(seed_id:int,extras:bool) -> Session:
 		check(not Growth.allows(s,key),"初次开门前未解锁 "+key)
 	return s
 
+# 走当面问价与翻画的真实分支。没答应就不收定金，第二次登门才带过磅联。
+func milo(s:Session,scene:String)->void:
+	var guest:Dictionary=s.trade.queue.front()
+	var first:=scene=="raincoat"
+	check((first and not s.pickup.met_milo() and s.trade.memories.has("first")) or (scene=="shipmates" and s.pickup.coffee=="declined" and s.pickup.milo_on<s.day.day),"米洛按来由出场 "+scene)
+	var pages:=Meeting.scene(s,scene)
+	var cash:int=s.day.cash
+	for i in 60:
+		var beat:=Meeting.locate(pages,guest.path)
+		if beat.is_empty(): break
+		var exits:=Meeting.exits(beat.row)
+		var index:=1 if beat.stage in ["seven","terms","pass"] and exits.size()==2 else 0
+		var next:String=exits[index][1]
+		if next.begins_with("@"):
+			check(next==("@declined" if first else "@farewell"),"米洛到店目的 "+next)
+			check(s.pickup.resolve(s,scene,next.substr(1))=="","米洛当面谈完")
+			check(s.day.cash==cash and s.market.orders.is_empty() and not s.market.flags.has("signed:milo"),"拒单与送磅单不收订金")
+			return
+		guest.path.append(index)
+	check(false,"米洛的问话应有结尾")
+
 func serve(s:Session) -> Dictionary:
 	var t=s.trade
 	s.prepare_counter()
@@ -61,6 +83,9 @@ func serve(s:Session) -> Dictionary:
 		var g:Dictionary=t.current()
 		t.greet(s)
 		check(not g.has("pickup") and not g.has("purpose") and s.market._booking(s,g).is_empty(),"新店无预约或定制 "+g.id)
+		if g.has("scene_id"):
+			milo(s,g.scene_id)
+			continue
 		if g.get("important",false):
 			if g.id=="rain": t.answer_rain(s.day,0)
 			t.conclude(s.day)
@@ -110,7 +135,9 @@ func sequence(seed_id:int) -> void:
 	check(Growth.sale_days(s)==1 and Growth.allows(s,"upgrade") and not Growth.allows(s,"neighbours"),"同天成交只算一天")
 	check(s.close_day()=="","过夜")
 	replenish(s)
+	check(not s.trade.queue.any(func(g):return g.id=="coffee_rush") and s.inv.count_kind("coffee")==0,"空柜不引来临时收咖啡的采购员")
 	var ask:=serve(s)
+	check(s.pickup.milo_on==3 and s.pickup.coffee=="declined","米洛问过咖啡，没订货")
 	check(not ask.is_empty(),"获得第一条进货线索")
 	if ask.is_empty(): return
 	s=copy(s)
@@ -125,6 +152,7 @@ func sequence(seed_id:int) -> void:
 	s=copy(s)
 	check(serve(s).is_empty(),"回访日不叠加询价")
 	check(not s.trade.memories.get(ask.id,{}).has("wanted"),"回访售出")
+	check(s.pickup.returned_on==4 and s.pickup.coffee=="declined","米洛回店送过磅联，未重复问价")
 
 func slow_start() -> void:
 	var s:=shop(23,false)
@@ -142,7 +170,7 @@ func slow_start() -> void:
 	var old:=Session.new()
 	old.new_game(76)
 	old.flow.flags={"cabinet":true,"bag":true}
-	check(not Session.new().restore(old.dump()) and not old.flow.pocket("mobile"),"缺少拿手机的经历不得补发手机或跳过短信")
+	check(not Session.new().restore(old.dump()) and not old.flow.pocket("mobile"),"跳过拿手机的存档不能补发手机")
 
 func _initialize() -> void:
 	for n in 16: sequence(n+1)

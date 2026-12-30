@@ -164,6 +164,10 @@ func _residents_at(m) -> void:
 			resident.pose(-1,false)
 		if ids[i]=="xiaoman":
 			if harbor.area=="depot": resident.position=Vector2(551,465)
+			elif harbor.area=="ferry" and (m.lens.speaker=="listening" or m.s.neighbours.table(m.s)!=""):
+				resident.position=Vector2(728,615)
+				resident.pose(1,false)
+				if m.lens.speaker=="listening": resident.travel("reach",0)
 			else:
 				resident.position=Vector2(610,615)
 				resident.pose(-1,false)
@@ -207,8 +211,9 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 		look="announcer"
 	model.as_guest(actor._character(),actor._guest_id,look)
 	model.speaking=_addressed(m,actor._guest_id)
-	model.examining=actor._guest_id=="liang" and m.s.harbor.area=="ferry"
-	model.study_kind=""
+	var water:bool=actor._guest_id=="neighbour" and m.s.flow.stage=="walk" and opening.sailor_x==0.
+	model.examining=water or actor._guest_id=="liang" and m.s.harbor.area=="ferry"
+	model.study_kind="water" if water else ""
 	var feet := actor.position
 	# 让出近侧的行走通道，按偏轴镜头反投影楼面，避免后排的靴底浮起。
 	var gap:Vector2=actor.position-m.player.position

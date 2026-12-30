@@ -2,9 +2,8 @@ extends RefCounted
 const T=preload("res://ui/theme.gd")
 const Reading=preload("res://ui/reading.gd")
 const Growth=preload("res://shop/growth.gd")
-const WalkIns=preload("res://shop/walk_ins.gd")
 const Stock=preload("res://shop/supplies.gd")
-const PAGES:=["suppliers","cart","management","mobile","bulletin","mail","supply","delivery","supply_log","sleep","gate","shutter","report","retreat","shades","shop_rank","counter_stock","retail","tutorial_build","handover"]
+const PAGES:=["suppliers","cart","mobile","bulletin","mail","supply","delivery","supply_log","sleep","shutter","report","retreat","shades","shop_rank","counter_stock","retail","handover"]
 const FEED:=["旧城的公交又改了线。站牌背后贴着手写的发车时刻。","港务处收购木板。运货的车开不进老街，司机们得自己扛。","夜班船提前靠岸。收音机里照例报错了船名。","楼里的水管总算接通了。楼下还有人在排队借桶。"]
 
 static func _card(p,title:String,w:int,h:int) -> void:
@@ -19,41 +18,6 @@ static func view(p,id:String,arg:String) -> void:
 		"delivery": preload("res://ui/delivery.gd").new().setup(p,arg)
 		"counter_stock":
 			preload("res://ui/sale_grid.gd").new().setup(p,true)
-		"tutorial_build":
-			var desk:=arg=="till"
-			p._choice("装好收银台" if desk else "架起薄柜","短木板 × 1    "+("废旧电子零件" if desk else "金属零件")+" × 1","安装","lesson/"+arg)
-		"gate":
-			var pickups:int=s.market.orders.values().filter(func(o):return o.due<=d.day).size()
-			var units:int=WalkIns.stock(s).size()
-			var visits:="柜里和包里有 %d 件可卖"%units if units else "还没有能卖的货，先去旧街补几件吧。"
-			if units==0 and not Stock.local_open(s): visits="柜上和包里都没货。"
-			if pickups: visits="可售 %d 件    今天约好取货 %d 单"%[units,pickups]
-			var output:String=s.facilities.auto_receipt(s)
-			if not pickups and output!="": visits=output
-			elif not pickups and units>0:
-				var sign:=preload("res://shop/street_prices.gd").gate_note(s)
-				if sign!="": visits=sign
-			var title:="第 %d 日   %s"%[d.day,s.weather_name()]
-			if not Stock.local_open(s) or f.rank>=2 and units>=3:
-				p._choice(title,visits,"开始营业","open")
-				return
-			var w:=774 if p.large_type else 604
-			var y:=184 if p.large_type else 147
-			var h:=72 if p.large_type else 56
-			var lines:=Reading.rows(visits,w-88,T.px(22))
-			var line_h:=T.px(33)
-			var top:=y-66
-			y+=maxi(0,lines.size()-1)*line_h
-			p._card(title,w,y+h+30,false)
-			for line in lines:
-				p._label(line,44,top,w-88,line_h,T.px(22))
-				top+=line_h
-			var start:=w-34-(241 if p.large_type else 188)
-			p._btn("返回","back",29,y,134,false,h,T.px(21))
-			var refill:Button=p._btn("旧街补货","page/local_stock",175,y,start-184,false,h,T.px(21))
-			var open:Button=p._btn("开始营业","open",start,y,w-start-34,true,h,T.px(22))
-			if units<2: refill.grab_focus()
-			else: open.grab_focus()
 		"shutter":
 			p._choice("提前打烊","今天不能再开门。已约好取货和专程来访的客人仍要接待。","确认打烊","shut")
 		"sleep": _sleep(p)
@@ -65,12 +29,11 @@ static func view(p,id:String,arg:String) -> void:
 				p._choice(offer.name,"两张票根上的红印对上了。\n冰箱里的口粮留一份给住户，交了就收不回。","留下口粮","handover/"+arg,"先不动")
 			else:
 				var goods:String=s.inv.info(offer.item.kind).name
-				p._choice("轮渡食堂 · 小满","「配餐台上这箱%s，搭把手？」\n搬箱时不能闪避，交给食堂就收不回了。"%goods,"交出一箱","handover/"+arg,"先不搬")
+				p._choice("轮渡食堂","配餐台上这箱%s，交给小满就收不回了。\n搬着箱子时不能闪避。"%goods,"交出一箱","handover/"+arg,"先不搬")
 			# 复核放在脚下，保留两张票根和递箱人的脸。
 			p.card.position.y=850.-p.card.size.y
 		"retreat":
-			if arg=="door": p._choice("现在回店？","回店就结束今晚的夜探。","回店","finish_at_door","继续夜探")
-			elif arg=="crates":
+			if arg=="crates":
 				preload("res://ui/return_crates.gd").present(p)
 			elif arg=="station":
 				p._choice(s.harbor.title()+"站","上车就结束今晚的夜探。下次可从晾衣巷乘车回到这里。","乘车回店","board_home","继续夜探")
@@ -122,7 +85,7 @@ static func _report(p,r:Dictionary) -> void:
 	y+=22
 	for pair in lines:
 		var main:bool=pair[0]=="营业收入" or pair[0]=="订单收入" and not sales
-		var px:=T.px(24 if main else 20)
+		var px:=T.px(T.ACTION)
 		p._label(pair[0],44,y,width-88,row,px,T.PAPER if main else T.SOFT)
 		var amount:=T.money(pair[1],pair[0]=="今日现金变化")
 		var available:=width-108-ceili(T.FONT.get_string_size(pair[0],0,-1,px).x)
@@ -208,5 +171,5 @@ static func _sleep(p)->void:
 		Reading.typeset(message,px,step)
 	var action_w:=252 if p.large_type else 194
 	var cancel:Button=p._btn("先不睡","back",35,y,action_w,false,button_h,px)
-	p._btn("仍然睡下" if risks else "睡下","settle/"+("final" if risks else "safe"),width-35-action_w,y,action_w,not risks,button_h,T.px(22))
+	p._btn("仍然睡下" if risks else "睡下","settle/"+("final" if risks else "safe"),width-35-action_w,y,action_w,not risks,button_h,T.px(22)).add_theme_font_override("font",T.FONT)
 	if risks: cancel.grab_focus()

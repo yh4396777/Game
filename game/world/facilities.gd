@@ -115,11 +115,11 @@ func _preview(canvas:Node2D) -> void:
 		canvas.draw_polyline(PackedVector2Array([handle-Vector2(5,7),handle,handle+Vector2(5,-7)]),ink,2.2,true)
 
 func _lodging(dim:Color) -> void:
-	# A narrow berth under the tool locker and an open journal on the shelf.
-	_furniture(self,"cot",Rect2(225,416,122,49),dim,1)
+	const Home=preload("res://world/west_lane_home.gd")
+	Home.berth(self,Furniture,FURNISHINGS.cot,dim)
 	draw_texture_rect_region(Shell,Rect2(303,377,43,12),Rect2(769,152,89,25),dim)
 	draw_line(Vector2(304,389),Vector2(345,389),Color("151416"),2)
-	preload("res://world/west_lane_home.gd").bedside(self,dim)
+	Home.bedside(self,dim)
 
 static func _storage(canvas:CanvasItem,u:Dictionary,r:Rect2,dim:Color,face:float) -> void:
 	var w:=r.size.x

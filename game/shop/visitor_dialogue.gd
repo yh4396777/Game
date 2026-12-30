@@ -165,7 +165,7 @@ static func thanks(g:Dictionary) -> String:
 		if g.kind=="cell": line="我叫邱平。那晚我替班，车是我放进厂的。"
 		elif g.get("heard",false): line="往后这杯子就拿来喝茶。"
 		else: line="谢了。我还得去趟夜市，找失物摊楼下收旧货的。"
-	return g.name+"　「"+line+"」" if line!="" else ""
+	return line
 
 static func callback(id:String,row:Dictionary) -> Dictionary:
 	var data:Array=CONTACTS[id]
@@ -177,7 +177,7 @@ static func callback(id:String,row:Dictionary) -> Dictionary:
 
 static func pickup_line(o:Dictionary,label:String) -> String:
 	match o.id:
-		"milo": return "三包。那两个家伙跟我打赌，说我认错了铺子。"
+		"milo": return "来拿那三袋咖啡。尾款 260 G，我带着。"
 		"coffee": return "早班快开了。说好的三袋咖啡，给我带上吧。"
 		"worker": return "说好给丫头留的口粮，我带钱来了。"
 		"tao": return "老雷，来拿你答应留给我的水。"
@@ -188,7 +188,7 @@ static func pickup_line(o:Dictionary,label:String) -> String:
 	return "来取订好的%s，%d 份。"%[label,o.qty]
 
 static func response(o:Dictionary,kept:bool) -> String:
-	if o.id=="milo": return "你还真给留了。" if kept else "那我就跟他俩说，没买着。"
+	if o.id=="milo": return "一班一袋。夜班那份，我单独拎。" if kept else "这是班里的钱，我得拿张退单回去。"
 	if o.id=="worker":
 		return "趁热给丫头送去。改天我再来。" if kept else "我去食堂碰碰运气。别等我了。"
 	if o.id=="coffee":

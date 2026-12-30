@@ -1,7 +1,8 @@
 extends Control
-## 床头的退件始终能取。合照只在亲自照过以后压进同一叠纸里。
+## 床头的住院单始终能取。合照只在亲自照过以后压进同一叠纸里。
 const Home=preload("res://world/west_lane_home.gd")
-const Form=preload("res://ui/pickup_form.gd")
+const Sketch=preload("res://ui/milo_sketch.gd")
+const Form=preload("res://ui/ward_sheet.gd")
 const Leaf=preload("res://ui/paper_leaf.gd")
 const T=preload("res://ui/theme.gd")
 const SHEET:=Vector2(856,564)
@@ -13,6 +14,9 @@ var _panel
 var _home:Home
 var _paper:=Leaf.new()
 var _sun:Node2D
+var _comparison:Node2D
+var _snap:Button
+var _compare:Button
 var _photo:=false
 var _translated:=false
 var _sides:Array[CanvasItem]=[]
@@ -43,7 +47,7 @@ func _print()->void:
 	Home.photograph(_sun,PRINT)
 
 func _button(label:String,verb:String,action:Callable)->Button:
-	var b:=T.button(self,label,Rect2(0,776,218,83),action,false,T.px(24))
+	var b:=T.button(self,label,Rect2(0,776,218,83),action,false,T.px(T.REPLY))
 	b.set_meta("intent",verb)
 	_panel._choices.append(b)
 	return b
@@ -63,9 +67,15 @@ func setup(panel)->void:
 		_sun=Node2D.new()
 		add_child(_sun)
 		_sun.draw.connect(_print)
+	_comparison=Node2D.new()
+	add_child(_comparison)
+	_comparison.hide()
+	_comparison.draw.connect(_pair)
 	_flip=_button("翻到背面","flip",_paper.flip)
 	_language=_button("看中文","translate",_translate)
-	if _sun: _swap=_button("看退件","switch",_switch)
+	if _sun: _swap=_button("看住院单","switch",_switch)
+	_snap=_button("拍下旧画","snap_notes",_take)
+	_compare=_button("对照手册","compare_notes",_compare_notes)
 	_near=_button("凑近看","zoom",_zoom)
 	_back=_button("放回","back",panel.command.emit.bind("back"))
 	_arrange()
@@ -77,15 +87,44 @@ func _draw()->void:
 	draw_rect(Rect2(0,0,1600,900),Color("060b0ef0" if T.deep else "070e11d8"))
 	T.shade(self,Rect2(53,27,1494,762),Vector2(.5,.5),.85)
 
+func _pair()->void:
+	var box:=Rect2(58,155,722,476)
+	_comparison.draw_texture_rect_region(Form.ROOM,Rect2(box.position+Vector2(9,16),box.size),Rect2(169,373,413,272),Color("030406ba"))
+	Form.draw_sheet(_comparison,false,box,_panel.large_type,_panel.deep_ink,_translated)
+	Sketch.phone(_comparison,Vector2(1172,400),.86,_translated,_panel.s.pickup.met_milo())
+
+func _can_use()->bool:
+	return is_visible_in_tree() and can_process() and _panel.page=="family_print" and not _paper._moving() and _press=="" and _paper.back and not _photo
+
+func _take()->void:
+	if not _can_use() or _comparison.visible or not is_instance_valid(_home) or not _home.photo_lifted: return
+	if not _panel.s.pickup.photograph(_panel.s): return
+	if _panel.sound: _panel.sound.cue("click")
+	_compare_notes()
+
+func _compare_notes()->void:
+	if not _can_use(): return
+	if not _panel.s.pickup.met_milo() and not _panel.s.pickup.at_counter(_panel.s).get("pictured",false): return
+	_comparison.visible=not _comparison.visible
+	_arrange()
+	_compare.grab_focus()
+
 func _arrange()->void:
-	_flip.visible=not _photo
+	var paired:=_comparison.visible
+	var reverse:=_paper.back and not _photo
+	_flip.visible=not _photo and not paired
+	_near.visible=not paired
+	if _swap: _swap.visible=not paired
+	_snap.visible=reverse and _panel.s.pickup.picture_waiting(_panel.s)
+	_compare.visible=reverse and (_panel.s.pickup.met_milo() or _panel.s.pickup.at_counter(_panel.s).get("pictured",false))
+	_compare.text="收起手机" if paired else ("对照手册" if _panel.s.pickup.met_milo() else "看拍的画")
 	_language.visible=not _photo
 	_language.text="看原文" if _translated else "看中文"
 	_flip.text="翻回正面" if _paper.back else "翻到背面"
 	_near.text="放远些" if (_close if _photo else _paper.near) else "凑近看"
 	accessibility_name=SUNNY if _photo else (REVERSE if _paper.back else FRONT)
 	if _sun:
-		_swap.text="看退件" if _photo else "看合照"
+		_swap.text="看住院单" if _photo else "看合照"
 		_sun.visible=_photo or not _paper.near
 		_paper.visible=not (_photo and _close)
 		_paper.position.y=-32. if _photo else 0.
@@ -95,6 +134,11 @@ func _arrange()->void:
 		_sun.rotation=.024 if _photo else .087
 		_sun.scale=Vector2.ONE*(1.27 if _photo and _close else 1.)
 		move_child(_sun,1 if _photo else 0)
+	_paper.visible=not (paired or (_photo and _close))
+	if paired:
+		if _sun: _sun.hide()
+		_comparison.queue_redraw()
+		accessibility_name+="　手机上是米洛的画。"+Sketch.DESCRIPTION if _panel.s.pickup.met_milo() else "　旧画已经拍下来了，原件还在。"
 	var buttons:Array=_panel._choices.filter(func(b:Button):return b.visible)
 	for i in buttons.size():
 		var b:Button=buttons[i]
@@ -105,6 +149,7 @@ func _settled(_back_up:bool)->void:
 	_arrange()
 
 func _zoom()->void:
+	if _comparison.visible: return
 	if _photo:
 		_close=not _close
 		_arrange()
@@ -121,7 +166,7 @@ func _translate()->void:
 	_arrange()
 
 func _switch()->void:
-	if not _sun or _paper._moving(): return
+	if not _sun or _paper._moving() or _comparison.visible: return
 	if _panel.sound: _panel.sound.cue("paper")
 	if _paper.near: _paper.zoom()
 	_close=false
@@ -147,18 +192,20 @@ func _input(ev:InputEvent)->void:
 	var cancel:bool=(ev is InputEventKey and ev.keycode==KEY_ESCAPE and ev.pressed) or (ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_RIGHT and ev.pressed)
 	if cancel:
 		get_viewport().set_input_as_handled()
-		if _paper._moving() or not _press.is_empty(): put_down()
+		if _comparison.visible: _compare_notes()
+		elif _paper._moving() or not _press.is_empty(): put_down()
 		else: _panel.command.emit("back")
 		return
 	if ev is InputEventKey and ev.keycode in [KEY_SPACE,KEY_R,KEY_Z,KEY_T]:
 		get_viewport().set_input_as_handled()
 		if not ev.pressed or ev.echo or _paper._moving() or not _press.is_empty(): return
 		if ev.keycode==KEY_T: _translate()
+		elif _comparison.visible: _compare_notes()
 		elif ev.keycode==KEY_Z: _zoom()
 		elif _photo: _switch()
 		else: _paper.flip()
 		return
-	if not ev is InputEventMouse: return
+	if _comparison.visible or not ev is InputEventMouse: return
 	if _paper.held:
 		_paper._input(ev)
 		return

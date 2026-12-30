@@ -136,7 +136,8 @@ func _filter_trip()->void:
 	check(s.harbor.cross(s,"path_site")=="" and s.harbor.area=="apartment","走进公寓")
 	for pair in [["tank","filter"],["closet","cloth"]]:
 		var items:=s.inv.list_at(pair[0]).filter(func(it):return it.kind==pair[1])
-		check(items and s.inv.move(items[0].id,"bag")=="","从公寓带回 "+pair[1])
+		var problem:String=s.inv.move(items[0].id,"bag") if items else "缺货 "+str(s.inv.list_at(pair[0]).map(func(it): return it.kind))
+		check(problem=="","从公寓带回 "+pair[1]+" "+problem)
 	s.finish(true)
 	check(s.close_day()=="" and Craft.shown(s,Filter.KIND),"带回原料才看见备用滤芯")
 	var cash:int=s.day.cash
@@ -187,8 +188,15 @@ func _play()->void:
 	game._sync(true)
 	game.step(.3)
 	game.show_page("shop_rank")
+	check(_action("desk/")=="" and _action("page/management")=="","手机不另开工位")
+	game.command("desk/rack")
+	check(game.panel.page=="shop_rank" and game.world.goal=="","旧入口不走路")
+	check(preload("res://tests/shop_gesture.gd").stand(game,"handbench"),"站到二楼灯下")
+	game.world.markers=false
+	game.panel.show_keys=false
+	for step in 64: game.step(1./60.)
 	await _still("entrance")
-	_press_desk("desk/rack")
+	key(KEY_E)
 	check(_text_present("线手套") and _text_present("棉绳") and _text_present("布贴") and _text_present("0 / 1") and _text_present("1 / 1"),"工位对齐显示缺料和在手实物")
 	check(not _text_present("还缺") and game.panel._choices.any(func(b):return b.text=="查看用料" and b.get_meta("intent","")=="desk/make:0:gloves"),"只留一个查看用料动作")
 	await _still("gloves")
@@ -201,14 +209,13 @@ func _play()->void:
 			break
 	check(game.panel.arg=="make:0:patch" and _action("desk/stock:0:cloth")!="" and s.inv.items.has(cord),"从缺布贴转去看布")
 	key(KEY_ESCAPE)
-	check(game.panel.page=="shop_rank","取消回到开工的店铺页")
+	check(not game.panel.visible and game.world.nearby()=="handbench","取消停在工位前")
 	var cloth:String=s.inv.add("cloth","bag",64,"公寓衣柜")
 	check(Craft.known(s) and "布料" in Craft.hint(s) and Growth.allows(s,"workshop"),"捎回才有入口")
 	s.inv.items[cloth].cost=4
 	game._sync(true)
 	game.step(.3)
-	game.show_page("shop_rank")
-	_press_desk("desk/rack")
+	key(KEY_E)
 	check(_text_present("布贴"),"空工位可见小件")
 	await _still("first")
 	_press_desk("desk/make:0:patch",true)
@@ -217,10 +224,10 @@ func _play()->void:
 	check(cmd!="" and _text_present("材料成本 4 G") and not _text_present("只耗材料"),"只列本次成本和成品")
 	await _still("preview")
 	key(KEY_ESCAPE)
-	check(game.panel.page=="shop_rank" and s.inv.items.has(cloth),"取消回到店铺页")
+	check(not game.panel.visible and game.world.nearby()=="handbench" and s.inv.items.has(cloth),"取消退回桌边")
 	game.command(cmd)
 	check(s.inv.items.has(cloth),"关闭后旧操作无效")
-	_press_desk("desk/rack",true)
+	key(KEY_E)
 	_press_desk("desk/make")
 	s.inv.items[cloth].personal=true
 	_press_desk(cmd)

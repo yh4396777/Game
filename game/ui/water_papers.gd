@@ -73,9 +73,9 @@ static func witness(c:CanvasItem,left:bool)->void:
 	_paper(c,Vector2(1165 if left else 435,243),-.05,Rect2(-238,-181,476,357))
 	var font:=T.story()
 	var px:=T.px(23)
-	c.draw_string(font,Vector2(-145,-105),"槐树街九号",HORIZONTAL_ALIGNMENT_CENTER,346,px,SEAL)
+	c.draw_string(font,Vector2(-145,-105),"CANTEEN    /    27",HORIZONTAL_ALIGNMENT_CENTER,346,px,SEAL)
 	for j in 3:
-		var line:String=["等取货的人。","下趟船靠岸，","见了牌子，进来问一声。"][j]
+		var line:String=["1   CRATE","Counter parts   +   sign","9   West Lane"][j]
 		c.draw_string(font,Vector2(-186,-44+j*47),line,HORIZONTAL_ALIGNMENT_LEFT,-1,px,INK)
 	c.draw_line(Vector2(16,132),Vector2(177,132),Color(INK,.55),1.4)
 	c.draw_set_transform(Vector2.ZERO)

@@ -41,6 +41,36 @@ static func porch(c:CanvasItem,at:Vector2) -> void:
 	c.draw_set_transform(Vector2.ZERO)
 	pails(c,at+Vector2(-117,-1),.267,Color("9c9faf"))
 
+# 左扇的铰链在门框，木纹与雨点沿用同一块门板。先压低把手，再拉开门缝。
+static func porch_latch(c:CanvasItem,foot:Vector2,pull:float)->void:
+	var turned:=smoothstep(.01,.41,pull)
+	var open:=smoothstep(.23,1.,pull)
+	var jamb:=-38.
+	var seam:=-11.5
+	var edge:=lerpf(seam,jamb+9.5,open)
+	var lintel:=-123.
+	var bottom:=-4.
+	var swing:=6.*open
+	c.draw_set_transform(foot)
+	if open>0.:
+		c.draw_rect(Rect2(edge,lintel,seam-edge,bottom-lintel),Color("ad6b34"))
+		c.draw_line(Vector2(seam,lintel),Vector2(seam,bottom),Color("f9ce84"),1.2)
+		var warmth:=Color("ffbd65",open*.73)
+		_glow(c,Vector2(edge+4,-57),Vector2(47,171),warmth)
+		shaft(c,Vector2(edge+6.,-3),Vector2(edge-62.,12.),11.,29.,warmth)
+		_glow(c,Vector2(edge-15.,1),Vector2(96,15),warmth)
+		var corners:=[jamb,lintel,edge,lintel-swing,edge,bottom+swing,jamb,bottom]
+		_panel(c,Shop,Rect2(1129,376,73,323),corners,Color("cdc6b8").darkened(.18*open))
+		_bar(c,Vector2(edge,lintel-swing),Vector2(edge,bottom+swing),2.1,Color("d4a55d"))
+	# 黄铜握柄下沿磨掉的漆，在没开操作标记时也露一线反光。
+	var pivot:=Vector2(edge-2.5,-58)
+	var tip:=pivot+Vector2(-11.*(1.-.48*open),1.).rotated(-turned*.94)
+	_glow(c,pivot,Vector2(28,34),Color("ffbf6852"))
+	_bar(c,pivot-Vector2(0,6),pivot+Vector2(0,7),4.5,Color("ac8455"))
+	_bar(c,pivot,tip,4.,Color("c09b67"))
+	c.draw_line(pivot-Vector2(0,1.2),tip-Vector2(0,1.2),Color("ffe4a4"),1.15,true)
+	c.draw_set_transform(Vector2.ZERO)
+
 # 片头那口磕瘪的水桶在门框阴影里，铁丝把手单独画，圈里能看见后墙。
 static func pails(c:CanvasItem,foot:Vector2,k:float,tint:Color) -> void:
 	var center:=foot+Vector2(111*k,0)

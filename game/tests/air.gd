@@ -131,7 +131,14 @@ func walk() -> void:
 	var air:float=s.run.remaining
 	g.step(1.)
 	check(is_equal_approx(s.run.remaining,air-1.),"待在原地也消耗")
-	for code in [KEY_TAB,KEY_P,KEY_E,KEY_F1]:
+	# 门口拉把手仍在街上。即使轻点后未松开，也不能靠门口停住滤罐。
+	key(KEY_E)
+	air=s.run.remaining
+	check(not g.panel.visible and s.away() and g.grip.focus_id=="exit","不弹离开确认")
+	g.step(.25)
+	key(KEY_ESCAPE)
+	check(is_equal_approx(s.run.remaining,air-.25) and s.away() and not g.paused and not g.panel.visible,"松手退回街上，原地照常耗气")
+	for code in [KEY_TAB,KEY_P,KEY_F1]:
 		key(code)
 		air=s.run.remaining
 		check(g.panel.visible,"打开面板 "+OS.get_keycode_string(code))

@@ -169,9 +169,10 @@ static func _buyers(p) -> void:
 			var row:=L.button(p,"","market/partner:"+key,44,y,992,false,70)
 			row.accessibility_name="%s  %s  %d G"%[name,goods,o.total]
 			row.accessibility_description="初次往来 "+buyer.source if buyer.count==0 else "已交付 %d 批"%buyer.count
-			L.label(p,name,56,y,297,70,23)
+			L.label(p,name,56,y,297,70,T.BODY)
 			L.icon(p,o.kind,374,y+11)
-			L.label(p,goods,442,y,379,70,17 if o.has("lines") else 22)
+			var order:=L.label(p,goods.replace("、","\n"),442,y,379,70,T.LINE_ITEM)
+			order.add_theme_constant_override("line_spacing",T.px(24)-ceili(T.FONT.get_height(T.px(T.LINE_ITEM))))
 			L.right(p,"%d G"%o.total,846,y,186,70,24)
 		y+=77
 	L.button(p,"柜台","market/counter",44,654,180)
@@ -291,7 +292,7 @@ static func _canteen(p) -> void:
 	L.paragraph(p,line,278,104,518,102,24)
 	var y:=221
 	if d.day in [16,17] and m.given<2 and water>0:
-		L.button(p,"给食堂一瓶水　%d → %d%s"%[water,water-1,"　最后一瓶" if water==1 else ""],"deal/donate",268,y,528,water>1)
+		L.entry(p,"给食堂一瓶水　%d → %d%s"%[water,water-1,"　最后一瓶" if water==1 else ""],"deal/donate",268,y,528,water>1)
 		y+=65
 	for kind in ["clue","ledger"]:
 		if not m.options(s,kind).is_empty():

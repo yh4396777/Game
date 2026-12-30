@@ -28,8 +28,7 @@ func _meet_again(s,date:int,kind:String)->bool:
 	var at:=_visiting(s,date)
 	check(at>=0,"黑雨衣带着自己的来由上门 "+kind)
 	if at<0: return false
-	g.show_page("gate")
-	g.command("open")
+	preload("res://tests/shop_gesture.gd").open(g)
 	at=s.trade.queue.find_custom(func(v):return v.id=="rain_return")
 	check(at>=0 and s.trade.queue[at].kind==kind,"开门仍是原来那一位 "+kind)
 	if at<0: return false

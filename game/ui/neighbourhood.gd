@@ -84,7 +84,7 @@ static func render(p)->void:
 			if n.can_accept(s,tab):
 				L.button(p,"回信接下","agree/"+tab,354 if n.can_use(s,tab) else 705,616,303,true)
 			if button!="" and n.can_use(s,tab):
-				L.button(p,button,"studio/"+tab,705,616,303,accepted)
+				L.entry(p,button,"studio/"+tab,705,616,303,accepted)
 			L.paragraph(p,cue,346,terms,657,117,21,T.SOFT)
 
 static func _stock(p,page:int)->void:
@@ -159,25 +159,26 @@ static func _theatre(p)->void:
 		return
 	if ok and t.studied and not t.aligned: L.button(p,"卖给杜师傅  +168 G","theatre/collector",342,514,408,true)
 	if ok and t.aligned and not d.tests.is_empty(): L.button(p,"售予舞厅  +96 G","theatre/dance",342,514,408,true)
-	L.label(p,"二楼手作台" if s.level!=2 else "拆开背盖可查来历" if not t.studied and not t.aligned else "",341,622,391,64,19,T.SOFT)
+	L.label(p,"后盖上有一道刻痕。" if not t.studied and not t.aligned else "",341,622,391,64,19,T.SOFT)
 	L.button(p,"检视唱机","theatre/inspect",752,625,252,true)
 
 static func _listening(p)->void:
-	if p.arg=="message":
-		var line:="我是食堂的小满。您从南堤来？我爹老梁在那边开车，您见过他吗？"
-		if p.s.trade.clues.has("met:foley"): line="雷老板，您去过南堤？我爹那辆车好几天没回来了。"
-		p._choice("轮渡餐厅 · 小满",line,"见着了，他平安。","family/message")
-		return
-	if p.arg=="supper":
-		p._choice("轮渡餐厅 · 小满","那天您捎完信，我就多摆了双筷子。\n今天爹总算登记完了。您也坐下吃口热的吧。","坐下吃饭","family/supper")
-		return
-	p._card("轮渡餐厅   /   靠窗的桌子",895 if not p.large_type else 1090,494)
-	p._line(86)
-	var width:=int(p.card.size.x)-102
-	p._paragraph("老梁用两只手捂着耳机。\n「听，这儿。这个弯儿拐过去，就能看见家里的灯了。」",50,120,width,230,T.px(24))
-	p._btn("再听一遍","replay",53,381,290,true)
-	p._btn("让他再听会儿","back",width-255,381,300)
-	p.s.foley.play(p.card)
+	var s=p.s
+	match p.arg:
+		"message":
+			var line:="我是食堂的小满。您从南堤来？我爹老梁在那边开车，您见过他吗？"
+			if s.trade.clues.has("met:foley"): line="雷老板，我爹好几天没回了。南堤见着他没？"
+			p._conversation("小满",line,[["back","等我想想。"],["family/message","见着了。他平安。"]])
+		"supper":
+			p._conversation("小满","那天您捎完信，我就多摆了双筷子。爹登记好了。您也坐下吃口热的吧。",
+				[["back","我手头还有点事。"],["family/supper","好，陪你们吃一顿。"]])
+		"message:reply":
+			p._conversation("小满","我就知道。他总得把人送齐了才肯走。",[["back","这下放心了吧。"]])
+		"supper:reply":
+			p._conversation("老梁","往后那份饭，我自己来领。",[["back","趁热吃。"]])
+		"":
+			p._conversation("老梁","听，拐过这个弯儿，就能看见家里的灯了。",[["replay","再听一遍。"],["back","您慢慢听。"]])
+			s.foley.play(p.card)
 
 static func _case(p,arg:String)->void:
 	var s=p.s
@@ -251,27 +252,31 @@ static func back(g)->bool:
 		g.s.changed()
 		g.show_page("neighbours",p.page)
 	elif p.page=="listening":
+		# 先把口信听完，再让小满离开窗边，重算餐桌的下一次交互。
+		var answered:bool=p.arg.ends_with(":reply")
 		p.clear()
+		if answered: g._sync()
 	elif p.page=="neighbours":
 		if p.arg=="theatre:confirm": g.show_page("neighbours","theatre")
-		elif p.get_meta("neighbour_origin","")=="mail":
-			g.show_page("mail","letter:"+str(p.get_meta("neighbour_sender","")))
-		else: g.show_page(p.get_meta("neighbour_origin","counter_stock"))
+		else: g.show_page("counter_stock")
 	else: return false
 	g.checkpoint()
 	return true
 
 static func sound_trial(g,visit:bool)->void:
 	var s=g.s
-	if not visit and (s.level!=1 or not g.world.at_shutter_trial() or s.day.shop=="open"): return
+	if not visit and (g.grip.committing!="shutter_pull" or g.world.nearby()!="shutter_pull" or s.day.shop=="open"): return
 	if not s.neighbours.try_sound(s): return
-	g.world.closeup.test_shutter()
+	g.world.closeup.test_shutter(not visit)
 	var sound=preload("res://world/foley_audio.gd").new()
 	g.add_child(sound)
 	sound.disposable=true
 	sound.start([s.foley.hit(s,4,0,78)])
 	if visit: g.show_page("more")
-	else: g.show_page("mail","letter:foley")
+	else:
+		s.changed()
+		g._sync()
+		if g.panel.captions: g.toast("卷闸砸在门框上，哐当一响。")
 	g.checkpoint()
 
 static func act(g,op:String,param:String)->bool:
@@ -282,28 +287,25 @@ static func act(g,op:String,param:String)->bool:
 		s.changed()
 		g.checkpoint()
 		return true
+	if op in ["family","replay"] and (g.paused or g.focus_lost or not p.visible or p.page!="listening"): return true
 	if op=="family":
-		if p.page!="listening" or param!=p.arg or param not in ["message","supper"] or param!=n.table(s): return true
+		if param!=p.arg or param not in ["message","supper"] or param!=n.table(s): return true
+		if not s.harbor.trail.People.can_talk(s): return true
 		if not s.away() or s.harbor.area!="ferry" or not s.harbor._close(s,794): return true
 		var result:String=s.market.family_visit(s,param)
 		if result!="": g.toast(result); return true
 		if param=="message": s.trade.clues.family_message=s.day.day
-		p.clear()
+		# 捎信与同桌各结算一次。听完回话，仍须亲自再找老梁听带子。
 		s.changed()
-		g._sync()
+		g.show_page("listening",param+":reply")
 		g.checkpoint()
-		g.toast("小满把饭盒捂在怀里。「我就知道。他总得把人送齐了才肯走。」" if param=="message" else "老梁给小满夹了一筷子菜。「往后那份饭，我自己来领。」")
 		return true
 	if op=="replay" and p.page=="listening" and p.arg=="" and n.father_ready(s):
 		s.foley.play(p.card)
 		return true
 	if op=="try_shutter":
 		var visit:bool=p.page=="more" and p._responses and s.trade.serving
-		var letter:bool=p.page=="mail" and p.arg=="letter:foley" and s.day.shop!="open"
 		if visit: sound_trial(g,true)
-		elif letter and not s.away() and not n.tried(s) and not n.unread(s,"foley") and g.world.places.has("sign") and not g.world.stair:
-			p.clear()
-			g.world.request("sign",true)
 		return true
 	if op=="keep_accept" or op=="dismiss" and s.trade.current().has("keepsake"):
 		var guest:Dictionary=s.trade.current()
@@ -321,12 +323,8 @@ static func act(g,op:String,param:String)->bool:
 		return true
 	if op=="neighbours":
 		if s.day.shop=="open" or s.away() or s.flow.stage!="trading": return true
-		if p.page=="mail":
-			if param not in n.visible_jobs(s) or param not in n.letters(s) or p.arg!="letter:"+param: return true
-			p.set_meta("neighbour_sender",param)
-		elif p.page not in ["counter_stock","management","mobile"] or param!="": return true
-		if not n.has_invitation(s): return true
-		p.set_meta("neighbour_origin",p.page)
+		if p.page!="counter_stock" or param!="" or not p.counter_tools or not p.counter_tools.idle: return true
+		if not n.has_invitation(s) or s.level!=1 or s.feet.x>820: return true
 		g.show_page("neighbours",param)
 		return true
 	if p.page!="neighbours" or s.day.shop=="open" or s.away() or s.flow.stage!="trading": return false
@@ -377,7 +375,7 @@ static func act(g,op:String,param:String)->bool:
 					reply=t.align_cue(s)
 				"collector","dance": reply=t.sell(s,param=="collector")
 				"inspect":
-					if s.level!=2: reply="先到二楼手作台。"
+					if s.level!=2 and (s.level!=1 or s.feet.x>820): reply="工具留在柜台旁。"
 					elif s.bench.rack.has(t.uid):
 						p.set_meta("theatre_return",true)
 						g.show_page("hands",t.uid)

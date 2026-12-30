@@ -151,18 +151,18 @@ static func talk(s) -> String:
 	var wing:String=t.current().wing
 	if not p.done:
 		match wing:
-			"dorm": return "宿管　「夜班的还没领到工钱。床位我给他们留着，你轻点。」"
-			"tower": return "北岸报务员　「我这儿只记了六个人。南堤接车的还没报平安。」"
-			"salon": return "值夜侍者　「领班刚把客人的寄存簿拿走了。你问我？我还得在这儿干活呢。」"
+			"dorm": return "夜班的还没领到工钱。床位我给他们留着，你轻点。"
+			"tower": return "我这儿只记了六个人。南堤接车的还没报平安。"
+			"salon": return "领班刚把客人的寄存簿拿走了。你问我？我还得在这儿干活呢。"
 	var clue:String={
-		"dorm":"港口工人　「老雷，丫头还记得你那袋口粮。昨晚我十点进门，半夜点名，两点交班，三个孔一个没少。去领钱，人家说我早签过字了。」",
-		"mill":"退休工程师　「老雷？我还去你铺子买过东西。拆机队那边我来讲。出事那晚我守着Ⅲ号泵，水没断。烧的是断水那台。」",
-		"salon":"值夜侍者　「管家留了你那张玻璃船的单子，走员工门吧。我看见递名单的人喝了丁香酒。领班下楼以后，我才给Ⅰ号上的酒。」",
-		"tower":"北岸报务员　「七人都到了，谢谢你回信。断电以后，只有调到五〇五的那台还能发报。Ⅱ 号机的电池一直在我这儿。」"
+		"dorm":"老雷，丫头还记得你那袋口粮。昨晚我十点进门，半夜点名，两点交班，三个孔一个没少。去领钱，人家说我早签过字了。",
+		"mill":"老雷？我还去你铺子买过东西。拆机队那边我来讲。出事那晚我守着Ⅲ号泵，水没断。烧的是断水那台。",
+		"salon":"管家留了你那张玻璃船的单子，走员工门吧。我看见递名单的人喝了丁香酒。领班下楼以后，我才给Ⅰ号上的酒。",
+		"tower":"七人都到了，多谢回信。断电后只有调到五〇五的那台能发报。Ⅱ号机的电池一直在我手里。"
 	}[wing]
 	var state:int=t.cases.get(wing,0)
 	if p.face==t.Cases.WITNESS.get(wing) and not (int(t.sources.get(wing,0))&t.Cases.SPOKEN):
 		t.sources[wing]=int(t.sources.get(wing,0))|t.Cases.SPOKEN
 		t.cases[wing]=state|2
-		s.day.record(clue)
+		s.day.record("%s　「%s」"%[p.label,clue])
 	return clue

@@ -56,7 +56,7 @@ static func render(p) -> void:
 		_: _queue(p)
 
 static func _btn(p, title: String, action: String, x: int, y: int, w: int, accent := false) -> void:
-	L.button(p,title,action,x,y,w,accent,54,22)
+	L.entry(p,title,action,x,y,w,accent,54,T.BODY)
 
 static func _summary(p, body: String, y := 181, tone := T.SOFT) -> void:
 	var multi:=T.FONT.get_string_size(body,0,-1,T.px(22)).x>L.col(p,984)

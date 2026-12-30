@@ -26,7 +26,8 @@ func context(s,mode:String)->void:
 
 func inspect_lot(s,mode:String)->String:
 	context(s,mode)
-	g.command("desk/rack")
+	check(preload("res://tests/shop_gesture.gd").stand(g,"handbench"),"站到二楼工作灯下")
+	preload("res://tests/shop_gesture.gd").tap(g,KEY_E)
 	press("desk/stock")
 	if not button("desk_do/radio_test"): return ""
 	var lot:=Deal.lot(s)
@@ -75,7 +76,8 @@ func refusal(sample)->void:
 		s.draw_seed=i
 		if Deal.lot(s).fault=="plug": break
 	context(s,"normal")
-	g.command("desk/rack")
+	check(preload("res://tests/shop_gesture.gd").stand(g,"handbench"),"站到二楼工作灯下")
+	preload("res://tests/shop_gesture.gd").tap(g,KEY_E)
 	press("desk/stock")
 	press("desk_do/radio_test")
 	var ticket:=Deal.ticket(s,"board")

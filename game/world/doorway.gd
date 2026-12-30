@@ -1,5 +1,7 @@
 extends AudioStreamPlayer
 ## 从驾驶室、床头一路保留同一段低音。小节间奏、收摊和夜归只变远近。
+# 无显示设备时照常更新场景和目标电平，和环境声一样按需启用混音。
+var mix_audio:=DisplayServer.get_name()!="headless"
 var in_film:=false
 var _target:=0.
 
@@ -11,9 +13,10 @@ func start_film()->void:
 	_start(-10.)
 
 func _start(db:float)->void:
+	_target=db
+	if not mix_audio: return
 	stream=preload("res://art/west_lane/doorway.ogg")
 	volume_db=-42.
-	_target=db
 	stream_paused=false
 	play()
 
@@ -48,7 +51,7 @@ func sync(s,page:String,radio:bool,score)->void:
 	if score.talking or page in ["street_talk","stall_talk","baker","mail"]:
 		_target=minf(_target,-22.)
 	if radio: _target=-56.
-	if not playing: _start(_target)
+	if mix_audio and not playing: _start(_target)
 
 func _process(delta:float)->void:
 	if not playing or stream_paused: return

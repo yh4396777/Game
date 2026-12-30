@@ -11,10 +11,10 @@ const PALE=Color("f1f3eb")
 const JADE=Color("9bcfba")
 const INK=Color("112326")
 const LINE=Color("aec5c630")
-const ASK:="你在哪儿翻到这号码的？"
-const PRINT:="拍卖那张报纸，翻过来。背面印了半页老电话簿。"
+const ASK:="我交了通行联。车号还在。"
+const PRINT:="该联只登记车辆，不列乘员。请补交门岗留存的副联，须有您本人的签名。"
 const OPENING:="听说你开店了？你确定自己知道怎么跟顾客说话？"
-const ANSWERS:=["那会儿有几个回头客？","那你可得学会找零。","还是那副臭脾气。"]
+const ANSWERS:=["你以前带着枪。","那你先学会找钱。","挺好。还是那个味儿。"]
 const TOP_H:=106
 const W:=487
 const H:=607
@@ -49,7 +49,10 @@ func setup(phone)->void:
 		_inbox()
 		return
 	var topic:="阿莫斯"
-	if code.begins_with("letter:"):
+	if code=="opening":
+		contact="海通理赔处"
+		topic=contact
+	elif code.begins_with("letter:"):
 		contact=s.neighbours.sender(code.get_slice(":",1))
 		topic=contact
 	elif code.begins_with("water"):
@@ -58,7 +61,7 @@ func setup(phone)->void:
 	elif code=="notices": topic="通知"
 	_text(self,topic,Rect2(30,43,W-60,60),px,PALE,1)
 	if code=="":
-		if f.flags.has("read_tip"): _key("旧短信","page/mail:opening",Rect2(12,44,124,57),false)
+		if f.flags.has("mobile"): _key("海通","page/mail:opening",Rect2(12,44,124,57),false)
 		_key("通知","page/mail:notices",Rect2(379,44,94,57),false)
 	scroll=ScrollContainer.new()
 	add_child(scroll)
@@ -176,7 +179,7 @@ func _tip(l:Label,sent:bool,fill:Color)->void:
 	var dx:=1. if sent else -1.
 	l.draw_colored_polygon(PackedVector2Array([Vector2(x-dx,13),Vector2(x+dx*9,21),Vector2(x-dx,29)]),fill)
 	if not sent and code!="notices":
-		_face(l,Vector2(-40,24),24,code.get_slice(":",1) if code.begins_with("letter:") else ("water" if code.begins_with("water") else "amos"))
+		_face(l,Vector2(-40,24),24,code.get_slice(":",1) if code.begins_with("letter:") else ("water" if code.begins_with("water") else ("case" if code=="opening" else "amos")))
 
 func _key(title:String,cmd:String,r:Rect2,row:=true)->Button:
 	var b:=T.button(self,title,r,p.command.emit.bind(cmd),false,px)
@@ -214,6 +217,8 @@ func _composer(body:String,cmd:String,draft:=false)->void:
 		var edit:=_key("×","back",Rect2(9,foot+8,49,H-foot-16),false)
 		edit.accessibility_name="撤回草稿"
 		edit.set_meta("entry",true)
+		# 每次起草都留在撤回。上一次指向发送后按 Esc 也不该预选发送。
+		edit.grab_focus()
 	var l:=_text(self,"",Rect2(22+offset,foot+6,337-offset,H-foot-12),px,PALE)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	l.text=body
@@ -231,9 +236,8 @@ func _composer(body:String,cmd:String,draft:=false)->void:
 func _first()->void:
 	y=5
 	_stamp("今天  07:00" if s.day.day==1 else "第 1 日  07:00")
-	_bubble(f.OLD_SLIP+"\n被寻人：妈。请填姓名。")
-	_bubble("573-0914，槐树街九号。\n店里那部公用电话停了。")
-	_bubble("背上二楼的包。\n废井后头有个箱子给你。")
+	_bubble(f.OLD_SLIP+"\n维克·雷恩先生，您的右手修复费不予赔付。")
+	_bubble("七号仓事发当晚，门岗没有您的进厂记录。")
 	if s.water_book.asked_print:
 		_bubble(ASK,true)
 		_bubble(PRINT)
@@ -310,12 +314,25 @@ func _neighbour(job:String)->void:
 	var n=s.neighbours
 	if job not in n.letters(s): return
 	_bubble(n.message(s,job))
+	if n.is_taken(s,job):
+		if job=="foley" and s.foley.delivered or job=="vitrine" and s.display.delivered or job=="case" and n.casebook.finished:
+			return
+		var spot:String={"foley":"录音机","parcel":"托寄单","vitrine":"两张画","case":"那张照片"}[job]
+		_stamp(spot+"在理货台的托付单旁。")
+		return
 	if not Stock.local_open(s):
-		_stamp("回店打烊后再办。")
-	elif job=="foley" and not n.tried(s):
-		_options([["到店门口试拉一下","try_shutter"]])
+		_stamp("歇业后再回信。")
+		return
+	if not n.can_accept(s,job): return
+	if job=="foley":
+		_bubble("四样声音，凑够四秒。工钱 %d G，缺的道具一件租 %d G。"%[s.foley.FEE,s.foley.RENT])
+	elif job=="vitrine":
+		_bubble("两幅都要像，至少对上 %d%%。"%s.display.GOAL)
+	if code.ends_with(":reply"):
+		var reply:String={"foley":"我试试。录好叫你。","vitrine":"两张画都留给我吧。","parcel":"行，饭盒搁最上头。","case":"我翻翻柜台的存根。"}[job]
+		_composer(reply,"send_letter/"+job,true)
 	else:
-		_options([["查看"+n.subject(job) if n.is_taken(s,job) else "了解"+n.subject(job),"neighbours/"+job]])
+		_options([["回信","draft_letter/"+job]])
 
 func _notices()->void:
 	if f.flags.has("prints"): _bubble("收银台、薄柜蓝图各领一份。")

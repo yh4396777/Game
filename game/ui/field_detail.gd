@@ -44,6 +44,16 @@ var _angles := Vector2.ZERO
 var _turn: Tween
 var _extent := Vector2(308,300)
 
+# 证人只在靠近并开口时取证。重新排版或暂停回来不能再记一次口供。
+static func speak(panel)->void:
+	var witness:Dictionary=panel.get_meta("witness",{})
+	var person:Dictionary=panel.s.harbor.trail.People.resident(panel.s)
+	if panel.arg!="wing_person" or not witness or not person or person.label!=witness.speaker:
+		panel.clear()
+		return
+	var answer:String={"keeper":"好，我轻点。","engineer":"那就麻烦你了。","notice":"辛苦了。","office":"明白。"}.get(person.face,"我记下了。")
+	panel._conversation(witness.speaker,witness.line,[["back",answer]])
+
 func setup(panel, id: String) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	size = Vector2(1600,900)

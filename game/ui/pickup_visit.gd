@@ -1,9 +1,11 @@
 extends Control
 ## 营业中的来客与长途共用镜头、字幕和答话。只给当前一句和此刻能做的事。
 const T=preload("res://ui/theme.gd")
+const Band=preload("res://ui/dialogue_band.gd")
 const Lines=preload("res://story/pickup_lines.gd")
 const Reading=preload("res://ui/reading.gd")
 const Leaf=preload("res://ui/paper_leaf.gd")
+const Book=preload("res://ui/milo_book.gd")
 const Prop=preload("res://ui/archive_art.gd")
 const VISIT=preload("res://art/pickup/visits.png")
 const CROSSING=preload("res://art/pickup/crossing.png")
@@ -36,9 +38,9 @@ var _ink:ShaderMaterial
 var _speech:Label
 var _who:Label
 var _rows:Control
-var _lines:=0
 var _asks:=false
 var _flat:=false
+var _book:Book
 var _offer:Leaf
 var _awaiting_turn:=false
 var _flash:=false
@@ -46,9 +48,7 @@ var _locked:=false
 var _serial:=0
 var _guest:Dictionary
 var _cue_at:=-1.
-var _choices_y:=740.
 var _point:=Vector2(.5,.5)
-var _gradient:GradientTexture2D
 
 func setup(p,id:String)->void:
 	_panel=p
@@ -67,19 +67,15 @@ func setup(p,id:String)->void:
 	_ink.set_shader_parameter("ink",.76)
 	_shot.material=_ink
 	_shot.draw.connect(_picture)
+	if id in ["raincoat","shipmates"]:
+		_book=Book.new()
+		add_child(_book)
+		_book.revealed.connect(_exposed)
 	_veil=Node2D.new()
 	add_child(_veil)
 	_veil.draw.connect(_shade)
-	_gradient=GradientTexture2D.new()
-	var ramp:=Gradient.new()
-	ramp.colors=PackedColorArray([Color("06090b00"),Color("06090bde"),Color("06090b")])
-	ramp.offsets=PackedFloat32Array([0.,.68,1.])
-	_gradient.gradient=ramp
-	_gradient.fill_from=Vector2(.5,0)
-	_gradient.fill_to=Vector2(.5,1)
-	_speech=T.label(self,"",Rect2(246,686,1180,117),T.px(29))
-	_who=T.label(self,"",Rect2(37,686,170,117),T.px(21),T.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
-	_who.add_theme_font_override("font",T.story())
+	_speech=T.label(self,"",Band.words_rect(0,1),T.px(T.SPEECH))
+	_who=Band.speaker(self,"",0)
 	_rows=Control.new()
 	_rows.size=size
 	_rows.mouse_filter=MOUSE_FILTER_IGNORE
@@ -87,10 +83,10 @@ func setup(p,id:String)->void:
 	_reveal()
 
 func _button(title:String,rect:Rect2,index:int)->Button:
-	var b:=T.button(_rows,title,rect,_advance.bind(index,_serial),false,T.px(24))
+	var respond:=_advance.bind(index,_serial)
+	var b:=Band.reply(_rows,title,rect,index,_panel.show_keys,respond) if _asks else T.button(_rows,title,rect,respond,false,T.px(T.REPLY))
 	var intent:String=Lines.exits(beat.row)[index][1]
 	b.set_meta("intent","respond/"+(intent if intent!="" else "next"))
-	b.add_theme_font_override("font",T.story())
 	_panel._choices.append(b)
 	if index==0:
 		b.set_meta("entry",true)
@@ -105,6 +101,7 @@ func _reveal()->void:
 	outcome=""
 	_serial+=1
 	var row:Array=beat.row
+	if _book: _book.present(beat,_flat)
 	var name_card:String=row[0]
 	var changed:=name_card!=_frame
 	if changed:
@@ -118,6 +115,10 @@ func _reveal()->void:
 		if _frame=="lan" or _frame=="smile": _point.x=.34
 		if _panel.sound:
 			match _frame:
+				"drawn","weigh": _panel.sound.cue("leaf")
+				"brass": _panel.sound.cue("enamel")
+				"wood": _panel.sound.cue("timber")
+				"float": _panel.sound.cue("paper")
 				"strikes":
 					_panel.sound.cue("tick")
 					_cue_at=.4
@@ -134,32 +135,35 @@ func _reveal()->void:
 	for old in _rows.get_children():
 		_rows.remove_child(old)
 		old.queue_free()
-	var px:=T.px(29)
-	var step:=T.px(41)
-	var pieces:=Reading.rows(row[2],1155,px)
-	_lines=pieces.size()
+	var px:=T.px(T.SPEECH)
+	var pieces:=Reading.rows(row[2],Band.WIDTH,px)
 	var asks:=Lines.exits(row)
 	_asks=asks[0][0]!=""
-	var layout:=_button_places(asks) if _asks else []
-	_choices_y=layout[0].position.y if _asks else 865.
-	var height:=_lines*step
-	var y:=minf(735.-height*.5,_choices_y-height-27.) if _asks else 783.-height*.5
-	_speech.position=Vector2(259,y)
-	_speech.size=Vector2(1160,height)
+	var y:=Band.top(pieces.size(),asks.size() if _asks else 0)
+	var words:=Band.words_rect(y,pieces.size())
+	_speech.position=words.position
+	_speech.size=words.size
 	_speech.text="\n".join(pieces)
-	Reading.typeset(_speech,px,step)
+	Reading.typeset(_speech,px,Band.line())
+	var speaker:=Band.name_rect(y)
 	_who.text=row[1]
-	_who.position=Vector2(31,y)
-	_who.size=Vector2(186,step)
+	_who.position=speaker.position
+	_who.size=speaker.size
 	accessibility_name=_who.text+"　"+row[2]
+	accessibility_description=""
+	match _frame:
+		"book": accessibility_description="米洛的西岸康复手册，右手，2082 年。扣在台上。"
+		"drawn","brass","wood": accessibility_description="铁皮上两颗铆钉，右灯只露半个。下半页压着张领货票。"
+		"float": accessibility_description=Book.Art.DESCRIPTION
+		"weigh": accessibility_description="七号仓过磅联。船名 Dawn IV，铜，三吨半。"
 	if _asks:
-		for j in asks.size(): _button(asks[j][0],layout[j],j)
+		for j in asks.size(): _button(asks[j][0],Band.answer_rect(j,asks.size()),j)
 	else:
 		var next:=_button("",Rect2(20,40,1560,843),0)
 		next.accessibility_name="听下去"
 		next.set_meta("custom_focus",true)
 		for state in ["normal","hover","pressed","focus"]: next.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-		next.draw.connect(func(): T.pointer(next,Vector2(1470,755),T.GOLD,6.))
+		next.draw.connect(func(): T.pointer(next,Vector2(1300,y+Band.line()*.5),T.GOLD,6.))
 	_veil.queue_redraw()
 	if _frame.begins_with("bid_"):
 		if not _offer:
@@ -176,28 +180,6 @@ func _reveal()->void:
 		_offer=null
 	_refresh()
 
-func _button_places(choices:Array)->Array:
-	var widths:=[]
-	var sum:=0.
-	for option in choices:
-		var w:=maxf(244.,T.story().get_string_size(option[0],0,-1,T.px(24)).x+75.)
-		widths.append(w)
-		sum+=w
-	var locations:=[]
-	var gap:=35.
-	sum+=gap*(widths.size()-1)
-	if sum>1450.:
-		var y:=860.-choices.size()*73.
-		for i in choices.size():
-			locations.append(Rect2(196,y,1208,69))
-			y+=73.
-	else:
-		var x:=(1600.-sum)*.5
-		for w in widths:
-			locations.append(Rect2(x,782,w,77))
-			x+=w+gap
-	return locations
-
 func _quote(page:Node2D,back:bool)->void:
 	page.draw_texture_rect(Prop.PAPER,Rect2(0,0,714,470),false,Color("d4dce1"))
 	Prop._line(page,386,100,"分发清单" if back else "声音素材收购单",25)
@@ -213,12 +195,26 @@ func _turned(back:bool)->void:
 	elif back and _frame=="bid_front": _advance(0,_serial)
 	elif not back and _frame=="bid_back" and beat.stage in ["reverse","bid2"] and beat.i==0: previous()
 
-func _advance(index:int,token:int)->void:
+func _exposed()->void:
+	_advance(0,_serial,true)
+
+func put_down()->void:
+	if _book: _book.cancel()
+	if _offer:
+		_awaiting_turn=false
+		_offer.cancel()
+
+func _advance(index:int,token:int,from_prop:=false)->void:
 	if _locked or token!=_serial or not is_visible_in_tree() or not can_process(): return
 	if _offer and _offer._moving(): return
 	var list:=Lines.exits(beat.row)
 	if index<0 or index>=list.size(): return
+	if _book and not from_prop and _book.operate(): return
 	var target:String=list[index][1]
+	if target=="pictured":
+		_panel.command.emit("back")
+		return
+	if target=="coffee" and _panel.sound: _panel.sound.cue("click")
 	if _offer and _frame=="bid_front" and not _offer.back:
 		_awaiting_turn=true
 		_offer.flip()
@@ -236,6 +232,9 @@ func _advance(index:int,token:int)->void:
 		# 两次追问回到同一处不必不断延长回放路径。
 		_trim_cycles()
 	path.append(index)
+	if target=="fetch":
+		_panel.command.emit("back")
+		return
 	_reveal()
 
 func _trim_cycles()->void:
@@ -244,14 +243,17 @@ func _trim_cycles()->void:
 	for pick in path:
 		var state:=Lines.locate(pages,curtailed)
 		if state.is_empty(): return
-		var key:=[state.stage,state.i,state.heard]
+		var key:=[state.stage,state.i,state.heard,state.pictured]
 		if recent.has(key) and recent[key]<curtailed.size(): curtailed.resize(recent[key])
 		recent[key]=curtailed.size()
 		curtailed.append(pick)
 	if not Lines.locate(pages,curtailed).is_empty(): path.assign(curtailed)
 
 func previous()->bool:
-	if _locked or not path: return false
+	if _locked or not path or beat.stage=="pictured": return false
+	if _book and _book.busy():
+		_book.cancel()
+		return true
 	if _offer:
 		_awaiting_turn=false
 		_offer.cancel()
@@ -260,6 +262,9 @@ func previous()->bool:
 	return true
 
 func retract()->bool:
+	if _book and _book.busy():
+		_book.cancel()
+		return true
 	if beat.get("stage","") in ["deposit","pass","keep","refuse","sign","sell","absent"]: return previous()
 	return false
 
@@ -273,9 +278,12 @@ func _input(ev:InputEvent)->void:
 	var root_view:=get_viewport()
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index==MOUSE_BUTTON_RIGHT:
 		_panel.command.emit("back")
+	elif _book and _book.handle(ev):
+		pass
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if ev.keycode==KEY_BACKSPACE or (ev.keycode==KEY_LEFT and not _asks): previous()
 		elif not _asks and ev.keycode in [KEY_RIGHT,KEY_DOWN,KEY_SPACE,_panel.KeyMap.key(KEY_E)]: _advance(0,_serial)
+		elif _asks and ev.keycode>=KEY_1 and ev.keycode<=KEY_4: _advance(ev.keycode-KEY_1,_serial)
 		elif _asks and ev.keycode==KEY_SPACE: pass
 		else: return
 	else: return
@@ -289,6 +297,7 @@ func _process(delta:float)->void:
 	if not _flat and _age<6.6: _refresh()
 
 func _refresh()->void:
+	if _book: return
 	_ink.set_shader_parameter("exposure",.36 if _frame.begins_with("bid_") else 1.12)
 	_ink.set_shader_parameter("flare",0. if _flat or not _flash else .8*(1.-smoothstep(.04,.43,_age)))
 	_ink.set_shader_parameter("grain_frame",0. if _flat else floorf(_age*12.)*1.28)
@@ -296,6 +305,7 @@ func _refresh()->void:
 	_shot.queue_redraw()
 
 func _picture()->void:
+	if _book: return
 	var src:Array=SHOTS[_frame]
 	var photo:Texture2D=src[0]
 	var idx:int=src[1]
@@ -308,12 +318,7 @@ func _picture()->void:
 	_shot.draw_texture_rect_region(photo,FRAME,Rect2(raw.position+(raw.size-crop)*_point,crop))
 
 func _shade()->void:
-	var bottom:=minf(FRAME.end.y+3,_speech.position.y+(_speech.size.y*.4 if not T.deep else -3.))
-	var y:=bottom-165.
-	_veil.draw_texture_rect(_gradient,Rect2(0,y,1600,165),false)
-	_veil.draw_rect(Rect2(0,bottom,1600,900-bottom),Color("06090b"))
-	var point:=_who.position.y+_who.size.y*.5
-	_veil.draw_line(Vector2(237,point-12),Vector2(237,point+12),Color(T.GOLD,.52),1.8)
+	Band.paint(_veil,_speech.position.y,_panel.deep_ink)
 
 func _draw()->void:
-	draw_rect(DECK,Color("06090b"))
+	if not _book: draw_rect(DECK,Color("06090b"))

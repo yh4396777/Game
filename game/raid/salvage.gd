@@ -30,13 +30,25 @@ static func available(s,loc:String) -> Dictionary:
 	var stock:Array=s.inv.list_at(loc)
 	return stock.front() if stock else {}
 
+static func loose(s,loc:String) -> Dictionary:
+	var id=s.inv.field.loose.get(loc)
+	if id==null: return {}
+	var item:Dictionary=s.inv.items.get(id,{})
+	return item if item.get("loc")==loc else {}
+
+static func title(s,item:Dictionary) -> String:
+	return preload("res://shop/landed_goods.gd").title(item,s.inv.info(item.kind).name)
+
 static func use_for(s,item:Dictionary,style:String) -> String:
-	for need in s.market.order_short(s,item.kind):
-		if preload("res://shop/landed_goods.gd").kept_quality(item,s.inv.bag_tier)>=need.q: return "%s的订单还差 %d 件。"%[need.name,need.need]
+	var kept:=preload("res://shop/landed_goods.gd").kept_quality(item,s.inv.bag_tier)
+	var need:=preload("res://shop/find_order.gd").for_piece(s,item,kept)
+	if need:
+		if not need.fits: return "%s至少要 %d 分。"%[need.name,need.q]
+		return "%s的订单还差 %d 件。"%[need.name,need.need]
 	var wanted:=preload("res://shop/street_prices.gd").wanted(s,item.kind)
 	if wanted!="": return wanted
 	for key in s.local_trade.BONDS:
-		if not s.flow.flags.get("street_"+key,false): continue
+		if not preload("res://shop/street_contacts.gd").knows_address(s,key): continue
 		var partner:Dictionary=s.local_trade.BONDS[key]
 		if s.local_trade.dates.get(key,0)!=s.day.day and s.local_trade.eligible(key,item):
 			return partner.name+"正在收这种货。"
@@ -49,7 +61,8 @@ static func use_for(s,item:Dictionary,style:String) -> String:
 static func take(s,loc:String,uid:String,quiet:bool) -> String:
 	var item:=available(s,loc)
 	if uid=="" or item.get("id")!=uid: return "架上已经没有这件东西了。"
+	var lift:bool=s.inv.field.loose.get(loc)==uid
 	var error:String=s.inv.move(uid,"bag")
 	if error!="": return error
-	if not quiet: s.run.noise(s.feet.x,s.level)
+	if not quiet and not lift: s.run.noise(s.feet.x,s.level)
 	return ""

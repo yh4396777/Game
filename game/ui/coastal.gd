@@ -8,12 +8,8 @@ const Advice=preload("res://shop/transfer_advice.gd")
 const Source=preload("res://ui/coastal_sources.gd")
 const TABS:={"local":"街坊生意","sea":"沿海货运","flags":"归航簿"}
 
-class Meet extends Node:
-	func _process(_delta:float)->void:
-		var g=get_parent()
-		if g.world.goal=="till" and not g.panel.visible and g.panel.has_meta("coast_till"): return
-		if g.panel.has_meta("coast_till"): g.panel.remove_meta("coast_till")
-		queue_free()
+static func at_counter(s)->bool:
+	return not s.away() and s.level==1 and s.feet.x<=820 and s.day.shop!="open"
 
 static func visible_tab(s,key:String)->bool:
 	if key=="local": return true
@@ -25,7 +21,7 @@ static func resume(g)->bool:
 	var p=g.panel
 	var link:Dictionary=p.get_meta("coast_link",{})
 	if not link: return false
-	if not g.s.coast.available(g.s) or link.day!=g.s.day.day or not p.page in link.pages:
+	if not at_counter(g.s) or not g.s.coast.available(g.s) or link.day!=g.s.day.day or not p.page in link.pages:
 		if p.page not in ["hands","sew"]: p.remove_meta("coast_link")
 		return false
 	p.remove_meta("coast_link")
@@ -35,15 +31,6 @@ static func resume(g)->bool:
 static func _visit(g,page:String,arg:String)->void:
 	g.panel.set_meta("coast_link",{"day":g.s.day.day,"page":g.panel.arg,"pages":["cart","supply_log"] if page=="cart" else [page]})
 	g.show_page(page,arg)
-
-static func at_till(g)->bool:
-	var p=g.panel
-	var link:Dictionary=p.get_meta("coast_till",{})
-	if not link: return false
-	p.remove_meta("coast_till")
-	if g.s.day.day!=link.day or not g.s.coast.available(g.s) or not g.s.local_trade.tailor_here(g.s) or g.world._arriving!="till": return false
-	g.show_page("coast",link.page)
-	return true
 
 static func render(p)->void:
 	var s=p.s
@@ -63,18 +50,13 @@ static func render(p)->void:
 		_confirm(p,rows,delay)
 		return
 	var choosing:bool=page=="sea" and not c.receipt and not c.voyage and s.flow.rank>=3 and (c.pennants.is_empty() or c.mode!="")
-	var at_sea:bool=page=="sea" and not c.voyage.is_empty()
-	var height:=645 if at_sea else (752 if choosing else 764)
-	L.open(p,"",1152,height,1410,730 if at_sea else 794)
+	L.open(p,"",1152,764,1410,794)
 	var i:=0
 	for k in TABS:
 		if not visible_tab(s,k): continue
 		var on:bool=k==tab
-		var b:=L.button(p,TABS[k],"voyage/"+k,28+i*174,22,164,false,62,26 if on else 21)
-		b.add_theme_color_override("font_color",T.FOCUS if on else T.SOFT)
-		if on:
-			b.add_theme_font_override("font",T.story())
-			b.draw.connect(func():b.draw_line(Vector2(28,b.size.y+11),Vector2(b.size.x-28,b.size.y+11),T.GOLD,2.5))
+		var b:=L.button(p,TABS[k],"voyage/"+k,28+i*174,22,164,false,62,T.TAB)
+		L.mark(b,on)
 		i+=1
 	L.right(p,T.money(s.day.cash),773,27,255,54,21,T.SOFT)
 	p._line(96)
@@ -216,7 +198,7 @@ static func _stock(p,k:String,home:bool,index:int,delay:int)->void:
 					L.button(p,"去旧街摊","voyage/stall:"+k,879,386,216,true).set_meta("entry",true)
 				if parts:
 					for j in parts.size(): L.icon(p,parts[j],550+72*j,493,58)
-					L.button(p,"加入采购清单","voyage/shop:"+k,797,489,298,pick=="",61,20).set_meta("entry",true)
+					L.entry(p,"加入采购清单","voyage/shop:"+k,797,489,298,pick=="",61,20).set_meta("entry",true)
 				elif home and s.flow.rank>=2:
 					if s.flow.deliveries.any(func(row):return row.kind in kinds):
 						L.button(p,"查看已订购","voyage/supplied:"+k,550,490,305).set_meta("entry",true)
@@ -224,7 +206,7 @@ static func _stock(p,k:String,home:bool,index:int,delay:int)->void:
 						L.button(p,"查看采购清单","voyage/list:"+k,550,490,305).set_meta("entry",true)
 				elif pick=="" and home:
 					L.paragraph(p,["去鱼行后街看看有没有搪瓷杯。","风筝架下有时能找到布料。","货梯间偶尔能捡到空瓶。"][Coast.PORTS.keys().find(k)] if a.stage(k)==0 else "街坊这里还收样，等找到货再送也行。",552,410,530,110,19,T.SOFT)
-			if not home: L.button(p,"找工艺样品","voyage/source:"+k+":load",551,490,293,pick=="").set_meta("entry",true)
+			if not home: L.entry(p,"找工艺样品","voyage/source:"+k+":load",551,490,293,pick=="").set_meta("entry",true)
 	for i in mini(4,rows.size()-page*4):
 		var item:Dictionary=rows[page*4+i]
 		var leg:Dictionary={} if home else c.leg(s,k,item,index,delay)
@@ -290,7 +272,7 @@ static func _plan(p,rows:Array,delay:int)->void:
 		var product:String=s.inv.info(kind).name
 		var available:bool=not c.stock(s,k).is_empty()
 		L.icon(p,kind,550,y+10,75)
-		L.label(p,product if row else port,643,y-1,269,53,22 if product.length()<6 else 19)
+		L.label(p,product if row else port,643,y-1,269,53,T.BODY)
 		var line:String=port if row else "急收 "+product
 		if row and row.current: line+="   顺潮"
 		if row and row.special: line+="   工艺印"
@@ -482,9 +464,9 @@ static func _return_goods(p)->void:
 	L.label(p,"第 %d 航已返港"%c.trips+("   新旗" if bill.won else ""),551,117,550,62,24,T.GOLD)
 	_account(p,bill.route.length(),bill.value,bill)
 	var stamped:bool=bill.get("marks","")!=""
-	L.paragraph(p,c.letter(p.s),551,188,551,131 if stamped else 173,18 if stamped else 21)
+	L.paragraph(p,c.letter(p.s),551,180,551,142,T.LINE_ITEM)
 	if stamped:
-		L.label(p,"新工艺印    "+c.label(bill.marks),551,321,550,49,18,T.MINT)
+		L.label(p,"新工艺印    "+c.label(bill.marks),551,325,550,49,T.CAPTION,T.MINT)
 	L.label(p,"回程货只挑一份",551,377,505,51,21,T.GOLD)
 	var i:=0
 	for k in bill.route:
@@ -520,7 +502,7 @@ static func _history(p)->void:
 			if i==0: button.set_meta("entry",true)
 			if i<2: rule(p,546,y+140,551)
 			i+=1
-		L.paragraph(p,"每港首件样品多收 %d G，合格续单多收 %d G。"%[c.CRAFT_PAY,c.FOLLOW_PAY],46,616 if p.large_type else 543,464,137,19,T.PAPER)
+		L.paragraph(p,"每港首件样品 +%d G\n合格续单 +%d G"%[c.CRAFT_PAY,c.FOLLOW_PAY],46,616 if p.large_type else 543,464,137,19,T.PAPER)
 		if c.seals.size()>=2: L.label(p,"集齐三印，送样每趟再加 %d G。"%c.SEAL_PAY,551,672,549,56,18,T.SOFT)
 	elif p.arg=="flags:house":
 		var i:=0
@@ -601,7 +583,7 @@ static func act(g,param:String)->bool:
 		g.toast("请在店里歇业时办理。")
 		return true
 	if param=="":
-		if p.page not in ["shop_rank","counter_stock","suppliers"]: return true
+		if p.page!="counter_stock" or not p.counter_tools or not p.counter_tools.idle or not at_counter(s): return true
 		p.set_meta("coast_note","")
 		p.set_meta("coast_repick","")
 		p.set_meta("coast_origin",p.page)
@@ -610,7 +592,7 @@ static func act(g,param:String)->bool:
 		p.set_meta("voyage_delay",0)
 		g.show_page("coast","local" if s.flow.rank<3 else "sea")
 		return true
-	if p.page!="coast": return true
+	if p.page!="coast" or not at_counter(s): return true
 	var draft:Array=p.get_meta("voyage_draft",[])
 	var delay:int=p.get_meta("voyage_delay",0)
 	var menu:String=p.arg.get_slice(":",0)
@@ -640,22 +622,6 @@ static func act(g,param:String)->bool:
 				p.set_meta("voyage_draft",others)
 				p.set_meta("find_sample",k if op=="prepare" else "")
 				target="load:"+k+":0"
-		"machine":
-			if menu!="source" or k not in ["T","L"] or k!=p.arg.get_slice(":",1) or not s.bench.available(s) or not preload("res://shop/growth.gd").allows(s,"workshop"): return true
-			var link:=Source.machine(s,k)
-			if link!="":
-				_visit(g,"desk",link)
-				return true
-			target=p.arg
-			error="这批旧机已售完。"
-		"walk":
-			if menu!="source" or k!="R" or p.arg.get_slice(":",1)!="R" or not a.progress.has("R"): return true
-			var path:String=p.arg
-			p.clear()
-			p.set_meta("coast_till",{"day":s.day.day,"page":path})
-			g.world.request("till")
-			g.add_child(Meet.new())
-			return true
 		"tailor":
 			if p.arg!="source:R:"+uid or not a.tailor_here(s): return true
 			var order:Dictionary=a.tailoring(s)

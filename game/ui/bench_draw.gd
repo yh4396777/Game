@@ -26,6 +26,14 @@ static func _region(kind:String)->Rect2:
 	return Rect2(x,y,end_x-x,end_y-y)
 
 static func on_table(c:CanvasItem,kind:String,area:Rect2,tint:=Color.WHITE,hero:=false) -> void:
+	const Parts=preload("res://art/loose_parts.gd")
+	var part:="cord@hawser" if kind=="hawser" else kind
+	if Parts.CUTS.has(part):
+		if hero:
+			for i in [25.,14.,6.,2.]:
+				Parts.draw(c,part,Rect2(area.position+Vector2(.65,1)*i,area.size),Color(0,0,0,.24))
+		Parts.draw(c,part,area,tint)
+		return
 	if kind in ["dynamo","field_dynamo","generator"]:
 		preload("res://ui/dynamo_draw.gd").show(c,area,tint,kind=="field_dynamo",hero,0,false,.81 if kind=="generator" else -1.)
 		return

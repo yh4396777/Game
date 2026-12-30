@@ -10,7 +10,7 @@
     {"id": "xu_cheng", "type": "voice", "name": "许澄"},
     {"id": "announcer", "type": "voice", "name": "电车售票员"},
     {"id": "sailor_mother", "type": "voice", "name": "离港少年的母亲", "face": "family"},
-    {"id": "first", "type": "voice", "name": "街坊"},
+    {"id": "first", "type": "voice", "name": "老丁"},
     {"id": "rain", "type": "voice", "name": "黑雨衣"},
     {"id": "coffee_rush", "type": "voice", "name": "会所管事"},
     {"id": "unemployed", "type": "voice", "name": "失业工人"},

@@ -72,6 +72,6 @@ static func render(p) -> void:
 		L.label(p,time,337,y,401,54,22,T.RUST if warning else T.SOFT)
 	if train:
 		var gain := mini(2 if a.installed.has("lamp") else 1,5-a.progress.get(key,0))
-		L.button(p,"学习" if rank<0 else "练习   +%d" % gain,"skill/"+("learn:" if rank<0 else "train:")+key,792,y,240,not can_make)
+		L.entry(p,"学习" if rank<0 else "练习   +%d" % gain,"skill/"+("learn:" if rank<0 else "train:")+key,792,y,240,not can_make)
 	elif rank<2:
 		L.label(p,"明日可练",805,y,214,53,21,T.SOFT)

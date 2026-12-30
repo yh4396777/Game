@@ -262,10 +262,171 @@ func _stash_original()->void:
 		if op=="cancel": check(s.inv.items[uid].loc=="bag" and not s.inv.field.warned,"取消保留原件")
 	check(s.inv.items[uid].loc=="barter" and s.inv.items[uid].y==2 and s.inv.field.warned,"确认后按预览贴边")
 
+func _take_together()->void:
+	# 后一件拿不下，不能先替玩家挑走发号在前的那件。
+	for heavy in [true,false]:
+		_fresh("barter")
+		panel._keys=false
+		if heavy:
+			for point in [Vector2i.ZERO,Vector2i(2,0),Vector2i(0,2)]:
+				_put("metal","bag",point.x,point.y)
+		else:
+			for i in 19: _put("screw","bag",i%5,floori(i/5.))
+		var small:=_put("cup","barter",0,0)
+		var other:=_put("water_large" if heavy else "cell","barter",2,0)
+		var last:=_put("water_small","barter",3,0)
+		s.inv.field.begin(s.inv,4)
+		s.day.raid="away"
+		var before:=s.inv.dump()
+		var count:=commits
+		var button:Vector2=panel._take.get_center()
+		check(panel._can_take_all(),"三件都摸清，可试装")
+		_key(KEY_F)
+		check(s.inv.dump()==before and commits==count,"全取失败时每件和来路都不变")
+		check(panel._warning and ("克" if heavy else "背包") in panel._hint,"分清太重和空位不够")
+		_button(button,true)
+		_button(button,false)
+		check(s.inv.dump()==before and commits==count,"随即点鼠标也不代拿")
+		await _shot("batch-weight" if heavy else "batch-space")
+		panel._center_on(last)
+		var select:=InputEventKey.new()
+		select.ctrl_pressed=true
+		select.keycode=KEY_A
+		for down in [true,false]:
+			select.pressed=down
+			root.push_input(select,true)
+		check(panel._batch.size()==3,"只选择手头三件")
+		_menu(last,"move")
+		check(s.inv.dump()==before and commits==count and panel._batch.size()==3,"框选拿取也不暗中代选，原选区保留")
+		_key(KEY_ESCAPE)
+		var at:=_point("bag",4,3)
+		_drag_to(last,at)
+		_release(last,at,"bag")
+		check(s.inv.items[last].loc=="bag" and s.inv.items[small].loc=="barter" and s.inv.items[other].loc=="barter" and commits==count+1,"可以自己挑最后一件")
+		check(s.inv.move(last,"barter")=="" and s.inv.items[last]==before.items[last],"按原方位放回")
+		for it in s.inv.list_at("bag"): s.inv.remove(it.id)
+		_key(KEY_F)
+		_key(KEY_F)
+		check(s.inv.list_at("barter").is_empty() and s.inv.list_at("bag").size()==3 and commits==count+2,"腾出空间后再全取一次，重复按键不重复提交")
+
+func _tight_headers()->void:
+	var old:=T.large
+	for large in [false,true]:
+		T.large=large
+		panel._large=large
+		_fresh()
+		var name:="东码头修船厂夜班工具和零件柜"
+		s.facilities.units={"unit_1":{"plan":"cabinet","name":name,"level":1,"x":460,"tier":1,"dir":1}}
+		check(name.length()==14 and s.inv.sync_cabinets(s.facilities.units),"装入长名货柜")
+		s.feet.x=460
+		panel.setup(s.inv,"unit_1",name,T.FONT)
+		panel.connect_actions(s,Callable())
+		panel._keys=false
+		panel._windows.unit_1.scale=.6
+		panel._windows.bag.scale=.6
+		panel._layout_windows()
+		_put("screw","unit_1",0,0)
+		for point in [Vector2i.ZERO,Vector2i(2,0),Vector2i(0,2)]:
+			_put("metal","bag",point.x,point.y)
+		var cab:Dictionary=panel._windows.unit_1
+		var title_width:=T.display().get_string_size(name,0,-1,T.px(23)).x
+		check(33+title_width+8<=cab.pin_rect.position.x-cab.rect.position.x,"最窄柜面也读全十四字，图钉另留空位")
+		var bag:Dictionary=panel._windows.bag
+		var mass:=T.FONT.get_string_size("24.00/25 kg",0,-1,T.px(18)).x
+		var title:=T.display().get_string_size("随身包",0,-1,T.px(23)).x
+		check(33+title+8+mass<=bag.pin_rect.position.x-bag.rect.position.x,"双位数重量与包名、图钉分开")
+		check(not cab.rect.intersects(bag.rect),"首次并排开柜不压住背包")
+		if large: await _shot("cabinet-long-large")
+		_fresh("store")
+		panel._keys=false
+		s.inv.store_pages=128
+		panel._windows.store.scale=.6
+		panel._layout_windows()
+		var pin:Rect2=panel._windows.store.pin_rect
+		check(panel._next.end.x<=pin.position.x,"最窄仓库翻页不戳到图钉")
+		var width:=T.FONT.get_string_size("128 / 128",0,-1,T.px(20)).x
+		check(panel._next.position.x-panel._prev.end.x>=width,"三位数页码不截尾")
+		_key(KEY_PAGEUP)
+		check(panel._page==127,"第一页向前回到末页")
+		if large: await _shot("store-last-large")
+		var next:Vector2=panel._next.get_center()
+		next.x=panel._next.end.x-2
+		_button(next,true)
+		_button(next,false)
+		check(panel._page==0 and not panel._windows.store.pin,"点箭头右边只翻页")
+		_button(pin.get_center(),true)
+		_button(pin.get_center(),false)
+		check(panel._windows.store.pin and panel._page==0,"点图钉只固定窗口")
+	T.large=old
+	panel._large=old
+
+func _bell_trial()->void:
+	_fresh("bag")
+	s.day.raid="away"
+	s.harbor.area="street"
+	s.feet.x=428
+	var lines=s.harbor.lines
+	lines.bells.apartment={"kind":"cup"}
+	var water:=_put("water_large","bag",1,1)
+	var cup:=_put("cup","bag",4,1)
+	var target:=_point("bag",2,1)
+	var before:=s.inv.dump().duplicate(true)
+	var old_keys:bool=panel._keys
+	panel._keys=false
+	panel.queue_redraw()
+	check(panel._bag_bell().is_empty(),"看不见、没听过的檐铃不预告答案")
+	_drag_to(cup,target)
+	check(panel._bag_bell().is_empty(),"没听过檐铃时试放也不报音")
+	await _shot("bell-unheard")
+	_key(KEY_ESCAPE)
+	lines.heard="apartment"
+	check(panel._bag_bell().get("pair",{}).is_empty(),"杯和瓶原本隔着空格")
+	_drag_to(cup,target)
+	var trial:=panel._bag_bell()
+	check(trial.get("pair",{}).get("notes","")=="gm" and trial.get("note","").begins_with("试放") and "檐铃" not in trial.get("note",""),"试放只报自己包里的碰声")
+	check(s.inv.dump()==before and lines.lowered.is_empty(),"试放不挪物，不摇铃，不放下吊篮")
+	await _shot("bell-trial")
+	panel.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_button(target,false)
+	check(s.inv.dump()==before and panel._held=="" and panel._bag_bell().get("pair",{}).is_empty(),"失焦、松手后撤去试放接缝")
+	panel._center_on(cup)
+	_key(KEY_ENTER)
+	_key(KEY_LEFT)
+	_key(KEY_LEFT)
+	check(panel._held==cup and panel._bag_bell().get("pair",{})==trial.get("pair",{}),"键盘试摆和鼠标同一接缝")
+	_key(KEY_LEFT)
+	check(panel._bag_bell().is_empty(),"压住瓶子不能试放")
+	_key(KEY_ESCAPE)
+	check(s.inv.dump()==before,"键盘取消仍在原格")
+	_drag_to(cup,target)
+	_release(cup,target,"bag")
+	check(lines.Chords.strike(s.inv)==trial.get("pair",{}) and s.inv.items[water].x==1,"落位后实物接缝与预报一致")
+	var old:=T.large
+	T.large=true
+	panel._large=true
+	panel._dark=true
+	panel._surface=panel.StockGrid.surface(true)
+	panel.queue_redraw()
+	await _shot("bell-settled-large")
+	lines.collected.apartment=cup
+	check(panel._bag_bell().is_empty(),"取过货不再报接缝")
+	lines.collected.clear()
+	s.feet.x+=160.
+	check(panel._bag_bell().is_empty(),"走远不报音")
+	panel._keys=old_keys
+	T.large=old
+	panel._large=old
+	panel._dark=false
+
 func _run()->void:
 	root.add_child(panel)
+	panel._keys=false
 	panel.changed.connect(func():commits+=1)
 	await process_frame
+	if DisplayServer.get_name()!="headless":
+		# 渲染器刚起时焦点变更有时晚于首帧。等窗口稳定再拖，失焦撤回另有独立检查。
+		for i in 6: await RenderingServer.frame_post_draw
+		await process_frame
 	await _corners()
 	await _reject()
 	await _horizontal()
@@ -273,6 +434,9 @@ func _run()->void:
 	_actions()
 	_pages()
 	_stash_original()
+	await _take_together()
+	await _tight_headers()
+	await _bell_trial()
 	panel.free()
 	await process_frame
 	print("Pack snap %d checks, %d failed"%[checks,failed])

@@ -15,7 +15,8 @@ const MID := Vector2(800,450)
 signal rolling
 var _shutter:Sprite3D
 var _lift:=-1.
-var _trial_time:=0.
+const Chain=preload("res://world/door_chain.gd")
+var chain:=Chain.new()
 var _rolling:=false
 const SHUTTER:=Rect2(236,535,94,178)
 var _glazing: Sprite3D
@@ -133,13 +134,12 @@ func _reverse_angle(delta:float)->void:
 	spray.get_viewport().render_target_update_mode=SubViewport.UPDATE_DISABLED
 	desk_view.update(self,delta)
 
-# Move the camera along its rail only on entry/exit of a full-height
-# conversation. Scroll position, changing sentences and focus never drive it.
-func reading_space(column: bool, big: bool, instant: bool, retail:=false) -> void:
+# 只在让出货盘、收回货盘时移机。问答、回看和字号一律不动机位。
+func frame_tray(retail:bool,instant:bool)->void:
 	if desk_view and desk_view.visible:
-		desk_view.frame(column,retail,instant)
+		desk_view.frame(retail,instant)
 		return
-	_column_goal=-183. if retail else ((313. if big else 128.) if column else 0.)
+	_column_goal=-183. if retail else 0.
 	if (instant or retail or _column_shift<0.) and visible and camera:
 		camera.position.x+=_rail(_column_goal-_column_shift)
 		_column_shift=_column_goal
@@ -682,6 +682,7 @@ func _keeper(phase: String, x: float, facing: int, stride: float) -> void:
 	caster.study_kind=_shop.building.keeper.study_kind
 	caster.speaking=visitor.visible and _s.trade.serving
 	caster.receiving=caster.speaking
+	chain.restore(caster)
 	caster.perform(phase,stride,facing,0.,false,x<516 and openness>.12,clock)
 	merchant_shadow.position = _point(x,foot-4.,depth+.05)
 
@@ -773,8 +774,8 @@ func _enter(code: String) -> void:
 func shutter_down()->bool:
 	return not visible or (_lift==0. and not visitor.visible and openness<=.01 and (not plate_mesh.visible or (plate_state!=2 and _turn_plate<=.001)))
 
-func test_shutter() -> void:
-	_trial_time=.85
+func test_shutter(by_hand:=false) -> void:
+	chain.drop(by_hand)
 
 func _roll(delta:float) -> void:
 	# Start closing only after both heels and the swinging glass door have cleared.
@@ -786,10 +787,7 @@ func _roll(delta:float) -> void:
 		rolling.emit()
 	_rolling=_lift!=target_lift
 	_lift=move_toward(_lift,target_lift,delta*1.72)
-	var shown:=_lift
-	if _trial_time>0.:
-		_trial_time=maxf(0.,_trial_time-delta)
-		if not T.reduced: shown+=(-.32 if opened else .32)*sin(PI*_trial_time/.85)
+	var shown:=clampf(_lift+(-1. if opened else 1.)*chain.advance(_shop,delta,T.reduced),0.,1.)
 	_shutter.visible=shown<1.
 	if _shutter.visible:
 		var fraction:=1.-smoothstep(0.,1.,shown)
@@ -850,6 +848,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_column_goal=0.
 		_person = ""
 		_lift=-1.
+		chain.reset()
 		_rolling=false
 		_visit = -1
 		_visit_day = -1
@@ -883,6 +882,9 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 		_turn_plate=move_toward(_turn_plate,0.,delta)
 		plate_mesh.rotation.y=1.46*smoothstep(0.,.31,_turn_plate)
 		plate_mesh.rotation.z=.036+.08*sin(_turn_plate*22.)*_turn_plate/.31
+		if map.hand_at=="sign" and state==1:
+			plate_mesh.rotation.y=map.hand_pull*1.51
+			plate_mesh.rotation.z=.036-.078*sin(map.hand_pull*PI)
 	var prior: int=_decor.tick
 	_decor.sync(map)
 	_display.visible=_decor.visible
@@ -939,6 +941,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	var meeting:bool=visitor.visible and (map.goal=="till" or _s.trade.serving) and absf(px-470)<56.
 	var facing := 1 if not meeting and not _s.trade.serving and map.facing>0 and absf(px-470)>5 else -1
 	if walking: facing=map.player._direction
+	elif map.hand_at=="shutter_pull": facing=-1
 	_keeper(phase,land,facing,map.player.stride)
 	if next!=held_kind:
 		held_kind = next
@@ -993,6 +996,10 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 
 	if _s.flow.modern:
 		_pins.sign=projected(plate_mesh.global_position)
+	if Chain.hangs(_s):
+		var ring:=chain.center(_chain_top(),_chain_scale())
+		if map.places.has("shutter_pull"): _pins.shutter_pull=ring
+		chain.pose(self,ring)
 	_notice_board.visible=map.places.has("board")
 	if _notice_board.visible:
 		_notice_board.modulate=Color("fff3d4") if map._hover_id=="board" else Color("bfb5a3")
@@ -1025,8 +1032,18 @@ func target(screen: Vector2) -> String:
 	if Rect2(664,267,579,198).has_point(_local_point(screen,GLASS)): return "shelf"
 	return ""
 
+
+func _chain_top()->Vector2:
+	return projected(_point(Chain.WALL_X,Chain.WALL_Y,DOOR))
+
+func _chain_scale()->float:
+	return (projected(_point(Chain.WALL_X,Chain.WALL_Y+Chain.LENGTH,DOOR))-_chain_top()).length()/Chain.LENGTH
+
 func _prompt() -> void:
-	if visible and _s: _life.foreground(self)
+	if visible and _s:
+		if Chain.hangs(_s):
+			Chain.draw(_overlay,_chain_top(),_chain_scale(),chain.pull,chain.sway,_pins.has("shutter_pull") or chain.pull>0.)
+		_life.foreground(self)
 	_overlay.draw_texture_rect(_shade,Rect2(0,0,1600,900),false)
 	if not visible or not _shop or not _shop.active or not _shop.markers: return
 	var hot: String = _shop._hover_id
@@ -1048,6 +1065,7 @@ func _prompt() -> void:
 		hot=near
 	if not _shop.places.has(hot) or not _pins.has(hot) or (hot=="till" and between_guests()): return
 	var p: Vector2 = _pins[hot]
+	if hot==_shop.grip_label: return
 	if hot=="sign": p+=Vector2(63.,1.)
 	if hot=="board": p+=Vector2(42.,-36.)
 	var name_id: String = _shop.places[hot][2]

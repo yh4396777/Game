@@ -5,8 +5,8 @@ const NUMBER:="3166042"
 const NUMBER_PRINT:="316-6042"
 const FOUND:="素秋 · 渡口寄存"
 const VISITS:={
-	"raincoat":["milo","黑雨衣","coffee","好久不见，老雷。"],
-	"shipmates":["milo","米洛","coffee","船要开了。我来跟你说一声。"],
+	"raincoat":["milo","船工","coffee","老丁说等车的檐下开了家铺子。老板，卖咖啡吗？"],
+	"shipmates":["milo","米洛","coffee","过磅单带来了。"],
 	"peaches":["suqiu","女船工","peach","老板，有水果罐头吗？"],
 	"custody":["suqiu","素秋","lullaby","雷老板，能替我收件东西吗？"],
 	"permit":["tape_dealer","旧货商","lullaby","收旧录音。有人往你这儿存过吗？"],
@@ -160,13 +160,6 @@ func schedule(s)->void:
 	for guest in visits:
 		t.queue.insert(slot,guest)
 		slot+=1
-	# 这位客人只认当天店里真正有的货，布置在米洛之后。
-	if next=="raincoat" and t.queue.size()<10 and not t.queue.any(func(g):return g.id=="coffee_rush"):
-		var buyer:Dictionary=t.coffee_guest()
-		buyer.name="穿浅色外套的采购员"
-		buyer.line="收咖啡。一袋一百八。三袋我也要。"
-		buyer.more="您留着自己用？"
-		t.queue.append(buyer)
 	t.total=t.queue.size()
 	t.buyers=t.total-int(t.vendor)
 
@@ -187,6 +180,22 @@ func ready(s,scene:String)->bool:
 	var guest:Dictionary=s.trade.current()
 	return s.day.shop=="open" and s.trade.serving and guest.get("scene_id")==scene and guest.get("important",false) and _eligible(s,scene)
 
+# 画只留在手机上，住院单不离开床头。走到楼上以后才允许给这一趟会面补一张照片。
+func at_counter(s)->Dictionary:
+	if s.day.shop!="open" or s.trade.queue.is_empty() or not _eligible(s,"raincoat"): return {}
+	var visitor:Dictionary=s.trade.queue.front()
+	if visitor.get("scene_id")!="raincoat" or visitor.get("id")!="milo": return {}
+	const Lines=preload("res://story/pickup_lines.gd")
+	return Lines.locate(Lines.scene(s,"raincoat"),visitor.path)
+
+func picture_waiting(s)->bool:
+	return not s.away() and s.level==2 and not s.trade.serving and s.flow.flags.has("mobile") and at_counter(s).get("stage")=="fetch"
+
+func photograph(s)->bool:
+	if not picture_waiting(s): return false
+	s.trade.queue.front().path.append(0)
+	return true
+
 func resolve(s,scene:String,answer:String)->String:
 	if not ready(s,scene): return "门前已经换了人。"
 	var t=s.trade
@@ -196,6 +205,8 @@ func resolve(s,scene:String,answer:String)->String:
 	match scene:
 		"raincoat":
 			if answer not in ["ordered","declined"]: return wrong
+			var current:Dictionary=at_counter(s)
+			if current.get("stage")!=("deposit" if answer=="ordered" else "pass"): return wrong
 			if answer=="ordered":
 				if s.market.orders.has("milo") or s.market.flags.has("signed:milo"): return "这单已经记过了。"
 				var order:={"id":"milo","name":"米洛","kind":"coffee","qty":3,"min_q":1,"deposit":100,"total":360,"due":d.day+1}

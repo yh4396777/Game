@@ -71,6 +71,7 @@ func run()->void:
 	s.power.energy=0
 	hit(open)
 	check(_shows("储能") and _has("auto_set:"+stove),"charge or wait")
+	check(_shows("同款成品 0 件") and _shows("谷物 ×2") and _shows("可用 0") and _shows("暂不扣料"),"没料没电时先看见两个缺口")
 	await _picture("production-short")
 	key(KEY_ESCAPE)
 	check(g.panel.arg==use and not f.auto_info(s,stove).active,"Esc cancels changes")
@@ -93,6 +94,7 @@ func run()->void:
 	for i in 4: check(s.inv.add("grain",cabinet,65,"轮渡")!="","grain to cabinet")
 	g.show_page("facilities",g.panel.arg)
 	_fit("draft")
+	check(_shows("同款成品 0 件") and _shows("可用 4") and not _shows("暂不扣料"),"柜里有四份谷物，没有面包")
 	await _picture("production-draft")
 	g.panel.large_type=true
 	Style.large=true
@@ -108,6 +110,7 @@ func run()->void:
 	await _picture("production-running")
 	hit(open)
 	_fit("active")
+	check(_shows("已耗 1 点储能") and not _shows("可用 "),"在做的这批不显示第二轮缺料")
 	check(_has("auto_stop:"+stove) and not _has("target:"+stove+":2"),"read-only while active")
 	await _picture("production-active")
 	key(KEY_ESCAPE)
@@ -118,8 +121,9 @@ func run()->void:
 	check(s.inv.list_at(cabinet).filter(func(it):return it.kind=="bread").size()==4 and s.power.energy==3,"two batches to linked bin")
 	_fit("stock")
 	await _picture("production-stock")
-	hit("facility/bin_walk:"+stove)
-	check(g.world.goal==cabinet,"visit linked cabinet")
+	check(not _has("bin_walk:"+stove) and _shows(s.inv.bin_name(cabinet)),"显示补货柜名，自己走到柜边")
+	g.command("facility/bin_walk:"+stove)
+	check(g.world.goal=="" and g.panel.arg==use,"旧跳转不能代走")
 	_at(1164)
 	g.show_page("facilities",use)
 	hit(open)
@@ -128,6 +132,8 @@ func run()->void:
 	check(f.start(s,stove,"meal",supply(C.LINES.meal[0]))=="","second recipe")
 	s.day.day+=1
 	f.next_day(s,"晴天")
+	g.show_page("facilities","auto:"+stove+":bread:kitchen:1:0")
+	check(not _shows("已耗 1 点储能") and not _has("auto_set:"+stove),"手工货还在托盘，旧的自动补货单不能显示已扣电或重开")
 	g.show_page("facilities",use)
 	hit("facility/claim:"+stove)
 	hit(open)
@@ -137,8 +143,9 @@ func run()->void:
 	_fit("two recipes")
 	hit(start)
 	check(f.auto_info(s,stove).active and not f.units[stove].batch,"no materials kept waiting")
-	hit("facility/bin_walk:"+stove)
-	check(g.world.goal=="kitchen","visit built-in cabinet")
+	check(not _has("bin_walk:"+stove) and _shows(s.inv.bin_name("kitchen")),"内置柜显示实物名称")
+	g.command("facility/bin_walk:"+stove)
+	check(g.world.goal=="" and g.panel.arg==use,"补货关系不代走到副柜")
 	_at(1164)
 	g.show_page("facilities",use)
 	hit(open)
@@ -149,7 +156,9 @@ func run()->void:
 	g.command(stop)
 	check(f.auto_info(s,stove).active,"late commands cannot change production")
 	await _full()
-	for mode in ["normal","large","ink"]: await _scaled(mode)
+	for mode in ["normal","large","ink"]:
+		await _scaled(mode)
+		await _four_parts(mode)
 	await _tree_plans()
 	g.queue_free()
 	await process_frame
@@ -179,6 +188,7 @@ func _tree_plans()->void:
 	for item in s.inv.list_at("bag"): s.inv.remove(item.id)
 	var parts:=supply(C.PLANS.reclaim[3])
 	g.show_page("mobile")
+	hit("page/shop_rank")
 	hit("shop/shop")
 	check(_has("plan:reclaim") and _shows("材料齐全") and not _has("plan:purifier"),"只看眼前能置办的图纸")
 	check(_has("go:shop:all:0") and not _has("plan:strain"),"完整目录另翻")
@@ -203,13 +213,14 @@ func _tree_plans()->void:
 	key(KEY_ESCAPE)
 	check(root.gui_get_focus_owner().get_meta("intent","")=="facility/go:shop:all:0","退出目录仍能原处重进")
 	key(KEY_ESCAPE)
-	check(g.panel.page=="mobile","回到来处")
+	check(g.panel.page=="shop_rank","回到设备图纸所在的店铺页")
 	s.flow.rank=2
 	s.market.flags.shop_rank=2
 	s.flow.flags.merge({"reply":1,"port":true,"asked_port":true},true)
 	supply({"grain":2})
 	g._apply_access({"large":true,"ink":false,"quiet_motion":true})
 	g.show_page("mobile")
+	hit("page/shop_rank")
 	hit("shop/shop")
 	check(_has("plan:packer") and _shows("港口供货人") and _has("plan:reclaim"),"看得见可领的图纸和已有图纸")
 	await _plant_picture("05-first-large")
@@ -385,7 +396,45 @@ func _scaled(mode:String)->void:
 	s.inv.items[first].marked=true
 	hit("facility/auto_set:"+id)
 	check(not u.batch and not f.auto_info(s,id).active and s.power.energy==2 and _shows("面包 ×4"),"标记变动后更新实际可做批数，旧报价不扣料")
+	check(_shows("谷物 ×4") and _shows("可用 5"),"可投数量与这次用量分开，五份谷物做两批")
 	s.inv.items[first].erase("marked")
 	g.show_page("facilities",g.panel.arg)
 	hit("facility/auto_set:"+id)
 	check(u.batch.get("lots")==3 and s.power.energy==1,"自动补三批只扣一点")
+
+func _four_parts(mode:String)->void:
+	_reset()
+	g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true})
+	var s=g.s
+	var f=s.facilities
+	var mill:=_build_at("mill",1164)
+	f.units[mill].tier=3
+	var need:Dictionary=C.LINES.glass_ship[0]
+	check(f.start(s,mill,"glass_ship",supply(need))=="","亲手做一次瓶中船 "+mode)
+	for night in C.LINES.glass_ship[2]:
+		s.day.day+=1
+		f.next_day(s,"晴天")
+	g.show_page("facilities","use:"+mill)
+	hit("facility/claim:"+mill)
+	s.power.energy=0
+	for kind in need: check(s.inv.add(kind,"kitchen",60,"旧街")!="","瓶中船备料 "+kind)
+	var coupon:String=s.inv.add("energy","kitchen",60,"旧街")
+	hit("facility/auto_open:"+mill)
+	check(_shows("暂不扣料") and _shows("缺 1 点储能"),"可用的能源券不自动授权")
+	hit("facility/refuel:"+mill)
+	_fit("四种实料 "+mode)
+	check(_shows("先兑 1 张券") and not _shows("暂不扣料") and not _shows("一楼 · 副柜"),"确认前看见本柜能源券，不再提示去副柜取券 "+mode)
+	await _picture("production-four-"+mode)
+	key(KEY_ESCAPE)
+	check(s.inv.items.has(coupon) and not f.units[mill].batch and not f.auto_info(s,mill).active,"取消原料与券都还在")
+	hit("facility/auto_open:"+mill)
+	hit("facility/refuel:"+mill)
+	s.inv.items[coupon].marked=true
+	hit("facility/auto_set:"+mill)
+	check(not f.auto_info(s,mill).active and _shows("暂不扣料") and not _shows("先兑 1 张券"),"刚留用的券不能凭旧报价扣走")
+	check(_has("next") and g.panel.get_meta("facility_step",{}).has("cart"),"券不能用时仍可按需加入清单")
+	_fit("缺可用券 "+mode)
+	s.inv.items[coupon].erase("marked")
+	g.show_page("facilities",g.panel.arg)
+	hit("facility/auto_set:"+mill)
+	check(not s.inv.items.has(coupon) and s.power.energy==4 and f.units[mill].batch.get("line")=="glass_ship","一张券和四件实料一起开工 "+mode)

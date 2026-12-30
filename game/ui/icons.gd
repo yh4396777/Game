@@ -5,6 +5,7 @@ const ECHO := preload("res://art/echo.png")
 const Grid := preload("res://pack/grid.gd")
 const Charcoal:=preload("res://ui/charcoal.gd")
 const GOODS=preload("res://art/pack_goods.png")
+const Parts=preload("res://art/loose_parts.gd")
 const RENDERS=preload("res://art/pack_goods.gd").CROPS
 const MASTER=preload("res://art/pack_goods_reel.png")
 const BRASS := preload("res://art/brass.png")
@@ -107,7 +108,9 @@ static func stock(c:CanvasItem,kind:String,area:Rect2,tone:=Color.WHITE,mirror:=
 	_figure(c,key,area,tone,mirror,quarter)
 
 static func _figure(c:CanvasItem,key:String,area:Rect2,tone:Color,mirror:bool,quarter:int)->void:
-	if RENDERS.has(key):
+	if Parts.CUTS.has(key):
+		Parts.draw(c,key,area,tone,mirror,quarter)
+	elif RENDERS.has(key):
 		_render(c,key,area,tone,mirror,quarter)
 	elif CROPS.has(key) or CARRIED.has(key) or FOOD_ICONS.has(key) or SUNDRIES.has(key) or ANTIQUES.has(key) or key in ["old_print","open_plate","umbrella","field_dynamo","dynamo"]:
 		draw_item(c,key,area,tone,mirror,quarter)
@@ -130,6 +133,9 @@ static func draw_jug(c:CanvasItem,area:Rect2,tone:Color,mirror:bool,quarter:int)
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0, on_shelf:=false) -> void:
 	if not rect.has_area(): return
 	var key:=model_key(kind)
+	if Parts.CUTS.has(key):
+		Parts.draw(canvas,key,rect,tone,mirror,quarter,on_shelf)
+		return
 	if RENDERS.has(key) and kind not in ["scrap_radio","lockpick"]:
 		_render(canvas,key,rect,tone,mirror,quarter,on_shelf)
 		return

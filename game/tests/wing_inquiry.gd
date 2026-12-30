@@ -4,14 +4,28 @@ func visit(id:String,x:int=820) -> void:
 	place(id,x,Sections.base(id))
 	g.world.update_view(.5,true)
 
-func inspect(id:String,mouse:=false) -> void:
+func open_at(id:String,mouse:=false) -> void:
 	var m=g.world
 	check(m.nearby()==id,"脚点 "+id+" / "+str(m.nearby()))
 	if not m.places.has(id): return
 	check(m.at_pointer(m.pin(id))==id,"指针 "+id)
 	if mouse: click(m.stage.to_global(m.pin(id)))
 	else: key(KEY_E)
-	check(g.panel.visible and g.panel.page=="field_detail","主动查看 "+id)
+	if id!="wing_person":
+		check(g.panel.visible and g.panel.page=="field_detail","主动查看物证 "+id)
+		return
+	var p=g.panel
+	check(p.visible and p.page=="field_talk" and p._flow!=null,"听证人，不打开检视")
+	if not p._flow: return
+	var who:String=g.s.harbor.trail.People.resident(g.s).label
+	var line:String=p._flow._body.text.replace("\n","")
+	check(p._flow._byline!=null and p._flow._byline.text==who and "「" not in line and not line.begins_with(who),"姓名与证词分排 "+who)
+	check(p._choices.size()==1 and p._choices[0].get_meta("intent","")=="back","问话只需告辞 "+who)
+	if p.large_type: check(p._flow._body.text.split("\n")[-1].length()>3,"大字证词不要留下孤行 "+who)
+	check(p._slip.position.y>=p.Band.TOP and p._flow._body.get_global_rect().position.x==p.Band.LEFT,"现场下沿 "+who)
+
+func inspect(id:String,mouse:=false) -> void:
+	open_at(id,mouse)
 	key(KEY_ESCAPE)
 	check(not g.panel.visible,"收起 "+id)
 
@@ -124,7 +138,23 @@ func evidence(wing:String) -> void:
 	invalid.cases[wing]=3
 	check(not t.restore(invalid) and t.cases[wing]==7,wing+" 拒绝无解锁记录的密室")
 
+func hear(shot_name:String,mouse:=false) -> void:
+	open_at("wing_person",mouse)
+	if not g.panel._flow: return
+	var current=g.panel._flow
+	var day_log:Array=g.s.day.log.duplicate()
+	var sources:Dictionary=g.s.harbor.trail.sources.duplicate()
+	settle(15)
+	await shot(shot_name)
+	g.interact("wing_person")
+	check(current==g.panel._flow and g.s.day.log==day_log and g.s.harbor.trail.sources==sources,"开口后重复输入不重取证词")
+	if mouse: click(g.panel._choices[0].get_global_rect().get_center())
+	else: key(KEY_E)
+	check(not g.panel.visible,"告辞回现场 "+shot_name)
+
 func neighbours() -> void:
+	g.panel.show_keys=false
+	g.world.markers=false
 	var s=g.s
 	var t=s.harbor.trail
 	for wing in t.Cases.FILES:
@@ -132,12 +162,18 @@ func neighbours() -> void:
 		check(s.run.patrols.is_empty(),wing+" 初到不主动开战")
 		check(g.world.places.has("wing_person")== (wing in ["salon","dorm"]),wing+" 在场人物符合当晚背景")
 	visit("dorm_watch")
-	inspect("wing_person",true)
+	await hear("dorm-keeper",true)
 	check(not t.cases.has("dorm"),"陌生宿管不提供证言")
 	s.trade.memories.dockworker={"last":"sold","kind":"meal","visits":1,"date":1}
 	visit("dorm_watch")
 	await shot("returning-worker")
-	inspect("wing_person")
+	await hear("worker")
+	var report:Array=s.day.log.duplicate()
+	check(report.back().contains("港口工人　「") and report.back().contains("三个孔"),"手记仍按原话署名")
+	g.panel.large_type=true
+	g.panel.deep_ink=true
+	await hear("worker-large",true)
+	check(s.day.log==report,"复访说话不重复记账")
 	check(t.cases.get("dorm")==2 and not t.seen.has("dorm_listen"),"帮过工人，口述可替代偷听")
 	check(t.Cases.valid(t.cases,t.seen,t.sources,t.apparatus),"友人作证可保存")
 	restore_probe("口粮证言")
@@ -155,13 +191,15 @@ func neighbours() -> void:
 	check(not t.cases.has("tower"),"报平安之前只问接车")
 	s.harbor.searched.relay_lit=true
 	visit("tower_watch",658)
-	inspect("wing_person",true)
+	await hear("tower-large",true)
+	g.panel.large_type=false
+	g.panel.deep_ink=false
 	check(t.cases.get("tower")==2,"报务员回报故障情报")
 	visit("relay")
 	check(s.run.patrols.is_empty(),"中继站放行")
 	s.trade.memories.engineer={"last":"booked","order_result":"kept","visits":1,"date":3}
 	visit("mill_watch",658)
-	inspect("wing_person")
+	await hear("mill")
 	check(t.cases.get("mill")==2 and s.run.patrols.is_empty(),"工程师担保")
 	visit("mill_evidence")
 	inspect("case_read")
@@ -172,7 +210,7 @@ func neighbours() -> void:
 	check(not g.world.places.has("wing_person") and s.run.patrols.size()==1,"失约没有担保，打手来截工牌")
 	s.market.orders["city-club-7"]={}
 	visit("salon_watch")
-	inspect("wing_person")
+	await hear("salon")
 	check(t.cases.get("salon")==2,"领班认识受托的供货人")
 	t.cases.salon=7
 	visit("salon_watch")

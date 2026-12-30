@@ -38,7 +38,7 @@ static func render(p,arg:String) -> void:
 			replies=[["back","这份还用得上。"]]
 		else:
 			replies=[["back","我回铺里看看。"]]
-	Talk._show(p,"baker",Folk.Cast.name_for("baker"),"红砖渠",words,replies,prior)
+	Talk._show(p,"baker",Folk.Cast.name_for("baker"),words,replies,prior)
 	p.card.set_meta("baker_offer",offer)
 
 static func act(g,param:String) -> void:
@@ -61,5 +61,6 @@ static func act(g,param:String) -> void:
 	if error!="":
 		g.toast(error)
 		return
-	g.toast("两只面包已装进背包。" if offer.take else "面包师　「明晚来红砖渠，给你两只脆皮的。」")
+	if offer.take: g.toast("两只面包已装进背包。")
+	else: g.farewell(Folk.Cast.name_for("baker"),"明晚来红砖渠，给你两只脆皮的。")
 	g.checkpoint()

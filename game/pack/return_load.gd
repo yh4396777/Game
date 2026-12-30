@@ -62,11 +62,13 @@ static func preview_all(s,stock:Array) -> String:
 ## 普通箱柜要先按各自的开法打开。已拆的设备没有箱柜，站在原物旁打开背包。
 static func can_return(s,item:Dictionary,opened:String) -> bool:
 	if not s or not s.harbor.roaming or not s.run.active(s) or s.run.carrying(): return false
-	if item.get("loc")!="bag" or item.kind not in BULKY or item.home=="": return false
+	if item.get("loc")!="bag" or item.home=="": return false
 	var origin:Array=s.inv.field.sources.get(item.id,[])
 	if origin.size()!=4 or origin[0]!=item.home: return false
 	var room:String=s.inv.field.room(item.home)
-	if opened!=item.home and (opened!="bag" or s.harbor.TrailRun.Receptacles.kind(room)!="salvage"): return false
+	var machine:bool=s.harbor.TrailRun.Receptacles.kind(item.home)=="salvage"
+	if item.kind not in BULKY and not machine: return false
+	if opened!=item.home and (opened!="bag" or not machine): return false
 	var at:Array=load("res://world/locations.gd").get_map(s).get(room,[])
 	return not at.is_empty() and s.harbor._close(s,at[0],at[1])
 

@@ -14,7 +14,14 @@ const RED := Color("a24539")
 const SHEET := Color("c6bfb0")
 const PEN := Color("272926")
 const SAFE := Rect2(56,44,1488,812)
+# 同类字始终按用途定号。选择只变墨色与纸上的短线。
 const TITLE := 30
+const ITEM := 26
+const TAB := 20
+const LINE_ITEM := 20
+const SPEECH := 28
+const READING := 24
+const REPLY := 25
 const BODY := 22
 const ACTION := 24
 const CAPTION := 18

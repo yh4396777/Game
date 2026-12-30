@@ -268,7 +268,7 @@ func _workspaces() -> void:
 	g.show_page("mobile")
 	var phone=g.panel.get_children().filter(func(node):return node is Handset).front()
 	var apps:Array=phone.buttons.map(func(b):return b.get_meta("intent",""))
-	check(apps.size()==7 and ["page/shop_rank","shop/shop","page/suppliers","page/local_stock","phone","page/mail","page/bulletin"].all(func(cmd):return cmd in apps),"T11 批发与旧街摊入口并存，不添加客单应用")
+	check(apps.size()==6 and ["page/shop_rank","page/suppliers","page/local_stock","phone","page/mail","page/bulletin"].all(func(cmd):return cmd in apps),"T11 批发与旧街摊入口并存，不添加客单应用")
 	var title:Vector2=phone.bezel.position+Vector2(188,53)
 	_drag_title(title,Vector2(-350,0))
 	var moved:Vector2=phone.bezel.position

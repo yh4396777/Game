@@ -22,7 +22,7 @@ func _inspect_tools()->void:
 	check(Tools.receiver(s)==radio,"窗边用修好的同一台机器")
 	g.show_page("counter_stock")
 	var h=g.panel.counter_tools
-	check(h!=null and h.can_work(),"闭店后能到身后的工作台")
+	check(h!=null and not h._spots.has("bench"),"一楼理货台没有二楼的工具箱")
 	if not h: return
 	await _capture("space-01-closed")
 	var at:Vector2=h._spots.drawer.get_center()
@@ -52,10 +52,20 @@ func _inspect_tools()->void:
 	check(h._frequency==936 and h._broadcast().contains("明"),"调到港务台")
 	await _capture("space-04-broadcast")
 	key(KEY_ESCAPE)
-	click(Tools.BENCH.get_center())
-	check(g.panel.page=="desk" and Tools.at_bench(g.panel),"柜后工位")
+	var at_counter:Vector2=s.feet
+	key(KEY_W)
+	for action in ["counter_bench","desk/rack","desk/make","hands/"+radio]:
+		g.command(action)
+		check(g.panel.page=="counter_stock" and g.world.goal=="" and s.feet==at_counter,"旧工位入口不能越过楼板 "+action)
+	await _capture("space-04-counter")
 	key(KEY_ESCAPE)
-	check(g.panel.page=="counter_stock","离开手作台仍在柜台")
+	check(not g.panel.visible,"合上理货簿仍在柜台边")
+	check(preload("res://tests/shop_gesture.gd").walk(g,"handbench"),"沿楼梯到台灯下")
+	key(KEY_E)
+	check(g.panel.page=="desk" and s.level==2,"二楼台灯下操作工位")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and g.world.nearby()=="handbench","收起工位簿仍在灯下")
+	check(preload("res://tests/shop_gesture.gd").walk(g,"till"),"沿原路回柜边")
 	g.panel.clear()
 	s.inv.remove(radio)
 	check(Tools.receiver(s)=="","机器离店不能再收听")

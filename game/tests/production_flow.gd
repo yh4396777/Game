@@ -144,6 +144,10 @@ func blocked()->bool:
 	var spare:=supply(s,"water",box)
 	var token:=supply(s,"energy",box)
 	s.inv.items[token].marked=true
+	var snapshot:=s.dump().duplicate(true)
+	var draft:Dictionary=f.auto_info(s,stove,"meal",box,2,false)
+	check(draft.usable=={"grain":1,"water":0} and draft.stock==0,"缺电也能看柜里可投多少，饮水另留")
+	check(not draft.ready and draft.inputs.is_empty() and snapshot==s.dump(),"查看材料不扣料、不改饮水预留")
 	check(f.auto_set(s,stove,"meal",1,"bag")!="" and f.auto_set(s,stove,"soup",1)!="","只取指定柜与已学会配方")
 	success(f.auto_set(s,stove,"meal",2,box,true))
 	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("饮水还差 1000 mL"),"只留一瓶还差一升，投料另算")
@@ -151,18 +155,30 @@ func blocked()->bool:
 	s.inv.items[reserve].proof=1
 	advance(s)
 	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("能源券"),"无电不扣料，不动标记券")
+	check(f.auto_info(s,stove).usable=={"grain":1,"water":1},"随身饮水足够，柜里整瓶可投")
+	s.inv.items[spare].ml-=1
+	check(f.auto_info(s,stove).usable.water==0,"少一毫升不能当整瓶")
+	s.inv.items[spare].ml+=1
+	s.inv.items[spare].refilled=true
+	check(f.auto_info(s,stove).usable.water==0,"回灌瓶不是未启封的规格")
+	s.inv.items[spare].erase("refilled")
 	s.inv.items[token].marked=false
 	for flag in ["personal","marked","order_tags","lock"]:
 		s.inv.items[grain][flag]=["x"] if flag=="order_tags" else true
+		check(f.auto_info(s,stove).usable.grain==0,"不把留货显示成可用 "+flag)
 		advance(s)
 		check(s.inv.items.has(grain) and s.inv.items.has(spare) and s.inv.items.has(token),"不能取 "+flag)
 		s.inv.items[grain].erase(flag)
 	s.market.orders["test"]={"id":"test","kind":"grain","qty":1,"min_q":50}
+	check(f.auto_info(s,stove).usable.grain==0,"能交预约的唯一一份谷物不显示为可用")
 	advance(s)
 	check(not f.units[stove].batch,"手边唯一能交订单的物品")
 	s.market.orders.clear()
+	draft=f.auto_info(s,stove)
+	check(draft.ready and draft.usable=={"grain":1,"water":1} and draft.coupon==token and draft.inputs.has(grain) and draft.inputs.has(spare),"订单放开后本柜可用原件和能源券一致")
 	advance(s)
 	check(f.units[stove].batch and not s.inv.items.has(token) and s.power.energy==4,"够料后自动兑券1张并扣1储能")
+	check(f.auto_info(s,stove).usable.is_empty() and not s.inv.items.has(grain) and not s.inv.items.has(spare),"本批已扣不再报一轮缺料")
 	check(f.start(s,stove,"meal",[])!="","自动期间不手工开机")
 	stand(s,box)
 	check(f.stow(s,box)!="" and f.dismantle(s,box,true)!="","在用柜不可移走")

@@ -65,12 +65,16 @@ static func _aim(parent: Node3D,m,from: Vector3,to: Vector3) -> Basis:
 	var local: Vector3=parent.global_basis.inverse()*(m.global_basis*to)
 	return Basis(Quaternion(from.normalized(),local.normalized()))
 
+# Hand-local centre of the closed grip, on the inside of the palm.
+static func grip_center(side: int) -> Vector3:
+	return Vector3(-1.,-18.,-11.*side)
+
 func _grip(m,side: int,goal: Vector3,weight: float) -> void:
 	var id:=str(side)
 	var arm: Node3D=m.joints["Arm"+id]
 	var fore: Node3D=m.joints["Sleeve"+id]
 	var hand: Node3D=m.joints["Hand"+id]
-	var palm:=Vector3(-1.,-18.,-11.*side)
+	var palm:=grip_center(side)
 	var start:=_where(m,arm)
 	var diff:=goal-start
 	var v:=diff.normalized()

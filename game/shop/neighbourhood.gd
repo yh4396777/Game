@@ -71,12 +71,15 @@ func message(s,job:String)->String:
 func tried(s)->bool:
 	return s.trade.clues.has("trial:foley") or can_use(s,"foley")
 
+func can_try_door(s)->bool:
+	return s.flow.stage=="trading" and not s.away() and s.day.shop!="open" and s.trade.clues.has("asked:foley") and not unread(s,"foley") and not tried(s)
+
 func try_sound(s)->bool:
 	if tried(s) or s.away() or s.flow.stage!="trading": return false
 	var t=s.trade
 	if s.day.shop=="open":
 		if not t.serving or t.current().get("keepsake","")!="foley" or not t.current().get("heard",false): return false
-	elif not t.clues.has("asked:foley") or unread(s,"foley"): return false
+	elif not can_try_door(s): return false
 	t.clues["trial:foley"]=s.day.day
 	s.day.record("试着拉了一下卷闸门。哐当！还真像渡船放跳板。")
 	return true

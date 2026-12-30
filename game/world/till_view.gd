@@ -87,8 +87,8 @@ func leave()->void:
 	_people.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	hide()
 
-func frame(column:bool,retail:bool,instant:bool)->void:
-	_goal=937. if retail else (590. if column else 764.)
+func frame(retail:bool,instant:bool)->void:
+	_goal=937. if retail else 764.
 	if instant: _x=_goal
 
 # 用投影高度确定远近。柜台前脚底低于画幅，门槛处的人则露出鞋底接触影。

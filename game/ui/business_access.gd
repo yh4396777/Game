@@ -100,7 +100,10 @@ static func allows(s,id:String,arg:="")->bool:
 			if arg=="opening": return f.pocket("mobile")
 			if f.stage!="trading": return false
 			if arg in ["draft:0","draft:1","draft:2"]: return s.day.day>=2 and not f.flags.has("reply")
-			if arg.begins_with("letter:"): return arg.get_slice(":",1) in s.neighbours.letters(s)
+			if arg.begins_with("letter:"):
+				var job:=arg.get_slice(":",1)
+				if job not in s.neighbours.letters(s) or s.neighbours.unread(s,job): return false
+				return arg=="letter:"+job or (arg=="letter:"+job+":reply" and Stock.local_open(s) and s.neighbours.can_accept(s,job))
 			if arg=="inbox": return not s.neighbours.letters(s).is_empty() or s.water_book.available(s)
 			if arg=="water": return s.water_book.available(s)
 			if arg=="water_vic": return s.water_book.remembered
@@ -112,7 +115,7 @@ static func allows(s,id:String,arg:="")->bool:
 		"suppliers","supply","cart": return Stock.local_open(s) and f.rank>=2
 		"delivery": return f.stage=="trading" and not s.away() and f.deliveries.any(func(row):return row.eta<=s.day.day)
 		"shop_rank": return Stock.local_open(s) and Growth.allows(s,"upgrade")
-		"management": return Stock.local_open(s) and Growth.allows(s,"management")
+		"management": return false
 		"build": return Stock.local_open(s) and (Growth.allows(s,"facilities") or s.installs.get("decor",{}) or not s.gear.current(s).is_empty())
 		"desk": return Growth.allows(s,"workshop") and s.bench.available(s) and desk(s,arg)
 		"facilities": return facility(s,arg)
@@ -126,6 +129,15 @@ static func command(g,op:String,param:String)->bool:
 	var s=g.s
 	var p=g.panel
 	match op:
+		"depart","claim","aid","routes","mark":
+			if g.focus_lost or g.paused or g.world.stair: return false
+			if op=="depart" and s.flow.stage=="intro":
+				return param=="street" and not p.visible and g.world.nearby()=="door"
+			if s.flow.stage!="trading" or p.page not in ["night","routes"] or p.arg in ["papers","filter"]: return false
+			if op in ["routes","mark"]:
+				if not s.away() or s.harbor.roaming or param.is_empty(): return false
+			elif s.away() or p.page!="night" or p.arg!="": return false
+			return offered(p,op+("/"+param if param!="" else ""))
 		"register_port": return Phone.known(s,param)
 		"phone","shop_rank","build": return allows(s,op,param)
 		"shop": return offered(p,"shop/"+param) and facility(s,param)

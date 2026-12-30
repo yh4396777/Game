@@ -68,6 +68,10 @@ func trial(id:String) -> void:
 	var t=s.harbor.trail
 	var m=g.world
 	var site:Dictionary=Yards.SITES[id]
+	g.world.markers=false
+	g.panel.show_keys=false
+	g.panel.large_type=site.watch==49
+	g.panel.deep_ink=site.watch==49
 	t.arrive(Roads.LINKS[site.line][0])
 	Roads.enter(s,site.line,true)
 	t.road.index=site.stop*Roads.SPAN+site.watch-2
@@ -119,7 +123,10 @@ func trial(id:String) -> void:
 		settle(8)
 		key(KEY_E)
 	settle(31)
-	check(g.notice.visible and Folk._advice(s,row) in g.notice.text and not g.panel.visible and m.goal=="",id+" 现场答话")
+	check(g.notice.visible and g.notice.line and Folk._advice(s,row) in g.notice.text.replace("\n","") and not g.panel.visible and m.goal=="",id+" 现场答话")
+	var band=preload("res://ui/dialogue_band.gd")
+	check(g.notice._byline.text==row.label and g.notice.position.x==band.LEFT and g.notice.position.y>=band.TOP,id+" 路人有署名，文字留在下沿")
+	check(g.notice.get_theme_font_size("font_size")==ThemeKit.px(ThemeKit.SPEECH),id+" 路人和柜台同字号")
 	check(npc.person.visible and npc.person.picture_id==row.face and npc._slot.model.visible,id+" 人物在场")
 	var body=npc._slot.model
 	check(body.appearance==row.face and body.parcel!=null and body.parcel.visible and body.speaking and body.parcel.name==npc.OBJECTS[id],id+" 手持物与回应")
@@ -128,10 +135,10 @@ func trial(id:String) -> void:
 	check(npc._slot.shade.visible and npc._slot.contacts.size()==2 and npc._slot.contacts[0].visible,id+" 落地阴影")
 	if row.line==0: check(s.run.forewarn,"裁缝听脚步")
 	if row.line==2: check(Folk._guard(s,row).get("sense",{}).get("task")=="listen","调车铃传到岗哨")
-	if row.line==4: check(Roads.name_of(t.road) in g.notice.text,"实报返程车站")
+	if row.line==4: check(Roads.name_of(t.road) in g.notice.text.replace("\n",""),"实报返程车站")
 	await photograph(id)
 	restore_probe(id)
-	var answer:String=g.notice.text
+	var answer:String=g.notice.text.replace("\n","")
 	watch(row)
 	s.harbor.patrols.erase(row.watch)
 	for n in site.work.size():
@@ -143,7 +150,7 @@ func trial(id:String) -> void:
 		if row.line==1 and n==site.work.size()-1:
 			key(KEY_E)
 			settle(25)
-			updated=g.notice.text
+			updated=g.notice.text.replace("\n","")
 			await photograph(id+"-done")
 		else:
 			updated=Folk.use(s)

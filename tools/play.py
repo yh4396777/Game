@@ -25,10 +25,10 @@ DIST = ROOT / "dist"
 LOCAL_SUITES = (ROOT / "game/tests/rules.gd").is_file()
 SUITES = ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening", "visits", "visitor_input", "visitor_stage", "cast_review", "decor", "motion", "station", "stage_matrix", "districts", "climate", "cinematic", "bench_models", "hands", "stitch", "commerce", "counter_reading", "business_ui", "field_ui", "ink_ui",
           "item_view", "opening_016", "overnight", "water_book", "side_streets", "raincoat_story", "phone_016", "settlement_016", "pack16", "facilities", "facilities_ui",
-          "record_story", "record_live", "record_encounter", "record_visit", "night_resupply_016", "aid", "report_recovery", "ui_contract",
+          "record_story", "record_live", "record_encounter", "record_visit", "night_resupply_016", "aid", "report_recovery", "ui_contract", "typography",
           "foley", "parcel", "window_display", "neighbourhood",
-          "handcraft", "retail_growth", "counter_growth_ui", "till_view", "counter_space", "till_antique", "dock_bakery", "return_crates", "dynamo", "transfer_advice", "production_flow", "production_ui",
-          "first_guidance", "field_supply", "daily_needs", "keeper_face", "walk_cycle", "keeper_controls",
+          "handcraft", "bench_materials", "retail_growth", "counter_growth_ui", "till_view", "counter_space", "till_antique", "dock_bakery", "return_crates", "dynamo", "transfer_advice", "production_flow", "production_ui",
+          "first_guidance", "west_window", "west_lane_weather", "shop_landmarks", "west_lane_errands", "map_phone_review", "floor_plan", "field_decision", "west_lane_story", "harbor_performance", "milo_visit", "field_supply", "daily_needs", "keeper_face", "walk_cycle", "keeper_controls",
           "air", "case_search", "false_bottom", "find_grade", "local_containers", "search_sound", "radio_freight", "night_pressure", "street_people", "night_tools", "pack_snap", "business_access", "sorting", "night_vigor", "dry_bag", "night_counter",
           "radio_deal", "reclaim_spring", "baker", "last_shift",
           "first_week", "shop_growth", "street_prices", "coastal_workshop", "coastal", "coastal_guidance", "motion_study", "light_study", "portrait_study",

@@ -60,8 +60,8 @@ func manifest(p,rows:Array)->void:
 		for i in 2:
 			# Print at final pixel size, outside the tilted texture transform.
 			var center:Vector2=position+((at+Vector2(49,12+23*i))*scale).rotated(rotation)
-			var item_size:=(26 if not i else 31) if large else (21 if not i else 25)
-			var rect:=Rect2(center.round()-Vector2(98,20),Vector2(196,40))
+			var item_size:=T.px(T.BODY if i else T.LINE_ITEM)
+			var rect:=Rect2(center.round()-Vector2(129,25),Vector2(258,50))
 			var label:=T.label(p.card,port if not i else cargo,rect,item_size,CHALK if not i else T.FOCUS,HORIZONTAL_ALIGNMENT_CENTER)
 			label.add_theme_font_override("font",T.story())
 			label.add_theme_color_override("font_outline_color",Color("111a2199"))
@@ -70,7 +70,7 @@ func manifest(p,rows:Array)->void:
 			if i: label.accessibility_name="第%d站，%s，%s"%[path.find(k)+1,port,cargo]
 
 func caption(word:String,pos:Vector2,bright:bool)->void:
-	var px:=22 if large else 19
+	var px:=roundi(T.px(T.LINE_ITEM)/get_global_transform().get_scale().x)
 	var face:=T.story()
 	var at:=pos-Vector2(face.get_string_size(word,0,-1,px).x*.5,0)
 	draw_string_outline(face,at,word,0,-1,px,5,Color("121a20bd"))

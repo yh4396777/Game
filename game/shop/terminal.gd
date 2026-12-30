@@ -12,7 +12,7 @@ const PORT_NUMBER:="6823017"
 static func known(s,code:String) -> bool:
 	if not s.flow.modern: return contacts().has(code)
 	var flags:Dictionary=s.flow.flags
-	if code=="5730914": return flags.has("read_tip")
+	if code=="5730914": return flags.has("mobile")
 	if code==s.pickup.NUMBER: return s.pickup.news_on>0
 	if code==PORT_NUMBER:
 		return flags.has("port") or s.trade.clues.has("number") or flags.has("reply") and flags.get("asked_port",false)

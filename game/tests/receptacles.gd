@@ -1,5 +1,6 @@
 extends SceneTree
 ## 测试旧地址在新容器中的含义。带窗口加 -- --shots 可检查五类实物取空前后。
+const Landed=preload("res://shop/landed_goods.gd")
 const R = preload("res://raid/receptacles.gd")
 const Bottom = preload("res://raid/false_bottom.gd")
 const Props = preload("res://world/receptacle_props.gd")
@@ -91,7 +92,9 @@ func _stock() -> void:
 		check(Bottom.state(s,loc)==("sealed" if has_seal else ""), "现场封条 " + loc)
 		check(s.harbor.TrailRun.places(s)[loc][2] == R.label(loc)+suffix, "有货提示 " + loc)
 		for item in s.inv.list_at(loc):
-			check(item.origin == row.name + " · " + R.label(loc),"实物来源 " + loc)
+			var source:String=row.name + " · " + R.label(loc)
+			if loc==Landed.SLUICE and item.kind=="dynamo": source=Landed.SOURCE
+			check(item.origin==source,"实物来源 " + loc)
 			s.inv.remove(item.id)
 		s.harbor.TrailRun.populate(s)
 		var empty:=R.label(loc)+(suffix if has_seal else " · 空")

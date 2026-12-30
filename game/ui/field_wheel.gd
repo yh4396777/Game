@@ -19,6 +19,7 @@ var _rounds:=0
 var _armed:=""
 var _title:=""
 var _detail:=""
+var _ordinal:=""
 
 func _init() -> void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -67,6 +68,7 @@ func _open(g,ev:InputEvent) -> bool:
 
 func _preview(g,n:int) -> void:
 	_detail=""
+	_ordinal=""
 	if n<0 and g.s.inv.items.has(_armed):
 		_title=g.s.inv.info(g.s.inv.items[_armed].kind).name
 	elif n<0 or n==2:
@@ -81,7 +83,7 @@ func _preview(g,n:int) -> void:
 			_detail+="耐久 %d"%Gear.left(item)
 		elif item.kind in ["flashlight","lamp_oil"]:
 			_detail="亮" if g.s.lit() and g.s.torch==item.id else "灭"
-		if choices[n].size()>1: _title+="  %d/%d"%[index[n]+1,choices[n].size()]
+		if choices[n].size()>1: _ordinal="%d/%d"%[index[n]+1,choices[n].size()]
 
 func _choose(g,n:int,scroll:=0) -> void:
 	if scroll and n>=0 and choices[n].size()>1:
@@ -219,12 +221,23 @@ func _draw() -> void:
 			var large:=Vector2(84,84)
 			if n==3: large=Vector2(66,84)
 			Icons.draw_item(self,it.kind,Rect2(pos-large*.5-Vector2(0,7 if n==1 else 0),large))
-			if n==1: T.text(self,"× %d"%_rounds,pos.x-48,pos.y+55,19,T.PAPER,96,HORIZONTAL_ALIGNMENT_CENTER)
+			if n==1: T.text(self,"× %d"%_rounds,pos.x-68,pos.y+56,T.px(T.CAPTION),T.PAPER,136,HORIZONTAL_ALIGNMENT_CENTER)
 			if Gear.LIMIT.has(it.kind):
 				var fraction:=Gear.left(it)/float(Gear.LIMIT[it.kind])
 				draw_arc(CENTER,98,a-.56,a+.56,28,T.INK,4.,true)
 				if fraction>0: draw_arc(CENTER,98,a-.56,a-.56+1.12*fraction,28,SKY if fraction>.2 else T.RUST,4.,true)
 		else: draw_circle(pos,3.,Color("615747"))
 	draw_arc(CENTER,87.,0,TAU,80,Color("887555"),1.2,true)
-	T.text(self,_title,CENTER.x-83,CENTER.y+(8 if _detail=="" else -4),T.px(20),T.PAPER,166,HORIZONTAL_ALIGNMENT_CENTER)
-	if _detail!="": T.text(self,_detail,CENTER.x-84,CENTER.y+25,T.px(16),T.GOLD,168,HORIZONTAL_ALIGNMENT_CENTER)
+	# 同栏换装备时名称始终在中线。轮换编号和改装件各占一行。
+	for line in inscriptions():
+		T.text(self,line.text,CENTER.x-line.width*.5,CENTER.y+line.y,line.px,line.color,line.width,HORIZONTAL_ALIGNMENT_CENTER)
+
+func inscriptions() -> Array[Dictionary]:
+	var name_px:=T.px(T.LINE_ITEM)
+	var note_px:=T.px(16)
+	var lines:Array[Dictionary]=[{"text":_title,"y":-4.,"px":name_px,"width":162.,"color":T.PAPER}]
+	if _ordinal!="": lines.append({"text":_ordinal,"y":-name_px-6.,"px":note_px,"width":104.,"color":T.SOFT})
+	var parts:=_detail.split("  ",false)
+	for i in parts.size():
+		lines.append({"text":parts[i],"y":note_px+3.+i*(note_px+4),"px":note_px,"width":130. if i else 152.,"color":T.GOLD})
+	return lines

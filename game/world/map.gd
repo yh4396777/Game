@@ -93,7 +93,6 @@ var _focus_side := 1
 var _focus_opacity := 0.0
 var _focus_rect := Rect2()
 var _arriving := ""
-var _shutter_walk:=false
 var _last_cursor := Vector2.ZERO
 var _objects := {}
 var _bench_pin:=Vector2(578,389)
@@ -101,6 +100,9 @@ var opening_target:=""
 var cross_guard:=""
 var _door_trip:=0
 var still_at_door:=false
+var hand_at:=""
+var hand_pull:=0.
+var grip_label:=""
 var _ladder_glint:=0.
 
 const Cutaway=preload("res://world/cutaway.gd")
@@ -218,6 +220,7 @@ func refresh(reset := false) -> void:
 		if not _objects[id].has_area():
 			_objects[id]=Rect2(places[id][0]-23,765-150*places[id][1]-67,46,65)
 	if places.has("sign"): _objects.sign=Rect2(223,498,52,46)
+	if places.has("shutter_pull"): _objects.shutter_pull=Rect2(336,511,32,50)
 	if places.has("family_print"): _objects.family_print=preload("res://world/west_lane_home.gd").PAPERS
 	if places.has("bedside"): _objects.bedside=Rect2(288,351,60,54)
 	if s.flow.stage=="intro" and places.has("closet_home"): _objects.closet_home=Rect2(396,354,68,86)
@@ -258,7 +261,7 @@ func refresh(reset := false) -> void:
 	if street.visible: street.setup(s,weather)
 	elif pier.visible: pier.setup(s,weather)
 	elif house.visible:
-		house.setup(s.away(),s.day.hour >= 18,s,weather)
+		house.setup(s.away(),s.day.hour >= 18,s,weather,building.opening)
 		house._home.has_print=s.pickup.photo_on>0
 	_ferry.visible = s.away() and s.harbor.area=="ferry" and not s.harbor.boarded
 	details.queue_redraw()
@@ -457,15 +460,11 @@ func at_pointer(world_pos: Vector2) -> String:
 			result = k
 	return result if result!="" else desk
 
-func at_shutter_trial() -> bool:
-	return _arriving=="sign" and _shutter_walk
-
-func request(id: String,try_shutter:=false) -> void:
+func request(id: String) -> void:
 	if s.run.carrying(): return
 	if building.opening.scene=="well": return
 	if not places.has(id) or (stair and street.visible and s.harbor.roaming): return
 	if s.away() and (s.run.shaken>0 or s.run.slip>0): return
-	_shutter_walk=try_shutter and id=="sign"
 	vertical_choice="normal"
 	goal = id
 	destination = places[id][1]
@@ -474,7 +473,6 @@ func request(id: String,try_shutter:=false) -> void:
 func cancel_walk() -> void:
 	goal=""
 	destination=-1
-	_shutter_walk=false
 	if not stair: vertical_choice=""
 
 # 到达信号可同步打开面板、换景或排入下一次行走。先取走这一次的意图。
@@ -485,7 +483,6 @@ func arrive(id:String) -> void:
 	_arriving=id
 	arrived.emit(id)
 	_arriving=""
-	if goal=="": _shutter_walk=false
 
 func evade() -> void:
 	if not s.away() or stair or not active: return
@@ -818,7 +815,7 @@ func _symbols() -> void:
 		marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,Color("040608bb"),4.5,true)
 		marks.draw_arc(Vector2.ZERO,7,-1.85,3.45,32,T.FOCUS,1.65,true)
 		marks.draw_set_transform(Vector2.ZERO)
-	if id=="" or not places.has(id): return
+	if id=="" or not places.has(id) or id==grip_label: return
 	if s.market.flags.get("prologue",false) and id in ["book","till","stairs_down","bed"]: return
 	var pos := pin(id)
 	if id=="bedside": pos.y-=15.
@@ -895,7 +892,7 @@ func _verb(id: String, _locked:=false, _empty:=false) -> String:
 	if s.flow.modern:
 		if not s.away() and s.flow.stage=="trading" and id in ["kitchen","shelf"]: return places[id][2]
 		match id:
-			"family_print": return "看合照和退件" if s.pickup.photo_on>0 else "翻看退件"
+			"family_print": return "看合照和住院单" if s.pickup.photo_on>0 else "翻看住院单"
 			"bedside": return "拿起手机"
 			"closet_home":
 				if s.flow.stage=="intro": return "背上旧包"

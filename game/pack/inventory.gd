@@ -681,6 +681,7 @@ func finish_run(success: bool) -> void:
 				pos=_find_slot(item.kind,dest,id,Grid.orientation(item))
 			if pos.x>=0:
 				if item.loc=="worn": equipped.erase(SLOTS[item.x])
+				if dest==item.home: field.set_aside(dest,id)
 				item.loc=dest
 				_set_pose(item,pos.x,pos.y,pos.z)
 		item.home = ""
@@ -702,6 +703,7 @@ func finish_run(success: bool) -> void:
 		cell.loc=dest
 		_set_pose(cell,pose.x,pose.y,pose.z)
 		items[cell.id]=cell
+		if dest==row.home: field.set_aside(dest,cell.id)
 	field.finish()
 	_returns.clear()
 	_clear_hand()

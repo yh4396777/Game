@@ -4,6 +4,7 @@ const Art = preload("res://ui/icons.gd")
 const T = preload("res://ui/theme.gd")
 const Work = preload("res://world/station_action.gd")
 const Props = preload("res://world/hall_props.gd")
+const Landmarks=preload("res://world/shop_landmarks.gd")
 var _actor
 
 var _s
@@ -32,7 +33,8 @@ func sync(map) -> void:
 				warehouse_count+=1
 				if warehouse_count==4: break
 	var state: Array=[warehouse_count,_s.away(),_s.day.sign,_s.day.waterworks,_s.inv.built,_s.installs,picking,site,dir,
-		farm.fields,farm.jobs,_s.day.made,farm.used,_s.day.day,farm.levels,farm.garden,farm.lab,_s.day.hour>=18,_s.market.legend.get("沈棠",false)]
+		farm.fields,farm.jobs,_s.day.made,farm.used,_s.day.day,farm.levels,farm.garden,farm.lab,_s.day.hour>=18,_s.market.legend.get("沈棠",false),
+		Landmarks.replaces_trough(_s)]
 	if _key!=state:
 		_key=state.duplicate(true)
 		queue_redraw()
@@ -108,6 +110,7 @@ func _yard() -> void:
 	var dim := Color("72889c") if _s.day.hour>=18 else Color("c7c9c7")
 	var slat := Rect2(73,541,172,18)
 	for i in farm.fields.size():
+		if i==0 and Landmarks.replaces_trough(_s): continue
 		var field: Dictionary = farm.fields[i]
 		var row: int = i >> 1
 		var x: int = 1326 if i%2==0 else 1468

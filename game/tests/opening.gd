@@ -102,6 +102,11 @@ func _flow() -> void:
 	input(KEY_UP)
 	input(KEY_ENTER)
 	expect(game.film.visible and game.opening.visible and game.saves.sequence==0,"选择新故事先看片头，不落新档")
+	game.step(1.46)
+	await shot("02a-ash")
+	game.step(5.24)
+	await shot("02b-window")
+	expect(game.saves.sequence==0 and game.film.visible,"看旧画不代拿手机或存档")
 	input(KEY_ESCAPE)
 	walk(0,55)
 	var s=game.s
@@ -151,6 +156,9 @@ func _flow() -> void:
 	expect(game.panel.page=="stall_talk" and game.panel.arg=="" and not s.flow.flags.has("plan"),"先听摊主报价")
 	input(KEY_1)
 	expect(game.panel.page=="stall_talk" and game.panel.arg=="price" and s.day.hour==11,"问清水价的缘由")
+	for stage in ["sailor","lan","crate"]:
+		input(KEY_ENTER)
+		expect(game.panel.arg==stage and not s.flow.flags.has("plan"),"问清黄桃与清运 "+stage)
 	input(KEY_ENTER)
 	expect(s.flow.flags.has("plan") and s.day.hour==13,"street conversation")
 	await shot("09-plan")

@@ -20,6 +20,7 @@ const VerticalFixtures = preload("res://world/vertical_fixtures.gd")
 const Annex = preload("res://world/annex.gd")
 const Weather = preload("res://world/weather.gd")
 const Home = preload("res://world/west_lane_home.gd")
+const Landmarks=preload("res://world/shop_landmarks.gd")
 
 # 在原画中选无遮挡的玻璃，避开门扇、木板、窗帘和窗前物件。
 const SHOP_GLASS := [
@@ -42,6 +43,7 @@ var _night := false
 var _age := 0.0
 var _glass: Node2D
 var _home:Home
+var _trough_removed:=false
 var _outlook := preload("res://world/outlook.gd").new()
 var _panes: Array[Rect2] = []
 var _tint := Color.WHITE
@@ -56,6 +58,8 @@ var _counter_set := false
 var _fan_display := false
 var _open := false
 var _bare_counter := false
+var installing:=""
+var lift:=0.
 var _bare_wall := false
 var _gate := Vector2.ZERO
 var _rain := 0.0
@@ -66,7 +70,7 @@ var _covers := false
 var _relay_started := -1.0
 
 
-func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
+func setup(is_raid: bool, night: bool, s, air: Weather, performance=null) -> void:
 	_air=air
 	_raid = is_raid
 	_night = night or is_raid
@@ -86,6 +90,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 	var fitting_out:bool=not _raid and s.flow.modern and s.flow.stage in ["intro","setup"]
 	_bare_counter=fitting_out and not s.flow.flags.has("till")
 	_bare_wall=fitting_out and not s.flow.flags.has("shelf")
+	_trough_removed=Landmarks.replaces_trough(s)
 	_gate = Vector2(s.run.exit_x,765-150*s.run.exit_level-129)
 	_rain = air.intensity
 	_dusk=smoothstep(13.,19.,air.hour)
@@ -115,6 +120,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather) -> void:
 		_home.bare=_bare_counter
 		_home.tint=_tint
 		_home._night=_night
+		_home.hooks(s.flow,performance)
 		_home.queue_redraw()
 	_panes.clear()
 	if _home.visible: _panes.append_array(Home.GLASS)
@@ -217,12 +223,30 @@ func _unfinished_shop() -> void:
 		# 借原画里拆过木架的灰痕和钉孔，装上薄柜后正好盖住。
 		draw_texture_rect_region(SHOP,_project(Rect2(750,531,167,156),2),Rect2(376,762,205,144),Color(1.24,1.16,1.08)*_tint)
 
+	# 沿钉孔把原画里的木器推回实位；松手后仍是空墙。整件落定后交回正常场景。
+	if lift>0. and installing!="":
+		var rect:=Rect2(367,603,386,97) if installing=="till" else Rect2(750,531,167,156)
+		var goal:=_project(rect,2)
+		var amount:=smoothstep(.0,.95,lift)
+		var offset:=Vector2(0.,(1.-amount)*goal.size.y)
+		var edge:=amount*rect.size.y
+		var source:=Rect2(rect.position,Vector2(rect.size.x,edge))
+		draw_texture_rect_region(SHOP,Rect2(goal.position+offset,Vector2(goal.size.x,goal.size.y*amount)),source,_tint)
+		if installing=="till" and amount>.4:
+			var till:=Rect2(489,532,89,73)
+			var image:=_project(till,2)
+			image.position+=offset
+			draw_texture_rect_region(SHOP,image,till,Color(_tint,smoothstep(.4,.75,amount)))
+
 func draw_counter_front(target: CanvasItem) -> void:
 	if _raid or _bare_counter:
 		return
-	# 只复绘台沿和柜身，收银机、店主的双手和前方顾客保留独立遮挡关系。
-	for source in [Rect2(373,605,371,8),Rect2(381,613,359,87)]:
+	# 原画下部还带一段亮地板。用阴影里的木踢脚收住剖面，也挡住柜后的鞋尖。
+	for source in [Rect2(373,605,371,8),Rect2(381,613,359,78)]:
 		target.draw_texture_rect_region(SHOP,_project(source,2),source,_tint)
+	target.draw_texture_rect_region(SHOP,_project(Rect2(381,690,359,10),2),Rect2(381,682,359,7),Color("393f44")*_tint)
+	if _home.visible:
+		_home.worn_edge(target)
 	if _counter_set:
 		Art.draw_item(target,"receiver",Rect2(640,522,53,50),_tint)
 		target.draw_circle(Vector2(680,547),1.5,Color("ffc579"))
@@ -288,13 +312,25 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 				c.draw_line(Vector2(side*3,-4),Vector2(side*13,0),brass,1.,true)
 		else: c.draw_line(Vector2(-9,6),Vector2(9,-6),Color("b77563"),1.7,true)
 		c.draw_set_transform(Vector2.ZERO,0.0)
-	# 一只托盘只画店内后厨的实物。卖掉一瓶会留下冷凝的水圈。
+	if s.flow.modern:
+		var stock:Array=s.inv.list_at("kitchen")
+		if s.flow.stage=="trading":
+			Landmarks.sideboard(c,_lighting,stock,_tint,s.inv.bin_enabled("kitchen"))
+			preload("res://world/bakery_art.gd").stores(c,s,stock,_tint)
+	else: _kitchen_tray(c,s)
+	if s.note:
+		c.draw_rect(Rect2(746,265,20,3),Color("d8c498"))
+		c.draw_line(Vector2(750,265),Vector2(760,265),Color("704a3a"),0.6)
+	if _late:
+		c.draw_rect(Rect2(879,481,43,3),Color("efca88"))
+		c.draw_circle(Vector2(1031,498),3.4,Color("f9cc87"))
+
+func _kitchen_tray(c:CanvasItem,s)->void:
+	# 旧场景的托盘只画后厨的实物。卖掉一瓶会留下冷凝的水圈。
 	c.draw_rect(Rect2(829,534,120,4),INK)
 	c.draw_line(Vector2(829,534),Vector2(949,534),Color("917b61"),1.2)
 	for leg in [833,941]: c.draw_line(Vector2(leg,538),Vector2(leg,546),INK,2)
 	var kitchen: Array = s.inv.list_at("kitchen")
-	if s.flow.modern:
-		preload("res://world/bakery_art.gd").stores(c,s,kitchen,_tint)
 	for kind in ["water","meal"]:
 		var count := 0
 		for item in kitchen:
@@ -314,25 +350,35 @@ func draw_fixtures(c: CanvasItem,s) -> void:
 		var x := 727+29*tag
 		c.draw_rect(Rect2(x,561,12,6),Color("cbb689"))
 		c.draw_line(Vector2(x+2,564),Vector2(x+8,564),INK,0.7)
-	if s.note:
-		c.draw_rect(Rect2(746,265,20,3),Color("d8c498"))
-		c.draw_line(Vector2(750,265),Vector2(760,265),Color("704a3a"),0.6)
-	if _late:
-		c.draw_rect(Rect2(879,481,43,3),Color("efca88"))
-		c.draw_circle(Vector2(1031,498),3.4,Color("f9cc87"))
 
 
 func _wall_clock(c: CanvasItem, at: Vector2, hour: int) -> void:
-	c.draw_circle(at+Vector2(1.5,2),18,Color("05080bab"))
-	c.draw_circle(at,17,INK)
-	c.draw_arc(at,16,0,TAU,48,Color("967f60"),1.2,true)
-	c.draw_circle(at,13.6,Color("c7b99d")*_tint)
+	# 只取旧表的黄铜圈和分针刻线，表盘覆盖原来的指针和小字，按店里的钟点走。
+	var metal:Texture2D=Art.ANTIQUES.pocket_watch
+	var rim:=Rect2(50,104,346,334)
+	var area:=Rect2(at-Vector2(16.8,16.6),rim.size*.1)
+	c.draw_texture_rect(_lighting,Rect2(at-Vector2(20,19),Vector2(48,48)),false,Color("0f1216e0"))
+	c.draw_texture_rect_region(metal,Rect2(area.position+Vector2(2.2,1.9),area.size),rim,Color("06090acb"))
+	c.draw_texture_rect_region(metal,area,rim,_tint*Color("cea974"))
+	var points:=PackedVector2Array()
+	var face:=PackedVector2Array()
+	var stain:=PackedColorArray()
+	for i in 48:
+		var p:=Vector2.UP.rotated(i*TAU/48.)
+		points.append(at+p*13.27)
+		face.append((Vector2(152,289)+p*26.)/metal.get_size())
+		stain.append(_tint*Color("fcf0de").darkened(.09+p.x*.075))
+	c.draw_polygon(points,stain,face,metal)
+	c.draw_arc(at+Vector2(.1,.4),13.1,-PI,-.22,28,Color("3e251883"),1.15,true)
 	for i in 12:
 		var direction := Vector2.UP.rotated(i*TAU/12.0)
-		c.draw_line(at+direction*(9.9 if i%3==0 else 11.8),at+direction*13,INK,1.05,true)
-	c.draw_line(at,at+Vector2.UP.rotated(hour*TAU/12.0)*8.5,INK,2.1,true)
-	c.draw_line(at,at+Vector2.UP*11.5,INK,1.3,true)
-	c.draw_circle(at,1.5,INK)
+		c.draw_line(at+direction*(10.7 if i%3==0 else 11.85),at+direction*13,INK,.82,true)
+	var hand:=Vector2.UP.rotated(hour*TAU/12.)
+	c.draw_line(at-hand*1.9,at+hand*8.4,INK,1.57,true)
+	c.draw_line(at+Vector2.DOWN*2.5,at+Vector2.UP*11.5,INK,.94,true)
+	c.draw_circle(at,1.23,INK,true,-1.,true)
+	c.draw_circle(at,.72,Color("a27a50")*_tint,true,-1.,true)
+	c.draw_arc(at,15.7,3.49,4.69,20,Color("ffdaa570"),.72,true)
 
 
 func _storage(c:CanvasItem,s,loc:String,r:Rect2) -> void:
@@ -527,7 +573,9 @@ func _process(delta: float) -> void:
 
 func _rain_on_glass() -> void:
 	_lanterns()
-	if _home.visible: _home.air(_glass,_age,_rain,_air.wetness,T.reduced)
+	if _home.visible:
+		_home.air(_glass,_age,_rain,_air.wetness,T.reduced)
+		_home.road(_glass,_age,_rain,_air.wetness,T.reduced)
 	if not _raid: _eaves()
 	var wind := _air.wind
 	var rain := PackedVector2Array()
@@ -831,6 +879,7 @@ func _yard() -> void:
 			_line(x,422,x,472,INK,2)
 			_line(x+70,422,x+70,472,INK,2)
 	for left in [1322,1466]:
+		if left==1322 and _trough_removed: continue
 		# 中间预留供水台的施工位置。
 		draw_texture_rect(_lighting,Rect2(left-28,605,124,20),false,Color("000408cf"))
 		draw_rect(Rect2(left,584,68,28),INK)

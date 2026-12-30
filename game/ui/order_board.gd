@@ -132,18 +132,17 @@ static func board(p,key:String) -> void:
 			if (page+1)*2<orders.size(): L.button(p,"下一页","market/counter:"+orders[(page+1)*2].id,276,y,129,false,50,19)
 		if selected.deposit:
 			var terms:="总价 %d G　已收定金 %d G　失约全退"%[selected.total,selected.deposit]
-			if orders.size()>2: L.right(p,terms,420,y,605,50,18,T.SOFT)
-			else: L.label(p,terms,61,y,963,50,20,T.SOFT)
+			L.right(p,terms,420,y,605,50,T.CAPTION,T.SOFT)
 		if selected.deposit or orders.size()>2: y+=50
 		var action_y:=foot-79 if m.debt else foot
 		guidance(p,plan,61,y,974,mini(4,floori((action_y-y-8)/45.)))
 		var links:int=mini(2,plan.links.size()) if Stock.local_open(s) else 0
 		var tagging:bool=s.inv.owned().any(func(item):return Lines.tag_matches(s.inv,selected,item) or Lines.has_tag(item,key))
 		if tagging:
-			L.button(p,"标记实物","market/tags:"+key,813-links*309,action_y,227,links==0,60,20)
+			L.entry(p,"标记实物","market/tags:"+key,813-links*309,action_y,227,links==0,60,20)
 		for n in links:
 			var link:Dictionary=plan.links[n]
-			L.button(p,link.label,"order_source/"+key+(":alt" if n else ""),750-309*n,action_y,290,n==0,60,20)
+			L.entry(p,link.label,"order_source/"+key+(":alt" if n else ""),750-309*n,action_y,290,n==0,60,20)
 	p._line(foot-17)
 	L.button(p,"返回","back",46,foot,146).set_meta("entry",true)
 	if m.debt>0:
@@ -166,9 +165,11 @@ static func _item_row(p,item:Dictionary,index:int,picked:bool,enabled:bool) -> B
 	var loc:="%s　%d 行 %d 列"%[where,item.y+1,item.x+1]
 	row.accessibility_name="%s　%s　%s　%s"%[label,loc,detail,action]
 	L.icon(p,item.kind,60,y+8,47)
-	L.label(p,label,119,y+6,199,50,18)
-	L.label(p,loc,323,y+6,279,50,16 if where.length()>5 else 18,T.SOFT)
-	L.label(p,detail,609,y+6,322,50,19)
+	L.label(p,label,119,y+6,199,50,T.CAPTION)
+	# 名称和格位分列，长柜名不会把下一件的行列号推走。
+	L.label(p,where,323,y+6,166,50,T.CAPTION,T.SOFT)
+	L.label(p,"%d行 %d列"%[item.y+1,item.x+1],493,y+6,121,50,T.CAPTION,T.SOFT)
+	L.label(p,detail,620,y+6,306,50,T.CAPTION)
 	L.right(p,"✓" if picked else ("" if enabled else action),932,y+6,99,50,20,T.MINT if picked else T.SOFT)
 	return row
 
@@ -244,5 +245,5 @@ static func act(g,op:String,id:String) -> String:
 	if error!="":
 		for uid in Lines.check(s.inv,o,draft).stale: draft.erase(uid)
 	else:
-		p.set_meta("pickup_reply","%s　「%s」"%[o.name,s.trade.Dialogue.response(o,op=="order_submit")])
+		p.set_meta("pickup_reply",{"who":o.name,"line":s.trade.Dialogue.response(o,op=="order_submit")})
 	return error

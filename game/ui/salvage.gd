@@ -6,6 +6,8 @@ const Salvage=preload("res://raid/salvage.gd")
 const R=preload("res://raid/receptacles.gd")
 const Sheet=preload("res://art/harbor_salvage.png")
 const Chalk=preload("res://ui/charcoal.gd")
+const Parts=preload("res://art/loose_parts.gd")
+const Rack=preload("res://world/rack_parts.gd")
 var _kind:=""
 var panel
 var loc:String
@@ -15,6 +17,8 @@ var _source:Rect2
 var _buttons:Array[Button]=[]
 var _grip:Button
 var _air:Label
+var _loose:=false
+var _released:=false
 var _key:=0
 var _elapsed:=0.
 var _cable:Dictionary
@@ -38,12 +42,13 @@ func setup(p,id:String) -> void:
 	var style:=R.style(id)
 	var part:Dictionary=Salvage.PARTS[style]
 	_source=part.src
-	var product:String="系缆绳" if style=="winch" else p.s.inv.info(item.kind).name
+	var product:=Salvage.title(p.s,item)
+	_loose=not Salvage.loose(p.s,id).is_empty()
 	receipt=product+"已装进背包。"
-	p._area(774,154,624,592)
+	p._area(774,206 if _loose else 154,624,482 if _loose else 592)
 	var info:Label=p._label(part.name,38,34,560,68,T.px(T.TITLE))
 	info.add_theme_font_override("font",T.display())
-	_kind=item.kind
+	_kind=Parts.piece(item)
 	var quality:=preload("res://shop/landed_goods.gd").kept_quality(item,p.s.inv.bag_tier)
 	p._label("%s   %d g   带回后 %d 分"%[product,p.s.inv.grams_of(item),quality],120,118,490,76,T.px(T.BODY))
 	var why:String=p.s.inv.room_for(item.kind,"bag")
@@ -53,6 +58,10 @@ func setup(p,id:String) -> void:
 	var line:Label=p._label("",43,200,538,100,T.px(T.BODY),T.SOFT if why=="" and risk=="" else T.RUST)
 	line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	line.text=why if why!="" else note
+	if _loose:
+		_buttons.append(p._btn(Keys.hint(KEY_E,"拿起"+product,p.show_keys),"salvage_take",34,302,538,true,74))
+		_controls(p,why!="",-111)
+		return
 	var hint:=Keys.hint(KEY_E,"按住"+part.verb,p.show_keys)
 	_buttons.append(p._btn(hint,"salvage_take",34,305,338,true,74))
 	_buttons.append(p._btn("按住慢拆","salvage_quiet",34,400,338,false,74))
@@ -164,7 +173,7 @@ func _select_line(slot:int) -> void:
 	else: _slots[slot].grab_focus()
 
 func _controls(p,disabled:bool,offset:=0) -> void:
-	var back:Button=p._btn("放下","back",34,503+offset,194,false,62)
+	var back:Button=p._btn("留在原处" if _loose else "放下","back",34,503+offset,194,false,62)
 	_air=p._label("",250,494+offset,368,80,T.px(T.CAPTION),T.RUST)
 	_show_air()
 	for button in _buttons: button.disabled=disabled
@@ -172,7 +181,7 @@ func _controls(p,disabled:bool,offset:=0) -> void:
 	else: _buttons[0].grab_focus()
 
 func holding() -> bool:
-	return _grip!=null
+	return _grip!=null and not _loose
 
 func _show_air() -> void:
 	var run=panel.s.run
@@ -190,9 +199,19 @@ func hauling() -> bool:
 
 func cancel() -> void:
 	_grip=null
+	_released=false
 	_key=0
 	_elapsed=0.
 	queue_redraw()
+
+func _release(inside:bool) -> void:
+	if _loose and inside and _grip and _grip.has_focus() and not _grip.disabled:
+		_released=true
+		panel.command.emit("salvage_lift")
+	cancel()
+
+func lifting() -> bool:
+	return _loose and _released and _grip!=null and panel.salvage==self
 
 func handle(ev:InputEvent) -> bool:
 	if not is_visible_in_tree() or panel.page!="salvage" or process_mode==PROCESS_MODE_DISABLED: return false
@@ -202,7 +221,7 @@ func handle(ev:InputEvent) -> bool:
 		code=ev.keycode
 		if not ev.pressed:
 			if _key!=code: return false
-			cancel()
+			_release(true)
 			return true
 		if Keys.resolve(code)==KEY_E: target=_buttons[0]
 		elif _slots and code in [KEY_LEFT,KEY_RIGHT]:
@@ -216,7 +235,7 @@ func handle(ev:InputEvent) -> bool:
 	elif ev is InputEventMouseButton and ev.button_index==MOUSE_BUTTON_LEFT:
 		if not ev.pressed:
 			if not _grip or _key!=0: return false
-			cancel()
+			_release(_grip.get_global_rect().has_point(ev.position))
 			return true
 		for button in _buttons:
 			if button.get_global_rect().has_point(ev.position): target=button
@@ -228,6 +247,7 @@ func handle(ev:InputEvent) -> bool:
 		_grip=target
 		_key=code
 		_grip.grab_focus()
+		queue_redraw()
 	return true
 
 func _duration() -> float:
@@ -245,6 +265,10 @@ func advance(delta:float) -> bool:
 	return _elapsed+.00001>=_duration()
 
 func take() -> String:
+	if _loose:
+		if not lifting() or panel.s.inv.field.loose.get(loc)!=uid: return "东西已经挪走了。"
+		cancel()
+		return Salvage.take(panel.s,loc,uid,true)
 	if not _grip or _elapsed+.00001<_duration(): return "还没拆下来。"
 	var silent:=quiet()
 	cancel()
@@ -273,13 +297,26 @@ func _draw() -> void:
 		Chalk.paper(self,badge,Color("b7b7aa"))
 		Chalk.item(self,"receiver",badge.grow(-2))
 	if _kind!="":
-		var sample:=Rect2(814,278,66,66)
+		var sample:=Rect2(panel.card.position+Vector2(40,124),Vector2(66,66))
 		Chalk.paper(self,sample,Color("b7b7aa"))
 		Chalk.item(self,_kind,sample.grow(-2))
 	var progress:=minf(_elapsed/_duration(),1.)
 	var art:=_source.size*(453./maxf(_source.size.x,_source.size.y))
 	var centre:=Vector2(475,441)
-	if not T.reduced and _grip and hauling():
+	if _loose:
+		var rack:=art*.68
+		Rack.base(self,R.style(loc),_source,Rect2(centre-rack*.5-Vector2(55,68),rack),Color("69665e"))
+		var piece:=Rect2(410,370,293,293)
+		Parts.draw(self,_kind,Rect2(piece.position+Vector2(-12,11),piece.size),Color(0,0,0,.67))
+		if _grip and not T.reduced: piece.position+=Vector2(9,-14)
+		Parts.draw(self,_kind,piece)
+		return
+	if _kind!="":
+		var rack:=Rect2(centre-art*.5,art)
+		var style:=R.style(loc)
+		Rack.base(self,style,_source,rack,Color.WHITE.darkened(.38*smoothstep(.5,.95,progress)))
+		Rack.in_place(self,style,_source,rack,_kind,Color.WHITE,progress,T.reduced)
+	elif not T.reduced and _grip and hauling():
 		_turn(centre-art*.5,art.x/_source.size.x,progress)
 	else: draw_texture_rect_region(Sheet,Rect2(centre-art*.5,art),_source)
 	if _grip:

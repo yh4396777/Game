@@ -33,8 +33,8 @@ func ship(m)->void:
 		_depart=m.phase-8. if settled else -1.
 	var host=m.get_parent()
 	var speaking:bool=m.lens.speaker=="stall"
-	sailor_talking=speaking and "panel" in host and host.panel.arg==""
-	if not settled and (not speaking or sailor_talking):
+	sailor_talking=speaking and "panel" in host and host.panel.arg in ["sailor","lan"]
+	if not settled and (not speaking or not "panel" in host or host.panel.arg not in ["crate","notice"]):
 		_depart=-1.
 	elif _depart<0.:
 		_depart=m.phase
@@ -176,7 +176,7 @@ func _water_stall(b,m)->void:
 		_notice.alpha_cut=SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 		var title:=Label3D.new()
 		_notice.add_child(title)
-		title.text="槐树街九号"
+		title.text="CANTEEN   27"
 		title.font=preload("res://ui/theme.gd").story()
 		title.font_size=23
 		title.outline_size=0
@@ -185,7 +185,7 @@ func _water_stall(b,m)->void:
 		title.position=Vector3(0,26*b.UNIT,.01)
 		_name=Label3D.new()
 		_notice.add_child(_name)
-		_name.text="维克·雷恩"
+		_name.text="V. RANE"
 		_name.font=title.font
 		_name.font_size=24
 		_name.outline_size=0

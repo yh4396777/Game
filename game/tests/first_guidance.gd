@@ -1,5 +1,6 @@
 extends "res://tests/trail_map.gd"
 ## 从床头走到首夜归来。经同一夜的存档分岔，分别验证取消、空手、受伤和站台。
+const Gesture=preload("res://tests/shop_gesture.gd")
 const Notes=preload("res://story/journal.gd")
 const Journal=preload("res://ui/journal.gd")
 
@@ -31,11 +32,11 @@ func opening_day(s,suffix:String) -> void:
 	check(Main.Threshold.approach(g.world,"bedside")==["拿起手机",KEY_E],"床头只提示取手机")
 	key(KEY_E)
 	steps(170)
-	check(g.hud._phone_task==("读短信" if g.world.markers else "") and g.hud._unread and g.world.opening_target=="","未读信时只有手机有引导")
+	check(g.hud._phone_task=="" and g.hud._unread and s.flow.guide(s)=="closet_home","拒赔短信可晚点读，下一步能拿包")
 	key(KEY_P)
 	await process_frame
 	key(KEY_ENTER)
-	check(g.panel.page=="mail" and g.panel.arg=="opening","读阿莫斯的旧街消息")
+	check(g.panel.page=="mail" and g.panel.arg=="opening","读海通的拒赔消息")
 	await shot("amos-opening"+suffix)
 	key(KEY_ESCAPE)
 	key(KEY_ESCAPE)
@@ -200,8 +201,8 @@ func stall_talk(s,suffix:String) -> void:
 	check(p.page=="stall_talk" and p.arg=="" and is_equal_approx(feet.x,g.world.places.stall[0]),"到摊前站定才听报价")
 	check(p._choices.size()==2 and button("stall_ask") and button("stall_ask").has_focus() and button("back"),"可追问或离开，默认选中追问")
 	var text:=stall_text()
-	check("女船工" in text and "半升一瓶，%d G"%s.inv.info("water").price in text and "黄桃" in text and "拉环" in text and "五七三" in text and "逃兵" not in text,"水摊先按实价叫卖，女船工凭号码来取带拉环的黄桃罐头")
-	check(g.world.building.opening.sailor_talking,"先对女船工问话")
+	check("邻店老板" in text and "两升，80 G" in text and s.inv.info("water").price*4==80 and not "黄桃" in text,"先看两升水的实价，不提前谈黄桃")
+	check(not g.world.building.opening.sailor_talking,"先和摊主说话")
 	await shot("stall-offer"+suffix)
 	g.command("stall_decide")
 	check(p.page=="stall_talk" and p.arg=="" and not s.flow.flags.has("plan"),"不能跳过追问")
@@ -221,20 +222,34 @@ func stall_talk(s,suffix:String) -> void:
 	held.echo=true
 	root.push_input(held,true)
 	check(p.page=="stall_talk" and p.arg=="price" and s.day.hour==11 and not s.flow.flags.has("plan"),"重复追问和按键连发不能替老雷回应")
-	check(p._choices.size()==3 and button("stall_decide") and button("stall_decide").has_focus() and button("back") and button("stall_notice"),"可谈生意、离开或问起寻人纸")
+	check("壶人家的" in stall_text() and button("stall_trade").has_focus() and not button("stall_decide"),"东家说明壶的来历")
+	await shot("stall-price"+suffix)
+	g.command("stall_case")
+	check(p.arg=="price","不能跳过船工")
+	for answer in ["stall_trade","stall_lan","stall_case"]:
+		if mouse: press(answer)
+		else: key(KEY_ENTER)
+		steps(12)
+		if answer=="stall_trade":
+			check(p.arg=="sailor" and g.world.building.opening.sailor_talking and "拉环" in stall_text() and not "岚姨" in stall_text(),"提到开店，女船工才问黄桃")
+			await shot("stall-peach"+suffix)
+		elif answer=="stall_lan":
+			check(p.arg=="lan" and "岚姨" in stall_text() and "下趟" in stall_text(),"对上那部公用电话才说名字")
+		else: check(p.arg=="crate" and "西巷九号" in stall_text(),"留好地点")
+	check(p._choices.size()==3 and button("stall_decide") and button("stall_decide").has_focus() and button("back") and button("stall_notice"),"可取柜架、离开或看清运单")
 	text=stall_text()
-	check("邻店老板" in text and "下趟船" in text and "逃兵" in text and "营业牌" in text,"问老板娘的名字，船工避开，邻店老板才说营业牌的旧约")
+	check("邻店老板" in text and "搬了" in text and "木箱" in text and "牌子" in text,"邻店老板说明柜架和营业牌来源")
 	var water:Dictionary=preload("res://shop/supplies.gd").LOCAL.water
-	check("最多 %d 瓶，一瓶收你 %d G"%[water.limit,water.cost] in text.replace("\n","") and "进来取" in text.replace("\n",""),"先问清供货量、进价和谁会来买，再决定开店")
+	check("最多 %d 瓶，一瓶收你 %d G"%[water.limit,water.cost] in text.replace("\n","") and "西巷九号" in text.replace("\n",""),"先问清供货量、进价和谁会来买，再决定开店")
 	steps(36)
 	check(g.world.building.opening.sailor_x>0. and not g.world.building.opening.sailor_talking,"汽笛响后船工转身走开")
-	await shot("stall-price"+suffix)
+	await shot("stall-crate"+suffix)
 	g.command("stall_name")
-	check(p.arg=="price" and not s.water_book.public_name,"没看寻人纸不能留名")
+	check(p.arg=="crate" and not s.water_book.public_name,"没看清运单不能留名")
 	if mouse: press("stall_notice")
 	else: key(KEY_3)
-	check(p.arg=="notice" and button("stall_price") and button("stall_price").has_focus(),"停在寻人纸，默认不留名")
-	check("罐头" in stall_text() and "摊前" in stall_text() and "都看得见" in stall_text().replace("\n",""),"签字前知道原因和公开范围")
+	check(p.arg=="notice" and button("stall_price") and button("stall_price").has_focus(),"停在清运单，默认不留名")
+	check("清运单" in stall_text() and "摊前" in stall_text() and "都看得见" in stall_text().replace("\n",""),"签字前知道原因和公开范围")
 	await shot("stall-witness"+suffix)
 	g._background(true)
 	g.command("stall_name")
@@ -242,7 +257,7 @@ func stall_talk(s,suffix:String) -> void:
 	check(not s.water_book.public_name and s.day.log==log_before,"切出去不许代签")
 	press("stall_price")
 	g.command("stall_name")
-	check(p.arg=="price" and not s.water_book.public_name,"收手后旧签名无效")
+	check(p.arg=="crate" and not s.water_book.public_name,"收手后旧签名无效")
 	if mouse:
 		g._background(true)
 		g.command("stall_decide")
@@ -255,12 +270,12 @@ func stall_talk(s,suffix:String) -> void:
 	key(KEY_E)
 	check(p.page=="stall_talk" and p.arg=="" and not button("stall_decide"),"再来先听报价")
 	if mouse:
-		press("stall_ask")
+		for step in ["stall_ask","stall_trade","stall_lan","stall_case"]: press(step)
 		press("stall_notice")
 		press("stall_name")
 	else:
 		key(KEY_E)
-		key(KEY_ENTER)
+		for n in 4: key(KEY_ENTER)
 	g.command("stall_decide")
 	g.command("stall_name")
 	check(s.water_book.public_name==mouse and ("签了名" in s.day.log.back())==mouse,"摊前留名只认这一次决定")
@@ -295,16 +310,50 @@ func first_shop(s,suffix:String) -> void:
 	key(KEY_P)
 	check(not g.panel._choices.any(func(b):return b.get_meta("intent","") in ["follow_task","page/supply_log"]),"收好图纸后不重复指挥施工")
 	key(KEY_ESCAPE)
+	var markings:bool=g.world.markers
+	var hotkeys:bool=g.panel.show_keys
+	g.world.markers=false
+	g.panel.show_keys=false
+	g.world.show_keys=false
 	travel("till")
+	var kit:int=s.inv.owned().size()
+	var hour:int=s.day.hour
 	g.command("lesson/till")
+	check(not g.panel.visible and g.grip.focus_id=="till" and not s.flow.flags.has("till"),"走到空台不弹窗，旧安装命令不能隔空花料")
+	await shot("bare-till"+suffix)
+	Gesture.button(g,KEY_E,true)
+	steps(22)
+	check(g.grip.progress>.4 and not s.flow.flags.has("till") and s.day.hour==hour and s.inv.owned().size()==kit,"按住随手抬起，未松手不结算")
+	await shot("lift-till"+suffix)
+	Gesture.button(g,KEY_E,false)
+	check(not g.panel.visible and not s.flow.flags.has("till") and s.inv.owned().size()==kit,"未到位，松手退回原件")
+	key(KEY_ESCAPE)
+	Gesture.hold(g)
+	check(s.flow.flags.has("till") and s.inv.owned().size()==kit-2 and s.day.hour==hour+1,"安好后才扣一组，实际用时一小时")
 	travel("shelf")
+	var origin:Vector2=g.world.stage.to_global(g.world.pin("shelf"))
+	Gesture.mouse(g,origin,true)
+	Gesture.move(g,origin+Vector2(0,-100))
+	Gesture.move(g,origin+Vector2(0,-25))
+	Gesture.mouse(g,origin+Vector2(0,-25),false)
+	check(not s.flow.flags.has("shelf") and s.day.hour==hour+1,"柜子滑回原处可收手")
+	Gesture.mouse(g,origin,true)
+	Gesture.move(g,origin+Vector2(0,-71))
+	steps(5)
+	await shot("lift-shelf"+suffix)
+	Gesture.move(g,origin+Vector2(0,-91))
+	Gesture.mouse(g,origin+Vector2(0,-91),false)
 	g.command("lesson/shelf")
+	check(s.flow.flags.has("shelf") and s.inv.owned().size()==kit-4 and s.day.hour==hour+2 and not g.panel.visible,"手动架起薄柜，重复输入不扣第二次")
+	g.world.markers=markings
+	g.panel.show_keys=hotkeys
+	g.world.show_keys=hotkeys
 	check(Main.Threshold.approach(g.world,"shelf")==["摆第一件货",KEY_E],"架起薄柜后留在原地摆货")
 	travel("shelf")
 	key(KEY_E)
 	key(KEY_ESCAPE)
 	travel("sign")
-	check(s.flow.stage=="ready" and s.day.hour==21 and s.day.day==1 and s.day.cash==0 and "蛾子" in s.day.log.back(),"第一晚挂歇业牌，不开张也不卖货")
+	check(s.flow.stage=="ready" and s.day.hour==21 and s.day.day==1 and s.day.cash==0 and "电车道" in s.day.log.back(),"第一晚挂歇业牌，不开张也不卖货")
 	travel("bed")
 	g.command("settle")
 	for i in 300:
@@ -364,7 +413,7 @@ func read_journal(s,suffix:String) -> void:
 			check(book.selected==idx,"翻到 "+title)
 			var line:String=book.records[idx].body
 			if title=="临街的小店":
-				check("阿莫斯" in line and "西巷" in line and "老梁" not in line,"手记只回想亲历的开店经过")
+				check("楼下" in line and "西巷" in line and "老梁" not in line,"手记只回想亲历的开店经过")
 				await shot("first-shop"+suffix)
 			else:
 				check(s.flow.FIRST_SHIFT in line and s.flow.FOG_ROUTE in line,"追问得到的路和地标能回看")
@@ -378,9 +427,22 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 	var mouse:=suffix!=""
 	check(shift_note(s)=="" and s.flow.closing_thought(s)=="","开张前不认识首客，也没有打烊感想")
 	var before:String=note_text(s,"临街的小店")
-	check("下城" in before and "阿莫斯" in before and "上城" in before and "妈" in before and "雨巷" not in before,"开门前记得押车和家里的铺子，没见过雨巷来客")
+	check("七号仓" in before and "海通" in before and "西巷九号" in before and "拍卖" not in before and "雨巷" not in before,"开门前记得押车和家里的铺子，没见过雨巷来客")
 	travel("sign")
 	g.command("open")
+	check(s.day.shop=="fresh" and not g.panel.visible,"在牌前、无弹窗、旧开门动作无效")
+	if mouse:
+		var origin:Vector2=g.world.closeup._pins.sign if g.world.closeup.visible else g.world.stage.to_global(g.world.pin("sign"))
+		Gesture.mouse(g,origin,true)
+		Gesture.move(g,origin+Vector2(47,0))
+		steps(6)
+		if not ask and not sell: await shot("turn-sign"+suffix)
+		Gesture.move(g,origin+Vector2(95,0))
+		Gesture.mouse(g,origin+Vector2(95,0),false)
+	else:
+		key(KEY_E)
+		check(s.day.shop=="fresh","轻触可反悔")
+		key(KEY_ENTER)
 	for i in 360:
 		g.step(1./60.)
 		if g.panel.page=="dialog": break
@@ -391,8 +453,15 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 	var speaker=g.audio.awning
 	check(speaker.stream==(speaker.SIGNED if s.water_book.public_name else speaker.REGULAR) and speaker.bus==&"HarborDialogue","街坊英文与水摊署名一致")
 	check(("摊上那张纸" in g.panel._spoken)==s.water_book.public_name,"只有亲自署名，首客才知道老雷的名字")
-	check("雨巷" in g.panel._spoken and "檐下" in g.panel._spoken and "夜班" in g.panel._spoken and "有吃的" in g.panel._spoken,"先听顾客的来处、每天停步的理由和眼下的需求")
-	check("漏风" in g.panel._spoken and "补补窗" in stall_text(),"先发现漏风，老雷才有理由打听旧料")
+	check(g.panel._spoken.ends_with("老板，有吃的吗？") and "105" not in g.panel._spoken and "有钱吗？" in stall_text(),"先听老丁问吃的，老雷还没问价")
+	if ask and sell: await shot("first-hello"+suffix)
+	g.command("more")
+	check(g.panel.page=="dialog" and not s.trade.current().get("heard",false),"开口前不能代问七号仓")
+	answer_first("first_cash",mouse)
+	check(g.panel._spoken==s.trade.FIRST_BUDGET and speaker.stream==speaker.CASH,"问钱才亮出一百零五")
+	read_first()
+	check("雨巷" in g.panel._spoken and "檐下" in g.panel._spoken and "夜班" in g.panel._spoken and "105 G" in g.panel._spoken,"下夜班要赶车，买现成的")
+	check("漏风" in g.panel._spoken and "补窗" in stall_text(),"先发现漏风，老雷才有理由打听旧料")
 	check("晾衣巷" not in g.panel._spoken and shift_note(s)=="" and note_text(s,"临街的小店")==before,"问货不等于问路，也不算成交")
 	var cash:int=s.day.cash
 	var item:String=s.inv.list_at("shelf")[0].id
@@ -403,10 +472,11 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 		check(g.panel._phrases.is_empty(),"普通和大字都能在同一段话里听完地点和由来")
 		read_first()
 		check(g.panel.page=="more" and "晾衣巷" in g.panel._spoken and "滤罐" in g.panel._spoken,"追问说清旧料来处和雾里的路")
-		check("我换了晾衣绳" in g.panel._spoken and "往东" in g.panel._spoken and "旧料" in g.panel._spoken and "谁都能挑" in g.panel._spoken and "木架" in g.panel._spoken,"街坊讲自己换过的晾衣绳，架上旧料谁都能翻")
-		check("晾衣巷" in stall_text().replace("\n","") and "门灯" in stall_text().replace("\n",""),"大字和普通版回应时保留地名与门灯")
+		check("七号仓" in g.panel._spoken and "我们班在拆" in g.panel._spoken and "往东" in g.panel._spoken and "旧工衣" in g.panel._spoken and "谁都能挑" in g.panel._spoken and "木架" in g.panel._spoken,"拆仓班组处理旧工衣，架上余料谁都能翻")
+		var spoken:=stall_text().replace("\n","")
+		check("晾衣巷" in spoken and "门灯" in spoken,"大字和普通版回应时保留去处和回来的地标")
 		check(s.flow.FIRST_SHIFT in shift_note(s) and s.inv.items.has(item) and s.day.cash==cash,"听完就能回看，尚未成交")
-		check("旧料" in shift_note(s) and "守柜" in shift_note(s) and "食堂" not in shift_note(s),"白天守柜，收摊再去不保证还剩旧料")
+		check("工衣" in shift_note(s) and "守柜" in shift_note(s) and "还剩" in shift_note(s) and "食堂" not in shift_note(s),"白天守柜，收摊再去不保证还剩旧料")
 		if sell: await shot("first-more"+suffix)
 		var log_before:Array=s.day.log.duplicate()
 		speaker.stop()
@@ -429,8 +499,12 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 		check(s.inv.items.has(item) and s.day.cash==cash and not s.trade.serving,"拒绝不移货、不收款")
 	g.command("more")
 	check(not s.trade.serving and s.trade.memories.get("first",{}).get("asked")==ask,"旧回应不能补问")
+	if g.panel.page!="report":
+		check(g.notice.visible and g.notice.line and g.notice._byline.text=="老丁","老丁道别仍在字幕栏，买不买都不用再按一次确认")
+		check(("吊篮" in g.notice.text)==sell and ("回头" in g.notice.text)!=sell,"成交才提雨巷门铃，空手走只道别")
+		if ask: await shot(("first-sold" if sell else "first-bye")+suffix)
 	var visit:=note_text(s,"临街的小店")
-	check("雨巷" in visit and ("头一笔买卖" in visit)==sell and ("没买到吃的" in visit)!=sell,"手记按实际成交或谢绝回忆首客")
+	check("老丁" in visit and ("头一笔买卖" in visit)==sell and ("没买到吃的" in visit)!=sell,"手记按实际成交或谢绝回忆首客")
 	check(("走过一趟" not in shift_note(s)) and (shift_note(s)!="")==ask,"听说不等于亲自去过，没问就不知道路线")
 	if s.day.shop=="open":
 		travel("till")
@@ -468,22 +542,19 @@ func first_counter(s,suffix:String,ask:bool,sell:bool) -> void:
 func doorway(s,suffix:String) -> void:
 	key(KEY_E)
 	key(KEY_E)
-	check(s.away() and g.panel.page=="retreat" and g.panel.arg=="door","连按交互没有结束今夜")
-	check(button("back") and button("back").has_focus() and button("back").text=="继续夜探","默认返回街上")
+	check(s.away() and not g.panel.visible and "结束今晚" in g.grip.accessibility_name,"连按不结束今夜，门前看得到后果")
 	await shot("doorway"+suffix)
-	key(KEY_ENTER)
-	check(not g.panel.visible and s.away(),"回车安全取消")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and s.away(),"取消仍在夜里")
 	key(KEY_TAB)
 	key(KEY_ESCAPE)
 	steps(120)
 	click(g.world.stage.to_global(g.world.pin("exit")))
 	steps(5)
-	check(g.panel.page=="retreat" and s.away(),"开包、等候和点门不消耗今夜")
-	press("back")
+	check(not g.panel.visible and s.away(),"开包、等候和点门不消耗今夜")
 	g.command("finish_at_door")
 	check(not g.panel.visible and s.away(),"过期确认无效")
-	key(KEY_E)
-	press("finish_at_door")
+	Gesture.hold(g)
 	check(not s.away() and not s.flow.flags.has("hand_hint"),"明确回店，空手不报材料")
 
 func night_walk(s,suffix:String) -> void:
@@ -548,6 +619,9 @@ func help_text() -> String:
 		text+=label.text
 	return text
 
+func _phone_reads(snippet:String)->bool:
+	return g.panel.find_children("*","Label",true,false).any(func(v):return v.is_visible_in_tree() and snippet in v.text)
+
 func review(large:bool) -> void:
 	g.command("new")
 	g.panel.instant=true
@@ -564,7 +638,7 @@ func review(large:bool) -> void:
 	await doorway(g.s,suffix)
 	resume(door)
 	key(KEY_E)
-	check(g.panel.page=="retreat" and g.s.away(),"门口续玩也有保护")
+	check(not g.panel.visible and g.grip.focus_id=="exit" and g.s.away(),"门口续玩也有保护")
 	key(KEY_ESCAPE)
 	check("旧纸图" not in help_text(),"未捡到地图时不预告")
 	key(KEY_F1)
@@ -588,7 +662,7 @@ func review(large:bool) -> void:
 	press("page/bulletin:0")
 	key(KEY_ESCAPE)
 	press("page/shop_rank")
-	check(button("desk/rack") and button("desk/rack").disabled and "明早" in button("desk/rack").accessibility_name,"今晚只显示开工时间")
+	check(not button("desk/rack") and not button("page/management"),"夜间手机没有空工位入口")
 	await shot("closed-workshop"+suffix)
 	key(KEY_ESCAPE)
 	key(KEY_ESCAPE)
@@ -617,31 +691,33 @@ func review(large:bool) -> void:
 		check(button("page/mail") and button("page/mail").has_focus(),"未读短信仍有焦点")
 		press("page/mail")
 		key(KEY_ESCAPE)
-	check(button("desk/make:0:kit") and button("desk/make:0:kit").has_focus(),"读信后焦点落到新配方")
-	press("desk/make:0:kit")
-	check(g.panel.page=="desk" and g.panel.arg=="make:0:kit","首次带回材料，主页可直达对应配方")
-	key(KEY_ESCAPE)
-	check(g.panel.page=="mobile","退出后回主页")
+	var feet:Vector2=g.s.feet
+	var goods:Dictionary=g.s.inv.dump().duplicate(true)
+	check(not button("desk/make:0:kit"),"主页不出现代走捷径")
+	g.command("desk/make:0:kit")
+	check(g.panel.page=="mobile" and g.world.goal=="","旧通知命令不能直达工位")
 	press("page/shop_rank")
-	check(not button("page/management") and button("desk/rack") and button("desk/rack").has_focus(),"店铺直接进工位")
+	check(not button("page/management") and not button("desk/rack"),"店铺不替代现场")
 	await shot("workshop"+suffix)
-	press("desk/rack")
-	check(g.panel.page=="desk","睡醒后从同一入口开工")
-	await shot("desk"+suffix)
-	key(KEY_ESCAPE)
-	check(g.panel.page=="shop_rank","返回原来的店铺")
 	key(KEY_ESCAPE)
 	press("page/bulletin")
 	for i in 16:
-		if button("desk/make:0:kit") or not button("page/bulletin:"+str(i+1)): break
+		if _phone_reads("手作台") or not button("page/bulletin:"+str(i+1)): break
 		press("page/bulletin:"+str(i+1))
 	var origin:String=g.panel.arg
 	await shot("recipe-link"+suffix)
+	g.command("desk/make:0:kit")
+	check(g.panel.page=="bulletin" and g.panel.arg==origin and _phone_reads("台灯下") and _phone_reads(g.s.inv.info("kit").name),"只读实物、位置和原料，旧配方链接失效")
+	check(g.s.feet==feet and g.world.goal=="" and g.s.inv.dump()==goods,"读信和查账不代走、不锁料")
+	press("phone_close")
+	key(KEY_E)
+	check(g.panel.page=="desk" and g.world.nearby()=="handbench","收起手机后回到真实的灯下")
+	await shot("desk"+suffix)
+	press("desk/make")
 	press("desk/make:0:kit")
-	check(g.panel.page=="desk" and g.panel.arg=="make:0:kit","从日志直达原配方")
 	await shot("recipe"+suffix)
 	key(KEY_ESCAPE)
-	check(g.panel.page=="bulletin" and g.panel.arg==origin,"回到同一条日志")
+	check(not g.panel.visible and g.s.inv.dump()==goods,"工位回看后取消，原料没动")
 	check(g.s.flow.flags.hand_hint=="screw","记录带回的实物")
 	var notebook:Dictionary=JSON.parse_string(JSON.stringify(g.s.dump()))
 	resume(notebook)
@@ -655,8 +731,8 @@ func review(large:bool) -> void:
 		var recipe:String=Craft.DISCOVERY[part]
 		g.s.day.record(Craft.hint(g.s,part))
 		g.show_page("bulletin")
-		if not button("desk/make:0:"+recipe): g.show_page("bulletin","1")
-		check(button("desk/make:0:"+recipe)!=null,"回看对应成品 "+part)
+		if not _phone_reads("台灯下"): g.show_page("bulletin","1")
+		check(not button("desk/make:0:"+recipe) and _phone_reads(g.s.inv.info(recipe).name) and _phone_reads("台灯下"),"回看成品与灯下工位 "+part)
 		if part=="cell": await shot("lamp"+suffix)
 		g.panel.clear()
 	resume(field)

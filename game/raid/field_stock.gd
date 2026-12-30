@@ -17,6 +17,8 @@ var last_clear := {}
 var departed := 0
 var protected := {}
 var sources := {}
+# 只记搁在机架边的原件。它会过夜，下一件新料仍装在机器上。
+var loose := {}
 var advised := false
 var warned := false
 # 同一趟按实物记住搜索进度。放回去的货和自带物品已经认得。
@@ -69,6 +71,15 @@ func touch(loc: String) -> void:
 func can_stash(src: String, dest: String) -> bool:
 	return departed>0 and src=="bag" and ROOMS.has(dest)
 
+static func fixture(loc:String) -> bool:
+	const Racks=preload("res://raid/street_racks.gd")
+	var key:String=Trail.BINS.get(loc,"")
+	return Racks.STREET.has(key) and Racks.STREET[key][0]=="salvage"
+
+func set_aside(loc:String,uid:String) -> void:
+	if fixture(loc):
+		loose[loc]=uid
+
 func can_wear(item: Dictionary) -> bool:
 	if item.home=="": return true
 	return departed>0 and item.kind in Gear.STOCK and sources.has(item.id) and sources[item.id][0]==item.home
@@ -77,6 +88,7 @@ func crossing(item: Dictionary, dest: String, turn: int, returns: Dictionary) ->
 	if item.loc==dest: return
 	var id: String=item.id
 	if dest=="bag" and is_box(item.loc):
+		if loose.get(item.loc)==id: loose.erase(item.loc)
 		examined.erase(id)
 		touch(item.loc)
 		if protected.has(id): return
@@ -85,12 +97,14 @@ func crossing(item: Dictionary, dest: String, turn: int, returns: Dictionary) ->
 		returns[id]=sources[id].slice(1)
 		if item.has("battery"): _bind_cell(item)
 	elif can_stash(item.loc,dest) or (item.loc=="bag" and dest==item.home):
+		if dest==item.home: set_aside(dest,id)
 		touch(dest)
 		if not sources.has(id): protected[id]=true
 		returns.erase(id)
 		item.home=""
 
 func removed(item: Dictionary) -> void:
+	if loose.get(item.loc)==item.id: loose.erase(item.loc)
 	examined.erase(item.id)
 	touch(item.loc)
 	protected.erase(item.id)
@@ -129,15 +143,21 @@ func separate_cells(inv) -> Array:
 
 func dump() -> Dictionary:
 	return {"originals":originals,"cycles":cycles,"last":last_clear,"departed":departed,"examined":examined,
-		"protected":protected,"sources":sources,"advised":advised,"warned":warned}.duplicate(true)
+		"protected":protected,"sources":sources,"loose":loose,"advised":advised,"warned":warned}.duplicate(true)
 
 func _whole(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(value) and value==int(value) and value>=0
 
 func restore(data: Variant, items: Dictionary, serial: int, returns: Dictionary) -> bool:
 	if not data is Dictionary: return false
-	for key in ["originals","cycles","last","protected","sources","examined"]:
+	for key in ["originals","cycles","last","protected","sources","examined","loose"]:
 		if not data.get(key) is Dictionary: return false
+	for loc in data.loose:
+		var uid=data.loose[loc]
+		if not loc is String or not fixture(loc) or not uid is String or not items.has(uid): return false
+		if items[uid].loc!=loc or items[uid].home!="" or returns.has(uid): return false
+		if data.examined.has(uid) or data.protected.has(uid): return false
+		loose[loc]=uid
 	if not _whole(data.get("departed")) or not data.get("advised") is bool or not data.get("warned") is bool: return false
 	departed=int(data.departed)
 	for id in data.examined:
@@ -204,6 +224,7 @@ func restore(data: Variant, items: Dictionary, serial: int, returns: Dictionary)
 		elif items[id].loc in ["bag","worn"]:
 			if items[id].home!=source[0] or returns.get(id)!=pos: return false
 		elif not is_box(items[id].loc): return false
+		elif fixture(items[id].loc) and (source[0]!=items[id].loc or loose.get(source[0])!=id): return false
 		sources[id]=[source[0]]+pos
 	for it in items.values():
 		if it.loc=="worn" and not can_wear(it): return false

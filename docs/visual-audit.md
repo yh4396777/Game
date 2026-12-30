@@ -183,7 +183,7 @@ Windows / Godot 4.8 Compatibility，1280 × 720，沙盒取景。操作与复拍
 
 | 复查项 | 核对结果 | 画面 |
 | --- | --- | --- |
-| 陶叔与第二份饭 | 普通买卖用低位短谈。追问才展开纵栏。历史里的按键不再扣货、收款或写入预订。恢复时先回到最新一轮。长文和七项回答单独用测试文本压测 | [短谈](../build/counter-v3/short.png) · [150% 追问](../build/counter-v3/talk-large.png) · [核对](../build/counter-v3/receipt-large.png) · [再见面](../build/counter-v3/revisit.png) |
+| 陶叔与第二份饭 | 普通买卖、送客与追问都沿下沿排字。旧话仅在主动上翻时展开，空历史不画栏。历史里的按键不再扣货、收款或写入预订。恢复时先回到最新一轮。长文和七项回答单独用测试文本压测 | [短谈](../build/counter-v3/short.png) · [150% 追问](../build/counter-v3/talk-large.png) · [核对](../build/counter-v3/receipt-large.png) · [再见面](../build/counter-v3/revisit.png) |
 | 经营 | 三笔委托同屏，仅当前项展开操作。预付和到港状态取自库存。托运详情返回选中货单，收起再打开不重复收费。已备齐的委托计入交付 | [柜台](../build/business-ui/counter-150.png) · [托运](../build/business-ui/freight-100.png) · [排班](../build/business-ui/staff-150.png) · [夜结](../build/business-ui/settle-orders-150.png) |
 | 实物和系统 | 背包看轮廓与重量，地图只显示已知线索。工坊按当前方案展示材料，选址时核对空间、缺料及误工。新建独立界面层的按钮能继承字号和焦点 | [背包](../build/v3-field/bag-large.png) · [路线](../build/v3-field/routes-large.png) · [工坊](../build/uiv3/1280/build-150.png) · [选址](../build/uiv3/1280/missing-150.png) · [设置](../build/uiv3/1280/access-150.png) |
 

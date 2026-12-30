@@ -66,6 +66,35 @@ func point(box:Cabinet,id:int) -> Vector2:
 	var item:Dictionary=box.rows[id]
 	return box.clip.position+box._origin(item)+(Vector2(box._cells(item)[0])+Vector2(.5,.5))*box.step-Vector2(0,box.top)
 
+func _menu_reset(box:Cabinet,pos:Vector2)->void:
+	var rows:Array=g.s.flow.deliveries.duplicate(true)
+	var inventory:Dictionary=g.s.inv.dump().duplicate(true)
+	tap(pos,MOUSE_BUTTON_RIGHT)
+	var top:=box.menu.position+Vector2(42,23)
+	var bottom:=top+Vector2(0,52)
+	press(top,true)
+	key(KEY_ENTER)
+	check(box.menu.has_area() and rows==g.s.flow.deliveries,"按住未放，回车也不代收")
+	move(bottom)
+	press(bottom,false)
+	check(not box.menu.has_area() and rows==g.s.flow.deliveries,"松在另一行不改去向")
+	tap(pos,MOUSE_BUTTON_RIGHT)
+	drag(top,Vector2(25,80))
+	check(not box.menu.has_area() and rows==g.s.flow.deliveries,"拖出后松手取消")
+	tap(pos,MOUSE_BUTTON_RIGHT)
+	hit(box,"bag")
+	check(not box.menu.has_area() and rows==g.s.flow.deliveries,"菜单外点一次不穿到箱底按钮")
+	for lost in [Node.NOTIFICATION_APPLICATION_FOCUS_OUT,Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		tap(pos,MOUSE_BUTTON_RIGHT)
+		press(top,true)
+		box.notification(lost)
+		press(top,false)
+		check(not box.menu.has_area() and rows==g.s.flow.deliveries,"失焦后松手不取货")
+	key(KEY_MENU)
+	key(KEY_DOWN)
+	key(KEY_ESCAPE)
+	check(not box.menu.has_area() and rows==g.s.flow.deliveries and inventory==g.s.inv.dump(),"大字菜单取消仍在原格")
+
 func _quote() -> void:
 	var s:=Session.new()
 	s.new_game(72)
@@ -194,9 +223,18 @@ func run() -> void:
 	g.step(4.)
 	await shot("large")
 	var pos:=point(box,4)
-	tap(pos,MOUSE_BUTTON_RIGHT)
-	check(box.menu.has_area(),"context menu")
-	await shot("menu")
+	_menu_reset(box,pos)
+	# 等待真帧时操作系统可能切走窗口。只在原货未动时重新点开，不能沿用消失的菜单坐标。
+	for attempt in 3:
+		tap(pos,MOUSE_BUTTON_RIGHT)
+		check(box.menu.has_area(),"context menu")
+		await shot("menu")
+		if box.menu.has_area(): break
+		check(box.rows.keys()==[4,5] and s.inv.count_kind("bread")==0,"拍照间失焦没带走面包")
+	if not box.menu.has_area():
+		check(false,"无法保持大字菜单打开")
+		quit(1)
+		return
 	tap(box.menu.position+Vector2(42,23))
 	check(box.rows.keys()==[5] and s.inv.count_kind("bread")==1,"context pickup")
 	for item in s.inv.list_at("kitchen"): s.inv.remove(item.id)
@@ -246,6 +284,19 @@ func run() -> void:
 	check("改放售货柜" in g.notice.text and box.rows.size()==2,"包满时指出空闲售货柜，不擅自转移")
 	for item in s.inv.list_at("bag"): s.inv.remove(item.id)
 	var cell:=box.bag_grid.position+Vector2(3.5,2.5)*box.bag_step
+	var source:=point(box,9)
+	press(source,true)
+	move(cell)
+	tap(cell,MOUSE_BUTTON_RIGHT)
+	check(box.carry==9 and box.rows.keys()==[9,10],"拖着原件时右键的松开不投递")
+	key(KEY_ESCAPE)
+	press(cell,false)
+	check(box.carry<0 and box.drag=="" and box.rows.keys()==[9,10],"手还未放开时取消，旧松手作废")
+	press(source,true)
+	move(cell)
+	box.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	press(cell,false)
+	check(box.carry<0 and box.rows.keys()==[9,10] and s.inv.list_at("bag").is_empty(),"拖到空格后失焦，货留在原格")
 	drag(point(box,9),cell)
 	check(s.inv.list_at("bag").size()==1 and box.rows.keys()==[10],"drag one unit")
 	if s.inv.list_at("bag"):

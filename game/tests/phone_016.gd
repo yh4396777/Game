@@ -68,10 +68,10 @@ func _drag_keys() -> void:
 	_pointer(back,true)
 	await shot("handset-pressed")
 	_pointer(back,false)
-	check(g.panel.page=="gate","挪动机壳后返回营业牌")
+	check(g.panel.page=="mobile","挪动机壳后返回手机")
 	hit("page/local_stock")
 	click(_key_center(1,moved))
-	check(g.panel.page=="mobile","营业牌补货可直接回手机桌面")
+	check(g.panel.page=="mobile","旧街补货可直接回手机桌面")
 	click(_key_center(2,moved))
 	check(not g.panel.visible and g.s.day.shop=="fresh","物理收起键关闭手机，不会开门")
 	g.s.inv.window_layout.erase("phone/body")
@@ -81,12 +81,20 @@ func on_screen(fragment:String) -> bool:
 		if label.is_visible_in_tree() and fragment in label.text: return true
 	return false
 
-func travel_from_phone(place:String,page:String) -> void:
-	hit("go_stock/"+place)
-	for tick in 600:
-		if g.world.goal=="": break
-		g.step(1./60.)
-	check(g.panel.page==page and g.world.nearby()==place,"从手机走到 "+place+" 再打开 "+page)
+func visit_receipt(place:String,page:String) -> void:
+	var origin:String=g.panel.page
+	var feet:Vector2=g.s.feet
+	var inv:Dictionary=g.s.inv.dump().duplicate(true)
+	var deliveries:Array=g.s.flow.deliveries.duplicate(true)
+	check(g.panel._choices.all(func(b):return not str(b.get_meta("intent","")).begins_with("go_stock/")),place+" 收据无代走入口")
+	g.command("go_stock/"+place)
+	check(g.panel.page==origin and g.world.goal=="" and g.s.feet==feet,place+" 旧命令不移动")
+	hit("phone_close")
+	check(not g.panel.visible and g.world.goal=="" and g.s.feet==feet,place+" 收起手机还在脚下")
+	check(preload("res://tests/shop_gesture.gd").walk(g,place),place+" 自己沿街走到实物前")
+	check(g.s.inv.dump()==inv and g.s.flow.deliveries==deliveries,place+" 走到不代表领取")
+	key(KEY_E)
+	check(g.panel.page==page and g.world.nearby()==place,"碰到 "+place+" 才打开 "+page)
 
 func key(code:Key) -> void:
 	var e:=InputEventKey.new()
@@ -98,6 +106,32 @@ func key(code:Key) -> void:
 func focus_intent()->String:
 	var owner:=root.gui_get_focus_owner()
 	return str(owner.get_meta("intent","")) if owner else ""
+
+func _real_key(code:Key,held:bool)->void:
+	var ev:=InputEventKey.new()
+	ev.keycode=code
+	ev.physical_keycode=code
+	ev.pressed=held
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+
+func _pocket_with_direction()->void:
+	var bindings:=Main.KeyMap.dump()
+	for pair in [[KEY_A,KEY_LEFT,"phone"],[KEY_D,KEY_RIGHT,"page/bulletin"]]:
+		check(Main.KeyMap.rebind(pair[0],pair[1])=="","改绑左右移动以复现按住选图标收机")
+		var at:Vector2=g.s.feet
+		var face:int=g.world.facing
+		for b in g.panel._choices:
+			if b.get_meta("intent","")=="page/mail": b.grab_focus()
+		_real_key(pair[1],true)
+		check(focus_intent()==pair[2],"按着方向切换到相邻应用 "+pair[2])
+		for i in 3: g._process(1./60.)
+		key(KEY_P)
+		for i in 4: g._process(1./60.)
+		_real_key(pair[1],false)
+		check(not g.panel.visible and g.s.feet==at and g.world.facing==face and g.world.goal=="","合上手机不带走一步 "+pair[2])
+		key(KEY_P)
+		Main.KeyMap.restore(bindings)
 
 func _opening_controls()->void:
 	var f=g.s.flow
@@ -217,6 +251,11 @@ func shot(label:String) -> void:
 					if action.get_parent()!=l.get_parent(): continue
 					if not str(action.get_meta("intent","")).begins_with("checkout/"): continue
 					check(area.end.y<=action.position.y,label+" 清单遮住付款操作 "+l.text)
+			if g.panel.page=="shop_rank":
+				check(l.get_line_count()<=1,label+" 店铺报价不换行 "+l.text)
+				for b:Button in g.panel._choices:
+					if b.get_parent()==l.get_parent() and b.visible:
+						check(not l.get_rect().intersects(b.get_rect()),label+" 确认行不压文字 "+l.text)
 			var px:=l.get_theme_font_size("font_size")
 			var title:bool=l.get_meta("handset_heading",false) and l.get_theme_font("font")==preload("res://ui/theme.gd").story() and px==roundi(Handset.HEADING_PX*(1.5 if g.panel.large_type else 1.))
 			check(title or px in [body,detail] or (g.panel.page=="mobile" and px==Handset.CLOCK_PX and l.text.ends_with(":00")),label+" 异常字号 "+str(px)+" "+l.text)
@@ -230,9 +269,11 @@ func shot(label:String) -> void:
 			for b:Button in g.panel._choices:
 				var action:String=b.get_meta("intent","")
 				centers[action]=b.get_rect().get_center()
-				var pos:int={"page/mail":1,"page/mail:opening":1,"page/bulletin":2,"page/local_stock":0,"page/supply_log":0}.get(action,-1)
+				var slots:={"phone":0,"page/mail":1,"page/mail:opening":1,"page/bulletin":2,"page/local_stock":3,"page/supply_log":3,"page/suppliers":4,"page/shop_rank":5}
+				var pos:int=slots.get(action,-1)
 				if action=="page/supply_log" and g.s.flow.stage=="trading": continue
-				if pos!=-1: check(centers[action].distance_to(Vector2(88.5+155*pos,262))<1.,label+" 跨阶段固定入口 "+action)
+				if pos!=-1: check(centers[action].distance_to(Vector2(88.5+155*(pos%3),262 if pos<3 else 411))<1.,label+" 跨阶段固定入口 "+action)
+				check(not action.begins_with("desk/") and action not in ["coast","records","shop/shop","build","page/management","try_shutter"],"桌面不重复现场 "+action)
 		var primary:Array=g.panel._choices.filter(func(b):return b.is_visible_in_tree() and not b.disabled and b.get_meta("primary",false))
 		check(primary.size()<=1,label+" 手机同屏最多突出一个操作")
 	if g.panel.page=="mail" and g.panel.arg!="notices":
@@ -261,7 +302,7 @@ func _opening_message() -> void:
 	f.do_step(g.s,"mobile")
 	g._sync()
 	key(KEY_P)
-	check(g.panel.page=="mobile" and g.panel._choices.size()==4,"序章手机只有阿莫斯的短信和三个机身按键")
+	check(g.panel.page=="mobile" and g.panel._choices.size()==4,"序章手机只有海通的短信和三个机身按键")
 	check(on_screen("%02d:00"%g.s.day.hour) and on_screen("未读短信") and on_screen(f.OLD_SLIP),"手机显示当前游戏时刻和真实预览")
 	check(root.gui_get_focus_owner().get_meta("intent","")=="page/mail:opening","手机默认选中未读短信")
 	await shot("opening-unread")
@@ -269,8 +310,8 @@ func _opening_message() -> void:
 	g.command("page/supply_log")
 	check(g.panel.page=="mobile" and not f.flags.has("read_tip"),"出门前日志和蓝图不可用")
 	key(KEY_ENTER)
-	check(g.panel.page=="mail" and f.flags.has("read_tip") and on_screen("废井") and on_screen("二楼"),"回车读短信，得到背包与清仓线索")
-	check(on_screen(f.OLD_SLIP) and on_screen("被寻人") and on_screen("573-0914") and on_screen("槐树街九号") and not on_screen("电话簿"),"查询处退件和旧店电话，未追问前不揭号码出处")
+	check(g.panel.page=="mail" and f.flags.has("read_tip") and on_screen("右手") and on_screen("门岗"),"回车读拒付理由")
+	check(on_screen(f.OLD_SLIP) and on_screen("海通理赔处") and not on_screen("拍卖") and not on_screen("副联"),"先给拒赔依据，不代问")
 	var resumed=preload("res://core/session.gd").new()
 	check(resumed.restore(JSON.parse_string(JSON.stringify(g.s.dump()))) and resumed.flow.flags.has("read_tip") and not resumed.flow.flags.has("bag"),"读完短信可存读，仍要实际取包")
 	await shot("opening-message")
@@ -287,7 +328,7 @@ func _opening_message() -> void:
 	g._background(false)
 	check(not g.s.water_book.asked_print,"切出不代按发送")
 	hit("ask_print")
-	check(g.s.water_book.asked_print and on_screen("老电话簿") and not f.flags.has("bag"),"玩家点发送才追问号码出处")
+	check(g.s.water_book.asked_print and on_screen("副联") and not f.flags.has("bag"),"点发送才追问凭据")
 	check(resumed.restore(JSON.parse_string(JSON.stringify(g.s.dump()))) and resumed.water_book.asked_print,"序章问答可以续玩")
 	await shot("opening-sent-large")
 	await process_frame
@@ -319,7 +360,7 @@ func _opening_message() -> void:
 	key(KEY_ESCAPE)
 	for step in ["well","stall"]: f.do_step(g.s,step)
 	key(KEY_P)
-	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="page/supply_log"),"阿莫斯还没发来图纸")
+	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="page/supply_log"),"没带回营业牌之前不能查图号")
 	g.command("page/supply_log")
 	check(g.panel.page=="mobile","在旧街不能提前打开图纸")
 	await shot("opening-plan")
@@ -331,7 +372,7 @@ func _opening_message() -> void:
 	key(KEY_P)
 	check(root.gui_get_focus_owner().get_meta("intent","")=="page/supply_log","回家收到图纸后，手机先选中开店蓝图")
 	hit("page/supply_log")
-	check(g.panel.page=="supply_log" and on_screen("阿莫斯") and g.panel._choices.any(func(b):return b.text=="收下两张图纸") and not f.flags.has("prints"),"图纸有来处，收下后才施工")
+	check(g.panel.page=="supply_log" and on_screen("图号 27") and on_screen("免费") and g.panel._choices.any(func(b):return b.text=="收下两张图纸") and not f.flags.has("prints"),"图纸有来处，收下后才施工")
 	await shot("blueprints")
 	key(KEY_ESCAPE)
 	key(KEY_ESCAPE)
@@ -351,7 +392,7 @@ func _local_stock() -> void:
 	hit("page/mail")
 	check(not s.flow.unread(s) and not s.flow.flags.has("reply"),"已读未回取消角标")
 	hit("page/mail:opening")
-	check(on_screen("废井") and not on_screen("听说你开店了"),"开店后可回看旧短信")
+	check(on_screen("七号仓") and on_screen("门岗") and not on_screen("副联") and not on_screen("听说你开店了"),"开店后可回看旧短信")
 	click(_key_center(0))
 	check(g.panel.page=="mail" and g.panel.arg=="","回到原短信")
 	hit("page/mail:opening")
@@ -408,7 +449,7 @@ func _local_stock() -> void:
 	key(KEY_ENTER)
 	check(s.inv.count_kind("meal")==1 and s.day.cash==80,"恢复后键盘进一份口粮")
 	hit("local_buy/bread:2:1")
-	check(s.day.cash==68 and stock.local_left(s,"bread")==0 and g.panel._choices.any(func(b):return "已送到副柜" in b.text),"当日补货配额")
+	check(s.day.cash==68 and stock.local_left(s,"bread")==0 and on_screen("已送到副柜") and not g.panel._choices.any(func(b):return "已送到副柜" in b.text),"当日补货配额")
 	s.day.cash=3
 	g.show_page("local_stock",g.panel.arg)
 	check(g.panel._choices.any(func(b): return b.disabled and "还差 7 G" in b.text and "10 G" in b.text),"现金不足显示原价和差额")
@@ -434,7 +475,7 @@ func _local_stock() -> void:
 	await shot("local-full")
 	s.inv.set_bin_enabled("kitchen",false)
 	g.show_page("local_stock",g.panel.arg)
-	travel_from_phone("till","counter_stock")
+	visit_receipt("till","counter_stock")
 	g.panel.clear()
 	s.inv.set_bin_enabled("kitchen",true)
 	g.show_page("mobile")
@@ -447,8 +488,8 @@ func _local_stock() -> void:
 	hit("local_buy/water:2:3")
 	await shot("local-receipt")
 	var paid:int=s.day.cash
-	travel_from_phone("kitchen","pack")
-	check(g.panel.arg=="kitchen" and g.panel.pack._cabinet_access() and s.day.cash==paid,"补货回执可到刚送达的副柜，不再扣款")
+	visit_receipt("kitchen","pack")
+	check(g.panel.arg=="kitchen" and g.panel.pack._cabinet_access() and s.day.cash==paid,"收据写明货柜，走到后不再扣款")
 	key(KEY_ESCAPE)
 	for date in [13,15,16]:
 		s.day.day=date
@@ -458,12 +499,14 @@ func _local_stock() -> void:
 	g.panel.large_type=false
 	check(s.restore(before),"恢复电话场景")
 	g._sync(true)
-	g.show_page("gate")
-	check(not on_screen("来客") and (on_screen("可卖") or on_screen("还没有能卖") or on_screen("今天约好取货")),"开门前只报现有的货和已约的取货")
+	preload("res://tests/shop_gesture.gd").by_sign(g)
+	var details:String=g.grip.accessibility_name
+	check(not g.panel.visible and "来客" not in details and ("可卖" in details or "都没货" in details or "今天约好取货" in details),"牌边只报现货和已约的取货")
+	key(KEY_P)
 	hit("page/local_stock")
-	check(g.panel.page=="local_stock","营业牌跳到旧街摊")
+	check(g.panel.page=="local_stock","牌边打开手机进旧街摊")
 	key(KEY_ESCAPE)
-	check(g.panel.page=="gate" and s.day.shop=="fresh","备货返回营业牌，尚未开门")
+	check(g.panel.page=="mobile" and s.day.shop=="fresh","备货回手机，尚未开门")
 	g.panel.large_type=true
 	hit("page/local_stock")
 	await _drag_keys()
@@ -513,6 +556,12 @@ func _bulk_labels()->void:
 		g.panel.large_type=mode!="normal"
 		g.panel.deep_ink=mode=="ink"
 		g.show_page("mobile")
+		hit("page/shop_rank")
+		await shot("rank-"+mode)
+		hit("review_upgrade/shop:4")
+		await shot("rank-pay-"+mode)
+		key(KEY_ESCAPE)
+		key(KEY_ESCAPE)
 		hit("page/suppliers")
 		g.panel.set_meta("cart",["meal"])
 		hit("supplier/0")
@@ -522,6 +571,7 @@ func _bulk_labels()->void:
 			if label.is_visible_in_tree() and label.text==Handset.T.money(expected):
 				check(label.get_line_count()==1,"余额和币种不拆行")
 		hit("page/supply_log")
+		check(g.panel._choices.all(func(b):return b.get_meta("intent","") not in ["shop/unlocked","shop/owned","shop/stored"]),"配送单不混入无关的安装和图纸")
 		await shot("bulk-delivery-"+mode)
 		check(on_screen("10 件 · 350 G / 件") and on_screen("已变质"),"同一箱显示数量、单价和变质状态")
 		for label:Label in g.panel.find_children("*","Label",true,false):
@@ -636,18 +686,46 @@ func _exercise_handset() -> void:
 	g.command("supplier/0")
 	check(g.panel.page=="phone" and s.shop_level()==1,"registration does not unlock suppliers")
 	hit("page/shop_rank")
+	await shot("rank-early")
+	var expense:int=s.day.cash
+	g.command("upgrade_shop/1")
+	check(s.day.cash==expense and s.flow.rank==1,"从过期命令不能直接付款")
+	hit("review_upgrade/shop:1")
+	check(focus_intent()=="back" and s.day.cash==expense,"复核扩店保留原价，默认不付")
+	await shot("rank-offer")
+	for b:Button in g.panel._choices:
+		if b.get_meta("intent","")!="upgrade_shop/1": continue
+		var mouse:=InputEventMouseButton.new()
+		mouse.button_index=MOUSE_BUTTON_LEFT
+		mouse.double_click=true
+		mouse.position=b.get_global_rect().get_center()
+		mouse.global_position=mouse.position
+		for state in [true,false]:
+			mouse.pressed=state
+			root.push_input(mouse,true)
+		break
+	check(g.panel.arg=="shop:1" and s.day.cash==expense,"快速双击报价不付款")
+	key(KEY_ESCAPE)
+	g.command("upgrade_shop/1")
+	check(g.panel.page=="shop_rank" and g.panel.arg=="" and s.day.cash==expense,"撤回留在本页，过期付款无效")
+	hit("review_upgrade/shop:1")
+	g._background(true)
+	g.command("upgrade_shop/1")
+	g._background(false)
+	check(g.panel.page=="shop_rank" and s.day.cash==expense,"失焦不能付款")
 	hit("upgrade_shop/1")
 	g.command("upgrade_shop/1")
 	check(s.shop_level()==2 and s.day.cash==400,"one upgrade")
 	s.industry.jobs["legacy"]={}
-	hit("page/management")
+	g.command("page/management")
+	check(g.panel.page=="shop_rank" and g.world.goal=="","经营管理已合入店铺")
 	s.industry.jobs.erase("legacy")
 	check(not on_screen("员工") and not on_screen("技能"),"removed staff and skill apps")
 	check(g.panel._choices.all(func(b):return b.get_meta("intent","")!="industry/queue"),"legacy jobs cannot expose the production queue")
-	key(KEY_ESCAPE)
-	check(g.panel.page=="shop_rank","return from management")
+	check(g.panel._choices.any(func(b):return b.get_meta("intent","")=="shop/shop"),"店铺里直接翻设备图纸")
 	hit("page/mobile")
 	await shot("apps-normal")
+	_pocket_with_direction()
 	var apps:=root.gui_get_focus_owner()
 	for b:Button in g.panel._choices:
 		if b.get_meta("intent","")=="page/mail": b.grab_focus()
@@ -757,7 +835,7 @@ func _exercise_handset() -> void:
 	g.panel.set_meta("cart",["meal","water","bread","screw","wood"])
 	g.show_page("cart")
 	hit("page/cart:1")
-	check(on_screen("运费 50 G") and on_screen("一楼配送箱") and on_screen("预计明天到"),"多页清单翻页仍能核价和交期")
+	check(on_screen("运费 50 G") and on_screen("燕子铁箱") and on_screen("预计明天到"),"多页清单翻页仍能核价和交期")
 	await shot("cart-last-short")
 	hit("page/local_stock")
 	check(g.panel.page=="local_stock" and s.day.cash==30,"多页清单买不起运费仍能换旧街摊")
@@ -769,7 +847,7 @@ func _exercise_handset() -> void:
 	s.day.cash=400
 	hit("remove_cart/meal")
 	check(g.panel.get_meta("cart")==["meal","water"],"减量不把仍有余量的货品挪到另一行")
-	check(on_screen("预计明天到") and on_screen("一楼配送箱") and on_screen("运费 50 G"),"付款前核对运费、日期和取件地点")
+	check(on_screen("预计明天到") and on_screen("燕子铁箱") and on_screen("运费 50 G"),"付款前核对运费、日期和取件地点")
 	await shot("cart016")
 	click(Vector2(1042,240),MOUSE_BUTTON_RIGHT)
 	check(g.panel.page=="supply","right click back")
@@ -778,7 +856,7 @@ func _exercise_handset() -> void:
 	g.command("checkout/0")
 	check(s.day.cash==331 and s.flow.deliveries.size()==2,"only two orders")
 	check(g.panel.page=="supply_log","manifest")
-	check(on_screen("一楼右侧配送箱") and on_screen("预计明天到") and not g.panel._choices.any(func(b):return b.get_meta("intent","")=="go_stock/delivery"),"付款后给出实际取货位置与日期，未到不可领取")
+	check(on_screen("一楼右侧雨棚") and on_screen("燕子铁箱") and on_screen("预计明天到") and not g.panel._choices.any(func(b):return b.get_meta("intent","")=="go_stock/delivery"),"付款后给出实际取货位置与日期，未到不可领取")
 	check(on_screen("2 件") and not on_screen("已到货") and not on_screen("口粮"),"付款只报这一箱，不展示虚构的到货行")
 	await shot("supply-in-transit")
 	g.command("go_stock/delivery")
@@ -858,9 +936,9 @@ func _exercise_handset() -> void:
 	check(on_screen("预计明天到") and on_screen("1 件") and not on_screen("已到货"),"新单回执和已到箱分开")
 	s.flow.deliveries.pop_back()
 	g.show_page("supply_log")
-	check(root.gui_get_focus_owner().get_meta("intent","")=="go_stock/delivery","到货后优先去配送箱")
+	check(on_screen("檐下的燕子铁箱") and not on_screen("去一楼配送箱取货"),"送货单标出物件，不代走")
 	await shot("supply-arrived")
-	travel_from_phone("delivery","delivery")
+	visit_receipt("delivery","delivery")
 	hit("receive/1")
 	g.command("receive/1")
 	await shot("delivery016")

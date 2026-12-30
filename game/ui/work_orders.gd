@@ -117,7 +117,7 @@ static func render(p) -> void:
 		if rows[i][0]==id: page=i/6
 	if s.flow.modern: Table.open(p,tabs,false,tab)
 	else:
-		L.open(p,"手作台" if s.level==2 or preload("res://ui/counter_tools.gd").at_bench(p) else "寄修簿",1110,746)
+		L.open(p,"手作台" if s.level==2 else "寄修簿",1110,746)
 		if tab in ["stock","parts"]: L.right(p,"%d G"%s.day.cash,714,27,281,52,24,T.GOLD)
 		elif tab in ["rack","mail"]: L.right(p,"第 %d 日　%02d:00"%[s.day.day,s.day.hour],616,30,379,51,20,T.SOFT)
 		L.tabs(p,tabs,tab,"desk/")
@@ -130,8 +130,6 @@ static func render(p) -> void:
 	if not s.flow.modern and s.level==2: L.button(p,"排料缝制","sew",886,97,176,false,58,20)
 	p._line(633)
 	if tab=="rack" and not rows and tabs.has("make"):
-		var c:Control=p.card
-		c.draw.connect(func():Table.on_table(c,"kit",Rect2(40,152,496,431),Color.WHITE,true))
 		SmallGoods.invite(p)
 		return
 	if rows.size()>6:
@@ -330,7 +328,7 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 		L.paragraph(p,terms,493,315,573,265,22,T.RUST)
 		L.button(p,"返回","desk/rack:0:"+id,495,649,179).grab_focus()
 		if blocked=="": L.button(p,"确认拆料","desk_do/strip:"+id,791,649,244)
-		elif d.tray and (s.level==2 or preload("res://ui/counter_tools.gd").at_bench(p)): L.button(p,"整理托盘","hands/"+id,791,649,244,true)
+		elif d.tray and s.level==2: L.button(p,"整理托盘","hands/"+id,791,649,244,true)
 		return
 	var note:=""
 	if d.owner!="":
@@ -367,7 +365,7 @@ static func _machine(p,d:Dictionary,confirm:String) -> void:
 			var verb:="交货" if d.model=="fan" else "卖出"
 			L.button(p,verb+"　%d G"%price,"desk_do/sell:"+id,786,563,254)
 	var time:=work_time(s,d)
-	if s.level==2 or preload("res://ui/counter_tools.gd").at_bench(p):
+	if s.level==2:
 		L.label(p,time,495,651,273,54,21,T.RUST if "错过" in time else T.SOFT)
 		L.button(p,"移到灯下","hands/"+id,788,651,257,true)
 	else: L.label(p,"二楼工坊可拆检",583,651,450,54,23,T.SOFT)

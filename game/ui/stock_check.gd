@@ -20,14 +20,13 @@ static func render(p,page:int,show_ready:bool)->void:
 	var count:=ceili(shown.size()/float(quota))
 	page=clampi(page,0,maxi(0,count-1))
 	var visible:=mini(quota,shown.size()-page*quota)
-	var foot:=121+maxi(1,visible)*pitch
+	var foot:=121+clampi(maxi(short.size(),full.size()),1,quota)*pitch
 	L.open(p,"" if split else ("已备齐" if show_ready else "待补货"),980,foot+103,1284,foot+103)
 	if split:
 		for n in 2:
 			var title:="已备齐  %d"%full.size() if n else "待补货  %d"%short.size()
-			var tab:=L.button(p,title,"market/gaps:0:"+str(n),42+n*198,17,185,false,68,25 if n==int(show_ready) else 20)
+			var tab:=L.button(p,title,"market/gaps:0:"+str(n),42+n*198,17,185,false,68,T.TAB)
 			L.mark(tab,n==int(show_ready))
-			if n==int(show_ready): tab.add_theme_font_override("font",T.story())
 	p._line(94)
 	p.set_meta("stock_return","gaps:%d:%d"%[page,int(show_ready)] if page or (show_ready and split) else "gaps")
 	if not shown:
@@ -38,7 +37,7 @@ static func render(p,page:int,show_ready:bool)->void:
 		var side:=87 if p.large_type else 73
 		L.icon(p,row.kind,47,middle-(side>>1),side)
 		var name:String=p.s.inv.info(row.kind).name
-		var item:=L.label(p,name,148,middle-(46 if row.q>1 else 28),274,56,24 if name.length()<=8 else 20)
+		var item:=L.label(p,name,148,middle-(46 if row.q>1 else 28),274,56,T.BODY)
 		if row.q>1: L.label(p,"品质 ≥ %d"%row.q,149,middle+8,251,43,18,T.SOFT)
 		var pending:int=row.need-row.uncovered
 		var details:=arrivals(row.arrivals,p.s.day.day)
@@ -52,11 +51,11 @@ static func render(p,page:int,show_ready:bool)->void:
 		var status:="已齐"
 		if row.uncovered:
 			status="缺 %d"%row.uncovered
-			L.right(p,status,778,middle-34,152,68,29,T.RUST)
+			L.right(p,status,778,middle-34,152,68,T.BODY,T.RUST)
 		elif pending:
 			status="待领取" if row.arrivals.keys().max()<=p.s.day.day else "待入库"
-			L.right(p,status,778,middle-34,152,68,23,T.GOLD)
-		if details!="": L.label(p,details,425,middle+3,382,46,17,T.SOFT)
+			L.right(p,status,778,middle-34,152,68,T.BODY,T.GOLD)
+		if details!="": L.label(p,details,425,middle+3,382,46,T.CAPTION,T.SOFT)
 		item.accessibility_name="%s，最低品质 %d，可用 %d，目标 %d，%s。%s"%[name,row.q,row.usable,row.target,status,details]
 	p._line(foot)
 	L.button(p,"柜台","market/counter",39,foot+20,134)

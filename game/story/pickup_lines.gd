@@ -3,7 +3,7 @@ extends RefCounted
 ## 普通回答只换段。带 @ 的末句在柜台再次核对来客和实物后才成交。
 static func scene(s,visit:String)->Dictionary:
 	match visit:
-		"raincoat": return _milo()
+		"raincoat": return _milo(s)
 		"shipmates": return _cup(s)
 		"peaches","custody","permit","mother","daughter": return _crossing(s,visit)
 		"call": return _wire(s)
@@ -11,82 +11,129 @@ static func scene(s,visit:String)->Dictionary:
 		"photo","return","meal": return _sun(s,visit)
 	return {}
 
-static func _milo()->Dictionary:
+# 先有一笔普通生意。只有老丁亲口提过拆仓，老雷才会接着问。
+# 翻手册以前，米洛没看过老雷的纸。右灯、铆钉和两声响分三次揭开。
+static func _milo(s)->Dictionary:
+	var first:Dictionary=s.trade.memories.get("first",{})
+	var warehouse:="老丁说你们在拆七号仓。拆到哪儿了？" if first.get("asked",false) else "你们船停哪儿？"
+	var bread:=_shift(s)
 	return {
 	"start":[
-		["pair","黑雨衣","你还活着。",[
-			["你是谁？","name"],["你怎么找到这儿的？","where"],["有屁快放。","quick"]]]
-	],
-	"name":[["collar","黑雨衣","我在电话里订过东西。","order"]],
-	"where":[["pair","黑雨衣","隔着河就认出你这件夹克了。","order"]],
-	"quick":[["collar","黑雨衣","成。那我只拿东西。","order"]],
-	"order":[
-		["collar","黑雨衣","我的咖啡呢？"],
-		["pair","老雷","……三包。"],
-		["pair","老雷","米洛。"],
-		["pair","老雷","她呢？"],
-		["collar","米洛","我还指望你告诉我呢。",[
-			["你哪年生的？","born"],["你也管她叫妈？","born"]]]
-	],
-	"born":[
-		["collar","米洛","别算了。我爸妈都好好地在西岸。"],
-		["collar","米洛","十七岁那年，脑袋开了瓢。换完这块东西……"],
-		["pair","米洛","又多了个妈。"],
-		["pair","米洛","你小时候，在这铺子里爱躲哪儿？",[
-			["柜台底下。","moth"],["你先说。","first"]]]
-	],
-	"first":[["collar","米洛","柜台底下。往左挪一点儿，能看见灯。","moth"]],
-	"moth":[
-		["rain","米洛","那只蛾子，撞了几下？"],
-		["strikes","老雷","两下。"],
-		["still","米洛","那好。说件晴天的事。"],
-		["rain","老雷","有一年夏天，她……"],
-		["strikes","老雷","等会儿。"],
-		["rain","老雷","……操。"],
-		["pair","米洛","我在旧港口给人拆义体。西岸退下来的货，堆在七号仓。"],
-		["collar","米洛","那天试机子，我听见咱家楼梯响了。",[
-			["哪一级？","stair"],["仓在哪儿？","address"]]]
-	],
-	"stair":[["rain","米洛","从底下数，第三阶。","address"]],
-	"address":[
-		["pair","米洛","引船桩。仓里按移交号排箱。我把查号的地方发你。"],
-		["pair","老雷","等我打了烊，自己去听。"],
-		["hand","老雷","三年了。我就盼有个大夫告诉我，你脑子里这段是装的。"],
-		["collar","米洛","我找大夫问过。"],
-		["pair","米洛","他问我，你用的哪一型。"],
-		["till","米洛","咖啡……再给我订三包吧。明天来取。"],
-		["till","老雷","三包 360 G。先放 100 G，取货再付 260 G。",[
-			["接单，明天交货。","deposit"],["没把握，不收定金。","pass"]]]
-	],
-	"deposit":[["till","米洛","明天没货，退我这 100 G 就行。",[
+		["counter","船工","老丁说等车的檐下开了家铺子。老板，卖咖啡吗？",[
+			["你跟老丁一班？","crew"],["几个人喝？","count"]]]],
+	"crew":[["counter","船工","对。清库船上的，我叫米洛。三班人的咖啡归我买。","berth"]],
+	"count":[["counter","船工","船上三班人，老丁让我来问问。我叫米洛，跟他一个班。","berth"]],
+	"berth":[
+		["counter","老雷",warehouse],
+		["counter","米洛","引船桩，七号仓。剩最后一排倒架子了。"],
+		["counter","老雷","倒下来的时候，我的手就在底下。停战前，替海通押车。"],
+		["counter","米洛","那排都是两边退下来的义手。我管试回传，接上面罩，一条条清。"],
+		["counter","老雷","能替我找找那车的单子吗？"],
+		["counter","米洛","能查船上的。你这只……也在医院练过抓握？",[
+			["怎么，看得出来？","thumb"],["你也换过？","sleeve"]]]],
+	"thumb":[["counter","米洛","那只手，摊开的时候，拇指先松。我练了半年才改过来。","seven"]],
+	"sleeve":[["counter","米洛","十七岁，西岸。也是右手。","seven"]],
+	"seven":[
+		["counter","米洛","昨天接上条旧胳膊，里面还存了七秒。下着雨，一个女人弯下腰，说我回来了。"],
+		["counter","米洛","怪就怪在，我住院那会儿，天天梦见她。"],
+		["counter","老雷","穿花布鞋的？她还给你留了饭。"],
+		["counter","米洛","你也见过她？先别说。她背后那扇窗，你记得吗？"],
+		["book","米洛","我画过，先扣着。省得咱俩照着说。",[
+			["我那张在楼上，等我拍下来。","fetch"],["不用看画。我记得。","recall"]]]],
+	# fetch 的第一项只有从二楼拍下纸背才走到 pictured。柜台只能离席或凭记忆继续。
+	"fetch":[["book","米洛","没找着？我还不急着上船。",[
+		["我再上楼找找。","pictured"],["算了，我凭记性。","recall"]]]],
+	"pictured":[["book","老雷","我拍下来了。先扣在这儿，谁也不许看。","lamps"]],
+	"recall":[["book","老雷","那会儿我蹲在柜台底下。","lamps"]],
+	"lamps":[
+		["book","老雷","窗外是座桥。左灯是圆的，右边那盏怎么只剩半个？"],
+		["book","米洛","窗角补了块铁皮。两颗铆钉，下沿有个尖，往下翘着。",[
+			["把手册翻过来。","drawing"]]]],
+	"drawing":[
+		["drawn","米洛","这儿。右边挡住半盏。"],
+		["drawn","米洛","我盖着底下这截。风一吹，它怎么响？",[
+			["拿笔尾敲一下包角。","metal"]]]],
+	"metal":[["brass","老雷","头一下，磕在包角上。",[["再敲一下木头。","wood"]]]],
+	"wood":[["wood","米洛","……你看。",[["把底下那张纸挪开。","float"]]]],
+	"float":[
+		["float","米洛","红漆鱼漂。先碰铁，再碰木头。"],
+		["float","老雷","你多大？"],
+		["float","米洛","二十三。"],
+		["counter","老雷","我五十二。那扇窗底下，我顶多七岁。"],
+		["counter","米洛","那你给我说件晴天的事。",[
+			["有年夏天，我……","summer"],["你先说。","loop"]]]],
+	"summer":[["counter","老雷","……操。想不起来。你呢？","loop"]],
+	"loop":[
+		["counter","米洛","我只能想起她下楼。再往后想，雨又从头下。"],
+		["counter","米洛","我手术前有爸有妈。睡一觉，怎么就多了个妈？你呢？"],
+		["counter","老雷","我爸炖一锅肉，能吃仨礼拜。问他给没给我留饭，他能骂我半天。"],
+		["counter","老雷","那七秒，还在你那儿吗？"],
+		["counter","米洛","我亲手清掉了。不清，船上不收。"],
+		["counter","老雷","给你留个铺里的号。查到什么，发给我。"],
+		["float","米洛","你那张单子，我回船上问。这页你也拍一份吧。手册还得带回去记工。",[
+			["拍下这页，手册还你。","coffee"]]]],
+	"coffee":[
+		["counter","米洛","对了，三班人，三袋烘焙咖啡。明天来取，能留吗？",[
+			["三袋得三百六。","terms"],["你们换班，吃的怎么分？","bread"]]]],
+	"bread":bread,
+	"terms":[["counter","老雷","三袋 360 G。先付 100 G，明天取货再付 260 G。",[
+		["我开张收条。","deposit"],["没把握，不收定金。","pass"]]]],
+	"deposit":[["counter","米洛","写米洛。明天交不齐，得退班里 100 G。等我来取。",[
 		["先等等。",".."],["收 100 G 定金","@ordered"]]]],
-	"pass":[["pair","米洛","那我明天也来。我还欠你个东西。","@declined"]]
+	"pass":[["counter","米洛","成。我让老丁拐一趟。单子我照样给你找。",[
+		["再想想。",".."],["这单不接了。","@declined"]]]]
 	}
+
+static func _shift(s)->Array:
+	var bakery=s.facilities.production.bakery
+	if bakery.trips>0:
+		if bakery.shipped<s.day.day:
+			return [["counter","米洛","你家的面包，早班还藏了一个给我。凉了也还是软的。","terms"]]
+		return [["counter","米洛","今早收了你家的面包。头班给我留了一个，夜里尝。","terms"]]
+	if bakery.source!="":
+		return [["counter","米洛","伙房试过你烤的面包，一个趁热掰，一个留到了夜班。收货票给你了吧？","terms"]]
+	return [
+		["counter","米洛","伙房的面包，软的叫头班挑光了。剩下的能拿来垫桌脚。"],
+		["counter","米洛","你要是会烤，给替伙房带货的人尝两个。一个趁热掰，一个留到夜里。","terms"]]
 
 static func _cup(s)->Dictionary:
 	var opening:Array
 	match s.pickup.coffee:
-		"kept": opening=[["pair","老雷","三包都拿走了。你一晚上睡几个钟头？"]]
-		"broken": opening=[["pair","米洛","咖啡没拿着。我跟他们说了。"],["pair","老雷","他们？"]]
-		_: opening=[["collar","米洛","船上俩人打赌，说我上回认错了门。"],["pair","老雷","赌什么？"],["collar","米洛","三包咖啡。"]]
+		"kept": opening=[["counter","米洛","三袋分了三个网兜，一班一袋。上回没分，夜班连袋子都没见着。"]]
+		"broken":
+			var due:int=s.market.refunds.get("milo",0)
+			var refund:="还有 %d G 没退，班里得留个底。"%due if due>0 else "退的 100 G，我交还班里了。"
+			opening=[["counter","米洛","咖啡没拿着。"+refund]]
+		_: opening=[["counter","米洛","老丁去别家买咖啡了。我来送那张单子。"]]
 	opening.append_array([
-		["pair","米洛","头一回管她要三包，怕她听出来我一个朋友也没有。"],
-		["collar","米洛","现在倒真凑齐了。两个换班的，东岸一个，西岸一个。"],
-		["pair","米洛","一说那只蛾子，都认识。",[
-			["你们坐一块儿喝？","mug"],["那晚我报名字，你听见了吗？","plate"]]]
-	])
+		["weigh","米洛","船上的过磅联。废铜，三吨半。两边的义体都算在一块儿。"],
+		["weigh","老雷","船有名字，人倒没有。"],
+		["counter","米洛","我问了给我装手的医院。他们说，病历烧了。",[
+			["你也是晚上练？","night"],["仓里还有底单吗？","road"]]]])
+	var read:Dictionary=s.harbor.trail.stories.read
+	var route:Array
+	if read.has("jetty_scale"):
+		route=[["counter","老雷","那两版我都听了。连留饭那句话都一样。"],
+			["counter","米洛","她本来想跟谁说？"],
+			["counter","老雷","我也想问她。"]]
+	elif read.has("pump_copy"):
+		route=[["counter","老雷","我翻过泵房那联了。"],
+			["counter","米洛","复检机留在引船桩。按那联的号找，不然光匣子就有三面墙。"]]
+	elif read.has("bucket_tag"):
+		route=[["counter","老雷","两件衣裳夹在一起，号我记下了。"],
+			["counter","米洛","对。两件共一张签。老泵房拿这个号查底单。"]]
+	else:
+		route=[["counter","米洛","晾衣巷找那两件旧军衣。我在领口缝了两针白线。按移交号去老泵房查。"]]
+	route.append_array([
+		["counter","米洛","下回靠岸，也给我听听吧。有时候我都拿不准，那天是不是在船上睡着了。"],
+		["counter","老雷","靠岸就来。查到的，给你留着。","@farewell"]])
 	return {"start":opening,
-	"mug":[["pair","米洛","轮着用一个杯子。谁下班谁洗。"],["pair","老雷","那晚我报名字，你听见了吗？","plate"]],
-	"plate":[
-		["collar","米洛","听见了。后头那句也听见了。"],
-		["badge","老雷","上车。谁问你叫什么，就照着牌子念。"],
-		["truck","米洛","那你呢？"],
-		["window","老雷","我他妈本地的。"],
-		["pair","米洛","后来才想起来。你连回家的路都不知道。"],
-		["pair","老雷","那时候，怕把她亲儿子打死了。"],
-		["hand","老雷","我在堤底下泡了一宿。那一宿，特别盼着你是个假的。"],
-		["collar","米洛","在车上，我也这么盼过。","@farewell"]
-	]}
+	"night":[
+		["counter","米洛","嗯。半睡半醒的，托着胳膊往前送。醒了问你，回家头一件事干什么。"],
+		["counter","老雷","开灯。"],
+		["counter","米洛","我也是。"],
+		["counter","老雷","我还以为我学得快。","road"]],
+	"road":route}
 
 static func _crossing(s,key:String)->Dictionary:
 	match key:
@@ -104,12 +151,12 @@ static func _crossing(s,key:String)->Dictionary:
 				["sailor","素秋","你还挺会过日子。"],
 				["sailor","老雷","医院食堂。礼拜四。吃了九个月。",[["看看柜里还有没有。","@shop"]]]]}
 		"custody":
-			var ask:="照片里穿花布鞋的，是不是岚？" if s.pickup.news_on else "穿花布鞋的这位，叫什么？"
+			var ask:="照片里穿花布鞋的，是不是岚？" if s.pickup.news_on else "这双花布鞋……是岚姨吗？"
 			return {"start":[
 				["sailor","素秋","雷老板，托你藏样东西。等我闺女下船就来取。"],
 				["box","素秋","她外婆唱的数数歌。船上查老港话的录音，查到就扣。"],
 				["box","老雷",ask],
-				["sailor","素秋","岚姨。以前开你这间铺子的。西岸扣着她，说她替东岸收军报。"],
+				["sailor","素秋","岚姨。槐树街九号的。西岸扣着她，说她替东岸收军报。"],
 				["sailor","老雷","她？收军报？"],
 				["sailor","素秋","一个师的兵都往她这儿打电话。她拿什么说清楚？"],
 				["tape","素秋","上个月我还给她捎过眼镜。探访船联络处，"+s.pickup.NUMBER_PRINT+"。",[
@@ -138,19 +185,24 @@ static func _crossing(s,key:String)->Dictionary:
 static func _wire(s)->Dictionary:
 	var choices:=[["你什么时候知道他们打错了？","wrong"]]
 	if s.water_book.complete(s): choices.append(["录那天，你说的到底是什么？","dialect"])
-	choices.append(["验货棚那晚，我送他上车了。","return"])
+	choices.append(["您什么时候能过来？","return"])
 	var opening:Array=[
 		["dial","接线员","探访人和她什么关系？"],
 		["caller","老雷","……"],
 		["dial","接线员","这栏我得填。"],
 		["caller","老雷","老顾客。"],
 		["lan","岚","喂？"],
-		["caller","老雷","今天怎么这么快？"],
+		["caller","老雷","从前得等您跑下楼。今天怎么这么快？"],
 		["lan","岚","这儿就一层。"],
 		["knuckle","岚","维克，手还抖不抖？"],
 		["caller","老雷","怎么认出我的？"],
-		["lan","岚","你打电话，开口以前，总先清两下嗓子。"],
-		["smile","岚","今天就一下。我还想，八成是戒烟了。"],
+		["lan","岚","单子上写的，维克·雷恩，老顾客。一分钱东西没买过。"],
+		["caller","老雷","我倒自己开了一家。西巷九号。"],
+		["smile","岚","就你这张嘴，留得住人吗？"],
+		["vic_smile","老雷","我把门修好了。朝里开的，往外跑得慢。"],
+		["caller","老雷","有个叫米洛的小子，西岸的。他也画过您那扇窗。"],
+		["lan","岚","下回让我也瞧瞧，你们俩怎么挤在那么小的地方。"],
+		["smile","岚","你嗓子怎么还那样？雪茄没戒？"],
 		["vic_smile","老雷","……快了。","ask"]]
 	if s.pickup.call_on: opening=[["lan","岚","喂？维克？"],["caller","老雷","还有件事。","ask"]]
 	return {"start":opening,
@@ -164,26 +216,27 @@ static func _wire(s)->Dictionary:
 		["lan","岚","我说，回来想要点什么？我给你留着。"],
 		["smile","岚","他要一把左撇子的剪刀。人家原来是个裁缝。","ask"]],
 	"dialect":[
-		["shoes","老雷","两岸的话我都会，那句怎么听不懂？"],
+		["shoes","老雷","我看见您给机器披雨衣了。那天您蹲下来，说了句什么？"],
 		["lan","岚","那是我们家里说的话。"],
 		["caller","老雷","他们给我换成了，妈给你留了饭。"],
 		["smile","岚","我可舍不得。那时候米多贵。"],
 		["shoes","岚","我说，往里挪一点儿。"],
-		["lan","岚","后头还有个人没进来呢。","ask"]],
+		["lan","岚","后头还有个人没进来呢。"],
+		["caller","老雷","那间铺子，哪年盖的？"],
+		["lan","岚","六三年。第二年那帮人来录的。盖房子以前那儿还是海呢。"],
+		["vic_smile","老雷","我七岁那年，还得坐船才能到您柜台底下。","ask"]],
 	"return":[
-		["lan","岚","我知道。你一捎信，米洛就往遣返处跑。"],
-		["caller","老雷","他填的什么关系？"],
-		["lan","岚","母子。"],
-		["vic_smile","老雷","他倒不害臊。"],
-		["lan","岚","他说你剩一个位子都能把他塞上车。这船上空那么多，他也想试试。"],
-		["badge","岚","人家管他要证明。他往桌上一搁。你猜，牌上谁的名字？"],
-		["vic_smile","老雷","他妈的。还没还我。"],
+		["lan","岚","两边医院都回了函。确实有那么些病人往我店里打过电话。"],
+		["lan","岚","长途账还给我了。现在就等排船。"],
+		["caller","老雷","船到我去接您。"],
+		["smile","岚","西巷九号。听见了。我认得路。"],
 		["tram","接线员","还剩半分钟。",[
-			["岚姨，我有个事，琢磨了三年。","last"],["我还想问你件事。","ask"]]]],
+			["岚姨，还有件事。","last"],["我还想问你件事。","ask"]]]],
 	"last":[
-		["knuckle","老雷","明知道我跟你没关系。后来我每回打过去，你怎么还接？"],
-		["lan","岚","维克。头一回，我就说你打错了。记得吧？"],
-		["caller","老雷","记得。"],
+		["knuckle","老雷","头一晚上您说我打错了。后来那四晚，怎么还接？"],
+		["lan","岚","你说你那只手，一碰鸡蛋就给捏烂。纸团还响不响了？"],
+		["knuckle","老雷","您听。"],
+		["smile","岚","嗯。没响。"],
 		["lan","岚","第二天你又打。那回你找谁？",[
 			["……找你。","you"]]]],
 	"you":[["smile","岚","哎。","@hang"]]
@@ -194,7 +247,7 @@ static func _price(s,key:String)->Dictionary:
 		"recovery": return {"start":[
 			["patient","年轻人","从医院出来，头一回睡了个整觉。"],
 			["patient","年轻人","大夫说多走走。我也不知道，怎么就走到你这儿了。"],
-			["patient","年轻人","奇怪。你家灯罩里那只蛾子呢？","@reply"]]}
+			["patient","年轻人","我认得那排桥灯。可你这窗外，怎么是电车道？","@reply"]]}
 		"ward": return {"start":[
 			["buyer","安德烈","有能盖住铁皮屋顶那点动静的东西吗？"],
 			["buyer_away","安德烈","软和点的布也行。我给病房缝几副耳罩。",[["我给你找找。","@reply"]]]]}
@@ -205,11 +258,11 @@ static func _price(s,key:String)->Dictionary:
 	var terms:=[["再看一眼报价。","bid"],["今儿不卖。","keep"],["改天再谈。","@later"]]
 	if s.water_book.has_reel(s): terms.insert(1,["我拿原带给你。","sell"])
 	else: terms.insert(1,["我手里没那卷东西。","absent"])
-	var hi:="又是你。上回收咖啡的。" if s.trade.memories.has("coffee_rush") else "想买点什么？"
+	var hi:="又是你。上回收咖啡的。" if s.trade.memories.get("coffee_rush",{}).get("last")=="sold" else "想买点什么？"
 	var opening:=[
 		["ice","老雷",hi],
 		["crack","采购员","地方声音馆，第十一卷。柜台底下那段。"],
-		["buyer","老雷","我七岁那年。"],
+		["buyer","老雷","从前还当那是我七岁那年。"],
 		["buyer_away","采购员","就改一个地方。"],
 		["buyer_away","采购员","这回，能让天晴着吗？"],
 		["rain","老雷","雨怎么了？"],
@@ -225,7 +278,7 @@ static func _price(s,key:String)->Dictionary:
 	"reverse":[
 		["bid_back","采购员","还有两岸的新兵营。他们订得多，病房那份就能便宜些。"],
 		["buyer","老雷","这种东西，真有人信？"],
-		["buyer","采购员","您不是把房子都买下来了吗？"],
+		["buyer","采购员","光听那句话，您也觉得是说给自己的吧？"],
 		["buyer_away","采购员","我能给您单做一份。她说什么，由您定。"],
 		["buyer","采购员","我给自己那份，她说……"],
 		["rain","采购员","外头那些人？妈一个也不认识。我就你这么一个儿子。"],
@@ -261,17 +314,17 @@ static func _sun(s,key:String)->Dictionary:
 				["lan_door","岚","老板，有吃的吗？",[["看看货架。","@"+name]]]]
 		return entries
 	var lead:=[
-		["sun","米洛","岚姨来信了。遣返处叫补张亲属合照。"],
-		["sun","老雷","她手头哪有？"],
+		["sun","米洛","探访船捎来岚姨的信。她想看看咱俩的合照。"],
+		["sun","老雷","咱俩哪有合照？"],
 		["sun","米洛","她叫咱俩现照。"],
 		["sun","老雷","等我换件衣服。"],
-		["sun","米洛","她说就穿这件。怕你换了，她认不出来。"]]
+		["sun","米洛","就穿这件吧。红夹克，隔着河都认得。"]]
 	if s.wearing_glasses(): lead.append(["sun","米洛","倒是让你把墨镜摘了。拍通缉照呢？"])
 	lead.append(["sun","老雷","往里挪一点儿。",[["按下快门","snap"]]])
 	return {"start":lead,
 	"snap":[
 		["print","老雷","哎。晴天那事，再问一遍。"],
-		["print","米洛","你小时候，在这铺子里，记不记得一件晴天的事？"],
+		["print","米洛","桥脚那间铺，你想得起一件晴天的事吗？"],
 		["print","老雷","小时候，还是没有。"],
 		["print","米洛","那你让我问个屁。"],
 		["sun","老雷","今儿有了。"],
@@ -289,14 +342,16 @@ static func locate(pages:Dictionary,path:Array)->Dictionary:
 	var stage:="start"
 	var i:=0
 	var heard:=false
+	var pictured:=false
 	for value in path:
 		if stage=="dialect" and i==5: heard=true
 		var list:=exits(pages[stage][i])
 		if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or value!=int(value) or value<0 or value>=list.size(): return {}
 		var jump:String=list[int(value)][1]
+		if stage=="fetch" and jump=="pictured": pictured=true
 		if jump=="": i+=1
 		else:
 			stage=jump
 			i=0
 		if not pages.has(stage) or i>=pages[stage].size(): return {}
-	return {"stage":stage,"i":i,"heard":heard,"row":pages[stage][i]}
+	return {"stage":stage,"i":i,"heard":heard,"pictured":pictured,"row":pages[stage][i]}

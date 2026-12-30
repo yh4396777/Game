@@ -112,7 +112,10 @@ func visit(id:String,by_mouse:bool) -> void:
 	var at:=button("salvage_take").get_global_rect().get_center()
 	if by_mouse: mouse(at,true)
 	else: use_key(true)
-	settle(89)
+	settle(67)
+	if id in ["drydock","forge","tower_hall","berth","photo","shop"]:
+		await shot("salvage-pull-"+id)
+	settle(22)
 	check(on_item(loc) and s.inv.items[uid]==original,"重开后未满 1.5 秒不取货 "+id)
 	settle(1)
 	check(not g.panel.visible and s.inv.items[uid].loc=="bag" and s.inv.items[uid].home==loc,"满 1.5 秒原件入包，关闭特写 "+id)

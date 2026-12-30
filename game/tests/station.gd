@@ -1,6 +1,7 @@
 extends SceneTree
 ## Actual shop commands in memory, with optional frame strips from the main viewport.
 const DT:=1./60.
+const Pose=preload("res://world/station_pose.gd")
 var g
 var s
 var a
@@ -73,9 +74,17 @@ func examine(id:String,interrupt:="",resume:="industry") -> void:
 			await shot(id,index,sheet)
 			index+=1
 		if clip.contact:
-			if clip.action in ["valve","lever","sow"] and DisplayServer.get_name()!="headless":
+			if clip.action in ["valve","lever","sow"]:
 				var hand:Node3D=model.joints["Hand"+str(-clip.facing)]
-				var center:=hand.to_global(Vector3(-1.,-20.,clip.facing*6.))
+				var palm:=Pose.grip_center(-clip.facing)
+				if contacts==0:
+					var first:Node3D=model.joints["Finger"+str(-clip.facing)+"_0"]
+					var last:Node3D=model.joints["Finger"+str(-clip.facing)+"_3"]
+					var span:=first.position.distance_to(last.position)
+					check(first.position.x<palm.x and palm.x<last.position.x and first.position.y<palm.y and palm.y<first.position.y*.6,id+" grip behind knuckles")
+					check(palm.z*clip.facing>span*.4 and palm.z*clip.facing<span,id+" grip inside curled fingers")
+				# Project the posed rig through its camera, independently of the IK target.
+				var center:=hand.to_global(palm)
 				var visual:Vector2
 				if h.visible: visual=h._project(center)
 				else:
@@ -118,8 +127,10 @@ func submit(kind:String) -> void:
 
 func _run() -> void:
 	shots=DisplayServer.get_name()!="headless" and OS.get_cmdline_user_args().has("--shots")
-	folder=ProjectSettings.globalize_path("res://../build/work-action/").simplify_path()
-	DirAccess.make_dir_recursive_absolute(folder)
+	if shots:
+		folder=OS.get_environment("FOG_TRAIL_SHOTS")
+		if folder.is_empty(): folder=ProjectSettings.globalize_path("res://../build/work-action/").simplify_path()
+		DirAccess.make_dir_recursive_absolute(folder)
 	g=preload("res://main.gd").new()
 	g.sandbox=true
 	root.add_child(g)

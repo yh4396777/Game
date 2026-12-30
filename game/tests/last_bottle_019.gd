@@ -119,8 +119,9 @@ func _visit(sell:bool) -> void:
 	var entry:=_button("market/counter:lab")
 	check(entry and "4000 / 5000" in entry.accessibility_name and s.market.tagged(s.inv.items[last],"lab"),"reminder is not evidence")
 	_key(KEY_ESCAPE)
-	_walk("sign","gate")
-	_press("open")
+	_walk("sign")
+	preload("res://tests/shop_gesture.gd").hold(g)
+	check(s.day.shop=="open" and not g.panel.visible,"拉牌开店，不弹菜单")
 	_walk("till","dialog")
 	g.panel._responses_view()
 	g.command("goods")
@@ -222,8 +223,9 @@ func _trip(sell:bool,certified:bool) -> void:
 	_persist("D24 morning",true)
 
 func _pickup(sell:bool,certified:bool) -> void:
-	_walk("sign","gate")
-	_press("open")
+	_walk("sign")
+	preload("res://tests/shop_gesture.gd").hold(g)
+	check(s.day.shop=="open" and not g.panel.visible,"拉牌开店，不弹菜单")
 	for i in 12:
 		_walk("till","dialog")
 		g.panel._responses_view()

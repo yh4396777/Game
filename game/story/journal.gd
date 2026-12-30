@@ -167,16 +167,20 @@ func _stories(s, entries: Array[Dictionary]) -> void:
 func _west_lane(s) -> void:
 	var t=s.trade
 	var shift:Dictionary=t.memories.get("first",{})
-	var shop:="海峡停火那晚，下城的喇叭还在发押运令。阿莫斯开车，我扛枪。车里装着上城厂里的水，车窗外是我妈。"
-	if s.water_book.public_name:
-		shop+="\n\n我在水摊留了真名。卖水人说，他逃过海峡那年没门牌。妈说，饭从一个锅里舀，就算一家。"
-	shop+="\n\n井里打上来的全是锈水。西巷下夜班的人绕去旧街买水，正好经过妈的铺子。我差点把它卖了。"
-	if shift.is_empty():
-		shop+="\n\n用老搭档找来的木板搭个柜。楼下卖吃喝，楼上就有饭吃，再不用替人扛枪。"
-	elif shift.get("last")=="sold":
-		shop+="\n\n头一笔买卖，是跟常在檐下歇脚的雨巷街坊做的。除了饭钱，得留点钱再进几瓶水。"
-	else:
-		shop+="\n\n常在檐下歇脚的雨巷街坊，等了三年，好容易赶上我开门，还是没买到吃的。"
+	var shop:="西巷九号。楼上住人，楼下原来空着。"
+	if s.flow.flags.has("read_tip"):
+		shop+="\n\n海通说，七号仓的架子倒下来那晚，门岗没记我进厂。手断在里面，赔的钱一分没有。"
+	if s.water_book.asked_print: shop+="\n理赔处要门岗的副联。"
+	if s.flow.flags.has("plan"):
+		shop+="\n\n邻店两升水收八十。下了夜班的人每天在我檐下等车，正好卖他们点吃的。"
+		if s.water_book.public_name: shop+="\n我在食堂清运单上签了名。"
+		shop+="\n那个要买黄桃的船工认识岚姨。下趟靠港再问她。"
+	if s.flow.flags.has("sign"):
+		shop+="\n\n新柜台底下一颗螺丝，窗外是电车道。我记得的那个柜台更矮，窗外有盏红灯。"
+	if shift.get("last")=="sold":
+		shop+="\n\n头一笔买卖做成了。老丁带着吃的去等车了。"
+	elif not shift.is_empty():
+		shop+="\n\n老丁没买到吃的。"
 	_add("临街的小店",shop,"","open_plate","","主线")
 
 	# 问路和成交互不替代。客人离开前只看这一次当面说过的话。

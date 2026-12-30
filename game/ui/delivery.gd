@@ -34,6 +34,7 @@ var minus:=false
 var hover:=-1
 var elapsed:=0.
 var menu:=Rect2()
+var menu_held:=-1
 var bag_window:=Rect2(65,143,0,0)
 var bag_grid:=Rect2()
 var bag_step:=65
@@ -66,6 +67,7 @@ func setup(panel,requested:String) -> void:
 		p._choices.append(b)
 	overlay.size=size
 	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	overlay.gui_input.connect(_menu_pointer)
 	overlay.draw.connect(_overlay)
 	add_child(overlay)
 	var saved=s.inv.window_layout.get("delivery",[])
@@ -91,7 +93,7 @@ func _refresh() -> void:
 	selected=selected.filter(func(uid):return rows.has(uid))
 	if not rows.has(cursor): cursor=rows.keys().front() if rows else -1
 	hover=-1
-	menu=Rect2()
+	_close_menu()
 	drag=""
 	carry=-1
 	_layout()
@@ -162,7 +164,7 @@ func _update() -> void:
 	_redraw()
 
 func _press(op:String) -> void:
-	menu=Rect2()
+	_close_menu()
 	if op in ["prev","next"]:
 		var index:=orders.keys().find(order)
 		order=orders.keys()[wrapi(index+(-1 if op=="prev" else 1),0,orders.size())]
@@ -290,6 +292,8 @@ func _gui_input(event:InputEvent) -> void:
 			hover=-1
 		return
 	if event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: return
+	# 拖拽始终由左键完成。交错的右键不能代替松手，也不能把另一件货装包。
+	if drag!="" and event.button_index!=MOUSE_BUTTON_LEFT: return
 	if not event.pressed:
 		if drag=="box":
 			if carry>=0 and not window.has_point(point):
@@ -308,10 +312,6 @@ func _gui_input(event:InputEvent) -> void:
 		carry=-1
 		return
 	grab_focus()
-	if menu.has_area():
-		if menu.has_point(point): _press("bag" if point.y-menu.position.y<52 else "stock")
-		menu=Rect2()
-		return
 	if not window.has_point(point):
 		if event.button_index!=MOUSE_BUTTON_LEFT or not bag_visible or not bag_window.has_point(point): return
 		initial=bag_window
@@ -355,7 +355,38 @@ func _menu_at(pos:Vector2) -> void:
 	var dims:=Vector2(185,104 if _can_stock() else 52)
 	menu=Rect2(pos.clamp(clip.position,clip.get_rect().end-dims),dims)
 	point=menu.position+Vector2(50,26)
+	menu_held=-1
+	hover=-1
+	# 遮住箱底的两个同名按钮。面板外点一下只收起菜单。
+	overlay.mouse_filter=Control.MOUSE_FILTER_STOP
+	grab_focus()
 	_redraw()
+
+func _close_menu()->void:
+	menu=Rect2()
+	menu_held=-1
+	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	overlay.queue_redraw()
+
+func _menu_row()->int:
+	return int((point.y-menu.position.y)/52.) if menu.has_point(point) else -1
+
+func _menu_pointer(event:InputEvent)->void:
+	if not menu.has_area() or not event is InputEventMouse: return
+	point=event.position
+	overlay.queue_redraw()
+	if not event is InputEventMouseButton: return
+	if event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: return
+	var row:=_menu_row()
+	if event.pressed:
+		if row<0 or event.button_index!=MOUSE_BUTTON_LEFT:
+			_close_menu()
+		else:
+			menu_held=row
+	elif event.button_index==MOUSE_BUTTON_LEFT:
+		var apply:=row>=0 and row==menu_held
+		_close_menu()
+		if apply: _press("bag" if row==0 else "stock")
 
 func _clear_hover() -> void:
 	if hover<0: return
@@ -365,12 +396,28 @@ func _clear_hover() -> void:
 func _notification(what:int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		drag=""
-		menu=Rect2()
+		carry=-1
+		_close_menu()
 		hover=-1
 		_redraw()
 
 func _input(event:InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
+	var viewport:=get_viewport()
+	if menu.has_area():
+		viewport.set_input_as_handled()
+		if event.keycode==KEY_ESCAPE:
+			_close_menu()
+		elif menu_held<0:
+			match event.keycode:
+				KEY_UP,KEY_DOWN,KEY_TAB:
+					var second:=menu.size.y>52 and _menu_row()==0
+					point=menu.position+Vector2(50,78 if second else 26)
+				KEY_ENTER,KEY_KP_ENTER,KEY_SPACE:
+					var row:=_menu_row()
+					if row>=0: _press("bag" if row==0 else "stock")
+		overlay.queue_redraw()
+		return
 	if event.keycode==KEY_TAB:
 		bag_visible=not bag_visible
 		get_viewport().set_input_as_handled()
@@ -384,17 +431,13 @@ func _input(event:InputEvent) -> void:
 		return
 	if get_viewport().gui_get_focus_owner() is Button and event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
 		return
-	var viewport:=get_viewport()
-	if menu.has_area():
+	if drag!="":
+		if event.keycode==KEY_ESCAPE:
+			drag=""
+			carry=-1
+			hover=-1
+			_redraw()
 		viewport.set_input_as_handled()
-		match event.keycode:
-			KEY_ESCAPE: menu=Rect2()
-			KEY_UP,KEY_DOWN:
-				if menu.size.y>52: point.y=menu.position.y+(78 if point.y-menu.position.y<52 else 26)
-			KEY_ENTER,KEY_KP_ENTER:
-				_press("bag" if point.y-menu.position.y<52 else "stock")
-				return
-		_redraw()
 		return
 	if (event.keycode==KEY_MENU or event.keycode==KEY_F10 and event.shift_pressed) and cursor>=0:
 		var item:Dictionary=rows[cursor]
@@ -402,10 +445,6 @@ func _input(event:InputEvent) -> void:
 		viewport.set_input_as_handled()
 		return
 	match event.keycode:
-		KEY_ESCAPE:
-			if not menu.has_area() and drag=="": return
-			drag=""
-			menu=Rect2()
 		KEY_PAGEUP,KEY_PAGEDOWN:
 			if orders.size()<2: return
 			_press("prev" if event.keycode==KEY_PAGEUP else "next")
@@ -531,7 +570,8 @@ func _overlay() -> void:
 		T.carbon(overlay,menu,1.)
 		for n in int(menu.size.y/52):
 			var rect:=Rect2(menu.position+Vector2(0,52*n),Vector2(menu.size.x,52))
-			if rect.has_point(point): overlay.draw_rect(rect,Color(T.MINT,.15))
+			if rect.has_point(point) and menu_held in [-1,n]:
+				overlay.draw_rect(rect,Color(T.MINT,.27 if menu_held==n else .15))
 			T.text(overlay,buttons.bag.text if n==0 else buttons.stock.text,rect.position.x+16,rect.position.y+35,T.px(19))
 		return
 	if not rows.has(hover) or elapsed<.15 or drag!="": return

@@ -171,16 +171,77 @@ func fixture(id:String) -> void:
 	check(Load.put_back(s,item.id,"bag")!="" and s.inv.list_at(row.bin).size()==1,"再次放回不复制 "+id)
 	key(KEY_ESCAPE)
 	restore_probe("主动放回 "+id)
+	check(s.inv.field.loose.get(row.bin)==item.id,"原件独立搁在机架边 "+id)
+	overnight_probe(item)
+	await shot("load-aside-"+id)
 	key(KEY_E)
 	check(on_item(row.bin),"可以再次查看原物 "+id)
 	if not on_item(row.bin): return
+	check(button("salvage_quiet")==null and "拿起" in button("salvage_take").text,"放回的料不必重拆 "+id)
+	await shot("load-lift-"+id)
+	var before:float=s.run.remaining
+	var at:=button("salvage_take").get_global_rect().get_center()
+	mouse(at,true)
+	mouse(Vector2(140,120),false)
+	g.command("salvage_lift")
+	check(item==original and on_item(row.bin),"松在外面、重放命令均不拿 "+id)
 	use_key(true)
-	settle(90)
+	g._background(true)
+	g._background(false)
 	use_key(false)
+	check(item==original and on_item(row.bin),"失焦不拿 "+id)
+	press("back")
+	check(item==original and not g.panel.visible,"取消不拿 "+id)
+	key(KEY_E)
+	check(on_item(row.bin),"取消重进 "+id)
+	if not on_item(row.bin): return
+	at=button("salvage_take").get_global_rect().get_center()
+	if huge: mouse(at,true)
+	else: use_key(true)
+	check(item==original,"按下还可以反悔 "+id)
+	var guards:Array=s.run.patrols.duplicate(true)
+	if huge: mouse(at,false)
+	else: use_key(false)
+	check(s.run.remaining==before and s.run.patrols==guards,"拿起不再扣拆解用时或惊动巡逻 "+id)
+	check(item.loc=="bag" and not s.inv.field.loose.has(row.bin) and not g.panel.visible,"松手即拿原件 "+id)
+	g.command("salvage_lift")
+	check(s.inv.list_at(row.bin).is_empty() and s.inv.weight()==weight+s.inv.grams_of(item),"重放不复制 "+id)
 	place(id,row.box-90,level)
 	check(Load.put_back(s,item.id,"bag")!="" and item.loc=="bag","不可远程放回 "+id)
 	place(id,row.box,level)
 	check_return(original)
+
+func overnight_probe(piece:Dictionary) -> void:
+	var raw:Dictionary=JSON.parse_string(JSON.stringify(g.s.dump()))
+	var loc:String=piece.loc
+	var id:String=piece.id
+	for edited in [null,{}, {loc:"P00000000"},{"ground_"+loc:id}]:
+		var bad:=raw.duplicate(true)
+		if edited==null: bad.inventory.field.erase("loose")
+		else: bad.inventory.field.loose=edited
+		check(not Session.new().restore(bad),"未记或错记已拆原件，拒读 "+loc)
+	var s:=Session.new()
+	if not s.restore(raw):
+		check(false,"恢复放回原件 "+loc+" "+s.restore_issue)
+		return
+	check(Salvage.loose(s,loc)==piece and Salvage.available(s,loc)==piece,"同版读回原件 "+loc)
+	var crowd:Array[String]=[]
+	for n in 80:
+		var uid:String=s.inv.add("screw","bag",80,"随身零件")
+		if uid=="": break
+		crowd.append(uid)
+	check(Salvage.take(s,loc,id,false)!="" and Salvage.loose(s,loc)==piece,"背包满仍留原物 "+loc)
+	for uid in crowd: s.inv.remove(uid)
+	s.finish(true)
+	check(s.inv.field.sources.is_empty() and Salvage.loose(s,loc)==piece,"已回店，物件留在街上 "+loc)
+	# 过夜再开街区，补货只填空位。同一件旧货仍在旁边，新来的货必须拆。
+	s.day.day+=1
+	s.harbor.TrailRun._fill(s,loc)
+	check(Salvage.loose(s,loc).get("id")==id and s.inv.list_at(loc).size()==1,"隔夜原件不自动装回 "+loc)
+	s.inv.remove(id)
+	s.day.day+=1
+	s.harbor.TrailRun._fill(s,loc)
+	check(s.inv.list_at(loc).size()==1 and s.inv.list_at(loc)[0].id!=id and not Salvage.loose(s,loc),"次批新料须重新拆 "+loc)
 
 func machines(id:String,room:String,kind:String) -> void:
 	start(8)

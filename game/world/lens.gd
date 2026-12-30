@@ -19,7 +19,6 @@ var _shop
 var _dark := 0.0
 var _previous := false
 var speaker:=""
-var dialogue_left:=true
 var _pair:=Vector2.ZERO
 var _conversation:=0.
 var _wake:=0.
@@ -241,7 +240,7 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		center=Vector2(wide.x,wide.y)
 		shot=m.zoom*wide.z
 	if chamber and m.auto_zoom: shot = maxf(2.38,shot*1.18)
-	# 让出正在说话的半边，把视线落在两人之间。交谈不改变世界脚点。
+	# 对话沿下沿排字，两人留在画面上方。交谈不改变脚点。
 	if not m.follow or not m.auto_zoom or not m.street.visible or m.T.reduced:
 		_conversation=0.
 	else:
@@ -253,7 +252,7 @@ func track(m, delta: float, accepts_input: bool) -> void:
 		if _conversation>0.:
 			var blend:=smoothstep(0.,1.,_conversation)
 			var two_shot:float=3.05*m.zoom
-			center=center.lerp(_pair-Vector2(320. if dialogue_left else -320.,0.)/two_shot,blend)
+			center=center.lerp(_pair+Vector2(0.,90.)/two_shot,blend)
 			shot=lerpf(shot,two_shot,blend)
 	var z := exp(lerpf(log(m._from_scale),log(shot),t))
 	if chamber:

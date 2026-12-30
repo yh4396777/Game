@@ -216,19 +216,20 @@ func _draw() -> void:
 		draw_circle(sheet.get_center(),12,Color("4a4236"))
 
 func _label(value:String,x:float,y:float,w:=456.,h:=45.,sz:=22,tint:=T.PAPER) -> void:
-	var px:=T.px(mini(sz,22)) if T.large and page in ["broker","shop","port"] else sz
+	var px:=T.px(sz)
 	var l:=T.label(controls,"",Rect2(x,y,w,h),px,tint)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	l.text=value
 
-func _btn(value:String,action:String,x:float,y:float,w:=420.,main:=false) -> void:
-	var px:=22 if main else 20
-	if T.large and page in ["broker","shop","port"]: px=T.px(20 if main else 18)
-	var b:=T.button(controls,value,Rect2(x,y,w,46),_act.bind(action),main,px)
+func _btn(value:String,action:String,x:float,y:float,w:=420.,main:=false) -> Button:
+	var b:=T.button(controls,value,Rect2(x,y,w,52),_act.bind(action),main,T.px(T.LINE_ITEM))
+	# 风险改变默认操作与标线，不把同一笔交易换一套字形。
+	b.add_theme_font_override("font",T.FONT)
 	b.set_meta("intent",action)
-	if not main: b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	if not main or action in ["deal","unselect","engineer"]: b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	allowed.append(action)
 	if not focus_btn or main: focus_btn=b
+	return b
 
 func _refresh() -> void:
 	for c in controls.get_children():
@@ -242,18 +243,18 @@ func _refresh() -> void:
 			_dispose()
 	if page=="broker":
 		_broker()
-		_btn("返回   Esc" if T.hints else "返回","close",1364,88,160)
+		_btn("返回  Esc" if T.hints else "返回","close",1364,88,160)
 		if focus_btn: focus_btn.grab_focus()
 		queue_redraw()
 		return
-	_label(("唱片匣" if r.serial=="" else "第七个座位") if page=="port" else "海燕   /   双轨唱片机",76,47,535,46,29,T.GOLD)
+	_label(("唱片匣" if r.serial=="" else "第七个座位") if page=="port" else "海燕   /   双轨唱片机",76,39,550,64,T.TITLE,T.GOLD)
 	if page!="port" and _bar_trade=="" and not _food_quote:
 		if r.machine(s) and _has_disc(): _btn("唱机","deck",655,49,175)
 		_btn("旧物与来信","shop",849,49,175)
 		if _can_pair(): _btn("试演","trial",1043,49,175)
 	var back:="keep_record" if _shown_record else ("cancel_bar" if _bar_trade!="" else "close")
 	if _food_quote: back="keep_meals"
-	_btn("返回   Esc" if T.hints else "返回",back,1364,49,160)
+	_btn("返回  Esc" if T.hints else "返回",back,1364,49,160)
 	if _food_quote:
 		_label("轮渡食堂来取餐",115,199,980,69,28,T.GOLD)
 		_label("要交的两份餐食里有留过记号的。\n"+_food_quote.warning,115,282,1085,174,23,T.RUST)
@@ -311,11 +312,11 @@ func _broker() -> void:
 		button.accessibility_description=info
 		var sz:=T.px(22)
 		var price_w:=maxi(128,ceili(T.FONT.get_string_size(price,0,-1,T.px(19)).x))
-		var w:=473 if chosen else 476-price_w
+		var w:=476-price_w
 		var nameplate:=T.label(button,"",Rect2(111,0,w,96),sz,T.RUST if tag else (T.FOCUS if chosen else T.PAPER))
 		nameplate.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		nameplate.text=description
-		if not chosen: T.label(button,price,Rect2(599-price_w,0,price_w,96),T.px(19),T.GOLD if row.amount>0 else T.PAPER,2)
+		T.label(button,price,Rect2(599-price_w,0,price_w,96),T.px(19),T.GOLD if row.amount>0 else T.PAPER,2)
 		T.label(button,verb,Rect2(603,0,72,96),T.px(16),T.SOFT,2)
 	if pages>1:
 		if first_row>0: _btn("上一页","previous",873,743,164)
@@ -376,13 +377,13 @@ func _offer(counter,quantity:int) -> void:
 
 func _port() -> void:
 	if _shown_record:
-		_label("报幕人把纸套翻过来。「这儿有我的笔迹。原件留给我，我就把那天的事写下来。」",103,492,737,145,29)
+		_label("报幕人把纸套翻过来。「这儿有我的笔迹。原件留给我，我就把那天的事写下来。」",103,474,737,189,T.READING)
 		_btn("先收回唱片","keep_record",984,338,460,true)
 		_btn("交出《空座》原件，换证词","claim:gift",984,408,460)
 		return
 	var line:=Stock.source(r.intro(s))
 	if r.can_claim(s) and r.flags.has("hearing"): line="报幕人摊开餐票。「这声音是我的。往后谁能放这段录音？」"
-	_label(line,103,492,737,129,29)
+	_label(line,103,474,737,189,T.READING)
 	if r.near(s,"ferry"):
 		_btn("再看一眼签名" if r.flags.has("date") else "把值班簿翻到背面","wipe",1030,490,420,true)
 		return
@@ -444,22 +445,26 @@ func _shop() -> void:
 		_btn("算了","cancel_bar",115,515,329)
 		_btn("卖给酒吧   +240 G" if sell else "买回原版   −260 G","bar_commit",595,515,555,true)
 		return
-	_label("港口旧货商　　　　%d G"%s.day.cash,91,151,520,53,26,T.GOLD)
+	_label("港口旧货商",91,151,340,58,T.ITEM,T.GOLD)
+	T.label(controls,T.money(s.day.cash),Rect2(431,151,210,58),T.px(T.ITEM),T.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 	var y:=252
 	for kind in r.PRICE:
-		_btn("买下%s　　 %d G"%[s.inv.info(kind).name,r.PRICE[kind]],"buy:"+kind,91,y,550)
+		var b:=_btn("买下"+s.inv.info(kind).name,"buy:"+kind,91,y,550)
+		var price:=T.money(r.PRICE[kind])
+		b.accessibility_name=b.text+"　"+price
+		T.label(b,price,Rect2(390,0,160,52),T.px(T.LINE_ITEM),T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
 		y+=65
-	_label("晾衣巷的公寓衣柜、鱼行后街的轮渡办公室，都有人落下过旧唱片。",91,517,604,154,21,T.SOFT)
+	_label("晾衣巷公寓的衣柜、鱼行后街的轮渡办公室，都有人落过旧唱片。",91,517,666,154,21,T.SOFT)
 	if r.serial=="":
-		_label("试听唱片",804,151,655,53,26,T.GOLD)
+		_label("试听唱片",804,151,690,53,T.ITEM,T.GOLD)
 		var start:="有了海燕和一张唱片就能试听。听听哪面顺耳，再挑一张搭着放。"
-		if _has_disc() and r.machine(s): start="唱片和海燕都齐了。打开唱机，掀盖试一面。"
-		elif _has_disc(): start="带回来的唱片可以放在海燕上试听。左边的旧货商有机器卖。"
+		if _has_disc() and r.machine(s): start="海燕和唱片都在，掀盖就能听。"
+		elif _has_disc(): start="这张唱片能在海燕上放。旧货商手里有一台。"
 		elif r.machine(s): start="海燕已经有了。挑张唱片，或者在夜里找找旧藏。"
 		if r.flags.has("date"): start+="\n\n轮渡值班簿上盖着旧磅房的章。去粮仓外沿的南堤仓库二楼看看。"
 		_label(start,804,246,620,325,22)
 		return
-	_label("《空座》　　"+{"desk":"尚未带回","shop":"自留","loan":"借听","bar":"酒吧收藏","announcer":"交给报幕人","lost":"原件遗失"}[r.custody],804,151,655,53,26,T.GOLD)
+	_label("《空座》　　"+{"desk":"尚未带回","shop":"自留","loan":"借听","bar":"酒吧收藏","announcer":"交给报幕人","lost":"原件遗失"}[r.custody],804,151,690,53,T.ITEM,T.GOLD)
 	y=238
 	if r.custody in ["loan","shop"]:
 		if int(r.used.get("engineer",-1))!=s.day.day:
@@ -483,7 +488,7 @@ func _shop() -> void:
 		y+=126
 	if r.flags.has("request") and not r.flags.has("filled"):
 		if r.contract<0: _btn("下个船日   ·   订两份餐食 ≥ 60   共 110 G","contract",804,y,630)
-		elif s.day.day<r.contract: _label("两份餐食品质至少 60，%s起交货。"%r.Relative.when(r.contract,s.day.day),804,y,657,87,19,T.SOFT)
+		elif s.day.day<r.contract: _label("餐食两份 ≥ 60，%s起交货。"%r.Relative.when(r.contract,s.day.day),804,y,700,54,T.LINE_ITEM,T.SOFT)
 		else: _btn("交两份品质 ≥ 60 的餐食   +110 G","contract",804,y,557)
 		y+=61
 	if r.flags.has("invited") and not r.flags.has("joined"):
@@ -499,14 +504,14 @@ func _deck() -> void:
 	_viewer()
 	for i in 3:
 		var track:String=Beat.TITLE.keys()[i]
-		if r.owns(s,track): _btn("《"+Beat.TITLE[track]+"》","track:"+track,75+i*191,697,182)
-	if T.hints: _label("右键环绕   ·   Q E W S",711,697,303,46,18,T.SOFT)
+		if r.owns(s,track): _btn("《"+Beat.TITLE[track]+"》","track:"+track,75+i*199,697,195)
+	if T.hints: _label("右键环绕   ·   Q E W S",691,697,330,52,T.CAPTION,T.SOFT)
 	var pairing:=_can_pair()
 	if pairing and gear!="":
 		_btn("随身物   ·   "+s.inv.info(s.inv.items[gear].kind).name,"gear",1058,136,342)
 	if r.flags.has("trim"): _btn("换饰面","trim",1410,136,119)
-	_label("《%s》   %s 面"%[Beat.TITLE[key],"B" if model.flipped else "A"],1052,201,465,46,27,T.GOLD)
-	_label(Beat.B[key] if model.flipped else Beat.A[key],1068,247,456,71,21,T.SOFT)
+	_label("《%s》   %s 面"%[Beat.TITLE[key],"B" if model.flipped else "A"],1052,196,471,50,T.ITEM,T.GOLD)
+	_label(Beat.B[key] if model.flipped else Beat.A[key],1052,251,480,80,T.LINE_ITEM,T.SOFT)
 	if not model.opened: _btn("掀起机盖","lid",1062,351,442,true)
 	elif not model.lifted:
 		_btn("从纸套取出唱片","cover",1062,349,447,true)
@@ -525,7 +530,7 @@ func _deck() -> void:
 	if not pairing:
 		_label("再找到一张不同的唱片，就能搭配主副位。",1062,494,456,108,21,T.SOFT)
 		return
-	_label(_names(draft),1062,495,462,61,22,T.GOLD)
+	_label(_names(draft),1062,495,474,61,T.LINE_ITEM,T.GOLD)
 	_btn("交换主副位","reverse",1062,565,204)
 	if r.presets: _btn("上次的排列","recall",1288,565,224)
 	if gear=="": _label("装配还得带支手电或星辰饰物。",1062,637,457,47,19,T.SOFT)
@@ -535,7 +540,7 @@ func _deck() -> void:
 
 func _names(pair:Array) -> String:
 	if pair.is_empty(): return "基础拍点"
-	return "主  %s　  /　  副  %s"%[Beat.TITLE.get(pair[0],"待选"),Beat.TITLE.get(pair[1],"待选") if pair.size()>1 else "待选"]
+	return "主 %s　/　副 %s"%[Beat.TITLE.get(pair[0],"待选"),Beat.TITLE.get(pair[1],"待选") if pair.size()>1 else "待选"]
 
 func _restart() -> void:
 	step=0
@@ -549,18 +554,18 @@ func _trial() -> void:
 	_btn("自己试一遍" if not free_play else "重放一遍","manual",519,147,204)
 	_btn("从头开始","restart",759,147,186)
 	for i in 2:
-		var x:=91+502*i
+		var x:=75+519*i
 		var pair:Array=old if i==0 else draft
-		_label(("原先　" if i==0 else "试装　")+_names(pair),x,228,497,56,21,T.GOLD)
+		_label(("原先  " if i==0 else "试装  ")+_names(pair),x,228,514,56,T.LINE_ITEM,T.GOLD)
 		var test:=Beat.new()
 		test.begin(pair,initial_room,4 if replay==0 else 6)
 		for j in mini(step,inputs.size()):
 			if test.marks==0: break
-			_label("%02d    "%(j+1)+test.line(inputs[j]),x,306+j*45,490,45,20)
-		_label("余 %d 痕    %d 伤    交货 %d 次"%[test.marks,test.wounds,test.boxes],x,594,475,57,21,T.MINT)
+			_label("%02d  "%(j+1)+test.line(inputs[j]),x,302+j*46,510,46,T.CAPTION)
+		_label("余 %d 痕    %d 伤    交货 %d 次"%[test.marks,test.wounds,test.boxes],x,594,510,57,T.LINE_ITEM,T.MINT)
 	if Beat.valid(draft):
-		_label("A    "+Beat.A[draft[0]],1138,232,376,81,21)
-		_label("B    "+Beat.B[draft[1]],1138,318,376,86,21)
+		_label("A    "+Beat.A[draft[0]],1138,224,391,86,T.LINE_ITEM)
+		_label("B    "+Beat.B[draft[1]],1138,311,391,86,T.LINE_ITEM)
 	_label("背包能放下片套" if initial_room else "片套放不下",1138,402,370,55,20,T.GOLD)
 	if free_play:
 		for i in 5:

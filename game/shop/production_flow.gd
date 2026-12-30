@@ -60,10 +60,11 @@ func info(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictiona
 	elif line=="": line=learned[id].back()
 	var bins:=_bins(f.units)
 	if not line in learned[id] or not bin_id in bins or limit not in range(1,LIMIT+1): return {}
-	var q:=_quote(s,id,line,bin_id,limit,refuel)
+	var q:=_quote(s,id,line,bin_id,limit,refuel,true)
 	return {"line":line,"active":active,"bin":bin_id,"limit":limit,"max":LIMIT,"bins":bins,"refuel":refuel,
 		"learned":learned[id].duplicate(),"status":q.status,"reason":_access(s,id),
 		"stock":q.stock,"amount":q.amount,"lots":q.lots,"target":q.target,
+		"usable":q.usable,"ready":q.ready,
 		"inputs":q.ids if q.ready else [],"coupon":q.coupon if q.ready else "","energy":s.power.energy}
 
 func enable(s,id:String,line:String,limit:int,bin_id:String,refuel:bool)->String:
@@ -148,7 +149,15 @@ static func _fits(s,bin_id:String,ids:Array,kind:String,amount:int)->bool:
 		for cell in Grid.cells(shape,pos.z): occupied[cell+Vector2i(pos.x,pos.y)]=true
 	return true
 
-func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictionary:
+# 报价和实际投料共用同一个筛子。半瓶、过期、给街坊留的货不能在柜前算够数。
+static func _usable(s,it:Dictionary,material:String,keep:Dictionary,excluded:Dictionary={})->bool:
+	if not _full(s,it): return false
+	if keep.has(it.id) or _protected(s,it):
+		excluded[material]=keep.get(it.id,"有些料留着要用")
+		return false
+	return it.get("liquid","")!="water" or it.capacity==500
+
+func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool,show_inputs:=false)->Dictionary:
 	var f=s.facilities
 	var u:Dictionary=f.units[id]
 	var spec:=C.machine_recipe(u,line)
@@ -158,7 +167,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 	var stock:=0
 	for it in items:
 		if it.kind==kind and _full(s,it): stock+=1
-	var q:={"stock":stock,"amount":amount,"target":amount*limit,"lots":1,"ids":[],"status":"","ready":false,"coupon":""}
+	var q:={"stock":stock,"amount":amount,"target":amount*limit,"lots":1,"ids":[],"status":"","ready":false,"coupon":"","usable":{}}
 	if u.batch:
 		if u.batch.line==line: q.lots=u.batch.lots
 		if not u.batch.left:
@@ -166,6 +175,16 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 		else:
 			q.status=f.state(id,s)+" · 还要 %d 晚"%u.batch.left
 		return q
+	var gap:={}
+	var keep:={}
+	if show_inputs:
+		# 缺电时也能看见柜里的实料。只读计数，不预扣，也不借用另一只柜。
+		keep=_reserve(s,bin_id,spec.need,gap)
+		for key in spec.need: q.usable[key]=0
+		for item in items:
+			var material:String=f.ingredient(item.kind,spec.need)
+			if spec.need.has(material) and _usable(s,item,material,keep):
+				q.usable[material]+=1
 	var pending:=0
 	for key in links:
 		if links[key].bin==bin_id and f.units[key].batch: pending+=f.output(key).out.get(kind,0)
@@ -178,8 +197,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictio
 	if s.power.energy<1 and not refuel:
 		q.status="缺 1 点储能，用能源券充电"
 		return q
-	var gap:={}
-	var keep:=_reserve(s,bin_id,spec.need,gap)
+	if not show_inputs: keep=_reserve(s,bin_id,spec.need,gap)
 	# 先用快过期的货，再用低品级材料，保留好货给柜台。
 	items.sort_custom(func(a,b):
 		var life_a:float=s.inv.fresh_factor(a)
@@ -206,11 +224,7 @@ func _pack_order(s,q:Dictionary,bin_id:String,items:Array,keep:Dictionary,gap:Di
 	var excluded:={}
 	for it in items:
 		var material:String=f.ingredient(it.kind,need)
-		if left.get(material,0)<=0 or not _full(s,it): continue
-		if keep.has(it.id) or _protected(s,it):
-			excluded[material]=keep.get(it.id,"有些料留着要用")
-			continue
-		if it.get("liquid","")=="water" and it.capacity!=500: continue
+		if left.get(material,0)<=0 or not _usable(s,it,material,keep,excluded): continue
 		q.ids.append(it.id)
 		left[material]-=1
 		if not left[material]: left.erase(material)

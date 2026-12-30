@@ -9,6 +9,7 @@ const Growth=preload("res://shop/growth.gd")
 const Access=preload("res://ui/business_access.gd")
 const Terminal=preload("res://art/terminal.png")
 const Props=preload("res://art/opening_objects.png")
+const Landmarks=preload("res://world/shop_landmarks.gd")
 ## 开业准备及夜间支线共用场景交互点，位置统一为脚下坐标。
 static func places(m) -> void:
 	var s=m.s
@@ -21,7 +22,7 @@ static func places(m) -> void:
 			match f.guide(s):
 				"well": a.well=[460,1,"废井边的路障"]
 				"stall": a.stall=[745,1,"街边水摊"]
-				_: a.opening_box=[870,1,"旧街木箱"]
+				_: a.opening_box=[870,1,"旧食堂木箱"]
 		elif s.harbor.area=="subway":
 			a.broker=[760,0,"旧货商 · 买卖与回购"]
 			if f.flags.has("lost") and s.inv.field.state("shades")=="market":
@@ -31,7 +32,7 @@ static func places(m) -> void:
 		return
 	for id in a.keys():
 		if not f.floor_open(s,a[id][1]): a.erase(id)
-	var papers:="合照和退件" if s.pickup.photo_on>0 else "床头的退件"
+	var papers:="合照和住院单" if s.pickup.photo_on>0 else "床头的住院单"
 	if f.stage=="intro":
 		a.clear()
 		a.family_print=[250,2,papers]
@@ -58,6 +59,7 @@ static func places(m) -> void:
 		if f.guiding(s) and s.day.shop=="fresh": a.erase("bed")
 		if s.market.orders or s.market.debt or s.market.partner_count(s)>0 or s.market.offer(s):
 			a.board=[422,1,"订单板"]
+		if s.neighbours.can_try_door(s): a.shutter_pull=[352,1,"卷闸拉环"]
 		if Growth.allows(s,"records"): a.records=[820,2,"唱机工坊"]
 		if not Access.allows(s,"build"): a.erase("build")
 		if Access.allows(s,"desk","rack"): a.handbench=[578,2,"手作台"]
@@ -106,27 +108,20 @@ static func draw(c:Node2D,m) -> void:
 				c.draw_texture_rect_region(SIGNS,Rect2(223+(x-42)*.0754,498,5.4,16),Rect2(x,17,71,212),Color(1.65,1.42,1.13))
 		else:
 			var face:=Rect2(42,10 if s.day.shop=="open" else 618,690,602)
-			c.draw_texture_rect_region(SIGNS,Rect2(223,498,52,45.4),face)
+			var width:=52.*cos(m.hand_pull*1.51) if m.hand_at=="sign" else 52.
+			c.draw_texture_rect_region(SIGNS,Rect2(249-width*.5,498,width,45.4),face)
+	const Chain=preload("res://world/door_chain.gd")
+	if m.places.has("sign") and Chain.hangs(s):
+		var tension:float=m.hand_pull if m.hand_at=="shutter_pull" else 0.
+		Chain.draw(c,Vector2(352,483),.42,tension,0.,m.places.has("shutter_pull"))
 	if m.places.has("board"):
 		var paper:=Rect2(734,126,507,973)
 		c.draw_texture_rect_region(SIGNS,Rect2(BOARD.position+Vector2(1.8,2),BOARD.size),paper,Color("080c0eb5"))
 		c.draw_texture_rect_region(SIGNS,BOARD,paper,Color.WHITE if m._hover_id=="board" else Color("d4c9b5"))
 	if m.places.has("records") and s.harbor.area=="depot" and s.away(): s.records.scene(c,s)
 	if not s.away() and Growth.allows(s,"workshop"):
-		const Decor=preload("res://world/district_decor.gd")
-		var on:bool=m.places.has("handbench")
-		if on:
-			c.draw_texture_rect(m._bloom,Rect2(571,357,106,81),false,Color("ffca7b73"))
-			c.draw_texture_rect(m._bloom,Rect2(552,399,109,19),false,Color("ffda9368"))
-		c.draw_texture_rect(m._bloom,Rect2(606,406,36,6),false,Color("0b1117a6"))
-		c.draw_texture_rect_region(Decor.PROPS,Rect2(612,380,24,30),Decor.SAMPLES.lamp,Color.WHITE if on else Color("4f535b"))
-		if s.bench.generator: preload("res://ui/dynamo_draw.gd").mount(c,s.power.energy>0)
-	if m.places.has("delivery"):
-		var orders:={}
-		for row in s.flow.deliveries:
-			if row.eta<=s.day.day: orders[row.order]=true
-		for i in range(mini(orders.size(),3)-1,-1,-1):
-			_prop(c,Rect2(Stock.DELIVERY_X-28+i*5,553-i*11,56,62),Rect2(674,628,557,612),Color("b2a896").darkened(i*.16))
+		Landmarks.bench(c,m._bloom,m.places.has("handbench"),not s.bench.generator.is_empty(),s.power.energy>0)
+	Landmarks.delivery(c,m._bloom,s)
 	if m.places.has("counter_phone"):
 		c.draw_texture_rect_region(Terminal,Rect2(552,505,34,49),Rect2(323,57,649,804))
 		if s.facilities.fixed_levels.till>=2:

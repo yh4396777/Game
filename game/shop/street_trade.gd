@@ -1,6 +1,7 @@
 extends RefCounted
 ## 只有货品离开店铺才推进合作。柜台、订单和歇业送样走同一条规则。
 const Coast=preload("res://shop/coastal.gd")
+const Contacts=preload("res://shop/street_contacts.gd")
 const Landed=preload("res://shop/landed_goods.gd")
 const Inventory=preload("res://pack/inventory.gd")
 const STITCH_FEE:=36
@@ -213,13 +214,14 @@ func shopping(s,key:String,basket:Array)->Array:
 
 func demand_hint(s,kind:String)->String:
 	if not s.flow.modern or s.flow.stage!="trading": return ""
-	for key in BONDS:
-		if dates.get(key,0)==s.day.day: continue
+	# 地址来自当面相识或此前的收货、修理。柜边、备货页和外出看料共用这条口径。
+	var known:=BONDS.keys().filter(func(k): return dates.get(k,0)!=s.day.day and Contacts.knows_address(s,k))
+	for key in known:
 		if kind in BONDS[key].needs[stage(key)]:
 			return BONDS[key].name+" · "+(Coast.SPECIAL[key] if stage(key)==3 else "收货")
-	for key in BONDS:
-		if kind in MATERIALS[key][stage(key)] and dates.get(key,0)!=s.day.day: return BONDS[key].name+" · 备料"
-	if s.flow.rank>=3:
+	for key in known:
+		if kind in MATERIALS[key][stage(key)]: return BONDS[key].name+" · 备料"
+	if s.flow.rank>=3 and s.coast.available(s):
 		for key in Coast.PORTS:
-			if kind==Coast.preferred(s,key,s.day.day): return Coast.PORTS[key].name+" · 急收"
+			if s.coast.stamps.has(key) and kind==Coast.preferred(s,key,s.day.day): return Coast.PORTS[key].name+" · 急收"
 	return ""

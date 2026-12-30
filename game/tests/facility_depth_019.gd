@@ -403,10 +403,8 @@ func _sourcing() -> bool:
 	_at(1164)
 	g.show_page("facilities","use:"+id)
 	hit("facility/fill:"+id+":distill")
-	hit("facility/next")
-	check(g.world.goal=="shelf" and s.inv.items[inventory_item].loc=="shelf","go to shelf before buying anything")
-	g.world.goal=""
-	g.world.destination=-1
+	g.command("facility/next")
+	check(g.world.goal=="" and _shows("主陈列柜") and s.inv.items[inventory_item].loc=="shelf","已有原料只提示柜名，不代拿、不代购")
 	s.inv.remove(inventory_item)
 	var ids:=supply({"raw":1})
 	_at(1164)
@@ -431,8 +429,8 @@ func _sourcing() -> bool:
 	s.day.day=s.flow.deliveries[0].eta
 	g._sync(true)
 	g.show_page("facilities",choice)
-	hit("facility/next")
-	check(g.world.goal=="delivery","arrived shipment points to the first-floor delivery box")
+	g.command("facility/next")
+	check(g.world.goal=="" and _shows("一楼配送箱"),"到货只留下配送箱位置，待玩家自行前往")
 	return true
 
 func _energy() -> bool:
@@ -456,9 +454,10 @@ func _energy() -> bool:
 	f.next_day(s,"晴天")
 	_at(1187)
 	g.show_page("facilities","owned")
-	var pickup:int=g.panel._choices.find_custom(func(b):return b.get_meta("intent","")=="facility/locate:"+power)
-	var idle:int=g.panel._choices.find_custom(func(b):return b.get_meta("intent","")=="facility/locate:"+station)
-	check(pickup>=0 and pickup<idle,"completed trays first")
+	var installed:Array=g.panel.card.find_children("*","Label",true,false).filter(func(l):return l.has_meta("installed_unit"))
+	var pickup:int=installed.find_custom(func(l):return l.get_meta("installed_unit")==power)
+	var idle:int=installed.find_custom(func(l):return l.get_meta("installed_unit")==station)
+	check(pickup>=0 and pickup<idle and g.panel._choices.all(func(b):return not str(b.get_meta("intent","")).begins_with("facility/locate:")),"先列待取，安装簿不提供代走")
 	g.show_page("facilities","use:"+power)
 	hit("facility/claim:"+power)
 	await _picture("energy-coupon")
@@ -496,9 +495,21 @@ func _produce() -> bool:
 	g.show_page("facilities","use:"+id)
 	hit("facility/claim:"+id)
 	await _picture("sell-bread")
-	hit("facility/next")
-	check(g.world.goal=="shelf" and s.inv.list_at("bag").filter(func(i):return i.kind=="bread" and s.inv.sellable(i)).size()==2,"direct sale or optional display after pickup")
+	g.command("facility/next")
+	check(g.world.goal=="" and _shows("主陈列柜") and s.inv.list_at("bag").filter(func(i):return i.kind=="bread" and s.inv.sellable(i)).size()==2,"direct sale or optional display after pickup")
 	return true
+
+func _walk_to_unit(target:String) -> void:
+	var unit:Dictionary=g.s.facilities.units[target]
+	var at:Vector2=g.s.feet
+	var start:String=g.panel.arg
+	check(_shows(unit.name+" · "+C.room_name(unit.level,unit.x)) and g.panel._choices.all(func(b):return b.get_meta("intent","")!="facility/next"),"列明下道工序的机器和房间，不提供代走")
+	g.command("facility/next")
+	check(g.world.goal=="" and g.s.feet==at and g.panel.arg==start,"旧命令不能离开机器")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and preload("res://tests/shop_gesture.gd").walk(g,target),"离开工位自己走到 "+unit.name)
+	key(KEY_E)
+	check(g.panel.page=="facilities" and g.panel.arg=="use:"+target,"靠近才操作 "+unit.name)
 
 func _water_path() -> bool:
 	var s=g.s
@@ -510,10 +521,7 @@ func _water_path() -> bool:
 	f.next_day(s,"雨天")
 	g.show_page("facilities","use:"+rain)
 	hit("facility/claim:"+rain)
-	hit("facility/next")
-	check(g.world.goal==filter,"rain leads to installed filter")
-	_at(855)
-	g.show_page("facilities","use:"+filter)
+	_walk_to_unit(filter)
 	hit("facility/fill:"+filter+":strain")
 	hit("facility/select:"+filter)
 	hit("facility/commit:"+filter)
@@ -676,9 +684,8 @@ func _process_chain() -> bool:
 	g.show_page("facilities","use:"+grow)
 	hit("facility/claim:"+grow)
 	await _picture("grain-route")
-	hit("facility/next")
-	check(g.world.goal==stove,"grain leads to an idle stove with a complete recipe")
-	_at(855)
+	_walk_to_unit(stove)
+	key(KEY_ESCAPE)
 	var grain:Array=f.available(s,{"grain":2})
 	check(f.start(s,stove,"bread",grain)=="","use two shares in a second recipe")
 	s.day.day+=1

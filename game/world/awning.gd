@@ -1,16 +1,22 @@
 extends AudioStreamPlayer
 ## 只在接待、开口追问或请他复述时起声，恢复阅读位置不触发。
-const REGULAR=preload("res://art/west_lane/first_line.ogg")
-const SIGNED=preload("res://art/west_lane/first_public.ogg")
-const CLOTHESLINE=preload("res://art/west_lane/first_more.ogg")
+const REGULAR=preload("res://art/west_lane/ding_hello.ogg")
+const SIGNED=preload("res://art/west_lane/ding_public.ogg")
+const CASH=preload("res://art/west_lane/ding_cash.ogg")
+const CLOTHESLINE=preload("res://art/west_lane/ding_route.ogg")
+const CASH_START:=1.341
+const ROUTE_START:=4.807
 const SCALE=preload("res://art/west_lane/john_scale.ogg")
 const Beats=preload("res://world/awning_beats.gd")
 var _beats:=""
 var _visit:=""
 var _page:=""
+var _caption:Tween
+var _caption_at:=0.
 
 func _ready()->void:
 	bus=&"HarborDialogue"
+	set_process(false)
 
 func speak(s,panel,desk)->void:
 	var trade=s.trade
@@ -22,6 +28,7 @@ func speak(s,panel,desk)->void:
 		match panel._spoken:
 			trade.FIRST_HELLO: take=REGULAR
 			trade.FIRST_SIGNED: take=SIGNED
+			trade.FIRST_BUDGET: take=CASH
 			trade.FIRST_REPLY: take=CLOTHESLINE
 		if not take or (panel.page=="more")!=(take==CLOTHESLINE): return
 	elif guest.id=="john" and panel.page=="more" and panel._spoken==preload("res://core/cast.gd").person("john").more:
@@ -32,13 +39,50 @@ func speak(s,panel,desk)->void:
 	_page=panel.page
 	if desk: desk.neighbour=self
 	stream=take
-	_beats=Beats.SCALE if take==SCALE else (Beats.PUBLIC if take==SIGNED else (Beats.MORE if take==CLOTHESLINE else Beats.LINE))
-	volume_db=-1.5 if take==SIGNED or take==SCALE else (0. if take==CLOTHESLINE else -1.)
-	play()
-	if take==SCALE: panel.cue_phrases([0.,1.20,3.86,6.24])
-	elif take==SIGNED: panel.cue_phrases([0.,2.88,5.94,8.61,10.33])
-	elif take==REGULAR: panel.cue_phrases([0.,1.45,4.67,7.58,10.25,12.12])
-	else: panel.cue_phrases([0.,1.96,4.37,8.21,10.28,12.51])
+	var question:String=panel._counter_question
+	panel._counter_question=""
+	var cue:Array
+	var start:=0.
+	if take==SCALE:
+		_beats=Beats.SCALE
+		cue=[0.,1.20,3.86,6.24]
+	elif take==SIGNED:
+		_beats=Beats.PUBLIC
+		cue=[0.,1.50,4.30]
+	elif take==REGULAR:
+		_beats=Beats.LINE
+		cue=[0.]
+	elif take==CASH:
+		_beats=Beats.CASH
+		start=CASH_START
+		cue=[0.,2.39,4.99,8.63,10.99]
+	else:
+		_beats=Beats.MORE
+		start=ROUTE_START
+		cue=[0.,1.10,2.95,5.05,9.87,12.0]
+	# 只有亲口问的那回才录入老雷的反问；复述从老丁的第一声开始。
+	if panel.instant or panel.quiet_motion or panel.sound.levels[5]<=0.: question=""
+	if question!="":
+		for i in cue.size(): cue[i]+=start
+		start=0.
+	volume_db=-1.5 if take==SCALE else -1.
+	play(start)
+	_caption=panel.cue_phrases(cue,question)
+	_caption_at=start
+	set_process(_caption!=null)
+
+# 画面卡顿或切出窗口时，字幕仍跟随同一段录音的口型和停顿。
+func _process(_dt:float)->void:
+	if stream_paused: return
+	var now:=get_playback_position()+AudioServer.get_time_since_last_mix() if playing else stream.get_length()
+	_follow_caption(now)
+
+func _follow_caption(now:float)->void:
+	var elapsed:=maxf(0.,now-_caption_at)
+	_caption_at+=elapsed
+	if _caption and _caption.is_valid() and _caption.custom_step(elapsed): return
+	_caption=null
+	set_process(false)
 
 func sync(s,page:String)->void:
 	if not playing: return
@@ -82,21 +126,24 @@ func perform(actor,t:float)->void:
 			var palm:Node3D=actor.joints["Hand-1"]
 			palm.basis=palm.basis*Basis(Vector3.UP,-1.26*change+1.12*coin)
 		return
-	# 说到漏风才回头，提到晾衣巷则抬手比方向。
-	var more:=stream==CLOTHESLINE
-	var glance_at:=6.6 if more else (8.91 if stream==SIGNED else 10.5)
-	var glance:=smoothstep(glance_at-.44,glance_at,t)*(1.-smoothstep(glance_at+.62,glance_at+1.33,t))
-	var ask:=stream.get_length()-1.65
-	var nod:=smoothstep(ask-.4,ask+.14,t)*(1.-smoothstep(ask+.2,ask+1.24,t))
-	var beat:=smoothstep(0.,.26,t)*(1.-smoothstep(1.,1.52,t))
-	actor.head.rotation.y+=glance*(-.48 if more else .44)+beat*.08
-	actor.head.rotation.z+=.12*nod-.081*beat-.04*glance
-	actor.head.rotation.x=-.052*beat+.036*glance
-	actor.spine.rotation.y+=glance*(-.15 if more else .18)
-	actor.spine.rotation.z+=nod*.065
-	if more:
-		_show(actor,_lift(t,5.3,6.62,.57),Vector3(-72,4,-72))
-		actor.complexion.set_shader_parameter("smile",.64*_lift(t,13.05,14.96,.54))
+	# 老雷说话时他只听。报完价才抬手，听见风声才去看窗。
+	if stream==CASH:
+		var count:=_lift(t,1.94,3.12,.36)
+		var glance:=_lift(t,12.16,13.34,.55)
+		actor.head.rotation.y+=.42*glance
+		actor.head.rotation.z+=.115*count-.08*glance
+		actor.spine.rotation.y+=.14*glance
+		_show(actor,count*.86,Vector3(-75,-47,7))
+		actor.complexion.set_shader_parameter("smile",.56*_lift(t,1.62,2.10,.25))
+	elif stream==CLOTHESLINE:
+		var point:=_lift(t,7.93,9.15,.53)
+		actor.head.rotation.y-=.46*point
+		actor.spine.rotation.y-=.15*point
+		actor.head.rotation.z+=.10*_lift(t,5.25,5.53,.27)
+		_show(actor,point,Vector3(-72,4,-72))
+		actor.complexion.set_shader_parameter("smile",.49*_lift(t,16.95,17.61,.47))
 	else:
-		_show(actor,glance*.84,Vector3(-66,-8,-56))
-		actor.complexion.set_shader_parameter("smile",.86*beat if stream==REGULAR else .4*_lift(t,3.6,4.8))
+		var hello:=_lift(t,stream.get_length()-2.04,stream.get_length()-1.82,.32)
+		actor.head.rotation.z+=.10*hello
+		actor.spine.rotation.z+=.052*hello
+		if stream==SIGNED: actor.head.rotation.y+=.125*_lift(t,.61,1.41,.38)

@@ -89,12 +89,12 @@ static func commit(g,param:String)->void:
 	g._sync()
 	if s.bench.radio_refused==s.day.day:
 		g.show_page("desk","stock")
-		g.toast("「这价卖不了。明天再来吧。」货主收走了机子。")
+		g.toast("货主收走了机子。明天再来谈价。")
 	else:
 		var id:String=s.bench.rack.keys().back()
 		g.show_page("desk","rack:0:"+id)
 		for b in p._choices:
 			if b.get_meta("intent","")=="hands/"+id: b.grab_focus()
 		g.audio.cue("coin")
-		g.toast("「成交。」付了 %d G，收音机放上了工位。"%s.bench.rack[id].cost)
+		g.toast("付了 %d G，收音机放上了工位。"%s.bench.rack[id].cost)
 	g.checkpoint()

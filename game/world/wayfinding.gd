@@ -82,7 +82,10 @@ func name_for(m,id:String) -> String:
 		if t.seen.has(gate.dest): return t.SEGMENTS[gate.dest].name
 		return gate.name if gate.axis==0 else ""
 	if id.begins_with("trail_box_") or id.begins_with("waybox_"):
-		if R.kind(id)=="salvage" and m.s.inv.list_at(id).is_empty(): return R.label(id)+" · 已拆"
+		if R.kind(id)=="salvage":
+			var loose:=R.Salvage.loose(m.s,id)
+			if loose: return "拿起"+R.Salvage.title(m.s,loose)
+			if m.s.inv.list_at(id).is_empty(): return R.label(id)+" · 已拆"
 		return m.s.harbor.TrailRun.box_label(m.s,id)
 	if id.begins_with("story_"):
 		return m.places[id][2]
@@ -132,7 +135,7 @@ func draw(m) -> void:
 		if m.deep_ink: T.carbon(c,rect,a*.94)
 		c.draw_line(Vector2(52,50),Vector2(52,rect.end.y-12),Color(T.GOLD,a),2.)
 		c.draw_string(T.display(),Vector2(68,47+size),label,0,-1,size,Color(T.PAPER,a))
-	if target!="" and m._objects.has(target):
+	if target!="" and m._objects.has(target) and m.grip_label!=target:
 		c.draw_set_transform(m.stage.to_local(Vector2.ZERO),0,Vector2.ONE/m.stage.scale.x)
 		_mark(m,c,view)
 	c.draw_set_transform(Vector2.ZERO)

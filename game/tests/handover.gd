@@ -63,7 +63,11 @@ func visit(site:String,large:bool) -> void:
 	var text:=""
 	if g.panel.card:
 		for node in g.panel.card.find_children("*","Label",true,false): text+=node.text
-	check(title in text and "收不回" in text,"指出具体货物和不可撤回")
+	check(title in text and "收不回" in text,suffix+" 指出具体货物和不可撤回")
+	if ferry:
+		check("交给小满就收不回了。" in text and "不能闪避。" in text,suffix+" 明示收货人和搬箱时的危险")
+		check(text.count("\n")==1,suffix+" 后果和风险各占一整行")
+	else: check("住户" in text and "一份" in text,suffix+" 指明一份给住户")
 	await shot(suffix+"-offer")
 	key(KEY_E)
 	check(g.panel.page=="handover" and s.inv.items.has(uid),"重复按 E 不交付")

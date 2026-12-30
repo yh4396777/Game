@@ -105,7 +105,10 @@ func run()->void:
 		check(not Session.new().restore(incomplete),"不能补造缺失的账册 "+section)
 	key(KEY_P)
 	hit("page/shop_rank")
-	hit("coast")
+	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="coast"),"店铺页只说运单在哪里")
+	g.command("coast")
+	check(g.panel.page=="shop_rank" and g.world.goal=="","旧手机直达无效")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"从柜台翻开样单")
 	check(g.panel.page=="coast" and g.panel.arg=="local","Lv1 entry")
 	check(not g.panel._choices.any(func(b):return b.get_meta("intent","") in ["voyage/sea","voyage/flags"]),"一级店只展示街坊")
 	await shot("local")
@@ -143,7 +146,7 @@ func run()->void:
 	check(diner.close_day(false,38)!="" and diner.day.day==2 and diner.day.cash==cash,"不再自动购买晚餐")
 	check(diner.close_day()=="" and diner.close_day()!="" and diner.day.cash==cash,"拒绝重复夜结")
 	key(KEY_ESCAPE)
-	check(g.panel.page=="shop_rank","返回手机")
+	check(g.panel.page=="counter_stock" and g.world.nearby()=="till","放下运单回到理货台")
 	g.panel.clear()
 	s.body.thirst=4500
 	s.day.shop="closed"
@@ -160,8 +163,7 @@ func run()->void:
 	advance()
 	s.day.cash=999
 	s.market.misses.push_front({"id":"2:7","day":2,"name":"柯太","kind":"cloth","qty":1,"q":50,"need":1,"declined":0,"reason":"缺货"})
-	g.show_page("shop_rank")
-	hit("coast")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
 	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="voyage/sample:M"),"旧缺货单不能变成补送入口")
 	g.command("voyage/sample:M")
 	check(g.panel.arg=="local" and s.local_trade.stock(s,"M").is_empty(),"旧缺货信息不可交易")
@@ -173,8 +175,7 @@ func run()->void:
 	snapshot("local")
 	g.panel.clear()
 	s.flow.rank=2
-	g.show_page("shop_rank")
-	hit("coast")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
 	hit("voyage/sample:L")
 	hit("voyage/shop:L")
 	check(g.panel.page=="cart" and g.panel.get_meta("cart")==["bulb"],"按缺料生成草稿")
@@ -197,8 +198,7 @@ func run()->void:
 	check(s.trade.hold(s.inv,ids.R,"bar")=="","备一份熟客留货")
 	s.inv.items[ids.R].personal=true
 	s.inv.items[ids.R].order_tags=["shipment"]
-	g.show_page("shop_rank")
-	hit("coast")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
 	await shot("empty-ship")
 	var code:String=c.tide(s,s.day.day)
 	for k in code:
@@ -333,8 +333,7 @@ func run()->void:
 	s.foley.delivered=0
 	s.trade.clues.erase("met:foley")
 	check(s.trade.queue.any(func(v): return v.id.begins_with("coast_")) and s.trade.total<=10,"来客名额")
-	g.show_page("shop_rank")
-	hit("coast")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
 	await shot("return")
 	hit("voyage/claim:L")
 	check(s.inv.count_kind("electronic")==1,"回程礼物")

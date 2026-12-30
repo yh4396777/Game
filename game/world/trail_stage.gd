@@ -59,6 +59,13 @@ var device:=preload("res://world/watch_device.gd").new()
 var _spill := Node2D.new()
 var _close := Node2D.new()
 var inside := false
+var home_pull:=0.
+
+func pull_home(value:float)->void:
+	if is_equal_approx(value,home_pull): return
+	home_pull=value
+	_scene.queue_redraw()
+
 var lights: Array[Dictionary] = []
 
 func _init() -> void:
@@ -364,6 +371,7 @@ func _stage() -> void:
 		if key!=t.HOME or edge.side>0: edge.draw(c)
 	if key=="laundry" and not t.platform.is_empty(): _station(Vector2(Roads.BOARD,y),Roads.name_of(t.platform))
 	if key=="shop":
+		Marks.porch_latch(c,Vector2(t.HOME_X,y),home_pull)
 		c.draw_line(Vector2(t.HOME_X-32,y),Vector2(t.HOME_X+32,y),WARM,2)
 		_picture(preload("res://art/opening_objects.png"),Rect2(635,6,622,599),831,y,104,87)
 		_picture(ECHO,Rect2(180,150,1242,568),1024,y-53,58,29)
@@ -401,7 +409,9 @@ func _container() -> void:
 	if loc=="": return
 	var box:=Vector2(_row.box,765-150*_profile.box)
 	var light:=light_at(box)
-	Props.draw(_scene,loc,box,not _s.inv.list_at(loc).is_empty(),light)
+	var stock:Array=_s.inv.list_at(loc)
+	var part:String=preload("res://art/loose_parts.gd").piece(stock[0]) if stock else ""
+	Props.draw(_scene,loc,box,not stock.is_empty(),light,part,_s.inv.field.loose.has(loc))
 	if loc==preload("res://shop/landed_goods.gd").SLUICE:
 		preload("res://ui/dynamo_draw.gd").badge(_scene,box-Vector2(2,42),Color("d6b478"))
 	var seal:=Bottom.state(_s,loc)

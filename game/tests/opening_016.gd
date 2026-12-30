@@ -70,7 +70,7 @@ func pickup_gear() -> void:
 	await shot("pickup-phone")
 	savepoint("pickup-phone")
 	for i in 50: g.step(1./60.)
-	ok(h.get_node("mobile").visible and not h.get_node("bag").visible and not g.world.places.has("closet_home"),"phone only")
+	ok(h.get_node("mobile").visible and not h.get_node("bag").visible and g.world.places.has("closet_home") and not f.flags.has("read_tip"),"拿到手机即可去柜边，不代读信")
 	await shot("phone-only")
 	key(KEY_P)
 	ok(g.panel.page=="mobile","read notification")
@@ -95,8 +95,16 @@ func visit_stall() -> void:
 	travel("stall","stall_talk")
 	for i in 36: g.step(1./60.)
 	ok(g.panel.arg=="" and not g.s.flow.flags.has("plan"),"听到报价还没有开店打算")
+	var neighbour:bool=false
+	for row in g.world.building._actors:
+		if row.actor._guest_id=="neighbour" and row.model:
+			neighbour=is_instance_valid(row.model.parcel) and row.model.parcel.visible and row.model.parcel.name=="water"
+	ok(neighbour,"witness holds one physical water prop")
 	key(KEY_E)
 	ok(g.panel.page=="stall_talk" and g.panel.arg=="price" and g.s.day.hour==11,"追问水价")
+	for stage in ["sailor","lan","crate"]:
+		key(KEY_1)
+		ok(g.panel.arg==stage and not g.s.flow.flags.has("plan"),"先谈清楚来历 "+stage)
 	key(KEY_1)
 	ok(not g.panel.visible and g.s.flow.flags.has("plan") and g.s.flow.guide(g.s)=="opening_box","回应卖水人后去找木箱")
 
@@ -146,11 +154,6 @@ func play() -> void:
 		if i==82: savepoint("well")
 	ok(not s.wearing_glasses() and g.world.building.opening.scene=="","loss is committed before animation ends")
 	visit_stall()
-	var neighbour:bool=false
-	for row in g.world.building._actors:
-		if row.actor._guest_id=="neighbour" and row.model:
-			neighbour=is_instance_valid(row.model.parcel) and row.model.parcel.visible and row.model.parcel.name=="water"
-	ok(neighbour,"witness holds one physical water prop")
 	await shot("street016")
 	travel("opening_box","pack")
 	key(KEY_E)
@@ -170,10 +173,11 @@ func play() -> void:
 	await shot("phone016")
 	g.command("page/supply_log")
 	g.command("lesson/prints")
-	travel("till","tutorial_build")
-	g.command("lesson/till")
-	travel("shelf","tutorial_build")
-	g.command("lesson/shelf")
+	travel("till")
+	ok(g.grip.focus_id=="till" and not g.panel.visible,"装柜台不进菜单")
+	preload("res://tests/shop_gesture.gd").hold(g)
+	travel("shelf")
+	preload("res://tests/shop_gesture.gd").hold(g)
 	travel("shelf","pack")
 	var stock=g.panel.pack
 	var initial:String=stock._focus_id()
@@ -235,18 +239,23 @@ func play() -> void:
 			for i in 15: g.step(1./60.)
 			await shot("stomach016" if age==5. else "dry016")
 		for i in 90: g.step(1./60.)
-	travel("sign","gate")
-	ok(g.panel._choices.any(func(b):return b.get_meta("intent","")=="page/local_stock"),"restock from gate")
+	travel("sign")
+	ok(not g.panel.visible and g.grip.focus_id=="sign" and s.day.shop=="fresh","走到牌子前仍歇业")
+	key(KEY_P)
+	ok(g.panel._choices.any(func(b):return b.get_meta("intent","")=="page/local_stock"),"补货只用已有的手机入口")
 	g.command("page/local_stock")
 	ok(g.panel.page=="local_stock","show same-day goods")
 	key(KEY_ESCAPE)
-	ok(g.panel.page=="gate","back to sign")
+	ok(g.panel.page=="mobile","补货后回手机")
+	key(KEY_ESCAPE)
+	g.step(1./60.)
+	ok(g.grip.focus_id=="sign" and not g.panel.visible,"收起手机仍在门前")
 	await shot("sign016")
 	ok(g.world.closeup.target(g.world.closeup._pins.sign)=="sign","window sign hit")
 	var counter=g.world.closeup
 	ok(counter.PLATE_AREA.end.x<=353. and counter.PLATE_AREA.position.x>0.,"fixed pane left of hinge")
 	ok(counter.target(counter._pins.door)=="door","sign does not mask the door")
-	g.command("open")
+	preload("res://tests/shop_gesture.gd").hold(g)
 	ok(s.day.shop=="open" and s.trade.current().get("id")=="first","first")
 	g.step(.05)
 	await shot("open016")
@@ -292,7 +301,9 @@ func play() -> void:
 		g.panel.reopen_speech(opening,g.show_page)
 		ok(g.panel.page=="dialog" and s.trade.serving,"resume exact speech")
 	await shot("dialog016")
-	g.panel.advance_line()
+	for j in 4: g.panel.advance_line()
+	g.command("first_cash")
+	for j in 4: g.panel.advance_line()
 	g.command("goods")
 	ok(g.panel.page=="retail","first sale panel")
 	if clip:
@@ -369,7 +380,7 @@ func play() -> void:
 	savepoint("field")
 	if not bells:
 		key(KEY_E)
-		ok(g.panel.page=="retreat" and g.panel.arg=="door" and s.away(),"waiting in doorway keeps the trip safe")
+		ok(not g.panel.visible and g.grip.focus_id=="exit" and s.away(),"waiting in doorway keeps the trip safe")
 		key(KEY_ESCAPE)
 		for i in 14: g.step(1./60.,1)
 	travel("exit")

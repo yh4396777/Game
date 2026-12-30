@@ -27,6 +27,8 @@ var pins
 var sale_ids:=[]
 var row_page := 0
 var _speech: Label
+var _counter_question:=""
+var _reply_text:=""
 var _cursor: Control
 var _byline: Label
 var _slip := Rect2()
@@ -95,7 +97,7 @@ func _category(id: String, value: String) -> String:
 func _focus_scope() -> String:
 	# A bill and its list share one wash but have different keyboard positions.
 	if page=="market" and arg.begins_with("freight:"): return "market/waybill"
-	if page=="coast": return page+"/"+arg
+	if page in ["coast","mail"]: return page+"/"+arg
 	return _category(page,arg)
 
 func _remember() -> void:
@@ -111,6 +113,7 @@ func _restore_focus(key: String) -> void:
 	# 上次只剩付钱的选择时，下一次仍先落在可浏览的入口。
 	if page=="shop_rank" and remembered.begins_with("upgrade_"): return
 	for b in _choices:
+		if b.get_meta("handset_key",false): continue
 		if remembered!="" and b.get_meta("intent","")==remembered and b.is_visible_in_tree() and not b.disabled:
 			b.grab_focus()
 			return
@@ -125,9 +128,7 @@ func _present(from: String, origin: Vector2, returning_to_case:bool) -> void:
 	if not fresh: duration=0.
 	elif page in ["market","industry","skills"] and from.begins_with(page+"/") and not first: duration=.095
 	var area:=Rect2()
-	if page in ["talk","more"] and _slip.size.y>=750:
-		area=_slip
-	elif card and (page=="night" and arg=="filter" or page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]):
+	if card and (page=="night" and arg=="filter" or page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]):
 		area=card.get_rect()
 	if area.has_area() and not (card and card.get_meta("own_surface",false)):
 		_wash=InkPage.new()
@@ -150,7 +151,7 @@ func _present(from: String, origin: Vector2, returning_to_case:bool) -> void:
 			sound.cue(sound.SearchSound.opening(arg))
 	elif sound and page=="inspect" and fresh:
 		sound.SearchSound.inspect(sound,s.inv.items.get(arg,{}).get("kind",""))
-	elif sound and fresh and page not in ["phone","radio","trunk","hands","sew","echo","inspect","lock"]:
+	elif sound and fresh and page not in ["dialog","more","talk","baker","street_talk","stall_talk","listening","field_talk","phone","radio","trunk","hands","sew","echo","inspect","lock"]:
 		sound.page_turn(_subject if first and wet and not quiet_motion else -1)
 	if page=="pause" and from=="": _focus_memory.erase("pause")
 	_restore_focus(_focus_scope())
@@ -184,6 +185,10 @@ func setup(session, audio) -> void:
 		pins.bind(self)
 
 func clear(switching:=false) -> void:
+	# 面板可能先于场景消费方向键。换页和收起时，选过图标的那次按下不能延续成走路。
+	if switching or visible:
+		for action in ["harbor_left","harbor_right"]:
+			if InputMap.has_action(action) and Input.is_action_pressed(action): Input.action_release(action)
 	if antique:
 		antique.interrupt()
 		antique=null
@@ -199,7 +204,7 @@ func clear(switching:=false) -> void:
 	_motion=null
 	if not switching:
 		set_meta("handset_shown",false)
-		for transient in ["from_stock","desk_origin","from_manager","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin"]:
+		for transient in ["from_stock","desk_origin","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin","journal_source","journal_phone","map_phone","retreat_phone"]:
 			if has_meta(transient): remove_meta(transient)
 	_remember()
 	_release_reading()
@@ -224,6 +229,7 @@ func clear(switching:=false) -> void:
 	modulate.a = 1.0
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	_speech = null
+	_reply_text=""
 	_byline = null
 	_slip = Rect2()
 	_cursor = null
@@ -254,16 +260,10 @@ func _draw() -> void:
 				draw_line(Vector2(235,y),Vector2(685,y),Color("3c423d43"),1.1,true)
 			draw_line(Vector2(236,226),Vector2(686,226),Color("33372eb3"),1.3,true)
 			draw_line(Vector2(236,229),Vector2(686,229),Color("33372e87"),1,true)
-		"dialog","more","talk","bid","reserve","purchase":
+		"dialog","more","talk","bid","reserve","purchase","baker","street_talk","stall_talk","listening","field_talk":
 			if counter_tools and counter_tools._opened: return
-			if _slip.has_area():
-				if _speech and not _responses:
-					var pool:=_slip.grow_individual(_slip.size.x*.42,54,_slip.size.x*.42,54)
-					T.shade(self,pool,Vector2(.5,.5),.92 if deep_ink else .77)
-					if deep_ink: T.carbon(self,_slip,.8)
-				else:
-					T.shade(self,_slip.grow(96),Vector2(.48,.56),.6)
-					if not _wash: T.carbon(self,_slip,.988 if deep_ink else .73)
+			if _slip.has_area() and not (_flow and _flow.reviewing):
+				Band.paint(self,_slip.position.y,deep_ink)
 		_:
 			if is_instance_valid(card):
 				T.shade(self,card.get_rect().grow(124),Vector2(.48,.56),.48)
@@ -485,6 +485,9 @@ func _render(id: String, value: String) -> void:
 	if id=="baker":
 		preload("res://ui/baker.gd").render(self,arg)
 		return
+	if id=="field_talk":
+		preload("res://ui/field_detail.gd").speak(self)
+		return
 	if id=="stall_talk":
 		preload("res://ui/street_talk.gd").stall(self,arg)
 		return
@@ -696,6 +699,7 @@ func _note(body: String,x: int,y: int,px: int,tint:=Color("2f2922")) -> void:
 	l.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 
 const Reading = preload("res://ui/reading.gd")
+const Band=preload("res://ui/dialogue_band.gd")
 var _flow: Reading
 var _visitor: Dictionary
 var _active_answers := {}
@@ -734,8 +738,21 @@ func _visit() -> void:
 	_origin="dialog"
 	_returning=false
 	_history.clear()
+	_counter_question=""
 	_said=TAO_REPLIES.get(guest.get("answer",""),"")
 	_told=""
+
+# 问价只属于这一趟谈话，不占用正式追问，也不替老雷接人情。
+func first_cash()->bool:
+	if page!="dialog" or not _responses or not s.trade.serving or _visitor.get("id")!="first": return false
+	if not is_same(s.trade.queue.front(),_visitor) or _history or not "first_cash" in _active_answers.get("actions",[]): return false
+	_history=[{"voice":"guest","body":_visitor.line},{"voice":"reply","body":s.trade.FIRST_ASK}]
+	_counter_question=s.trade.FIRST_ASK
+	_preferred.dialog=0
+	return true
+
+func _asked_cash()->bool:
+	return _history.size()==2 and _history[0]=={"voice":"guest","body":_visitor.line} and _history[1]=={"voice":"reply","body":s.trade.FIRST_ASK}
 
 func _reading_input(ev: InputEvent) -> bool:
 	if _receipt_scroll and ev is InputEventKey and ev.pressed and ev.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
@@ -763,12 +780,12 @@ func conversation_allows(id: String) -> bool:
 	if page=="booking" and id=="booking": return true
 	if page in ["bid","reserve"] and id=="goods": return true
 	var op:=id.get_slice("/",0)
-	if op=="try_shutter" and page=="mail": return arg=="letter:foley"
-	if op not in ["antique","rain_answer","repeat_line","no_stock","worker_order","keep_accept","try_shutter","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
+	if op not in ["antique","rain_answer","first_cash","repeat_line","no_stock","worker_order","keep_accept","try_shutter","reply","more","talk","offer_water","booking","reject","dismiss","collect_order","intake","conclude","close_early","goods"] and id!="market/tao":
 		if id=="dialog" and page=="more": _returning=true
 		return true
 	if page not in ["dialog","more","talk"] or not s.trade.serving: return false
 	if s.trade.queue.is_empty() or not is_same(s.trade.queue.front(),_visitor): return false
+	if _visitor.id=="first" and not _responses: return false
 	if id=="dismiss": return shortcuts.has(KEY_SPACE)
 	if id=="close_early":
 		if not shortcuts.has(KEY_C): return false
@@ -780,6 +797,7 @@ func conversation_allows(id: String) -> bool:
 	# The direct water shortcut can legally fall through to the stock list.
 	if id=="goods" and which==-1: which=actions.find("offer_water")
 	if which<0: return false
+	if id=="more" and _visitor.id=="first": _counter_question=s.trade.FIRST_WINDOW
 	_preferred[page]=which
 	if id in ["antique","booking","goods","market/tao","offer_water","collect_order"]: _origin=page
 	if id=="more" and page=="dialog" and _visitor.id=="tao" and _history.is_empty():
@@ -808,7 +826,7 @@ func speech_position()->Dictionary:
 	var place:={"visit":s.trade.arrived,"day":s.day.day,"guest":_visitor.id,"page":back,
 		"answers":_responses if open else _paused_view.get("answered",true)}
 	if _speech and not _responses and open:
-		place.phrase=_speech.text
+		place.phrase=_reply_text if _reply_text!="" else _speech.text
 		place.visible=_speech.visible_characters
 	if _flow and open: place.mark=_flow.bookmark()
 	elif _remembered.has(back): place.mark=_remembered[back]
@@ -906,6 +924,7 @@ func _dialog() -> void:
 	var choices:=_responses_data(g)
 	_active_answers=choices
 	_spoken=preload("res://core/stock_text.gd").source(g.more if page=="more" else g.line)
+	if g.id=="first" and page=="dialog" and _asked_cash(): _spoken=s.trade.FIRST_BUDGET
 	if page=="more" and g.get("keepsake","")=="foley" and s.neighbours.tried(s):
 		_spoken="哐当！就是这声！再添风扇和杯子，凑四种声音，录四秒就好。录音机我借您，录好给您 %d G。缺道具能租，一样 %d G。"%[s.foley.FEE,s.foley.RENT]
 	if page=="more" and g.id=="rain" and s.trade.rain_reply>=0:
@@ -941,54 +960,32 @@ func _dialog() -> void:
 	if restore:
 		_responses_view()
 		return
-	_size=42 if large_type else 28
-	var width:=1052 if large_type else 866
-	if speaker:
-		_byline=_label(g.name,0,0,width,T.px(34),T.px(20),T.SOFT)
-		_byline.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	_speech=_label("",0,0,width,120,_size)
-	_speech.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	Reading.typeset(_speech,_size,60 if large_type else 40)
+	_size=T.px(T.SPEECH)
+	if speaker: _byline=Band.speaker(card,g.name,0.)
+	_speech=_label("",0,0,Band.WIDTH,120,_size)
+	_speech.visible_characters_behavior=TextServer.VC_CHARS_AFTER_SHAPING
+	Reading.typeset(_speech,_size,Band.line())
 	_speech.accessibility_name=g.name
 	_cursor=Control.new()
 	card.add_child(_cursor)
 	_cursor.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_cursor.draw.connect(_draw_prompt)
 	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	# 这三句都能在停顿处分成两行，复述与读档也用相同的断句。
-	var break_at:=""
-	if g.id=="first":
-		match _spoken:
-			s.trade.FIRST_HELLO: break_at="三年"
-			s.trade.FIRST_SIGNED: break_at="常在"
-			s.trade.FIRST_REPLY: break_at="剩的"
-	if break_at!="":
-		_phrases.append(_spoken.replace(break_at,"\n"+break_at))
-	else: _paginate(_spoken)
+	_paginate(_spoken)
 	advance_line()
 
-# Place each already paginated beat below the actors. Measure the full
-# phrase before the first glyph appears so the text stays still as it reveals.
+# 说话与选回答共用第一列，字逐个出现也不改变行首。
 func _place_phrase() -> void:
-	var line:=60 if large_type else 40
-	var width:=0.
-	var final_width:=0.
-	for row in _speech.text.split("\n"):
-		final_width=T.story().get_string_size(row,0,-1,_size).x
-		width=maxf(width,final_width)
-	var height:=line*(1+_speech.text.count("\n"))
-	var byline_height:=T.px(30) if _byline else 0
-	var bottom:=maxi(817,690+height+byline_height)
-	_speech.size.y=height
-	_speech.position=Vector2(800-_speech.size.x*.5,bottom-height)
-	_cursor.position=Vector2(800+final_width*.5+21,bottom-line*.43)
-	if _byline:
-		width=maxf(width,T.FONT.get_string_size(_byline.text,0,-1,T.px(20)).x)
-		height+=byline_height
-		_byline.size.y=byline_height
-		_byline.position=Vector2(800-_byline.size.x*.5,bottom-height)
-	width=ceili(width)+116
-	_slip=Rect2(800-width*.5,bottom-height-11,width,height+22)
+	var count:=1+_speech.text.count("\n")
+	var y:=Band.top(count)
+	var rect:=Band.words_rect(y,count)
+	_speech.position=rect.position
+	_speech.size=rect.size
+	var tail:=_speech.text.get_slice("\n",count-1)
+	var last:=T.story().get_string_size(tail,0,-1,_size).x
+	_cursor.position=Vector2(Band.LEFT+last+21,rect.end.y-Band.line()*.48)
+	if _byline: _byline.position=Band.name_rect(y).position
+	_slip=rect.grow_individual(29,0,29,9)
 	queue_redraw()
 
 func _draw_prompt() -> void:
@@ -1110,11 +1107,15 @@ func _responses_data(g: Dictionary) -> Dictionary:
 			lines.append("再说一遍。")
 			actions.append("repeat_line")
 	elif g.id=="first":
-		lines=["我看看柜里还有什么。","哪儿能找点旧料补补窗？","再说一遍。","今天没货。"]
-		actions=["goods","more","repeat_line","no_stock"]
 		if page=="more":
 			lines=["给你挑份现成的。","再说说怎么走。","今天没货。"]
 			actions=["goods","repeat_line","no_stock"]
+		elif _asked_cash():
+			lines=["我看看柜里还有什么。",s.trade.FIRST_WINDOW,"再说一遍。","今天没货。"]
+			actions=["goods","more","repeat_line","no_stock"]
+		else:
+			lines=[s.trade.FIRST_ASK,"再说一遍。","今天没货。"]
+			actions=["first_cash","repeat_line","no_stock"]
 	elif g.id=="dockworker":
 		lines=["别急。手里还剩多少？" if page=="dialog" else "再听一遍。","先让丫头吃上饭，我找找。","抱歉，今天帮不上。"]
 		actions=["more","goods","dismiss"]
@@ -1182,16 +1183,34 @@ func _bind_actions(actions: Array) -> void:
 	for i in mini(actions.size(),4):
 		shortcuts[KEY_1+i]=actions[i]
 
+# 同一个入口承接街边、渡船和渠边的当面问答。进出界面都不替玩家选第一项。
+func _conversation(speaker_name:String,body:String,options:Array,past:=[])->Reading:
+	_area(0,0,1600,900)
+	card.set_meta("own_surface",true)
+	var lines:=[]
+	var actions:=[]
+	for option in options:
+		lines.append(option[1])
+		actions.append(option[0])
+	_bind_actions(actions)
+	shortcuts[KeyMap.key(KEY_E)]=actions[0]
+	_responses=true
+	_flow=Reading.new()
+	card.add_child(_flow)
+	# 窄栏留下的手工断行到此为止。金额、数量与原话一起按下沿宽度排。
+	_flow.layout(self,body.replace("\n",""),lines,actions,past,true,0,speaker_name)
+	return _flow
+
 func _answers(last: String, lines: Array, actions: Array, past:=[]) -> void:
 	_responses=true
 	if counter_tools: counter_tools.queue_redraw()
 	_active_answers={"lines":lines,"actions":actions}
 	_bind_actions(actions)
-	var column: bool=page=="talk" or (page=="more" and _visitor.get("id","")=="tao")
+	var unheard: bool=page=="talk" or (page=="more" and _visitor.get("id","")=="tao")
 	_flow=Reading.new()
 	card.add_child(_flow)
 	var selected:=int(_preferred.get(page,0))
-	_flow.layout(self,last,lines,actions,past,column,selected)
+	_flow.layout(self,last,lines,actions,past,unheard,selected)
 	var mark: Dictionary=_remembered.get(page,{})
 	if not mark.is_empty():
 		mark.focus=selected
@@ -1200,15 +1219,15 @@ func _answers(last: String, lines: Array, actions: Array, past:=[]) -> void:
 		var g: Dictionary=s.trade.current()
 		if not g.get("important",false):
 			if "dismiss" in actions: shortcuts[KEY_SPACE]="dismiss"
-			if not s.flow.modern or (g.id!="first" and not s.trade.closing): _close_shop(column)
+			if not s.flow.modern or (g.id!="first" and not s.trade.closing): _close_shop()
 	_bind_trade_pack()
 	queue_redraw()
 
-func _close_shop(_column: bool) -> void:
+func _close_shop() -> void:
 	# A separate till action, never a numbered dialogue response.
 	var w:=T.px(172 if show_keys else 120)
 	var h:=T.px(52)
-	var left:=(1532-w) if s.flow.modern else 68
+	var left:=1532-w
 	var top:=844-h
 	var close:=T.button(card,"C　提前打烊" if show_keys else "提前打烊",Rect2(left,top,w,h),command.emit.bind("close_early"),false,T.px(20))
 	close.add_theme_color_override("font_color",T.SOFT)
@@ -1250,27 +1269,54 @@ func _paginate(body: String) -> void:
 		for i in range(0,rows.size(),count):
 			_phrases.append("\n".join(rows.slice(i,i+count)))
 
+# 交替说话时保留字幕的位置。回看、重进、静音都只读来客的答复。
+func _guest_reply()->void:
+	if _reply_text=="": return
+	_speech.text=_reply_text
+	_reply_text=""
+	_speech.accessibility_name=_visitor.name
+	if _byline: _byline.text=_visitor.name
+	_place_phrase()
+
 # 说到一句才显示一句。仍然用原先的推进键补全、回应或复述。
-func cue_phrases(at:Array)->void:
-	if not _speech or instant or quiet_motion or sound.levels[5]<=0. or not _phrases.is_empty(): return
-	if _responses or _speech.text.replace("\n","")!=_spoken: return
+func cue_phrases(at:Array,question:="")->Tween:
+	if not _speech or instant or quiet_motion or sound.levels[5]<=0. or not _phrases.is_empty(): return null
+	if _responses or _speech.text.replace("\n","")!=_spoken: return null
 	var ends:Array[int]=[]
 	var words:=_speech.text
 	for i in words.length():
 		if words[i] in "！？。": ends.append(i+1)
 		elif words.substr(i,2)=="……": ends.append(i+2)
-	if ends.size()!=at.size(): return
+	if ends.size()!=at.size(): return null
 	if _reveal: _reveal.kill()
 	_reveal=create_tween()
+	_reveal.pause()
 	_cursor.hide()
-	_speech.visible_characters=ends[0]
+	if question!="":
+		_reply_text=_speech.text
+		_speech.text=question
+		_speech.accessibility_name="老雷"
+		_speech.visible_characters=-1
+		if _byline: _byline.text="老雷"
+		_place_phrase()
+		_reveal.tween_interval(at[0])
+		_reveal.tween_callback(_guest_reply)
+		_reveal.tween_callback(_speech.set_visible_characters.bind(ends[0]))
+	else: _speech.visible_characters=ends[0]
 	for i in range(1,ends.size()):
 		_reveal.tween_interval(at[i]-at[i-1])
 		_reveal.tween_callback(_speech.set_visible_characters.bind(-1 if i==ends.size()-1 else ends[i]))
 	_reveal.tween_callback(_cursor.show)
+	return _reveal
 
 func advance_line() -> void:
 	if not _speech or _responses: return
+	if _reply_text!="":
+		if _reveal: _reveal.kill()
+		_guest_reply()
+		_speech.visible_characters=-1
+		_cursor.show()
+		return
 	if _speech.visible_characters>=0 and _speech.visible_ratio<1.0:
 		if _reveal: _reveal.kill()
 		_speech.visible_characters=-1

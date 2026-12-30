@@ -65,7 +65,7 @@ func _local() -> void:
 			s.draw_seed=candidate
 			break
 	var start:=_read(s)
-	check("西巷" in start and "上城" in start and "雨巷邮局" not in start and _read(s,POST)=="","没见到的人和没走过的街不出现")
+	check("西巷九号" in start and "楼下原来空着" in start and "上城" not in start and "雨巷邮局" not in start and _read(s,POST)=="","没见到的人和没走过的街不出现")
 	check(s.enter("trail")=="" and "雨巷邮局" not in _read(s),"出门不等于问过邮局")
 	s.feet.x=Contacts.SPOTS.R
 	check(Contacts.accept(s,"R") and "雨巷邮局" in _read(s) and "晾衣巷" not in _read(s),"当面留下送样地址才记下，尚不知货源")

@@ -4,7 +4,7 @@ const Inventory=preload("res://pack/inventory.gd")
 const Consumables=preload("res://pack/consumables.gd")
 const Device=preload("res://shop/device.gd")
 const StockText=preload("res://core/stock_text.gd")
-const NAME_PX := 26
+const NAME_PX := preload("res://ui/theme.gd").ITEM
 const RECORDINGS:=["archive_reel","lullaby"]
 
 static func source(origin:String) -> String:

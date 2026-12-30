@@ -16,8 +16,7 @@ func _start(rank:int,large:bool)->void:
 	s.feet=Vector2(674,615)
 	g.panel.instant=true
 	g._sync(true)
-	g.show_page("shop_rank")
-	hit("coast")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"从理货台拿起运单")
 
 func _flags(large:bool)->void:
 	_start(7,large)
@@ -37,10 +36,9 @@ func _flags(large:bool)->void:
 	for k in ["L","T"]:
 		hit("voyage/source:"+k+":flags")
 		await shot("find-"+k+tail)
-		hit("voyage/machine:"+k)
-		check(g.panel.page=="desk" and g.panel.arg==("stock:0:radio" if k=="L" else "stock:0:fan_a"),"缺货时查看旧货行实物")
-		key(KEY_ESCAPE)
-		check(g.panel.arg=="source:"+k+":flags","从手作台回到原港")
+		check(shown("手作台") and not g.panel._choices.any(func(b):return b.get_meta("intent","")=="voyage/machine:"+k),"货样只写明实物来处")
+		g.command("voyage/machine:"+k)
+		check(g.panel.arg=="source:"+k+":flags","旧跳转不会离开运单")
 		key(KEY_ESCAPE)
 	hit("voyage/source:R:flags")
 	check(shown("牵个线"),"尚未合作，先认识邮局")
@@ -67,19 +65,9 @@ func _flags(large:bool)->void:
 	s.inv.items[skin].cost=12
 	g.show_page("coast","source:R:flags")
 	await shot("coat-ready"+tail)
-	hit("voyage/walk:R")
-	check(g.world.goal=="till" and not g.panel.visible,"真实走向理货台")
-	g.step(1./60.,1)
-	await process_frame
-	await process_frame
-	check(not g.panel.has_meta("coast_till"),"打断寻路不留下旧确认")
-	g.show_page("coast","source:R:flags")
-	hit("voyage/walk:R")
-	for i in 180:
-		g.step(1./60.)
-		if not g.world.goal: break
-	check(g.panel.arg=="source:R:flags" and s.local_trade.tailor_here(s),"到柜台后回到准备页面")
-	if g.panel.page!="coast": return
+	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="voyage/walk:R"),"理货台上的运单不提供自动走路")
+	g.command("voyage/walk:R")
+	check(g.panel.arg=="source:R:flags" and s.local_trade.tailor_here(s) and not g.world.goal and not g.panel.has_meta("coast_till"),"在柜台查清用料，保留原单")
 	hit("voyage/tailor:R:flags")
 	await shot("coat-confirm"+tail)
 	var cash:int=s.day.cash
@@ -119,7 +107,7 @@ func _flags(large:bool)->void:
 	await shot("underway"+tail)
 	g.panel.clear()
 	advance()
-	g.show_page("coast","sea")
+	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"第二天重新到理货台查看回单")
 	check(s.coast.seals.has("R") and s.coast.receipt.cost==54,"返港盖印")
 	await shot("paid"+tail)
 	hit("voyage/kit:R")

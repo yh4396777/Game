@@ -162,6 +162,26 @@ static func prepare(s) -> void:
 		if guest.get("local_pick",false) and not guest.story and not guest.has("lead") and not guest.has("lead_return") and not guest.has("shift_limit"):
 			_repeat(s,guest)
 	preload("res://shop/till_antique.gd").add_visitor(s)
+	_coffee_buyer(s)
+
+# 米洛给船上问的是明天的三袋，采购员只买今天能交的现货。独立约访不受影响。
+static func _coffee_buyer(s)->void:
+	var t=s.trade
+	if t.queue.size()>=10 or t.queue.any(func(g):return g.id=="coffee_rush"): return
+	if not t.queue.any(func(g):return g.get("scene_id")=="raincoat"): return
+	var spare:=stock(s).filter(func(it):return it.kind=="coffee" and not it.get("marked",false) and t.held_for(it.id)=="")
+	for guest in t.queue:
+		if not spare: return
+		if guest.get("kind")=="coffee": _take(s,spare,guest)
+	var buyer:Dictionary=t.coffee_guest()
+	if not _take(s,spare,buyer): return
+	buyer.shop_visit=true
+	buyer.name="穿浅色外套的采购员"
+	buyer.line="收咖啡。一袋一百八。三袋我也要。"
+	buyer.more="您留着自己用？"
+	t.queue.append(buyer)
+	t.total=t.queue.size()
+	t.buyers=t.total-int(t.vendor)
 
 # 先排约访、故事和收藏家。主柜上数量最多的一批招一人，已有看中同款的散客就由他代买。
 static func _shift_visit(s)->void:
@@ -402,8 +422,12 @@ static func _roster(s) -> void:
 			continue
 		used[g.id]=true
 	# 优先回访。没找到货可以继续做别的买卖，不产生定金、罚款或交期。
-	# 同天有主线和街坊来访时，留出正常的两笔买卖，但不超过该店级的人流上限。
-	if s.day.day>2: limit=maxi(limit,mini(t.level+3,planned.size()+2-ready))
+	# 一次当面叙旧不能挤掉两笔现货买卖或紧跟其后的询价。所有人合计最多十位。
+	var scenes:=planned.filter(func(g):return g.has("scene_id")).size()
+	var try_lead:bool=days>0 and s.day.day-int(t.clues.get("last_inquiry",-2))>=2 and not planned.any(func(g):return g.has("keepsake"))
+	if s.day.day>2:
+		var room:=mini(10,t.level+3+scenes)
+		limit=maxi(limit,mini(room,planned.size()+2-ready+int(scenes>0 and try_lead)))
 	for job in INQUIRIES:
 		if planned.size()>=limit or used.has(job[0]): continue
 		if t.memories.get(job[0],{}).get("wanted")!=job[1]: continue
@@ -437,7 +461,7 @@ static func _roster(s) -> void:
 				used[g.id]=true
 				ready+=1
 	# 新店先有两次实际可成交的机会。询价穿插在后面，连续两日不追问缺货。
-	var try_lead:bool=days>0 and s.day.day-int(t.clues.get("last_inquiry",-2))>=2 and not planned.any(func(g):return g.has("keepsake") or g.has("lead_return"))
+	try_lead=try_lead and not planned.any(func(g):return g.has("lead_return"))
 	while planned.size()<limit:
 		if try_lead and ready>=2:
 			try_lead=false

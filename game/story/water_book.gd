@@ -32,7 +32,7 @@ var bottle:=""
 var read_note:=false
 
 func request_text()->String:
-	return "老雷，七号仓在旧港口引船桩。晾衣巷有两件旧军衣，袖子上挂着移交签。记个号，老泵房就能查到底单。"
+	return "七号仓最后一架货。两件旧军衣送去晾衣巷拆洗了，领口两针白线是我缝的。袖子上的移交签记个号，老泵房能查底单。"
 
 func dump()->Dictionary:
 	return {"public_name":public_name,"asked_print":asked_print,"seen_tip":seen_tip,"asked":asked,"heard":heard,"filing":filing,"filed_on":filed_on,
@@ -45,7 +45,7 @@ func restore(data:Dictionary,s,used:Dictionary)->bool:
 	for k in ["public_name","asked_print","seen_tip","asked","heard","read_result","remembered","read_note","sold"]:
 		if not data[k] is bool: return false
 	if data.asked_print and (not s.flow.modern or not s.flow.flags.has_all(["mobile","read_tip"])): return false
-	if data.public_name and (not s.flow.modern or s.flow.stage=="intro" or not s.flow.flags.has_all(["read_tip","lost","plan"])): return false
+	if data.public_name and (not s.flow.modern or s.flow.stage=="intro" or not s.flow.flags.has_all(["lost","plan"])): return false
 	for k in ["filed_on","met_on","sent_on"]:
 		if not s.flow.whole(data[k]) or data[k]<0 or data[k]>s.day.day: return false
 	for k in ["filing","recipient","bottle","reel"]:
@@ -217,10 +217,17 @@ func revisit(s,id:String)->String:
 	return ""
 
 func update(s,book)->void:
-	if not available(s): return
+	if not available(s):
+		var chat:Dictionary=s.pickup.at_counter(s)
+		if chat.get("stage")=="fetch":
+			book._add("半盏灯","米洛把手册扣在柜台上，等我拍住院单背后的画。纸在二楼床头。","","document","","人物")
+		elif chat.get("pictured",false):
+			book._add("半盏灯","纸还在床头，照片拍好了。米洛还在柜台等我。","","document","","人物")
+		return
+	book._add("米洛的手册","他二十三，我五十二。两张画里，铁皮都挡住了半盏灯。连鱼漂碰过铁才碰木头，两个人都记得。\n\n他的画也拍了。回到二楼，拿住院单的背面对着看。","","document","","人物")
 	var read:Dictionary=s.harbor.trail.stories.read
 	if not read.has("bucket_tag"):
-		var route:="米洛在旧港口七号仓拆过西岸的货。他听见了咱家那截楼梯。"
+		var route:="米洛在引船桩拆七号仓的旧义手。接回传听见七秒，说给他留了饭。他亲手清掉了。"
 		if seen_tip: route+="\n\n"+request_text()
 		book._add("旧港口·七号仓",route,"","document","","主线")
 		return
@@ -229,7 +236,7 @@ func update(s,book)->void:
 		if read.has("jetty_scale"):
 			row.body+="\n\n573-0914。两版都没剪干净。第十一卷移到了干船坞。\n她在电话里叫过我维克。片子里没有。"
 		if not complete(s): break
-		row.body+="\n\n槐树街九号，岚。\n我还是想在她名字后头添个人。"
+		row.body+="\n\n槐树街九号，岚。\n柜台底下没人。两箱黄桃上头架的是机器。"
 		if sold: row.body+="\n\n原带卖给了安德烈。"
 		elif filing!="": row.body+="\n\n"+sent_line()
 		elif has_reel(s): row.body+="\n\n原带已经带回铺子。"

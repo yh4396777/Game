@@ -9,7 +9,6 @@ const BLUE := T.PEN
 const FAINT := Color("20364283")
 const RED := Color("862421")
 const BASE := 552.0
-const RISE := 101.0
 
 # 纸纤维、潮斑与折缝随纸移动，不在 CPU 上逐帧生成纹理。
 const PAPER := """
@@ -82,116 +81,209 @@ func setup(host) -> void:
 	_ink.draw.connect(_print_chart)
 	_pencil.draw.connect(_mark)
 
+const Landmarks=preload("res://world/shop_landmarks.gd")
+const Keys=preload("res://ui/keymap.gd")
+const LABEL_PAD:=24
+const LABEL_GAP:=12
+const LEFT:=138.
+const WALL:=885.
+const EDGE:=1040.
+
+# 剖面按场景里的落脚点画。物品、客人、委托和状态都在实物旁看。
+var _points:Dictionary={}
+var _levels:Array[int]=[]
+var _pitch:=101.
+var _steps:=Vector2.ZERO
+var _pen:=BLUE
+var _soft:=FAINT
+var _red:=RED
+var _lid_up:=false
+
 func open() -> void:
-	_elapsed = 0.0
-	_stroke = 0.0
+	_elapsed=0.
+	_stroke=0.
+	_pen=Color("101715") if T.deep else BLUE
+	_soft=Color(_pen,.67 if T.deep else .42)
+	_red=Color("611c17") if T.deep else RED
 	_arrange()
-	_selected = game.world.goal
-	if not _labels.has(_selected): _selected = game.world.guide()
-	if not _labels.has(_selected): _selected = _nearest(game.s.level,_player().x)
-	mouse_default_cursor_shape = CURSOR_ARROW
+	_selected=""
+	mouse_default_cursor_shape=CURSOR_ARROW
 	show()
 	_process(0)
 	_ink.queue_redraw()
-
-func _process(delta: float) -> void:
-	if not visible: return
-	_elapsed += delta
-	if _elapsed <= 0.26 + delta:
-		var lift := 0. if T.reduced else pow(1.0-minf(1.0,_elapsed/0.20),3)
-		_sheet.rotation = -0.025 + lift*0.039
-		_sheet.position = size*0.5 - (SHEET*0.5).rotated(_sheet.rotation) + Vector2(7,28)*lift
-		_sheet.modulate.a = 1.0-0.62*lift
-	if _stroke<1.:
-		_stroke = 1. if T.reduced else minf(1.0,_stroke+delta*4.9)
-		_pencil.queue_redraw()
-
-func _x(world_x: float) -> float:
-	return 149.0+(world_x-245.0)*0.695
-
-func _floor(level: int) -> float:
-	return BASE-RISE*level
-
-func _player() -> Vector2:
-	var at: Vector2 = game.world.player.position
-	return Vector2(_x(at.x),BASE-RISE*(765.0-at.y)/150.0-15.0)
-
-func _caption(id: String) -> String:
-	if id.begins_with("via_"): return game.s.harbor.ROUTES[id.trim_prefix("via_")].name
-	if id.begins_with("fix_"): return "近路"
-	if id=="to_street": return "港湾街"
-	if id=="exit": return "撤离"
-	if id=="clock": return "墙钟"
-	if id=="till": return "收银台"
-	if id=="shelter": return "安置点"
-	var title: String = game.world.places[id][2]
-	# 供水台也可移入地下室，只有与后院共用落脚点时才使用这个简称。
-	return "供水台" if id=="yard" and "供水台" in title else title
-
-func _pin(id: String) -> Vector2:
-	var place: Array = game.world.places[id]
-	return Vector2(_x(place[0]),_floor(place[1])-14)
-
-func _arrange() -> void:
-	_labels.clear()
-	var places: Dictionary = game.world.places
-	var ids := places.keys()
-	ids.sort_custom(func(a,b): return places[a][0]<places[b][0])
-	var ends := [151.0,151.0,151.0,151.0]
-	for id: String in ids:
-		var place: Array = places[id]
-		var level: int = place[1]
-		var width := maxf(76,T.story().get_string_size(_caption(id),0,-1,T.px(21)).x+22)
-		var x := maxf(ends[level],_x(place[0])-width/2)
-		ends[level] = x+width+4
-		_labels[id] = Rect2(x,_floor(level)-83,width,53)
-	# A packed row also has a right margin. Move the colliding run left,
-	# not the pins, so the printed leader still points at the actual object.
-	ends=[1052.,1052.,1052.,1052.]
-	ids.reverse()
-	for id: String in ids:
-		var level:int=places[id][1]
-		var r:Rect2=_labels[id]
-		r.position.x=minf(ends[level]-r.size.x,r.position.x)
-		ends[level]=r.position.x-5.
-		_labels[id]=r
-
-func _nearest(level: int, x: float) -> String:
-	var result := ""
-	var best := INF
-	for id: String in _labels:
-		var rect: Rect2 = _labels[id]
-		var d := absf(rect.get_center().x-x)+absf(game.world.places[id][1]-level)*1500
-		if d<best:
-			result = id
-			best = d
-	return result
-
-func _select(id: String) -> void:
-	if id.is_empty() or id==_selected: return
-	_selected = id
-	_stroke = 0.0
 	_pencil.queue_redraw()
 
-func key(code: int) -> void:
+func _process(delta:float)->void:
 	if not visible: return
+	_elapsed+=delta
+	if _elapsed<=.26+delta:
+		var lift:=0. if T.reduced else pow(1.-minf(1.,_elapsed/.20),3)
+		_sheet.rotation=-.025+lift*.039
+		_sheet.position=size*.5-(SHEET*.5).rotated(_sheet.rotation)+Vector2(7,28)*lift
+		_sheet.modulate.a=1.-.62*lift
+	if _stroke<1.:
+		_stroke=1. if T.reduced else minf(1.,_stroke+delta*4.9)
+		_pencil.queue_redraw()
+
+func _x(world_x:float)->float:
+	return 149.+(world_x-245.)*.695
+
+func _floor(level:int)->float:
+	return BASE-_pitch*_levels.find(level)
+
+func _player()->Vector2:
+	return Vector2(_x(game.s.feet.x),_floor(game.s.level)-11.)
+
+func _pin(id:String)->Vector2:
+	return Vector2(_x(_points[id][0]),_floor(_points[id][1])-15.)
+
+func _caption(id:String)->String:
+	return _points[id][2]
+
+func _note(id:String,short_name:="")->void:
+	var place:Array=game.world.places.get(id,[])
+	if place.is_empty() or place[1] not in _levels: return
+	_points[id]=[place[0],place[1],short_name if short_name!="" else place[2]]
+
+func _shop()->void:
+	var s=game.s
+	_note("door")
+	_note("till")
+	_note("kitchen","副柜")
+	_note("shelf","主柜" if s.flow.stage=="trading" else "")
+	_note("handbench")
+	if not _points.has("handbench"): _note("build")
+	_note("bed","卧室")
+	_note("records","唱机")
+	_note("closet_home")
+	_note("roof_access","外梯")
+	_note("store")
+	_note("waterworks")
+	# 第一笔整箱订单后，铁箱和雨棚在场景里一直可认，领完货也不会消失。
+	if Landmarks.has_box(s):
+		_points.delivery=[Landmarks.DELIVERY_FOOT.x,1,"雨棚"]
+		_lid_up=Landmarks.arrived(s)>0
+	if not s.flow.modern: _note("yard","后院")
+	# 扩建出来的空层只保留一个固定参照，整排设备的名字和工况不抄上纸。
+	for level in _levels:
+		if _points.values().any(func(point): return point[1]==level): continue
+		var object:=""
+		for id in s.facilities.units:
+			var u:Dictionary=s.facilities.units[id]
+			if u.level!=level or not game.world.places.has(id) or s.facilities.Catalog.layer(u.plan)!="floor": continue
+			if object=="" or u.x<s.facilities.units[object].x: object=id
+		if object!="":
+			var u:Dictionary=s.facilities.units[object]
+			var kind:="储物柜" if u.plan in s.facilities.Catalog.STORAGE else ("蒸烤炉" if u.plan=="stove" else "机台")
+			_points[object]=[u.x,level,kind]
+
+func _building()->void:
+	var h=game.s.harbor
+	# 当地剖面只有本楼的实物。邻楼名称、货箱内容、所缺零件和证人不写进来。
+	for id in ["to_street","exit","shortcut_home","cold","office","galley","phone","unload","manifest","sealed","tank"]:
+		var short_name:String={"to_street":"街门","exit":"出口","shortcut_home":"近路","phone":"电话","manifest":"旧磅房"}.get(id,"")
+		_note(id,short_name)
+	for id:String in game.world.places:
+		if id.begins_with("vertical_") and h.Vertical.ROUTES.has(h.area):
+			_note(id,h.Vertical.ROUTES[h.area].name)
+	match h.area:
+		"factory": _note("district_event","料闸")
+		"subway": _note("broker","旧货摊")
+		"office": _note("counterfeit","样品柜")
+		"scrapyard": _note("circuit","拆机台")
+		"club": _note("vault","酒柜")
+		"fringe": _note("district_event","中继台")
+
+func _column(id:String)->int:
+	var x:=_pin(id).x
+	if id in ["roof_access","delivery","yard"] or x>WALL: return 2
+	return 0 if x<_steps.x else 1
+
+# 字号固定，先在同一段楼板里排开文字。楼梯两边各自留边，空间不足时保留先记下的地标。
+func _line_labels(ids:Array,level:int,first:float,last:float)->void:
+	var left:=first
+	var widths:={}
+	for id in ids:
+		var width:=ceilf(T.story().get_string_size(_caption(id),HORIZONTAL_ALIGNMENT_LEFT,-1,T.px(T.BODY)).x)+LABEL_PAD
+		if left+width<=last:
+			widths[id]=width
+			left+=width+LABEL_GAP
+	var row:=widths.keys()
+	row.sort_custom(func(a,b):return _points[a][0]<_points[b][0])
+	var right:=last
+	left=first
+	var mid:=_floor(level)-_pitch*.652
+	for id in row:
+		var width:float=widths[id]
+		var x:=maxf(left,_pin(id).x-width*.5)
+		_labels[id]=Rect2(x,mid-26,width,52)
+		left=x+width+LABEL_GAP
+	row.reverse()
+	for id in row:
+		var box:Rect2=_labels[id]
+		box.position.x=minf(box.position.x,right-box.size.x)
+		_labels[id]=box
+		right=box.position.x-LABEL_GAP
+
+func _arrange()->void:
+	_labels.clear()
+	_points.clear()
+	_levels.clear()
+	_lid_up=false
+	var s=game.s
+	for level in 4:
+		if s.flow.floor_open(s,level): _levels.append(level)
+	_pitch=404./_levels.size()
+	var stairs:Vector2=game.world.building.FLAT if s.away() else game.world.building.SHOP
+	_steps=Vector2(_x(stairs.x),_x(stairs.y))
+	if s.away(): _building()
+	else: _shop()
+	for level in _levels:
+		var columns:=[[],[],[]]
+		for id:String in _points:
+			if _points[id][1]==level: columns[_column(id)].append(id)
+		_line_labels(columns[0],level,LEFT+12,_steps.x-12)
+		_line_labels(columns[1],level,_steps.y+12,WALL-10)
+		_line_labels(columns[2],level,WALL+8,EDGE)
+
+func _nearest(level:int,x:float)->String:
+	var result:=""
+	var best:=INF
+	for id:String in _labels:
+		var rect:Rect2=_labels[id]
+		var d:=absf(rect.get_center().x-x)+absf(_points[id][1]-level)*1500
+		if d<best:
+			result=id
+			best=d
+	return result
+
+func _select(id:String)->void:
+	if not _labels.has(id) or id==_selected: return
+	_selected=id
+	_stroke=0.
+	_pencil.queue_redraw()
+
+func key(code:int)->void:
+	if not visible: return
+	if code in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER] or Keys.resolve(code) in [KEY_M,KEY_E]:
+		chosen.emit("")
+		return
+	if _labels.is_empty(): return
+	var current:=_selected if _labels.has(_selected) else _nearest(game.s.level,_player().x)
+	var here:int=_points[current][1]
 	match code:
-		KEY_ESCAPE,KEY_M: chosen.emit("")
-		KEY_ENTER,KEY_KP_ENTER,KEY_E: chosen.emit(_selected)
 		KEY_W,KEY_UP,KEY_S,KEY_DOWN:
-			var dir := 1 if code in [KEY_W,KEY_UP] else -1
-			var here: int = game.world.places[_selected][1]
-			for i in range(1,4):
-				var row := wrapi(here+i*dir,0,4)
-				var next := _nearest(row,_labels[_selected].get_center().x)
-				if game.world.places[next][1]==row:
+			var dir:=1 if code in [KEY_W,KEY_UP] else -1
+			for i in range(1,_levels.size()+1):
+				var row:=_levels[wrapi(_levels.find(here)+i*dir,0,_levels.size())]
+				var next:=_nearest(row,_labels[current].get_center().x)
+				if _points[next][1]==row:
 					_select(next)
 					return
 		KEY_A,KEY_LEFT,KEY_D,KEY_RIGHT:
-			var dir := 1 if code in [KEY_D,KEY_RIGHT] else -1
-			var ids := _labels.keys().filter(func(id):
-				return game.world.places[id][1]==game.world.places[_selected][1])
-			_select(ids[wrapi(ids.find(_selected)+dir,0,ids.size())])
+			var dir:=1 if code in [KEY_D,KEY_RIGHT] else -1
+			var ids:=_labels.keys().filter(func(id):return _points[id][1]==here)
+			_select(ids[wrapi(ids.find(current)+dir,0,ids.size())])
 
 func _gui_input(ev: InputEvent) -> void:
 	if not (ev is InputEventMouseButton or ev is InputEventMouseMotion): return
@@ -209,7 +301,7 @@ func _gui_input(ev: InputEvent) -> void:
 		if ev.button_index==MOUSE_BUTTON_RIGHT:
 			chosen.emit("")
 		elif ev.button_index==MOUSE_BUTTON_LEFT and (over!="" or not Rect2(Vector2.ZERO,SHEET).has_point(p)):
-			chosen.emit(over)
+			chosen.emit("")
 
 func _draw() -> void:
 	var frame:=preload("res://world/night_frame.gd").backdrop(self)
@@ -222,138 +314,268 @@ func _draw() -> void:
 		draw_polygon(PackedVector2Array([Vector2(start,frame.position.y),Vector2(end,frame.position.y),Vector2(end,frame.end.y),Vector2(start,frame.end.y)]),
 			PackedColorArray([dark,clear,clear,dark]))
 
-func _text(label: String, p: Vector2, px: int, tint := BLUE) -> void:
+func _text(label:String,p:Vector2,px:int,tint:Color)->void:
 	var size_px:=T.px(px)
-	_ink.draw_string(T.story(),p+Vector2(-276,size_px*0.33),label,HORIZONTAL_ALIGNMENT_CENTER,552,size_px,tint)
+	var face:=T.story()
+	var extent:=face.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px)
+	var baseline:=(face.get_ascent(size_px)-face.get_descent(size_px))*.5
+	_ink.draw_string(face,p+Vector2(-extent.x*.5,baseline),label,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,tint)
 
-func _line(x: float,y: float,u: float,v: float,w := 1.0,c := BLUE) -> void:
-	_ink.draw_line(Vector2(x,y),Vector2(u,v),c,w,true)
+func _line(x:float,y:float,u:float,v:float,w:=1.,color:=Color.TRANSPARENT)->void:
+	_ink.draw_line(Vector2(x,y),Vector2(u,v),_pen if color==Color.TRANSPARENT else color,w,true)
 
-func _print_chart() -> void:
-	var s = game.s
-	var away: bool = s.away()
-	var nameplate: String = s.harbor.title() if away else "雾 港 杂 货 铺"
-	_text(nameplate,Vector2(219,76),26)
-	_line(64,111,1037,111,2)
-	_line(64,116,1037,116,1,FAINT)
-	_text("消 防 疏 散 图",Vector2(885,80),20)
-	# 右上角卷折，下方透出一小片图纸背面。
+func _print_chart()->void:
+	var s=game.s
+	_text(s.harbor.title() if s.away() else "雾港杂货铺",Vector2(217,66),T.TITLE,_pen)
+	_text("楼层图",Vector2(964,66),T.BODY,_pen)
+	_line(900,94,1028,94,1.5,_soft)
 	_ink.draw_colored_polygon(PackedVector2Array([Vector2(1059,4),Vector2(1096,41),Vector2(1056,47)]),Color("3429144b"))
 	_ink.draw_colored_polygon(PackedVector2Array([Vector2(1060,4),Vector2(1096,40),Vector2(1059,42)]),Color("ded0ae"))
-	_structure(away)
-	for id: String in _labels:
-		var rect: Rect2 = _labels[id]
-		var p := rect.get_center()
-		var locked: bool = (id=="trunk" and not s.market.flags.get("trunk",false)) or (id=="locker" and not s.unlocked)
-		var empty: bool = not locked and s.inv.dimensions(id)!=Vector2i.ZERO and s.inv.list_at(id).is_empty()
-		var tint := Color(BLUE,0.63) if empty else BLUE
-		_text(_caption(id),p,21,tint)
-		var foot := _pin(id)
-		_ink.draw_line(p+Vector2(0,18),foot-Vector2(0,7 if empty else 0),tint,1.15,true)
-		if empty:
-			_ink.draw_arc(foot,6,0,TAU,24,tint,1.5,true)
-			_ink.draw_line(foot-Vector2(3,0),foot+Vector2(3,0),tint,1.5,true)
-			if away: _line(rect.position.x+10,p.y+5,rect.end.x-8,p.y-3,1.75,tint)
-		else:
-			_ink.draw_circle(foot,3.5,tint)
-		if locked:
-			var lock := p+Vector2(0,-32)
-			_ink.draw_arc(lock-Vector2(0,2),5,PI,TAU,20,BLUE,1.6,true)
-			_ink.draw_rect(Rect2(lock-Vector2(7,2),Vector2(14,11)),BLUE)
+	_structure()
+	for id:String in _labels:
+		var box:Rect2=_labels[id]
+		var p:=box.get_center()
+		var foot:=_pin(id)
+		_text(_caption(id),p,T.BODY,_pen)
+		var icon:=id in ["door","handbench","delivery","till","bed","kitchen","galley","to_street"]
+		var top:=foot.y-(24. if icon else 0.)
+		if p.y+31.<top: _line(p.x,p.y+24,foot.x,top,1.4,_soft)
+		if icon: _landmark(id,Vector2(foot.x,foot.y+11))
+		else: _ink.draw_circle(foot,3.7,_pen)
 	_margins()
 
-func _structure(away: bool) -> void:
-	var track: Vector2 = game.world.building.FLAT if away else game.world.building.SHOP
-	var left := _x(track.x)
-	var right := _x(track.y)
-	# 承重墙、楼板、楼梯井、夹窗和首层的疏散口。
-	_line(130,146,901,146,5)
-	_line(118,139,911,139,2)
-	_line(138,146,138,368,7)
-	_line(138,451,138,555,7)
-	var east_door: bool = not away or game.s.harbor.area!="depot"
-	_line(890,146,890,368 if east_door else 555,7)
-	if east_door:
-		_line(890,451,890,555,7)
-		_line(890,451,1044,451,2.5)
-		_line(890,371,1050,371,1.0,FAINT)
-		_line(1037,449,1037,397,3)
-		_line(1030,400,1043,400,2)
-	else:
-		# 公寓外墙的消防立管与各层接口。
-		for x in [961,968]:
-			_line(x,543,x,170,1.3,FAINT)
-			_line(x,170,945,170,1.3,FAINT)
-		_line(943,166,943,174,2.2,FAINT)
-	for level in 4:
-		var y := _floor(level)
-		var here: bool = game.s.level==level
-		_text(["B1","1F","2F","3F"][level],Vector2(91,y-54),20,RED if here else BLUE)
-		if here: _line(68,y-32,111,y-37,2.4,RED)
-		_line(136,y,left if level>0 else 893.0,y,4)
-		_line(right,y,893,y,4)
-		_line(140,y+5,890,y+5,0.9,FAINT)
-		if level<3:
-			var run := (right-left)/12
-			for i in 12:
-				var xx := right-run*i
-				var yy := y-RISE*i/12
-				_line(xx,yy,xx,yy-RISE/12,1.4)
-				_line(xx,yy-RISE/12,xx-run,yy-RISE/12,1.4)
-			_line(right+7,y,left,y-RISE+9,1.0,FAINT)
-		if away:
-			_line(894,y-40,961,y-40,1.5,FAINT)
-			_ink.draw_circle(Vector2(925,y-40),8,FAINT,false,1.5,true)
-			_line(925,y-48,925,y-32,1.5,FAINT)
-			_line(957,y-23,972,y-23,3,FAINT)
-		if level>0:
-			for x in [784,812,840]:
-				_ink.draw_rect(Rect2(x,y-80,27,46),FAINT,false,1.0)
-				_line(x,y-62,x+27,y-62,1,FAINT)
-				_line(x+4,y-67,x+11,y-75,1,FAINT)
-			_line(778,y-31,872,y-31,1.3,FAINT)
-		else:
-			for x in range(801,867,6):
-				_line(x,y-79,x,y-61,1.3,FAINT)
-			_ink.draw_rect(Rect2(796,y-82,74,24),FAINT,false,1.0)
-	_line(64,561,1037,561,1,FAINT)
-	for x in range(72,1035,10):
-		_line(x,562,x-7,570,0.8,FAINT)
-	var exit_y := _floor(game.s.run.exit_level if away else 1)-27
-	var east: bool = away and game.s.run.exit_x>800
-	var exit_x := 921 if east else 109
-	var step_x := -1 if east else 1
-	_line(exit_x,exit_y,exit_x+step_x*51,exit_y,3,RED)
-	_line(exit_x,exit_y,exit_x+step_x*11,exit_y-7,3,RED)
-	_line(exit_x,exit_y,exit_x+step_x*11,exit_y+7,3,RED)
+func _structure()->void:
+	var s=game.s
+	var first:=_floor(_levels[0])
+	var cap:=first-_pitch*_levels.size()
+	# 只有扩建后才画新增楼层。楼梯两端与现场落脚点使用相同的横向比例。
+	_roofline(cap-7,s.harbor.area if s.away() else "")
+	_line(LEFT-18,cap-7,WALL+19,cap-7,2)
+	_line(LEFT-9,cap,WALL+10,cap,5)
+	_line(LEFT,cap,LEFT,first,6)
+	_line(WALL,cap,WALL,first,6)
+	for level in _levels:
+		var y:=_floor(level)
+		var here:bool=s.level==level
+		var mark_y:=y-_pitch*.652
+		_text(["B1","1F","2F","3F"][level],Vector2(88,mark_y),T.TAB,_red if here else _pen)
+		if here: _line(65,mark_y+24,112,mark_y+20,2.8,_red)
+		_line(LEFT-2,y,_steps.x if level!=_levels.front() else WALL+3,y,4)
+		_line(_steps.y,y,WALL+3,y,4)
+		_line(LEFT+1,y+5,WALL-1,y+5,1,_soft)
+		if level!=_levels.back(): _staircase(y)
+		if _labels.keys().any(func(id): return _points[id][1]==level and _column(id)==2):
+			_line(WALL,y,EDGE,y,3)
+			_line(WALL,y+4,EDGE-3,y+4,1,_soft)
+			for x in range(int(WALL)+12,int(EDGE)-6,22): _line(x,y+4,x-6,y+10,1,_soft)
+		if not s.away():
+			_plant(level,y)
+		if not _labels.keys().any(func(id): return _points[id][1]==level and _column(id)==1):
+			_window(y)
+	if not s.away() and _labels.has("roof_access"):
+		var end_y:float=_labels.roof_access.position.y-7
+		for x in [911,920]: _line(x,cap,x,end_y,2,_soft)
+		for y in range(int(cap)+6,int(end_y),9): _line(911,y,920,y,1.5,_soft)
+	_line(63,first+12,1037,first+12,1,_soft)
+	for x in range(72,1035,10): _line(x,first+13,x-7,first+21,1,_soft)
 
-func _margins() -> void:
-	var s = game.s
-	_ink.draw_set_transform(Vector2(162,613),-0.025)
-	if s.harbor.registered:
-		_text("车上六个，算上老梁，七个。",Vector2(132,0),21,RED)
-	elif s.harbor.ledger_read:
-		_text("周四代班，纸背有压痕。",Vector2(132,0),21,RED)
-	elif s.lid_read():
-		_text("「靠窗那一份先别收。」",Vector2(132,0),22,RED)
-	elif s.tao:
-		_text("第二份饭，留给老梁。",Vector2(132,0),21,RED)
-	if s.broadcast:
-		_text("港务台　93.6",Vector2(509,13),21,RED)
-	_ink.draw_set_transform(Vector2.ZERO,0.0)
+# 对照楼外实景的屋脊、烟道和吊具。只画当前这栋楼，保留建筑的辨认特征。
+func _roofline(y:float,area:String)->void:
+	match area:
+		"depot":
+			for i in 4:
+				var x:=LEFT+187*i
+				_line(x,y,x+141,y-27,2.)
+				_line(x+141,y-27,x+187,y,2.)
+				for n in 4: _line(x+141+n*9,y-22+n*5,x+133+n*9,y-1,2.,_soft)
+		"factory","ferry":
+			var mill:=area=="factory"
+			for i in 2:
+				var x:float=_x((451 if mill else 297)+i*(68 if mill else 47))
+				var top:=y-(37-i*9 if mill else 25)
+				_ink.draw_rect(Rect2(x,top,18,y-top),_pen,false,2.,true)
+				_line(x-3,top,x+21,top,2.4)
+				for h in range(8,int(y-top),10): _line(x,top+h,x+18,top+h,1,_soft)
+			var left:=460 if mill else 302
+			var span:=38 if mill else 33
+			var count:=9 if mill else 11
+			var height:=13 if mill else 22
+			_line(left-7,y-height,left+count*span+7,y-height,2)
+			for i in count:
+				var x:=left+i*span
+				_line(x,y-height,x,y,2)
+				if mill: _line(x,y-height,x+12,y-1,1.5,_soft)
+				else:
+					_line(x+span/2.,y-height,x+span/2.,y,1,_soft)
+					_line(x,y-11,x+span,y-11,1,_soft)
+			_line(left+count*span,y-height,left+count*span,y,2)
+		"fringe","scrapyard":
+			var crane:=area=="scrapyard"
+			for x in [276,600]:
+				for side in [-1,1]:
+					_line(x+side*29,y,x,y-34,1.6)
+					_line(x+side*48,y,x,y-28,1,_soft)
+					if not crane:
+						_line(x+side*14,y-17,x-side*23,y-7,1.3,_soft)
+						_line(x,y-31,x,y-43,1.8)
+			if crane:
+				_line(198,y-34,730,y-34,4)
+				_ink.draw_rect(Rect2(650,y-37,27,9),_pen)
+				for x in [654,673]: _line(x,y-28,664,y-18,1.5)
+				_ink.draw_arc(Vector2(664,y-13),5.,-.5*PI,PI,16,_pen,2.,true)
+		"subway":
+			var arc:=PackedVector2Array()
+			for i in 41:
+				var angle:=i*PI/40.
+				var p:=Vector2(510-374*cos(angle),y-33*sin(angle))
+				arc.append(p)
+				if i%2==1: _line(p.x,p.y,p.x,y,1.6,_soft)
+			_ink.draw_polyline(arc,_pen,2.3,true)
+			_line(182,y-14,839,y-14,1.7)
+		"office","apartment":
+			if area=="office":
+				for rect:Rect2 in [Rect2(518,y-20,220,20),Rect2(599,y-35,100,15),Rect2(225,y-10,142,10)]:
+					_ink.draw_rect(rect,_pen,false,2.,true)
+					for x in range(int(rect.position.x)+5,int(rect.end.x),9): _line(x,rect.position.y+2,x,rect.end.y-1,1.25,_soft)
+			else:
+				_ink.draw_rect(Rect2(162,y-20,130,20),_pen,false,2.,true)
+				for i in 5: _line(171,y-16+3*i,210,y-16+3*i,1.2,_soft)
+				_line(325,y-13,867,y-13,1.6)
+				for x in range(325,868,36): _line(x,y-13,x,y,1.2)
+		_:
+			var height:=23 if area=="club" else 16
+			_line(128,y,180,y-height,2.)
+			_line(180,y-height,834,y-height,2.)
+			_line(834,y-height,895,y,2.)
+			for i in 31: _line(184+i*21,y-height,141+i*24.6,y,1,_soft)
+			if area.is_empty():
+				for x in [211,756]:
+					_ink.draw_rect(Rect2(x,y-29,25,13),_pen,false,2.,true)
+					_line(x-3,y-30,x+28,y-30,2)
+					_line(x+11,y-31,x+11,y-36,4)
 
-func _mark() -> void:
-	var p := _player()
+func _staircase(y:float)->void:
+	var run:=(_steps.y-_steps.x)/14
+	var rise:=_pitch/14
+	for i in 14:
+		var x:=_steps.y-i*run
+		var top:=y-i*rise
+		_line(x,top,x,top-rise,1.6)
+		_line(x,top-rise,x-run,top-rise,1.6)
+		if i%4==0: _line(x,top-rise,x,top-rise-15,1,_soft)
+	_line(_steps.y+4,y+3,_steps.x-3,y-_pitch+6,1.2,_soft)
+	_line(_steps.y,y-rise-15,_steps.x+run,y-_pitch-15,1.5,_soft)
+
+func _window(y:float)->void:
+	var a:=minf(_pitch*.5,76.)
+	var x:=_steps.y+(WALL-_steps.y)*.5-36
+	var lower:=y-22
+	_ink.draw_rect(Rect2(x,lower-a,72,a),_soft,false,1.3,true)
+	for i in [24,48]: _line(x+i,lower-a,x+i,lower,1.1,_soft)
+	_line(x,lower-a*.63,x+72,lower-a*.63,1.2,_soft)
+	for i in [0,48]: _line(x+4+i,lower-a+12,x+11+i,lower-a+5,1,_soft)
+	_line(x-6,lower+3,x+79,lower+3,1.5,_soft)
+
+# 工位只留一道侧影。小件排成一溜，供人回想摆放的位置，不抄设备名和生产状态。
+func _plant(level:int,y:float)->void:
+	for unit in game.s.facilities.units.values():
+		if unit.level!=level or game.s.facilities.Catalog.layer(unit.plan)!="floor": continue
+		var x:=_x(unit.x)
+		var width:=minf(25.,game.s.facilities.Catalog.placed_width(unit.plan,unit.tier,unit.has("purchase"),level,unit.x)*.47)
+		if _labels.keys().any(func(id):return _points[id][1]==level and absf(_pin(id).x-x)<36.): continue
+		var tall:bool=unit.plan in game.s.facilities.Catalog.STORAGE
+		var h:=23. if tall else 14.
+		_ink.draw_rect(Rect2(x-width*.5,y-h,width,h-3),_soft,false,1.,true)
+		_line(x-width*.5,y-h+4,x+width*.5,y-h+4,1,_soft)
+		for i in range(3,int(width)-2,4): _line(x-width*.5+i,y-h+6,x-width*.5+i-2,y-5,.85,_soft)
+
+func _landmark(id:String,p:Vector2)->void:
+	_ink.draw_set_transform(p)
+	match id:
+		"door","to_street":
+			_line(-14,2,-14,-31,2)
+			_line(14,2,14,-31,2)
+			_line(-17,-32,17,-32,2.3)
+			_line(-17,-28,17,-28,1)
+			_ink.draw_rect(Rect2(-10,-25,20,24),_pen,false,1.3,true)
+			_line(-9,-13,10,-13)
+			_line(0,-25,0,-13)
+			_line(-8,-17,-3,-22,.95,_soft)
+			_ink.draw_circle(Vector2(6,-10),1.4,_pen)
+			_line(-18,0,18,0,2)
+		"delivery":
+			# 雨棚的斜撑，铁箱的铰链和扣环。
+			_line(-30,-31,21,-31,2)
+			_line(-23,-25,28,-25,2)
+			for x in range(-30,22,6): _line(x,-31,x+7,-25,1.3)
+			_line(-23,-24,-23,1,1.6)
+			_line(-23,-14,-13,-24,1.4)
+			_ink.draw_rect(Rect2(-12,-14,26,13),_pen,false,1.7,true)
+			_ink.draw_rect(Rect2(-12,-22 if _lid_up else -17,26,8 if _lid_up else 3),_pen,false,1.5,true)
+			_line(-8,-13,-8,-3)
+			_line(10,-13,10,-3)
+			if _lid_up:
+				_ink.draw_rect(Rect2(-7,-16,8,9),_red)
+			else: _ink.draw_rect(Rect2(-1,-14,4,5),_pen)
+		"handbench":
+			# 灯臂朝着左侧的台钳，台面与右侧抽屉分开。
+			_line(-25,-14,26,-14,2.4)
+			for x in [-20,19]: _line(x,-13,x,1,2.2)
+			_line(4,-13,4,-4)
+			_line(4,-4,19,-4)
+			_line(9,-9,14,-9,1.8)
+			_line(17,-15,20,-30,1.7)
+			_line(20,-30,7,-33,1.7)
+			_ink.draw_circle(Vector2(20,-30),2,_pen)
+			_ink.draw_colored_polygon(PackedVector2Array([Vector2(5,-33),Vector2(9,-31),Vector2(9,-25),Vector2(-1,-29)]),_pen)
+			_line(1,-25,-3,-20,1,_soft)
+			_line(5,-23,3,-19,1,_soft)
+			_ink.draw_rect(Rect2(-20,-19,12,4),_pen)
+			_line(-22,-20,-22,-10,1.4)
+			_line(-24,-10,-20,-10,1.4)
+		"bed":
+			_line(-24,-22,-24,1,2)
+			_line(-23,-12,23,-12,2)
+			_line(-23,-6,23,-6,1.4)
+			_line(23,-15,23,1,2)
+			_line(-23,-17,-12,-17,3)
+			for x in range(1,20,4): _line(x,-11,x-2,-7,1,_soft)
+		"till","galley","kitchen":
+			_ink.draw_rect(Rect2(-17,-17,34,16),_pen,false,1.5,true)
+			_line(-20,-18,20,-18,2)
+			_line(-16,-13,16,-13)
+			_line(0,-13,0,0)
+			_line(-3,-11,-3,-7)
+			_line(3,-11,3,-7)
+			if id=="till" and game.s.day.shop=="open":
+				_line(6,-18,6,-26,2)
+				_ink.draw_rect(Rect2(-3,-29,19,6),_pen)
+			else:
+				for x in [-13,-3,7]: _ink.draw_rect(Rect2(x,-25,8,6),_pen,false,1.3,true)
+	_ink.draw_set_transform(Vector2.ZERO)
+
+func _margins()->void:
+	# 铅笔沿着折边留几处丈量痕，不在图上写人证、委托或广播答案。
+	for i in 31:
+		var x:=786.+i*8
+		_line(x,609,x,599 if i%5 else 591,1,_soft)
+	_line(786,609,1026,609,1.4,_soft)
+	for x in [136,390,639]:
+		_line(x,583,x,614,1,_soft)
+		_line(x-4,604,x+5,594,1,_soft)
+	_line(128,599,649,599,1,_soft)
+
+func _mark()->void:
+	var p:=_player()
 	_pencil.draw_circle(p,12,Color("e1d8bf"))
-	_pencil.draw_colored_polygon(PackedVector2Array([p+Vector2(-9,8),p+Vector2(0,-12),
-		p+Vector2(9,8),p+Vector2(0,5)]),RED)
-	if _selected.is_empty(): return
-	var r: Rect2 = _labels[_selected]
-	var ring := PackedVector2Array()
+	_pencil.draw_colored_polygon(PackedVector2Array([p+Vector2(-9,8),p+Vector2(0,-12),p+Vector2(9,8),p+Vector2(0,5)]),_red)
+	if not _labels.has(_selected): return
+	var box:Rect2=_labels[_selected]
+	var ring:=PackedVector2Array()
 	for i in range(1+ceili(_stroke*64)):
-		var angle := 1.29+i*0.106
-		var v := Vector2((r.size.x*0.5+1.7*sin(angle*3))*cos(angle),(27 if T.large else 22)*sin(angle)+sin(angle*4))
-		ring.append(r.get_center()+v.rotated(-0.086)+Vector2(i*0.077-2,0))
+		var angle:=1.29+i*.106
+		var v:=Vector2((box.size.x*.5+1.7*sin(angle*3))*cos(angle),(27 if T.large else 22)*sin(angle)+sin(angle*4))
+		ring.append(box.get_center()+v.rotated(-.06)+Vector2(i*.077-2,0))
 	if ring.size()>1:
-		_pencil.draw_polyline(ring,Color(RED,0.95),2.65,true)
-		_pencil.draw_polyline(Transform2D(0,Vector2(1.6,-1.55))*ring,Color(RED,0.42),1.25,true)
+		_pencil.draw_polyline(ring,Color(_red,.95),2.65,true)
+		_pencil.draw_polyline(Transform2D(0,Vector2(1.6,-1.55))*ring,Color(_red,.42),1.25,true)

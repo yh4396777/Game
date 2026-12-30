@@ -1,6 +1,8 @@
 extends SceneTree
 ## 使用真实视口事件，测试档与玩家存档隔离。
 const Main = preload("res://main.gd")
+const T=preload("res://ui/theme.gd")
+const Index=preload("res://ui/paper_index.gd")
 const Copy = preload("res://tests/visible_copy.gd")
 var g
 var checks := 0
@@ -42,7 +44,162 @@ func press(id: String) -> void:
 	check(b != null, "缺少动作 " + id)
 	if b: click(b.get_global_transform() * (b.size * .5))
 
+func _left_edge(point:Vector2,down:bool)->void:
+	var event:=InputEventMouseButton.new()
+	event.button_index=MOUSE_BUTTON_LEFT
+	event.pressed=down
+	event.position=point
+	event.global_position=point
+	root.push_input(event,true)
+
+func _map_arrow(down:bool)->void:
+	var event:=InputEventKey.new()
+	event.keycode=KEY_LEFT
+	event.physical_keycode=KEY_LEFT
+	event.pressed=down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+# 场景键改到左右箭头时，翻图仍要走真实 InputMap。夹着地图按键收起不能偷偷挪步。
+func _close_on_direction()->void:
+	var bindings:=Main.KeyMap.dump()
+	check(Main.KeyMap.rebind(KEY_A,KEY_LEFT)=="","方向和上一张共用同一枚实体按键")
+	for via_phone in [false,true]:
+		var feet:Vector2=g.s.feet
+		var face:int=g.world.facing
+		if via_phone: key(KEY_P)
+		key(KEY_M)
+		check(page_is("lanes"),"从原来夹的纸开始")
+		_map_arrow(true)
+		check(page_is("signal"),"先翻上一张，老雷不动")
+		for i in 3: g._process(1./60.)
+		check(g.s.feet==feet and g.world.facing==face and g.world.goal=="","方向只翻纸，不改变朝向与目的地")
+		key(KEY_M)
+		if via_phone:
+			check(g.panel.page=="mobile","按着方向收图，先退回手机")
+			key(KEY_P)
+		for i in 3: g._process(1./60.)
+		_map_arrow(false)
+		check(not g.panel.visible and g.s.feet==feet and g.world.facing==face and g.world.goal=="","松手前收起旧图不会带走一步")
+	var feet_before:Vector2=g.s.feet
+	_map_arrow(true)
+	key(KEY_M)
+	key(KEY_ESCAPE)
+	for i in 3: g._process(1./60.)
+	_map_arrow(false)
+	check(g.s.feet==feet_before and not g.panel.visible,"路上按着箭头掏出纸图，收起后也不自动跟走")
+	_map_arrow(true)
+	for i in 6: g._process(1./60.)
+	_map_arrow(false)
+	check(g.world.facing==-1 and g.s.feet.x<feet_before.x and not g.panel.visible,"再按方向能照常向左")
+	Main.KeyMap.restore(bindings)
+
+func _interrupt_clip()->void:
+	var at:=button("clip_paper").get_global_transform()*Vector2(42,42)
+	var original:Dictionary=g.s.dump().duplicate(true)
+	_left_edge(at,true)
+	check(button("clip_paper").button_pressed,"纸夹按下能看到受力")
+	var slide:=InputEventMouseMotion.new()
+	slide.button_mask=MOUSE_BUTTON_MASK_LEFT
+	slide.position=Vector2(70,80)
+	slide.global_position=slide.position
+	slide.relative=slide.position-at
+	root.push_input(slide,true)
+	_left_edge(slide.position,false)
+	check(button("clip_paper").get_meta("distant") and page_is("harbor"),"手指滑出纸夹再松手，仍夹住西巷")
+	_left_edge(at,true)
+	_left_edge(slide.position,false)
+	check(button("clip_paper").get_meta("distant"),"低帧时只收到远处松手，也不移夹")
+	_left_edge(at,true)
+	key(KEY_1)
+	_left_edge(at,false)
+	check(page_is("lanes") and button("clip_paper").get_meta("marked"),"按住别页的夹子再翻页，松手不摘掉原来的夹子")
+	_left_edge(at,true)
+	key(KEY_2)
+	key(KEY_1)
+	_left_edge(at,false)
+	check(button("clip_paper").get_meta("marked"),"已经翻回原图，也不能收到旧的松手")
+	button("clip_paper").grab_focus()
+	key(KEY_ENTER)
+	check(not button("clip_paper").get_meta("marked"),"中断后可重新聚焦并用键盘完整取夹")
+	key(KEY_ENTER)
+	check(button("clip_paper").get_meta("marked"),"再次用键盘夹牢")
+	key(KEY_2)
+	_left_edge(at,true)
+	g._background(true)
+	_left_edge(at,false)
+	g._background(false)
+	check(g.paused and g.panel.page=="pause","手按纸夹失焦，先回暂停页")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and not g.paused,"从暂停回到街上，不自动追上之前的操作")
+	key(KEY_M)
+	check(page_is("lanes") and button("clip_paper").get_meta("marked"),"失焦不把夹子留到上一张刚翻开的图")
+	key(KEY_ESCAPE)
+	check(original==g.s.dump() and g.world.goal=="","松手、失焦和返回都不移动、不扣货")
+
+func check_tab_ink() -> void:
+	var clip:=button("clip_paper")
+	var label:=Index.clip_label(clip,g.panel.show_keys)
+	var text_end:=Index.CLIP_TEXT_X+T.story().get_string_size(label,0,-1,T.px(T.LINE_ITEM)).x
+	check(text_end<=clip.size.x,"整句纸夹动作在热区内 "+label)
+	for page in g.s.harbor.trail.stories.maps():
+		var name_tag:String=Index.NAMES[page.motif]
+		var width:=T.story().get_string_size(name_tag,0,-1,T.px(T.LINE_ITEM)).x
+		check(Index.TAB_TEXT_X+width<Index.TAB_WIRE_X-73*Index.TAB_WIRE_SCALE,"纸夹不压签名 "+name_tag)
+
+func _check_drawn_copy()->void:
+	var sheet:=preload("res://ui/trail_map.gd")
+	for page in g.s.harbor.trail.stories.maps():
+		check(T.display().get_string_size(page.title,0,-1,T.px(T.TITLE)).x<=335,"纸图标题完整 "+page.title)
+		check(T.story().get_string_size(page.source,0,-1,T.px(T.LINE_ITEM)).x<=sheet.COPY_WIDTH,"来路完整 "+page.source)
+		for line in page.note.replace("，","，\n").split("\n",false):
+			check(T.story().get_string_size(line,0,-1,T.px(T.BODY)).x<=sheet.COPY_WIDTH,"手记未漏字 "+line)
+		check(not Copy.editorial(page.note+page.title+page.source),"手记没有工程字眼 "+page.title)
+	for intent in ["back","previous_paper","next_paper"]:
+		var b:=button(intent)
+		if b: check(b.get_theme_font_size("font_size")==T.px(T.BODY),"翻页与收起同字号 "+intent)
+
+func _door_extremes()->void:
+	g.command("new")
+	var s=g.s
+	s.flow.stage="trading"
+	s.flow.rank=2
+	s.flow.flags.sale_days=2
+	s.flow.counter_book.night=3
+	s.flow.acknowledged=4
+	s.inv.opening_kit=false
+	s.day.day=4
+	s.day.hour=18
+	s.day.shop="closed"
+	s.day.pressure=3
+	s.trade.memories.john={"asked":true,"kind":"grain_seed","wanted":"grain_seed"}
+	s.harbor.rewards.append({"kind":"custom","q":100,"day":2})
+	s.level=1
+	s.feet=Vector2(305,615)
+	g.world.markers=false
+	for style in ["normal","large","ink"]:
+		g._apply_access({"large":style=="large","ink":style=="ink","show_keys":false,"quiet_motion":true})
+		g._sync(true)
+		for n in 20: g.step(1./60.)
+		key(KEY_E)
+		check(button("filter_offer/4") and button("aid") and button("claim"),"换芯、领取和求助可同时出现 "+style)
+		check(g.panel.page=="night" and "在找" in g.panel.card.accessibility_name,"纸笺只有听过的缺货 "+style)
+		if g.panel.page!="night": return
+		var rects:Array[Rect2]=[]
+		for b in g.panel._choices:
+			for rect in rects: check(not b.get_rect().intersects(rect),"夜探动作热区互不重叠 "+b.text)
+			rects.append(b.get_rect())
+			for corner in [Vector2.ZERO,b.size]:
+				check(Rect2(0,0,1600,900).has_point(b.get_global_transform()*corner),"夜探按钮在画面内 "+b.text)
+			var face:Font=b.get_theme_font("font")
+			var width:=face.get_string_size(b.text,0,-1,b.get_theme_font_size("font_size")).x
+			check(width<=b.size.x,"全名能放下 "+b.text)
+		await shot("door-full-"+style)
+		key(KEY_ESCAPE)
+		check(not g.panel.visible and s.day.raid=="fresh" and s.harbor.rewards.size()==1 and g.world.goal=="","不操作也可原位收起 "+style)
+
 func shot(label: String) -> void:
+	if button("clip_paper"): check_tab_ink()
 	check(Copy.leak(g.panel).is_empty(), label + " 不暴露内部编号")
 	if DisplayServer.get_name()=="headless" or "--shots" not in OS.get_cmdline_user_args(): return
 	var folder := OS.get_environment("FOG_TRAIL_SHOTS")
@@ -145,6 +302,46 @@ func review(large: bool) -> void:
 	Main.Actions.interact(g,"exit")
 	check(s.away() and t.at=="laundry","其他街段即使同坐标也不能回店")
 	pick("chain","story_oar")
+	var before_clip:Dictionary=s.dump().duplicate(true)
+	key(KEY_M)
+	check(page_is("harbor") and button("paper/lanes")!=null and button("paper/harbor")!=null,"第二张到手才露出两张纸签，另一个新局不沿用旧夹")
+	check(not button("paper/works") and not button("paper/signal") and g.panel._choices.size()==6,"未捡的图没有占位签和动作")
+	check(button("clip_paper")!=null,"拿到第二张以后才有纸夹")
+	if not button("clip_paper"): return
+	key(KEY_6)
+	check(page_is("harbor"),"没有第六张时不能翻出北岸")
+	await shot("pair"+suffix)
+	var tab_button:=button("paper/lanes")
+	click(tab_button.get_global_transform()*Vector2(15,34),MOUSE_BUTTON_RIGHT)
+	check(page_is("harbor"),"按错鼠标键不跳页")
+	tab_button.grab_focus()
+	key(KEY_DOWN)
+	key(KEY_ENTER)
+	check(page_is("harbor"),"上下选签与回车只操作焦点所在图签")
+	key(KEY_UP)
+	key(KEY_ENTER)
+	check(page_is("lanes"),"焦点键移动到第一张签后能用回车抽图")
+	key(KEY_2)
+	press("paper/lanes")
+	check(page_is("lanes") and button("clip_paper").accessibility_name=="夹住这张","直接抽出第一张旧图")
+	press("clip_paper")
+	check(button("paper/lanes").get_meta("marked") and button("clip_paper").accessibility_name=="取下纸夹","鼠标夹住眼前旧图")
+	key(KEY_ESCAPE)
+	key(KEY_M)
+	check(page_is("lanes"),"从现场再揭开仍是原来夹的一张")
+	key(KEY_M)
+	key(KEY_P)
+	press("atlas")
+	check(page_is("lanes"),"手机和夜路上的纸夹指向同一页")
+	key(KEY_2)
+	check(page_is("harbor") and button("clip_paper").accessibility_name=="移到这张","翻另一张不会移动纸夹")
+	key(KEY_M)
+	check(g.panel.page=="mobile","从手机翻阅后按 M 收回机身")
+	key(KEY_ESCAPE)
+	check(s.dump()==before_clip,"翻图、夹页、手机往返不写存档，不动老雷或物品")
+	key(KEY_M)
+	key(KEY_2)
+	_interrupt_clip()
 	pick("forge","story_punch")
 	pick("booth","story_ticket")
 	pick("plaza","story_lost")
@@ -155,7 +352,33 @@ func review(large: bool) -> void:
 	snapshot = t.dump()
 	key(KEY_M)
 	check(page_is("signal"),"最近拾取优先，和脚下街段无关")
+	_check_drawn_copy()
 	await shot("mast"+suffix)
+	check(button("paper/lanes").get_meta("marked"),"新到的图摊开一次，不挤掉原来的夹子")
+	key(KEY_ESCAPE)
+	g.panel.show_keys=false
+	g.world.markers=false
+	key(KEY_M)
+	check(page_is("lanes"),"新图已看过，复访回到夹页")
+	await shot("clip"+suffix)
+	press("paper/works")
+	key(KEY_C)
+	check(button("paper/works").get_meta("marked") and not button("paper/lanes").get_meta("marked"),"用键盘移夹，每次只夹一张")
+	key(KEY_6)
+	check(page_is("signal"),"关按键提示后直抽末张")
+	await shot("clip-other"+suffix)
+	key(KEY_ESCAPE)
+	key(KEY_P)
+	press("atlas")
+	check(page_is("works"),"换夹后手机同样打开天车图")
+	press("clip_paper")
+	check(not button("paper/works").get_meta("marked") and button("clip_paper").accessibility_name=="夹住这张","取下夹子即可反悔")
+	key(KEY_ESCAPE)
+	key(KEY_P)
+	g.panel.show_keys=true
+	g.world.markers=shop_markers
+	key(KEY_M)
+	check(page_is("signal"),"取下后仍按原来顺序先翻最近一张")
 	press("previous_paper")
 	check(page_is("heights"),"鼠标翻至前一张")
 	await shot("hill"+suffix)
@@ -197,6 +420,11 @@ func review(large: bool) -> void:
 	check(button("back")!=null and button("back").text=="收起" and button("next_paper").text=="下一张","隐藏键位提示")
 	key(KEY_U)
 	g.panel.show_keys=true
+	check(Main.KeyMap.rebind(KEY_M,KEY_3)=="","把地图键换到数字键")
+	key(KEY_3)
+	check(page_is("signal"),"绑定数字键时仍能翻开图")
+	key(KEY_3)
+	check(not g.panel.visible,"改绑后的收图键优先于纸签")
 	Main.KeyMap.restore(binds)
 	t.arrive(t.HOME)
 	s.feet = Vector2(t.HOME_X+96,615)
@@ -226,6 +454,14 @@ func review(large: bool) -> void:
 	key(KEY_M)
 	check(g.panel.page=="mobile","店内收图也回到手机")
 	key(KEY_ESCAPE)
+	key(KEY_M)
+	key(KEY_1)
+	key(KEY_C)
+	key(KEY_ESCAPE)
+	key(KEY_M)
+	check(page_is("lanes") and not button("depart/trail") and not s.away(),"店内仍可夹页，不会在纸上出发")
+	key(KEY_ESCAPE)
+	_close_on_direction()
 
 func page_is(zone: String) -> bool:
 	var row: Dictionary = g.s.harbor.trail.stories.map_for(zone)
@@ -252,6 +488,7 @@ func run() -> void:
 	root.add_child(g)
 	g.set_process(false)
 	for large in [false,true]: await review(large)
+	await _door_extremes()
 	g.queue_free()
 	await create_timer(.25).timeout
 	print("Trail map ",checks," checks, ",failed," failed")

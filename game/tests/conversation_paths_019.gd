@@ -73,8 +73,7 @@ func _open(target:String) -> bool:
 		break
 	check(found,"no generated visit D%d %s"%[s.day.day,target])
 	if not found: return false
-	g.show_page("gate")
-	g.command("open")
+	preload("res://tests/shop_gesture.gd").open(g)
 	check(s.day.shop=="open" and not g.panel.visible,"open the shop for "+target)
 	# Only move the test subject after opening has matched the final stock.
 	var at:int=s.trade.queue.find_custom(requested)
@@ -114,9 +113,10 @@ func _entry(book,title:String) -> String:
 	return ""
 
 func _visible_cue() -> String:
+	var cue:=""
 	for node in g.panel._flow.get_children():
-		if node is Label and node.is_visible_in_tree(): return node.text.replace("\n","")
-	return ""
+		if node is Label and node.is_visible_in_tree(): cue+=node.text.replace("\n","")
+	return cue
 
 func _messages() -> void:
 	var first=_day(1,1)

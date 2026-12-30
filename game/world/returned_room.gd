@@ -1,38 +1,21 @@
-extends SubViewport
+extends "res://world/window_table.gd"
 ## 车灯留在街口，桌灯落到同一张退件。纸背与床头可翻阅的实物共用排版。
 const Actor=preload("res://world/keeper_3d.gd")
-const P=preload("res://world/shed_props.gd")
 const Form=preload("res://ui/pickup_form.gd")
 const Handset=preload("res://world/shed_handset.gd")
 const Harbor=preload("res://art/pickup/breakwater.png")
 const Facade=preload("res://art/facade.png")
-var camera:=Camera3D.new()
 var vic:=Actor.new()
 var mobile:=Handset.new()
 var wall:=ShaderMaterial.new()
 var glass:=ShaderMaterial.new()
-var table:=ShaderMaterial.new()
-var sheet:=Node3D.new()
 var cuff:MeshInstance3D
-var pages:Array[Sprite3D]=[]
-var prints:Array[SubViewport]=[]
 var key:=Node3D.new()
 var bulb:=Vector3(.68,1.692,-.396)
-var large:=false
-var deep:=false
 var _rest:={}
 
 func _init()->void:
-	size=Vector2i(1600,660)
-	own_world_3d=true
-	msaa_3d=Viewport.MSAA_4X
-	render_target_update_mode=UPDATE_DISABLED
-	add_child(camera)
-	camera.near=.012
-	camera.fov=23.
-	camera.environment=Environment.new()
-	camera.environment.background_mode=Environment.BG_COLOR
-	camera.environment.background_color=Color("14232b")
+	super()
 	add_child(vic)
 	vic.set_process(false)
 	vic.speaking=true
@@ -44,14 +27,6 @@ func _init()->void:
 	for joint in vic.joints.values(): _rest[joint]=joint.transform
 	_room()
 	_paper()
-
-func _wood(mat:ShaderMaterial,tex:Texture2D,at:Vector3,span:Vector2,flat:=false)->void:
-	mat.shader=preload("res://art/pickup/rain_glass.gdshader")
-	mat.set_shader_parameter("still",tex)
-	var plane:=QuadMesh.new()
-	plane.size=span
-	var part:=P.mount(self,at,plane,mat)
-	if flat: part.rotation.x=-PI*.5
 
 func _room()->void:
 	_wood(wall,Facade,Vector3(0,1.41,-1.25),Vector2(7,3.4))
@@ -72,10 +47,7 @@ func _room()->void:
 		for z:float in [-.44,.42]:
 			P.block(self,Vector3(x,.49,z),Vector3(.072,.98,.079),iron)
 	P.block(self,Vector3(.402,.974,0.),Vector3(1.49,.061,1.07),cherry)
-	_wood(table,Form.ROOM,Vector3(.402,1.006,0.),Vector2(1.49,1.07),true)
-	table.set_shader_parameter("wood",true)
-	for j in 5:
-		P.block(self,Vector3(.402,1.0065,-.345+j*.18),Vector3(1.49,.001,.002),sooty)
+	_table(Form.ROOM)
 	# 灯杆下的瓷钮、弹簧、灯沿和杯口。桌上的灯罩与楼上绿色搪瓷灯呼应。
 	P.collar(self,Vector3(.886,1.029,-.39),.101,.042,.119,iron)
 	P.span(self,Vector3(.886,1.035,-.39),Vector3(.921,1.487,-.39),.018,.011,brass)
