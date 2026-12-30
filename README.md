@@ -1,14 +1,20 @@
 # 雾港杂货铺
 
-## 本地试玩版 0.8.1 · 柜台与后厨
+## 本地试玩版 0.9.0 · 雾港
+
+用 Godot 4.8 打开 [game/project.godot](game/project.godot)，按 F5 进入游戏。[导出 Windows 单文件版](docs/first-build.md)后运行 `dist/FogHarbor.exe`。
+
+本版进度在 `%APPDATA%\FogHarborPickup090`。存档结构 24、内容 29、规则 26、设计 0.31.0。补货牌记录实际件数，接驳单记录当日交运的原件。只读同版进度，遇到旧档可以取消，原文件保留。详见[存档说明](docs/operations.md#存档与续玩)。
+
+## 历史试玩版 0.8.1 · 柜台与后厨
 
 本机的 [Windows x64 程序](file:///D:/FogHarbor-Counter-081-win64/FogHarbor.exe) 和 [32 张实机图](file:///D:/FogHarbor-Counter-081-win64/index.html) 放在 `D:\FogHarbor-Counter-081-win64`。同目录的 `FogHarbor-081-source.zip` 是随包保存的 Godot 工程源码。
 
 从[柜台与后厨](docs/counter-workshop.md)查看货架、收银、旧货、送餐和分洪闸的入口。新档单独保存在 `%APPDATA%\FogHarborCounter081`。仅支持同版续玩，旧进度继续用原版打开。
 
-## 本地试玩版 0.8.0
+## 历史试玩版 0.8.0
 
-在本机打开 `dist/v0.8.0-win64/FogHarbor.exe`。这份 Windows x64 单文件试玩版从 0.7.0 分出，设计 0.24.0、存档结构 17、内容 21、规则 18。不能续用 0.7.0 的进度。可取消新开局，原存档保留。详见[存档说明](docs/operations.md#存档与续玩)。
+本机旧包单独放在 `D:/FogHarborArchive/20261230-e95faf1/dist/v0.8.0-win64/FogHarbor.exe`。这份 Windows x64 单文件试玩版从 0.7.0 分出，设计 0.24.0、存档结构 17、内容 21、规则 18。不能续用 0.7.0 的进度。可取消新开局，原存档保留。详见[存档说明](docs/operations.md#存档与续玩)。
 
 升级设备后可一次开几批，主柜的自制成品能吸引街坊来[凑单](docs/harbor-design.md#扩产街坊凑单和夜里带回的货)。夜里留意柜前的鞋印和底缝的铅封。见过锁眼后，到二楼手作台试开练习锁。学会后带一副针组就能反复开锁。详见[夜探](docs/trail.md#箱底的铅封)。
 

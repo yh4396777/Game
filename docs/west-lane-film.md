@@ -2,7 +2,7 @@
 
 > 本文保留 0.7.1 旧版片头与分镜记录。当前开场及其后续见[西巷试玩开场](西巷试玩开场.md)。
 
-[片头预览](../dist/FogHarbor-WestLane-071.mp4) · [Windows 叙事试玩版](../dist/v0.7.1-win64/FogHarbor.exe) · [分镜缩略图](../output/west-lane-071/film-sheet.jpg)
+[片头预览](file:///D:/FogHarborArchive/20261230-e95faf1/dist/FogHarbor-WestLane-071.mp4) · [Windows 叙事试玩版](file:///D:/FogHarborArchive/20261230-e95faf1/dist/v0.7.1-win64/FogHarbor.exe) · [分镜缩略图](../output/west-lane-071/film-sheet.jpg)
 
 老雷想保住楼上的床，给自己找一份能坐着干的活。七点钟，愿意来买早饭的人就站在他家楼下。玩家比老雷先看见了这个可能。
 

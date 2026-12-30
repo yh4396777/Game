@@ -8,8 +8,8 @@
 
 | 原来玩的版本 | 柜台版 | 存档目录 | 结构、内容、规则、设计版本 |
 | --- | --- | --- | --- |
-| 0.8.0 西巷水账 | [启动游戏](../dist/west-water-counter-win64/FogHarbor.exe) · [实机片段](../dist/west-water-counter-win64/FogHarbor-Counter.mp4) | FogHarborWestWater | 18 / 23 / 20 / 0.25.0 |
-| 0.8.0 普通版，含过夜和引导调整 | [启动游戏](../dist/counter-view-win64/FogHarbor.exe) · [实机片段](../dist/counter-view-win64/FogHarbor-Counter.mp4) | FogHarborGrocer | 17 / 21 / 18 / 0.24.0 |
+| 0.8.0 西巷水账 | [启动游戏](file:///D:/FogHarborArchive/20261230-e95faf1/dist/west-water-counter-win64/FogHarbor.exe) · [实机片段](file:///D:/FogHarborArchive/20261230-e95faf1/dist/west-water-counter-win64/FogHarbor-Counter.mp4) | FogHarborWestWater | 18 / 23 / 20 / 0.25.0 |
+| 0.8.0 普通版，含过夜和引导调整 | [启动游戏](file:///D:/FogHarborArchive/20261230-e95faf1/dist/counter-view-win64/FogHarbor.exe) · [实机片段](file:///D:/FogHarborArchive/20261230-e95faf1/dist/counter-view-win64/FogHarbor-Counter.mp4) | FogHarborGrocer | 17 / 21 / 18 / 0.24.0 |
 
 两个包分别沿用 west-water-win64、v0.8.0-guidance-win64 的工程与存档规则。原来的 EXE 保留。机位、队列投影和柜面排布都只在运行时存在，不改报价、入账、库存或存档格式。只支持各自的同版存档。
 
@@ -24,8 +24,8 @@
 
 ## 比例与遮挡
 
-- [门口与柜前](../dist/west-water-counter-win64/Queue.png)共用一个眼高约 1.52 米的机位。以约 2.1 米的门楣、1.70 米的参考身高和约 1 米的柜面检查远近。人物沿用各自体型。鞋底落在地板上，走到近处后下身被柜沿遮住。
-- [苹果、面包与鲜奶](../dist/west-water-counter-win64/Goods.png)使用同一柜面比例。以收银机宽约 46 厘米为参照，苹果约 8 厘米，400 毫升鲜奶瓶约 17 厘米，面包约 21 厘米，修理包约 25 厘米。尺寸根据图稿和物品描述估算。三种水瓶分别约 16、21、31 厘米。换装饮品保留容器外形。斜放木板按对角量长度。
+- [门口与柜前](file:///D:/FogHarborArchive/20261230-e95faf1/dist/west-water-counter-win64/Queue.png)共用一个眼高约 1.52 米的机位。以约 2.1 米的门楣、1.70 米的参考身高和约 1 米的柜面检查远近。人物沿用各自体型。鞋底落在地板上，走到近处后下身被柜沿遮住。
+- [苹果、面包与鲜奶](file:///D:/FogHarborArchive/20261230-e95faf1/dist/west-water-counter-win64/Goods.png)使用同一柜面比例。以收银机宽约 46 厘米为参照，苹果约 8 厘米，400 毫升鲜奶瓶约 17 厘米，面包约 21 厘米，修理包约 25 厘米。尺寸根据图稿和物品描述估算。三种水瓶分别约 16、21、31 厘米。换装饮品保留容器外形。斜放木板按对角量长度。
 - 台面从最近放下的货开始排。摆不下的用“＋件数”表示，左侧照常逐件选择和撤回。背包与货架仍按格子显示。此轮只校准柜台机位。
 
 ## 实测范围
