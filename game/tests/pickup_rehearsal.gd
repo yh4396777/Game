@@ -1,5 +1,5 @@
 extends "res://tests/trail_map.gd"
-const Film=preload("res://ui/last_shift.gd")
+const Film=preload("res://tests/fixtures/pickup_rehearsal.gd")
 
 func render_movie()->void:
 	var screen:=Film.new()
@@ -38,7 +38,7 @@ func render_movie()->void:
 		if pixels.save_jpg(folder.path_join("%04d.jpg"%i),.975)!=OK:
 			quit(1)
 			return
-		if i%96==0: print("Last shift frame ",i)
+		if i%96==0: print("Pickup rehearsal frame ",i)
 	quit()
 
 func contacts()->void:
@@ -155,7 +155,7 @@ func run()->void:
 	g.queue_free()
 	await process_frame
 	await create_timer(.25).timeout
-	print("Last shift ",checks," checks, ",failed," failed")
+	print("Pickup rehearsal ",checks," checks, ",failed," failed")
 	quit(int(failed>0 or checks<29))
 
 func T_width()->float:

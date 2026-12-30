@@ -44,7 +44,7 @@ class PlayTests(unittest.TestCase):
                       "first_guidance", "field_supply", "daily_needs", "keeper_face", "walk_cycle", "keeper_controls",
                       "air", "case_search", "false_bottom", "find_grade", "local_containers", "search_sound", "radio_freight", "night_pressure", "street_people",
                       "night_tools", "pack_snap", "business_access", "sorting", "night_vigor", "dry_bag", "night_counter",
-                      "radio_deal", "reclaim_spring", "baker", "last_shift", "first_week", "shop_growth",
+                      "radio_deal", "reclaim_spring", "baker", "pickup_rehearsal", "first_week", "shop_growth",
                       "street_prices", "coastal_workshop", "coastal", "coastal_guidance", "motion_study", "light_study", "portrait_study",
                       "water_story_019", "district_depth_019", "pack_windows_019", "last_bottle_019", "order_guidance_019", "late_workshop_019", "acceptance_paths_019", "persistence_paths_019", "workshop_matrix_019", "conversation_paths_019", "pack_actions_019", "loop_evidence_019", "ferry_motion_019", "audio_019", "body_motion_019", "preferences_019", "story_019", "facility_depth_019", "survival_019", "consumables", "consumption_ui", "city_019", "trade_019", "cabinet_ui_019", "cabinets_019", "delivery_019", "route_walk_019", "vertical", "stairs", "anatomy_019",
                       "pack_chords", "line_bells", "line_supply", "cast_catalog", "night_content", "story_content", "loot_crate", "trail_content", "trail_stories", "trail_walk", "trail_map",
