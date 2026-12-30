@@ -1,5 +1,7 @@
 # 雾港开发资料索引
 
+本项目校验禁用 Computer Use。录像先下载到稳定本地文件，按[下载与复核](reference-video.md)取帧。界面按[游戏画面](../.agents/skills/directing-game-visuals/SKILL.md)检查，文案按[中文去模板腔](../.agents/skills/humanizer-zh/SKILL.md)和[雾港人物](../.agents/skills/harbor-dialogue/SKILL.md)检查。[安装来源](../.agents/skills/UPSTREAM.md)记录各自的固定版本和本地改编。
+
 项目技能入口为 [`$fog-harbor`](../.agents/skills/fog-harbor/SKILL.md)。想试玩法、查性能或重构，见[独立开发工作流](solo-workflow.md)。想批量加夜探地点、剧情视角或人物，见[内容模板](content.md)。
 
 场景批改使用[同机位取景与对照](scene-audit.md)，镜头和关卡依据见[视频观察](field-observations.md)与[本地书稿笔记](book-lenses.md)。这些是同一入口下按需查阅的资料。

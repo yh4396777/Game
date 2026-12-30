@@ -7,6 +7,8 @@ description: 开发或验证《雾港杂货铺》的 Godot 玩法与内容。用
 
 按玩家会经历的变化选择入口。只讨论时保留方案和取舍。资料路径相对本文件，命令在仓库根目录运行。
 
+- **校验禁用 Computer Use**　主代理和子代理一律不用电脑控制或浏览器模拟操作来校验。按[本地录像流程](../../../docs/reference-video.md)先用命令行下载公开录像，确认完整且稳定，再离线取帧。用 Godot 测试实机输入、截图和录音。
+- **查竞品并落地**　从[竞品目录](../../../docs/竞品/README.md)选同类真实操作。审查游戏画面时看[游戏视觉](../directing-game-visuals/SKILL.md)，审中文看[去模板腔](../humanizer-zh/SKILL.md)，人物对白看[雾港对话](../harbor-dialogue/SKILL.md)。保留人设与原声，核实流程、取消、后果和复访。
 - **加地点、人物或剧情视角**　按[内容模板](../../../docs/content.md)放入同批数据。用 `py -3 tools/content.py check` 查引用，再按改动选 `night_content`、`cast_catalog` 或 `story_content` 测试。
 - **试玩法、修故障、查性能或改架构**　从[独立开发工作流](../../../docs/solo-workflow.md)挑相应案例。重构时保留一段可复跑的原行为，故障则保留触发它的输入。
 - **改夜探地图**　按[街区搭建与检查](../../../docs/street-workflow.md)验证同层有效操作间隔、断电复电、绕行、重返和无提示试玩。先做单站，再扩整街。
