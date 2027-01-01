@@ -156,10 +156,6 @@ static func unlock(s,row:Dictionary)->bool:
 	s.changed()
 	return true
 
-static func bids(row:Dictionary)->Array:
-	if row.kind=="scrap_radio": return [row.ask,row.ask-13,row.ask-24,row.ask-36]
-	return [row.ask,row.ask-7,row.ask-18,row.ask-27]
-
 static func _finish(s)->void:
 	s.bench.antique.last=s.day.day
 	s.bench.antique.seen+=1
@@ -170,7 +166,7 @@ static func settle(s,row:Dictionary,pay:int)->String:
 	if pay==-1:
 		_finish(s)
 		return "pass"
-	if pay not in bids(row): return "价改了，重新问问。"
+	if pay<1 or pay>row.ask: return "再看看价签。"
 	if row.kind=="crate" and not row.open: return "先试开这把锁。"
 	if pay>s.day.cash: return "还差 %d G。"%(pay-s.day.cash)
 	var b=s.bench

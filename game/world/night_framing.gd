@@ -12,7 +12,10 @@ var street:=false
 var avenue:=false
 var low:=0.
 var roof:=0.
-var near_stairs:=0.
+var _frame_y:=0.
+var _double:=0.
+var _block:=Vector2i(-1,-1)
+var _deck:={}
 var left_open:=false
 var right_open:=false
 
@@ -25,7 +28,7 @@ func sample(m,feet:Vector2) -> void:
 	tiers=false
 	left_open=false
 	right_open=false
-	near_stairs=0.
+	_double=0.
 	low=615.
 	roof=404.
 	walls=Vector2(212.,1320.)
@@ -55,47 +58,91 @@ func sample(m,feet:Vector2) -> void:
 			var street_stage=m.street.trail_stage
 			left_open=street_stage._blocks[0].visible and section.west==m.s.level
 			right_open=street_stage._blocks[2].visible and section.east==m.s.level
-	for id in ["level_up","level_down","level_drop","road_steps"]:
-		var point:Array=m.places.get(id,[])
-		if not point or point[1]!=m.s.level: continue
-		near_stairs=maxf(near_stairs,1.-smoothstep(74.,259.,absf(feet.x-point[0])))
-	if m.stair: near_stairs=1.
+	_frame_y=low-(137. if tiers else (92. if outside else 85.))
+	_double=1. if tiers else 0.
+	if avenue:
+		_walkway(m,feet.x)
+	elif not wing and not m.stair:
+		# 两张外墙共用一截门槛，镜头也在同一个世界位置混合两边的标高。
+		# 门闩没开时不预览墙后，没走楼梯也不会因途经梯脚而升降。
+		if left_open: _join(m,0,feet.x-walls.x-123.)
+		if right_open: _join(m,2,walls.y-123.-feet.x)
 
-# 同一个梯井只取一次两层的中线。上楼、折返和绕柱都不会在中途切换观察楼层。
-func elevation(m,feet:Vector2,entry:float,walking:bool,headroom:float) -> float:
+func _join(m,slot:int,distance:float) -> void:
+	var u:=.5*(1.-smoothstep(0.,300.,maxf(0.,distance-28.)))
+	if u<=0.: return
+	var adjacent:Dictionary=m.street.trail_stage._blocks[slot]._row
+	var section:Dictionary=m.s.harbor.TrailRun.Layout.sections[adjacent.id]
+	var two:bool=section.top>section.base
+	var target:float=765.-150.*section.base-(137. if two else 89.)
+	_frame_y=lerpf(_frame_y,target,u)
+	_double=lerpf(_double,1. if two else 0.,u)
+
+# 旧线的上下绕行道可以跨十多块。按护栏起讫取景，在梯脚出现前带出下一层，
+# 中段固定地平线。换块后邻街与当前街读同一片踏板，复电和开支梯不重算构图。
+func _walkway(m,x:float) -> void:
+	var t=m.s.harbor.trail
+	var r:Dictionary=t.road
+	var block:=Vector2i(r.line,r.index)
+	if block!=_block:
+		_block=block
+		_deck={}
+		for shift in [0,-1,1]:
+			var slab:Dictionary=m.s.harbor.TrailRun.Decks.profile(r,r.index+shift)
+			if not slab: continue
+			if shift<0 and not slab.tail or shift>0 and not slab.head: continue
+			_deck=slab
+			_deck.x+=shift*t.Roads.WIDTH
+			break
+	if not _deck: return
+	var cover:=1.
+	if _deck.head: cover=1.-smoothstep(102.,444.,_deck.x-x)
+	elif _deck.tail: cover=1.-smoothstep(102.,444.,x-_deck.x)
+	if m.stair or m.s.level!=m.s.harbor.TrailRun.Decks.street(m.s): cover=1.
+	var bottom:=low+(150. if _deck.offset<0 else 0.)
+	_frame_y=lerpf(low-92.,bottom-137.,cover)
+	_double=cover
+	tiers=cover>0.
+	if tiers:
+		roof=lerpf(low-220.,bottom-340.,cover)
+		low=lerpf(low,bottom,cover)
+
+func elevation(m,feet:Vector2,entry:float,headroom:float) -> float:
+	if street: return _frame_y
 	var y:=feet.y-headroom
+	if not m.house.visible: return y
 	var direction:int=m.stair
 	if not direction and m.destination>=0: direction=signi(m.destination-m.s.level)
-	if not street:
-		if not m.house.visible: return y
-		if direction:
-			var start:float=m.building.FLAT.y if direction>0 else m.building.FLAT.x
-			var approaching:=1. if m.stair else 1.-smoothstep(30.,210.,absf(feet.x-start))
-			return lerpf(y,765.-150.*m.s.level-direction*75.-65.,approaching)
-		return y-entry*33.
-	if not tiers and not avenue:
-		# 屋顶上留出地平线，低顶房间的视线落在墙面和地面之间。
-		return y-(10. if outside else clampf((low-roof)*.5-headroom,0.,20.))
-	if avenue:
-		if not direction and m.places.has("road_steps"): direction=m.s.harbor.TrailRun.Decks.change(m.s)
-		if not direction: return y
-	var bottom:float=765.-150.*mini(m.s.level,m.s.level+direction) if avenue else low
-	var weight:=near_stairs
-	if not direction and walking: weight*=.4
-	if not avenue:
-		if wing and not outside: weight=maxf(weight,.83)
-		weight=maxf(weight,entry)
-	# 屏幕下沿留给滤罐与背包。上层给头顶和门牌留白。
-	return lerpf(y,bottom-138.,weight)
+	if direction:
+		var start:float=m.building.FLAT.y if direction>0 else m.building.FLAT.x
+		var approaching:=1. if m.stair else 1.-smoothstep(30.,210.,absf(feet.x-start))
+		return lerpf(y,765.-150.*m.s.level-direction*75.-65.,approaching)
+	return y-entry*33.
 
 func travel_scale(m,walking:bool) -> float:
-	var near:float=m.STREET_SCALE
 	if wing and not outside:
-		# 一间房用同一景别，途经多个门、柜、梯脚时不反复推拉。
 		return 2.22 if tiers else clampf(2.76-(low-roof-160.)*.004,2.40,2.69)
-	if outside and walking: near=2.41
-	elif not outside: near=2.49
-	return lerpf(near,m.FOLLOW_SCALE,near_stairs)
+	# 窄口只动一次景别。停步看一件东西稍收近，路过沿街连续几道梯子不抽拉。
+	var near:float=m.STREET_SCALE if avenue else (2.47 if outside else 2.44)
+	if not walking and not avenue: near+=.06
+	return lerpf(near,m.FOLLOW_SCALE,_double)
+
+# 室内梯段的末几步，让人和本层可见的门同框。取同时能容下的范围，
+# 不追踪未开闩的门、密室、箱内物品，也不因远端机关变化而挪动机位。
+func landing_x(m,landing:float) -> float:
+	if not wing or not m.follow or not m.auto_zoom or m.T.reduced or m.goal!="": return INF
+	var t=m.s.harbor.trail
+	var band:=minf(450.,view.x*.65/maxf(1.,m.zoom*2.26))
+	var left:=landing
+	var right:=landing
+	for door in t.gates().values():
+		if door.axis or door.hidden or not door.open: continue
+		if m.s.harbor.TrailRun.Layout.floor_at(t.at,door)!=m.s.level+m.stair: continue
+		if absf(door.x-landing)>band: continue
+		left=minf(left,door.x)
+		right=maxf(right,door.x)
+	if right-left<band*.52: return INF
+	return clampf((left+right)*.5,landing-170.,landing+170.)
 
 func limit_x(x:float,z:float) -> float:
 	if avenue: return x

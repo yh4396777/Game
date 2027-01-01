@@ -44,7 +44,7 @@ static func open_book(g,key:int)->bool:
 	tap(g,KEY_E)
 	if g.panel.page!="counter_stock" or not g.panel.counter_tools: return false
 	tap(g,key)
-	return g.panel.page==("coast" if key==KEY_V else "neighbours")
+	return key==KEY_N and g.panel.page=="neighbours"
 
 static func button(g,code:int,down:bool)->void:
 	var ev:=InputEventKey.new()

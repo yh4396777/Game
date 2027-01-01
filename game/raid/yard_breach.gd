@@ -34,6 +34,15 @@ static func _target(s) -> Dictionary:
 	if absf(s.feet.x-row.x)>RANGE_X or absf(s.feet.y-(765.-150.*s.level))>2.: return {}
 	return row
 
+# 只在武器确实能碰到当前轴销时说明不可逆的本地后果。远端的原箱仍在原处。
+static func risk(s)->String:
+	var row:=_target(s)
+	if not row or row.key not in PARTS: return ""
+	var axe:bool=s.run.encounter.axe(s) and row.key in AXE_POINTS
+	if not axe and (not s.run.encounter.armed(s) or s.carried("pellet").is_empty()): return ""
+	var rope:="三号索" if Yards.SITES[row.key].watch==17 else "一号索"
+	return "轴销一断，这头就拉不动%s了。"%rope
+
 func press(game) -> bool:
 	var s=game.s
 	var row:=_target(s)

@@ -1,5 +1,6 @@
 extends RefCounted
 ## 米洛的西岸康复手册。日期、两颗铆钉和下半页的红漂都在同一张纸上。
+const Ink=preload("res://ui/field_ink.gd")
 const T=preload("res://ui/theme.gd")
 const Ward=preload("res://ui/ward_sheet.gd")
 const Paper=preload("res://art/freight_slip.png")
@@ -19,11 +20,21 @@ static func _pen(c:CanvasItem,path:Array,w:=2.3,alpha:=.8,ink:=INK)->void:
 static func _text(c:CanvasItem,at:Vector2,word:String,size_px:int,color:=BLUE)->void:
 	c.draw_string(T.display(),at,word,0,-1,size_px,color)
 
-static func _stamp(c:CanvasItem,xform:Transform2D,cn:bool)->void:
-	c.draw_set_transform_matrix(xform*Transform2D(.051,Vector2(77,112)))
-	for n in 2: c.draw_rect(Rect2(-16,-41,203,60).grow(-5*n),Color(BLUE,.77),false,3. if not n else 1.1,true)
-	_text(c,Vector2(2,0),"西岸 2082" if cn else "WB   2082",35)
-	c.draw_set_transform_matrix(xform)
+const STAMP:=Vector2(77,112)
+const PALE:=Color("e2dabf")
+
+static func lettering(box:Rect2,face_up:bool,cn:=false)->Ink:
+	var ink:=Ink.new()
+	ink.frame=Transform2D(0.,box.size/AREA.size,0.,box.position)
+	if face_up:
+		ink.frame=ink.frame*Transform2D(.051,STAMP)
+		ink.write(Vector2(2,0),"西岸 2082" if cn else "WB   2082","西岸　2082 年",35,BLUE,T.display())
+	else:
+		ink.write(Vector2(72,105),"西岸康复院" if cn else "WEST  BANK","西岸康复院",48,PALE,T.display())
+		ink.write(Vector2(75,186),"义肢科　训练记录" if cn else "Prosthetics     /     Therapy log","义肢科　训练记录",33,PALE,T.display())
+		ink.write(Vector2(106,327),"米洛" if cn else "Milo","米洛",43,INK,T.MILO)
+		ink.write(Vector2(106,379),"右手    2082" if cn else "Right hand      2082","右手　2082 年",34,INK,T.MILO)
+	return ink
 
 # 手册是医院的练习纸。装订孔、棉线和横格在翻页后仍能对上。
 static func manual(c:CanvasItem,box:Rect2,face_up:bool,cn:=false)->void:
@@ -36,18 +47,16 @@ static func manual(c:CanvasItem,box:Rect2,face_up:bool,cn:=false)->void:
 			c.draw_line(Vector2(52,43+n*41),Vector2(794,43+n*41),Color(BLUE,.21),1.2,true)
 		c.draw_line(Vector2(88,26),Vector2(88,514),Color(RED,.21),1.4,true)
 		_west(c)
-		_stamp(c,page,cn)
+		c.draw_set_transform_matrix(page*Transform2D(.051,STAMP))
+		for n in 2: c.draw_rect(Rect2(-16,-41,203,60).grow(-5*n),Color(BLUE,.77),false,3. if not n else 1.1,true)
+		c.draw_set_transform_matrix(page)
 	else:
 		c.draw_rect(AREA,Color("0920314a"))
 		c.draw_rect(AREA.grow(-28),Color("ddd9bd8c"),false,2.1,true)
 		c.draw_rect(AREA.grow(-33),Color("ddd9bd8c"),false,.9,true)
-		var pale:=Color("e2dabf")
-		_text(c,Vector2(72,120),"西岸康复院" if cn else "WEST  BANK",48,pale)
-		_text(c,Vector2(75,173),"义肢科　训练记录" if cn else "Prosthetics     /     Therapy log",33,pale)
-		c.draw_line(Vector2(75,202),Vector2(735,202),Color(pale,.56),1.8,true)
+		var pale:=PALE
+		c.draw_line(Vector2(75,215),Vector2(735,215),Color(pale,.56),1.8,true)
 		c.draw_texture_rect_region(Ward.ROOM,Rect2(83,272,432,132),Rect2(177,389,313,118),Color("e0ded1"))
-		_text(c,Vector2(106,327),"米洛" if cn else "Milo",43,INK)
-		_text(c,Vector2(106,379),"右手    2082" if cn else "Right hand      2082",34,INK)
 		for i in 18:
 			var at:=Vector2(741+sin(i*2.8)*46,480+cos(i*.81)*23)
 			_line(c,at,at+Vector2(12,-14),.8,.42,pale)
@@ -58,7 +67,7 @@ static func manual(c:CanvasItem,box:Rect2,face_up:bool,cn:=false)->void:
 		if j%2:
 			_line(c,xy+Vector2(1,-57),xy+Vector2(2,1),4.,.8,Color("292c28"))
 			_line(c,xy+Vector2(1,-57),xy,2.6,.93,Color("c1b691"))
-	c.draw_set_transform(Vector2.ZERO)
+	lettering(box,face_up,cn).draw(c)
 
 static func _west(c:CanvasItem)->void:
 	# 两个人画的是同一扇窗。米洛从被挡住的那盏灯往外画，重描了钉和卷边。
@@ -159,19 +168,38 @@ static func pencil(c:CanvasItem,tail:Vector2,rot:float,lift:float)->void:
 	c.draw_line(Vector2(-6,-6),Vector2(-3,-6),Color("f7dea9"),2.7,true)
 	c.draw_set_transform(Vector2.ZERO)
 
-static func weigh(c:CanvasItem)->void:
-	c.draw_set_transform(Vector2(403,-43))
-	var r:=Rect2(506,282,588,315)
+const SCALE_RECT:=Rect2(506,282,588,315)
+const SCALE_SHIFT:=Vector2(403,-43)
+
+static func weigh_ink(near:=false)->Ink:
+	var ink:=Ink.new()
+	var ratio:=1.22 if near else 1.
+	ink.frame=Transform2D(0.,Vector2.ONE*ratio,0.,SCALE_SHIFT+SCALE_RECT.get_center()*(1.-ratio))
+	ink.write(Vector2(664,354),"WAREHOUSE   7","七号仓",T.px(T.TAB),BLUE,T.display())
+	for i in 3:
+		var y:=416.+i*55
+		ink.write(Vector2(574,y),["Vessel","Cargo","Total"][i],["船名","货物","总重"][i],T.px(T.BODY),BLUE,T.display())
+		ink.write(Vector2(803,y),["Dawn   IV","Scrap copper","3.5   t"][i],["黎明四号","废铜","3.5 吨"][i],T.px(T.BODY),INK,T.display())
+	return ink
+
+static func weigh(c:CanvasItem,ink:Ink=null)->void:
+	if not ink: ink=weigh_ink()
+	c.draw_set_transform_matrix(ink.frame)
+	var r:=SCALE_RECT
 	c.draw_texture_rect(Paper,Rect2(r.position+Vector2(8,15),r.size),false,Color("050807bf"))
 	c.draw_texture_rect(Paper,r,false,Color("e0e5e1"))
-	_text(c,Vector2(664,354),"WAREHOUSE   7",T.px(T.TAB))
 	for i in 4:
 		var y:=378.+i*55
 		c.draw_line(Vector2(550,y),Vector2(1050,y),Color(BLUE,.49),1.65,true)
-		if i<3:
-			_text(c,Vector2(574,y+38),["Vessel","Cargo","Total"][i],T.px(T.BODY))
-			_text(c,Vector2(803,y+38),["Dawn   IV","Copper","3.5   t"][i],T.px(T.BODY),INK)
-	c.draw_set_transform(Vector2.ZERO)
+	ink.draw(c)
+
+static func phone_image(center:Vector2,ratio:float)->Rect2:
+	var extent:=Vector2(607,399)*ratio
+	return Rect2(center+Vector2(34,-11)*ratio-extent*.5,extent)
+
+static func phone_ink(center:Vector2,ratio:float,west:bool)->Ink:
+	var rect:=phone_image(center,ratio)
+	return lettering(rect,true) if west else Ward.lettering(false,rect,T.large,T.deep)
 
 static func phone(c:CanvasItem,center:Vector2,ratio:float,cn:=false,west:=false)->void:
 	# 使用手里那部手机的机壳和屏幕开口，横过来放照片。
@@ -181,8 +209,7 @@ static func phone(c:CanvasItem,center:Vector2,ratio:float,cn:=false,west:=false)
 	c.draw_set_transform(center,PI*.5,Vector2.ONE*ratio)
 	c.draw_texture_rect(Phone,body,false,Color("e3e7e6"))
 	c.draw_rect(Rect2(-255,-338,487,607),Color("10171c"))
-	var extent:=Vector2(607,399)*ratio
-	var image_area:=Rect2(center+Vector2(34,-11)*ratio-extent*.5,extent)
+	var image_area:=phone_image(center,ratio)
 	c.draw_set_transform(Vector2.ZERO)
 	if west: manual(c,image_area,true,cn)
 	else: Ward.draw_sheet(c,false,image_area,T.large,T.deep,cn)

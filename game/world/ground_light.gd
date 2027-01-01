@@ -42,17 +42,18 @@ func sync(m,actor,k,depth:float) -> void:
 		# 檐下仍有天空散射，接地投影不跟随直射灯一起完全消失。
 		strength=maxf(strength,.23*alpha)
 	if strength<=.018: strength=0.
-	var base:Vector2=actor.position
 	var pixel:float=image.scale.x
 	var viewport_size:=Vector2(b.view.size)
 	var top_left:Vector2=image.position-viewport_size*.5*pixel
+	# 同一台相机下，把落脚点、鞋底印和倒影都放到演员所在的那一排。
+	var base:Vector2=top_left+b.camera.unproject_position(k.global_position)*pixel
 	var points:={}
 	var lines:=PackedVector4Array()
 	# 脚跟离地的瞬间鞋尖仍承重。按两端高度独立衰减，而非整只靴子一起消隐。
 	soles.clear()
 	for tag in ["Boot-1","Boot1"]:
 		for x in [-37.,10.]:
-			soles.append(_sole(b,k.joints[tag],x,k.global_position.y-.007,base-top_left,pixel,size))
+			soles.append(_sole(b,k.joints[tag],x,k.global_position.y,base-top_left,pixel,size))
 	ink.set_shader_parameter("soles",soles)
 	ink.set_shader_parameter("weight",alpha)
 	var plane:=lerpf(.109 if m.lens.in_room else .059,.163,smoothstep(.01,.65,film))

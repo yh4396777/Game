@@ -1,16 +1,24 @@
 extends RefCounted
 ## 只用于连续夜探。动作仍沿用 walk/rest/alert/rush，让牌面、侧闪和响应窗口共用同一组时钟。
-const MODES := ["pace","listen","search","scan","turn","watch","challenge","yield","hold"]
+const MODES := ["pace","listen","search","scan","turn","watch","challenge","yield","hold","answer"]
 const RIGHT := 1192.
+const RECEIVERS:={"crane":548,"tunnel":487,"roofbar":493}
+const ANSWER_SCAN:=2.15
 
 static func _task(a: Dictionary, mode: String, point: float, time: float) -> void:
 	a.sense={"task":mode,"point":point,"time":time}
 
-static func restore(a: Dictionary, data: Variant) -> void:
-	if not data is Dictionary or data.get("task") not in MODES: return
+static func valid(data:Variant)->bool:
+	if not data is Dictionary or data.get("task") not in MODES: return false
 	for key in ["point","time"]:
-		if not (data.get(key) is float or data.get(key) is int) or not is_finite(data[key]): return
-	_task(a,data.task,clampf(data.point,0.,1600.),clampf(data.time,0.,6.))
+		if typeof(data.get(key)) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(data[key]): return false
+	if data.point<0. or data.point>1600. or data.time<0. or data.time>6.: return false
+	if data.task=="answer":
+		return data.time>0. and data.point==int(data.point) and int(data.point) in RECEIVERS.values()
+	return true
+
+static func restore(a: Dictionary, data: Variant) -> void:
+	if valid(data): _task(a,data.task,data.point,data.time)
 
 static func _pause(a: Dictionary, mode: String, at: float, seconds: float) -> void:
 	_task(a,mode,at,0.)
@@ -29,6 +37,15 @@ static func hear(a: Dictionary, x: float, level: int, radius: float, footstep:=f
 		if mind.get("task") not in ["listen","scan","turn"]: return
 		if mind.task=="listen" and absf(mind.point-x)<4.: return
 	_pause(a,"listen",x,.27 if footstep else .16)
+
+# 岗位呼铃有固定的响处。走过去按铃盒，和只听见一下异响、找不到来源不同。
+static func answer(a:Dictionary,point:float,level:int)->void:
+	if a.gone or a.floor!=level or a.get("peaceful",false) or a.get("live",false) or absf(a.x-point)>770.: return
+	if a.state not in ["walk","rest"] or a.get("sense",{}).get("task","pace") not in ["pace","turn","scan"]: return
+	if a.state=="rest" and absf(a.x-point)<4.: return
+	_task(a,"answer",point,6.)
+	a.state="rest"
+	a.delay=.16
 
 ## 起手时就定下盯上的货。只在现场有同层、能重新打开的箱柜时才会被抢落。
 static func snatch(s,x:float,level:int) -> Dictionary:
@@ -135,6 +152,9 @@ static func advance(run,s,a: Dictionary,dt: float,x: float,level: int,quiet: boo
 		if a.delay>0.: return
 		match mind.task:
 			"listen": _search(a,mind.point)
+			"answer":
+				a.state="walk"
+				if absf(a.x-mind.point)>3.: a.dir=1 if mind.point>a.x else -1
 			"turn","scan":
 				a.dir=-a.dir
 				_idle(a)
@@ -161,6 +181,13 @@ static func advance(run,s,a: Dictionary,dt: float,x: float,level: int,quiet: boo
 			return
 		if mind.task=="search": mind.point=x
 
+	if mind.task=="answer":
+		mind.time-=dt
+		var source:=clampf(mind.point,low,RIGHT)
+		# 与平常循声慢找不同，听到当班急铃会快步赶到固定的接收端。
+		a.x=move_toward(a.x,source,dt*154.)
+		if absf(a.x-source)<2. or mind.time<=0.: _pause(a,"scan",a.x,ANSWER_SCAN)
+		return
 	if mind.task=="search":
 		mind.time-=dt
 		var dest:=clampf(mind.point,low,RIGHT)

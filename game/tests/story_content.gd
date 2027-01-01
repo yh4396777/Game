@@ -8,7 +8,7 @@ var passed := 0
 var failed := 0
 
 func _initialize() -> void:
-	for test in [_entries, _talk, _validation]:
+	for test in [_entries, _record_receipt, _talk, _validation]:
 		if test.call() != true: check(false, "aborted " + test.get_method())
 	print("Story content: %d passed, %d failed" % [passed, failed])
 	quit(int(failed > 0))
@@ -44,6 +44,65 @@ func _entries() -> bool:
 	check(Chronicle.entries(s, source)[0].body == "看见了。", "hidden perspective")
 	s.trade.memories.porter = {"visits":1}
 	check(Chronicle.entries(s, source)[0].body == "看见了。\n\n老梁\n" + s.copy["story.tao"], "second perspective")
+	return true
+
+func _disc_entry(s) -> Dictionary:
+	for row in Journal.new().collect(s):
+		if row.title == "唱片匣": return row
+	check(false, "唱片匣手记可读")
+	return {"body":"", "place":""}
+
+func _record_receipt() -> bool:
+	var s = Session.new()
+	s.new_game(821)
+	s.flow.stage = "trading"
+	s.day.raid = "away"
+	s.harbor.area = "depot"
+	s.level = 2
+	s.feet.x = 562
+	var r = s.records
+	r.serial = s.inv.add("disc_seat", "bag", 78, "旧磅房")
+	r.found.seat = r.serial
+	r.custody = "shop"
+	r.trip = 2
+	r.evidence_on = 1
+	r.heard.seatB = true
+	r.flags = {"heard":true, "date":true, "seal":true}
+	check("旧回条" in r.claim(s, "receipt"), "先在旧磅房拿到回条")
+	var row := _disc_entry(s)
+	check("旧回条" in row.body and "食堂" not in row.body and row.place == "depot", "回条和重播权不等于食堂邀约")
+	r.trip += 1
+	check(_disc_entry(s) == row, "另一次出门、路过桌边不等于听过来意")
+	r.service(s, "bar")
+	check("食堂" not in _disc_entry(s).body, "只重播节目也不补写食堂的来意")
+	r.trip += 1
+	r.flags.canteen_call = true
+	row = _disc_entry(s)
+	check("配餐台左边" in row.body and "品质至少 60" not in row.body, "听到配餐台线索，尚无备餐要求")
+	s.market.flags.canteen = true
+	row = _disc_entry(s)
+	check("交一箱" not in row.body and "品质至少 60" not in row.body, "交箱之后不再指路，也不能猜取餐条件")
+	r.flags.meal_terms = true
+	row = _disc_entry(s)
+	check("品质至少 60" in row.body and "下次先把场地留给" not in row.body, "看见收餐条件不代表订下档期")
+	r.booked_for = "bar"
+	row = _disc_entry(s)
+	check("酒吧" in row.body and "品质至少 60" not in row.body, "先约了酒吧，这趟不指去备餐")
+	r.booked_for = "rack"
+	r.flags.erase("meal_terms")
+	r.flags.erase("canteen_call")
+	row = _disc_entry(s)
+	check("食堂" in row.body and "品质至少 60" in row.body, "约好食堂后能重查备货，不依赖听过哪版提示")
+	r.booked_for = ""
+	r.flags.rack = true
+	r.flags.request = true
+	r.flags.meal_terms = true
+	var before := s.dump()
+	row = _disc_entry(s)
+	check("110 G" in row.body and row.body.count("品质至少 60") == 1 and row.place == "", "取过餐后只记店里续单，不再重复旧磅房交货")
+	check(_disc_entry(s) == row and s.dump() == before, "重读唱片匣手记不会改约或补写经历")
+	r.flags.filled = true
+	check("品质至少 60" not in _disc_entry(s).body, "店里交清后不复活旧约")
 	return true
 
 func _talk() -> bool:

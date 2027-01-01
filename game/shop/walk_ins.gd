@@ -6,6 +6,7 @@ const Prices=preload("res://shop/street_prices.gd")
 const FindGrade=preload("res://raid/find_grade.gd")
 const Dialogue=preload("res://shop/visitor_dialogue.gd")
 const ERRANDS=Prices.ERRANDS
+const Contacts=preload("res://shop/street_contacts.gd")
 # 询价不是订单。带回实物后，同一个人优先回店，按更好的价钱收货。
 const INQUIRIES:=[
 	["tailor","cloth","有结实的布料吗？有件工装的袖子都磨透了。","旧帆布成吗？","成。晾衣巷那栋公寓的旧衣柜里兴许还有。你碰见了，我照厚布的价收。","去晾衣巷公寓看看旧衣柜。","这块料子正好补袖子。我按厚布的价收。"],
@@ -138,6 +139,12 @@ static func _introduction(s,pool:Array,used:Dictionary) -> Dictionary:
 
 static func prepare(s) -> void:
 	var t=s.trade
+	# 开门以前重排一次，只重算尚未见面的街坊，保留故事、取货和约访。
+	if t.queue.any(func(g):return g.has("neighbour")):
+		# 小铺的名单由 _roster 整体重排。大店保留已约定的队位，防止重看门牌把人挤走。
+		t.queue=t.queue.filter(func(g):return not g.has("neighbour") or (t.level>=3 and _expected(s,g.neighbour)))
+		t.total=t.queue.size()
+		t.buyers=t.total-int(t.vendor)
 	# 重看门牌重算新增的街坊，不动原来的约访、故事、节庆和独立需求。
 	while t.queue and (t.queue.back().get("advert",false) or t.queue.back().get("shop_visit",false)):
 		t.queue.pop_back()
@@ -154,15 +161,62 @@ static func prepare(s) -> void:
 	# 身份与成色对得上的老机先给收藏家看。错过这位，仍可按普通手摇机卖给码头客。
 	preload("res://shop/till_antique.gd").collector(s)
 	_radio_visit(s)
+	# 成批陈列也能招揽散客。同一批先安排能捎整批的人，不让一张价牌再抢同一份现货。
+	if Prices.available(s): _shift_visit(s)
 	_advertise(s)
 	var book=s.flow.counter_book
 	if t.level>=3 or (book.night==s.day.day-1 and not book.arrivals.is_empty()): _bridge(s)
-	if Prices.available(s): _shift_visit(s)
 	for guest in t.queue:
 		if guest.get("local_pick",false) and not guest.story and not guest.has("lead") and not guest.has("lead_return") and not guest.has("shift_limit"):
 			_repeat(s,guest)
 	preload("res://shop/till_antique.gd").add_visitor(s)
 	_coffee_buyer(s)
+	_neighbours(s)
+
+static func _vacant(g:Dictionary,same_face:=false)->bool:
+	if g.story or g.seller or g.get("important",false): return false
+	# 同一人在开门前可把临时逛店的打算换成先前说好的采购。别人的安排和约单不动。
+	if not same_face and g.has("purpose"): return false
+	for field in ["scene_id","sale_visit","pickup","lead","lead_return","intro_job","keepsake","concert","topic","followup","bench_return","advert","shift_limit","street_pick","repeat_buy"]:
+		if g.has(field): return false
+	return not g.id.begins_with("coast_")
+
+static func _expected(s,k:String)->bool:
+	var a=s.local_trade
+	if not Contacts.knows_address(s,k) or a.dates.get(k)==s.day.day: return false
+	if a.progress.has(k) and not a.claimed.has(k): return true
+	if s.flow.flags.get("street_"+k,false) and not s.trade.clues.has("neighbour:"+k): return true
+	if k=="R" and a.progress.has(k) and a.tailoring(s).need.is_empty(): return true
+	return not a.stock(s,k).is_empty()
+
+static func _neighbours(s)->void:
+	var t=s.trade
+	var a=s.local_trade
+	if not s.flow.modern or s.flow.stage!="trading" or s.day.shop!="fresh" or t.queue.any(func(g):return g.id=="first"): return
+	var names:Array=a.BONDS.keys()
+	# 大店队伍排满时轮换先后，不能让最后一家永远排不进门。
+	for i in names.size():
+		var k:String=names[(i+s.day.day)%names.size()]
+		if not _expected(s,k): continue
+		var partner:String=a.BONDS[k].partner
+		var at:int=t.queue.find_custom(func(g):return g.id==partner)
+		if at>=0 and t.queue[at].get("neighbour")!=k and (not _vacant(t.queue[at],true) or t._holds.values().has(partner)): continue
+		var rows:Array=a.stock(s,k)
+		var step:int=a.progress.get(k,0)
+		if at<0 and t.queue.size()>=10:
+			at=t.queue.find_custom(func(g):return _vacant(g) and not g.get("regular",false) and not t._holds.values().has(g.id))
+			if at<0: continue
+		var kind:String=rows[0].kind if rows else a.BONDS[k].needs[a.stage(k)][0]
+		var g:={"id":partner,"name":Cast.name_for(partner),"kind":kind,"min_q":1,"qty":1,"priority":5,
+			"offers":[],"story":true,"seller":false,"no_booking":true,"budget":1,"neighbour":k,"neighbour_round":step,
+			"street":s.neighbours.rates().duplicate()}
+		for item in rows: g.budget=maxi(g.budget,a.quote(s,k,item))
+		if not rows: g.budget=int(Cast.person(partner).get("budget",100))
+		Dialogue.neighbour(s,g)
+		if at>=0: t.queue[at]=g
+		else: t.queue.append(g)
+	t.total=t.queue.size()
+	t.buyers=t.total-int(t.vendor)
 
 # 米洛给船上问的是明天的三袋，采购员只买今天能交的现货。独立约访不受影响。
 static func _coffee_buyer(s)->void:
@@ -183,17 +237,12 @@ static func _coffee_buyer(s)->void:
 	t.total=t.queue.size()
 	t.buyers=t.total-int(t.vendor)
 
-# 先排约访、故事和收藏家。主柜上数量最多的一批招一人，已有看中同款的散客就由他代买。
+# 约访和口信照旧。挂牌、挪货和留料只在翻营业牌之前影响这一位代买人。
 static func _shift_visit(s)->void:
 	var t=s.trade
-	var groups:={}
-	for item in Prices.batch_stock(s).values():
-		groups.get_or_add(item.kind,[]).append(item)
-	var kinds:=groups.keys()
-	kinds.sort_custom(func(a,b):return groups[a].size()>groups[b].size() if groups[a].size()!=groups[b].size() else a<b)
-	for kind in kinds:
+	var groups:=Prices.displays(s,s.day.day)
+	for kind in groups:
 		var items:Array=groups[kind]
-		if items.size()<2: break
 		# 只改开门前会随主柜重排的名额。不碰固定来客、挂价牌招来的人或另有口信的街坊。
 		var index:int=t.queue.find_custom(func(g):
 			return g.get("kind")==kind and g.get("local_pick",false) and kind in ERRANDS.get(g.id,[]) \
@@ -262,6 +311,7 @@ static func _advertise(s)->void:
 	var ad:=Prices.active(s,s.day.day)
 	if not ad or t.queue.size()>=10 or not Prices.available(s): return
 	var kind:String=ad.kind
+	if t.queue.any(func(g):return g.has("shift_limit") and g.kind==kind): return
 	var collectible:=FindGrade.is_red(kind)
 	var candidates:=["collector"] if collectible else ERRANDS.keys().filter(func(id):return kind in ERRANDS[id])
 	candidates=candidates.filter(func(id):return not t.queue.any(func(g):return g.id==id))
@@ -343,6 +393,9 @@ static func _bridge(s)->void:
 		var g:Dictionary=t.queue[i]
 		used[g.id]=true
 		if g.seller or g.has("pickup") or g.get("important",false) or g.has("keepsake"): continue
+		if g.has("shift_limit"):
+			ready[g.kind]=true
+			continue
 		if not g.get("both",false) and _take(s,pool,g): ready[g.kind]=true
 		elif not small and _ordinary(g) and g.id in ERRANDS and not g.get("street_pick",false) and not g.has("intro_job") and not g.has("lead_return") and g.kind!=s.day.demand and not g.get("both",false):
 			empty.append(i)

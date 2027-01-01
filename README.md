@@ -2,9 +2,13 @@
 
 ## 本地试玩版 0.9.0 · 雾港
 
+[查看本版演示记录、原声和历次录像](output/demo/README.md) · [Windows 程序校验值](output/demo/SHA256SUMS.txt)
+
 用 Godot 4.8 打开 [game/project.godot](game/project.godot)，按 F5 进入游戏。[导出 Windows 单文件版](docs/first-build.md)后运行 `dist/FogHarbor.exe`。
 
-本版进度在 `%APPDATA%\FogHarborPickup090`。存档结构 24、内容 29、规则 26、设计 0.31.0。补货牌记录实际件数，接驳单记录当日交运的原件。只读同版进度，遇到旧档可以取消，原文件保留。详见[存档说明](docs/operations.md#存档与续玩)。
+本版进度在 `%APPDATA%\FogHarborPickup090`。存档结构 28、内容 32、规则 30、设计 0.35.0。补货牌记录自己填的件数，外港交货和回礼记到实物，邮包保留封口时的摆法，旧磅房分开记录已经听到的证词和当晚的场次。只读同版进度，遇到旧档可以取消，原文件保留。详见[存档说明](docs/operations.md#存档与续玩)。
+
+[文字与对话](docs/review/文字与对话.md) · [唱机与餐票](docs/review/唱机与餐票.md) · [人物接地](docs/review/人物接地.md) · [本轮实机检查](docs/visual-audit.md) · [界面防回退](docs/ui-review.md#共性问题与防回退)
 
 ## 历史试玩版 0.8.1 · 柜台与后厨
 

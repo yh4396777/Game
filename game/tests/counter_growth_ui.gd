@@ -104,7 +104,7 @@ func _serve(s,uid:String)->void:
 	hit("ack")
 	check(s.flow.report.is_empty() and s.day.cash==cash+total,"收起报告不重复入账")
 
-func _shift(mode:String)->void:
+func _visit_shift(mode:String)->void:
 	g.command("new")
 	g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true})
 	var s=g.s
@@ -127,7 +127,6 @@ func _shift(mode:String)->void:
 	WalkIns.prepare(s)
 	check(s.trade.queue.size()==1 and s.trade.queue.front().get("shift_limit")==9,"一位街坊代买")
 	if s.trade.queue.size()!=1: return
-	var cash:int=s.day.cash
 	check(s.trade.open(s.day,s.market.orders)=="","成批收货开门")
 	s.market.opened(s)
 	g._sync(true)
@@ -139,7 +138,12 @@ func _shift(mode:String)->void:
 	if mode=="large": await shot("shift-dialog")
 	key(KEY_1)
 	check(g.panel.page=="retail","代买开始选货")
+
+func _shift(mode:String)->void:
+	await _visit_shift(mode)
 	if g.panel.page!="retail": return
+	var s=g.s
+	var cash:int=s.day.cash
 	var grid=g.panel.get_children().filter(func(c):return c is SaleGrid).front()
 	check(root.gui_get_focus_owner()==grid and grid._next_lot==2,"整批从空选开始，有键盘焦点")
 	click(grid._filter_rect.get_center())
@@ -150,7 +154,10 @@ func _shift(mode:String)->void:
 	for bay in s.facilities.sections(s.inv): displayed+=bay.kinds.count("kit")
 	check(displayed==9,"九包修理包逐件摆上主柜")
 	key(KEY_END)
-	check(grid._grids.has("shelf") and grid._quote.get("lot_pay")==12 and grid._next_lot==4,"键盘凑两件时看得到选货")
+	check(grid._writing() and g.panel.sale_ids.is_empty(),"末尾键只开始写件数")
+	key(KEY_2)
+	key(KEY_ENTER)
+	check(grid._grids.has("shelf") and grid._quote.get("lot_pay")==12 and grid._next_lot==4,"键盘写两件后看得到选货")
 	key(KEY_ESCAPE)
 	check(g.panel.page=="dialog" and g.panel.sale_ids.is_empty() and s.inv.count_kind("kit")==9 and s.day.cash==cash,"按返回撤回，钱货都还在")
 	key(KEY_1)
@@ -160,12 +167,16 @@ func _shift(mode:String)->void:
 	key(KEY_SPACE)
 	check(g.panel.sale_ids.size()==1 and not grid._quote.has("lot_pay"),"保留单件选择")
 	var first:String=g.panel.sale_ids.front()
-	for pay in [12,28,48]:
-		click(SaleGrid.TRIM.get_center())
-		check(grid._quote.get("lot_pay")==pay,"鼠标凑到 "+str(pay))
+	for pair in [[KEY_2,12],[KEY_KP_4,28],[KEY_6,48]]:
+		click(SaleGrid.UNITS.get_center())
+		key(pair[0])
+		check(grid._writing() and first in g.panel.sale_ids and s.day.cash==cash,"编辑中不移走手挑的包")
+		key(KEY_KP_ENTER)
+		check(grid._quote.get("lot_pay")==pair[1],"按写下的件数计加价 "+str(pair[1]))
 	check(grid._next_lot==9 and "32 G" in grid._batch_line(),"六件到九件只显示差额")
 	await shot("shift-"+mode)
-	key(KEY_END)
+	key(KEY_KP_9)
+	key(KEY_ENTER)
 	check(grid._quote.get("lot_pay")==80 and grid._next_lot==0,"满仓九包只取最高加价")
 	var at:Vector2=grid._clip.position+grid._grid_point(s.inv.items[first])+Vector2.ONE*grid._grids.shelf.step*.5
 	_pointer(at,true)
@@ -254,7 +265,7 @@ func run()->void:
 	for id in s.flow.counter_book.arrivals: check(s.inv.move(id,"shelf")=="","把新货再摆上柜")
 	preload("res://tests/shop_gesture.gd").by_sign(g)
 	await process_frame
-	check(("昨夜新货" in g.grip.accessibility_name) and ("布料" in g.grip.accessibility_name),"开张前能知道哪一件货可挂牌")
+	check(("昨夜新货" in g.grip.accessibility_name) and ("布料" in g.grip.accessibility_name) and not "右键" in g.grip.accessibility_name and not "散客" in g.grip.accessibility_name,"开张前只说昨夜实货")
 	await shot("retail-gate")
 	g.grip.cancel(g)
 	check(s.day.shop=="fresh" and not s.flow.flags.has("placard"),"转身去挂价牌不算开门")

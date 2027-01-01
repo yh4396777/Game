@@ -1,8 +1,9 @@
 extends RefCounted
-## 只有货品离开店铺才推进合作。柜台、订单和歇业送样走同一条规则。
+## 街坊本人带着当次需要来柜台。只有给眼前这位买家成交的原件才算数。
 const Coast=preload("res://shop/coastal.gd")
 const Contacts=preload("res://shop/street_contacts.gd")
 const Landed=preload("res://shop/landed_goods.gd")
+const Counter=preload("res://world/locations.gd")
 const Inventory=preload("res://pack/inventory.gd")
 const STITCH_FEE:=36
 const COAT_GRADE:=75
@@ -14,27 +15,54 @@ const BONDS:={
 var progress:Dictionary={}
 var dates:Dictionary={}
 var claimed:Dictionary={}
-var recovered:Dictionary={}
-var posted:=0
-var today:=0
 
 func dump()->Dictionary:
-	return {"progress":progress.duplicate(),"dates":dates.duplicate(),"claimed":claimed.duplicate(),
-		"recovered":recovered.duplicate(),"posted":posted,"today":today}
+	return {"progress":progress.duplicate(),"dates":dates.duplicate(),"claimed":claimed.duplicate()}
 
 func restore(data:Dictionary,s)->bool:
-	if not data.has_all(dump().keys()) or not Coast.whole(data.today,0,s.day.day) or not Coast.whole(data.posted,0,2): return false
-	for key in ["progress","dates","claimed","recovered"]:
+	if data.size()!=3 or not data.has_all(["progress","dates","claimed"]): return false
+	for key in ["progress","dates","claimed"]:
 		if not data[key] is Dictionary: return false
+		var result:={}
 		for k in data[key]:
-			if not k is String: return false
-			if key=="recovered":
-				if not Coast.whole(data[key][k],1,s.day.day): return false
-			elif k not in BONDS or not Coast.whole(data[key][k],1,4 if key=="progress" else s.day.day): return false
-			get(key)[k]=int(data[key][k])
-	today=int(data.today)
-	posted=int(data.posted)
-	return recovered.size()<=8 and dates.size()==progress.size() and dates.keys().all(func(k):return progress.has(k)) and claimed.keys().all(func(k):return progress.has(k))
+			if not k is String or k not in BONDS or not Coast.whole(data[key][k],1,4 if key=="progress" else s.day.day): return false
+			result[k]=int(data[key][k])
+		set(key,result)
+	if dates.size()!=progress.size() or not dates.keys().all(func(k):return progress.has(k)): return false
+	if not claimed.keys().all(func(k):return progress.has(k)): return false
+	for k in progress:
+		if not Contacts.knows_address(s,k) or dates[k]<progress[k]: return false
+		if progress[k]>=2 and not s.market.partners.has(BONDS[k].partner): return false
+	var planned:={}
+	for g in s.trade.queue:
+		if not g.has("neighbour"): continue
+		var k:String=g.neighbour
+		if planned.has(k) or not Contacts.knows_address(s,k) or g.neighbour_round!=progress.get(k,0): return false
+		if dates.get(k)==s.day.day or s.trade._draw_day!=s.day.day: return false
+		if g.has("coat_received") and (g!=s.trade.queue.front() or not g.get("greeted",false) or not s.inv.issued(g.coat_received)): return false
+		planned[k]=true
+	return true
+
+static func valid_guest(g:Dictionary)->bool:
+	if not g.has("neighbour"): return not g.has("neighbour_round") and not g.has("coat_received")
+	var k=g.neighbour
+	if not k is String or k not in BONDS or g.get("id")!=BONDS[k].partner or g.get("name")!=Contacts.Cast.name_for(BONDS[k].partner): return false
+	if not Coast.whole(g.get("neighbour_round"),0,4) or g.get("kind") not in BONDS[k].needs[mini(3,int(g.neighbour_round))]: return false
+	if g.get("qty")!=1 or g.get("min_q")!=1 or g.get("seller")!=false or g.get("story")!=true or g.get("no_booking")!=true or g.get("offers")!=[]: return false
+	if not g.get("ask_label") is String or not g.get("offer_label") is String or not g.get("street") is Dictionary: return false
+	if g.has("coat_received") and (k!="R" or g.neighbour_round==0 or not g.coat_received is String): return false
+	for key in ["pickup","important","lead","lead_return","purpose","concert","bench_return","keepsake","lot","shift_limit","intro_job","sale_visit","scene_id","followup","advert","street_pick","rate"]:
+		if g.has(key): return false
+	return true
+
+static func visit_offer(g:Dictionary,item:Dictionary,base:int)->int:
+	var k:String=g.neighbour
+	var step:int=g.neighbour_round
+	if item.kind not in BONDS[k].needs[mini(3,step)] or (step>=3 and not Coast.signature(k,item)): return 0
+	if item.get("personal",false) or item.get("marked",false) or item.get("order","")!="" or item.get("order_tags",[]): return 0
+	if item.id==g.get("coat_received") or item.get("lock",false): return 0
+	if item.has("device") and (not Coast.Device.saleable(item.device) or item.device.owner!="" or not Coast.Device.state(item.device).runs): return 0
+	return price(k,step,item,base,g.street.get(item.kind,0))
 
 func stage(k:String)->int:
 	return mini(3,int(progress.get(k,0)))
@@ -43,45 +71,38 @@ func eligible(k:String,item:Dictionary)->bool:
 	if k not in BONDS or item.kind not in BONDS[k].needs[stage(k)]: return false
 	return stage(k)<3 or Coast.signature(k,item)
 
-func notice(s,item:Dictionary)->void:
-	if not s.flow.modern or s.flow.stage!="trading": return
-	for k in BONDS:
-		if dates.get(k,0)==s.day.day or not eligible(k,item): continue
-		dates[k]=s.day.day
-		progress[k]=mini(4,int(progress.get(k,0))+1)
-		var buyer:Dictionary=BONDS[k]
-		var text:String=buyer.name+"看过店里卖的"+s.inv.info(item.kind).name+"。"
-		if progress[k]==1: text+="给店里留了"+s.inv.info(buyer.gift).name+"。"
-		elif progress[k]==2:
-			s.market.introduce(s,buyer.partner,s.inv.info(item.kind).name)
-			text+="留下了收货地址。"
-		elif progress[k]==3: text+="还想订一件工坊样品。"
-		else: text+="认下这门手艺，会替你向外港作保。"
-		if k=="R" and progress[k]==1: text+="带油布和棉绳到理货台，邮局能请裁缝代做雨衣。"
-		if progress[k]!=2: s.day.record(text)
-
-func remaining(s)->int:
-	return 1+int(s.facilities.expansions.has("ground"))-(posted if today==s.day.day else 0)
+# 价钱和资格按同一次来访计算。看名片、街谈、寄货和代售都没有这个在场条件。
+func here(s,k:String)->bool:
+	if k not in BONDS or not s.flow.modern or s.flow.stage!="trading" or s.away() or s.day.shop!="open": return false
+	if not s.trade.serving or s.trade._draw_day!=s.day.day or not s.harbor._close(s,Counter.SHOP.till[0]): return false
+	var g:Dictionary=s.trade.current()
+	return g.get("neighbour")==k and g.id==BONDS[k].partner and g.get("greeted",false) and not g.seller \
+		and g.neighbour_round==progress.get(k,0) and dates.get(k)!=s.day.day and Contacts.knows_address(s,k)
 
 func tailor_here(s)->bool:
-	return progress.has("R") and s.coast.available(s) and s.harbor._close(s,preload("res://world/locations.gd").SHOP.till[0])
+	return progress.has("R") and here(s,"R") and not s.trade.current().has("coat_received")
 
 func tailoring(s)->Dictionary:
 	if not progress.has("R"): return {}
 	var ids:=[]
 	var need:=COAT_PARTS.duplicate()
-	for item in s.inv.owned():
-		if Landed.special_oilskin(item): continue
-		if item.kind not in need or not Coast.free_stock(s,item) or Coast.Advice.warning(s,item)!="" or item.get("lock",false): continue
+	# 与柜台同口径，只拿得到的普通料。相同材料先用低品相的一份。
+	var stock:Array=s.inv.owned().filter(func(i):return i.kind in COAT_PARTS and s.inv.sellable(i))
+	stock.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
+	for item in stock:
+		if item.kind not in need or item.id==s.inv.held or Landed.special_oilskin(item): continue
+		if not Coast.free_stock(s,item) or Coast.Advice.warning(s,item)!="" or item.get("lock",false): continue
 		need.erase(item.kind)
 		ids.append(item.id)
 	var cost:int=s.facilities.input_basis(s.inv,ids)
-	return {"day":s.day.day,"ids":ids,"need":need,"materials":cost,"fee":STITCH_FEE}
+	var originals:=[]
+	for id in ids: originals.append(s.inv.items[id].duplicate(true))
+	return {"day":s.day.day,"visit":s.trade.visit_key(),"ids":ids,"originals":originals,"need":need,"materials":cost,"fee":STITCH_FEE}
 
-func tailor(s,shown:Dictionary)->String:
-	if not tailor_here(s): return "带着料到一楼理货台碰面。"
+func sew_at_counter(s,shown:Dictionary)->String:
+	if not tailor_here(s): return "得等邮差带雨衣过来。"
 	var quote:=tailoring(s)
-	if quote!=shown or quote.need or quote.materials<0: return "用料变了，再核对一次。"
+	if quote!=shown or quote.need or quote.materials<0 or Coast.Advice.gaps(s,quote.ids): return "用料变了，再核对一次。"
 	if s.day.cash<STITCH_FEE: return "工钱还差 %d G。"%(STITCH_FEE-s.day.cash)
 	var trial:=Inventory.new()
 	if not trial.restore(s.inv.dump()): return "先把货理好。材料和工钱都没动。"
@@ -91,80 +112,82 @@ func tailor(s,shown:Dictionary)->String:
 	trial.items[uid].cost=quote.materials+STITCH_FEE
 	trial.items[uid].material="油布、棉绳"
 	if not s.inv.restore(trial.dump()): return "先把货理好。材料和工钱都没动。"
+	s.trade.queue[0].coat_received=uid
 	s.day.post(-STITCH_FEE,"采购","雨巷邮局 · 雨衣工钱","raincoat",1)
-	s.day.record("交给裁缝油布和棉绳，另付 %d G。雨衣收进背包。"%STITCH_FEE)
+	s.day.record("交给邮差油布、棉绳和 %d G，换下裁缝做好的雨衣。"%STITCH_FEE)
 	s.changed()
 	return ""
 
-func gift(s,k:String)->String:
-	if not s.coast.available(s) or not progress.has(k) or claimed.has(k): return "这份样料已领过。"
+func can_collect(s)->bool:
+	var k:String=s.trade.current().get("neighbour","")
+	return progress.has(k) and not claimed.has(k) and here(s,k)
+
+func collect_at_counter(s)->String:
+	if not can_collect(s): return "等送东西的人到柜台来。"
+	var k:String=s.trade.current().neighbour
+	if not _receive(s,k): return "先腾出空位。"
+	s.changed()
+	return ""
+
+func _receive(s,k:String)->bool:
+	if not progress.has(k) or claimed.has(k): return false
 	var kind:String=BONDS[k].gift
 	for loc in ["bag","shelf","store","kitchen"]:
-		var uid:String=s.inv.add(kind,loc,68,BONDS[k].name+" · 试样")
+		var uid:String=s.inv.add(kind,loc,68,BONDS[k].name+" · 回礼")
 		if uid!="":
 			claimed[k]=s.day.day
 			s.inv.items[uid].cost=0
-			s.changed()
-			return ""
-	return "先腾出空位。"
-
-func missed(s)->Dictionary:
-	if s.flow.modern: return {}
-	for row in s.market.misses:
-		if row.day<s.day.day-2 or row.need<1 or recovered.has(row.id) or row.kind in ["meal","water","open_plate","shades","disc_seat"]: continue
-		if row.kind not in s.inv.PROTECTED: return row
-	return {}
+			s.day.record("%s把%s送给我了。"%[Contacts.Cast.name_for(BONDS[k].partner),s.inv.info(kind).name])
+			return true
+	return false
 
 func stock(s,k:String)->Array:
 	var rows:=[]
-	var missed_row:=missed(s) if k=="M" else {}
-	if (k=="M" and not missed_row) or dates.get(k,0)==s.day.day: return rows
+	if k not in BONDS or dates.get(k)==s.day.day: return rows
 	for item in s.inv.owned():
-		if k=="M":
-			if item.kind!=missed_row.kind or item.q<missed_row.q: continue
-		elif not eligible(k,item): continue
-		if not Coast.free_stock(s,item): continue
-		rows.append(item)
+		if saleable(s,k,item): rows.append(item)
 	rows.sort_custom(func(a,b): return a.q>b.q if a.q!=b.q else a.id<b.id)
 	return rows
 
+func saleable(s,k:String,item:Dictionary)->bool:
+	if not eligible(k,item) or not s.inv.sellable(item) or not Coast.free_stock(s,item): return false
+	if item.get("lock",false) or s.trade.held_for(item.id)!="" or item.id==s.inv.held: return false
+	if item.get("personal",false) or item.get("marked",false) or item.get("order","")!="" or item.get("order_tags",[]): return false
+	if item.id==s.trade.current().get("coat_received"): return false
+	return Coast.Advice.gaps(s,[item.id]).is_empty()
+
 func quote(s,k:String,item:Dictionary)->int:
-	var base:int=s.trade.suggested(s.inv,item)
-	if k=="M": return roundi(base*1.3)+10
-	var rate:int=s.neighbours.rates().get(item.kind,0)
+	if not eligible(k,item): return 0
+	return price(k,int(progress.get(k,0)),item,s.trade.suggested(s.inv,item),s.neighbours.rates().get(item.kind,0))
+
+static func price(k:String,step:int,item:Dictionary,base:int,rate:int)->int:
 	var extra:=0
 	if item.get("device",{}).get("fixed",false): extra+=36
 	if item.get("sewn",{}).get("crest",false): extra+=25
-	var trial:int=[12,28,65,145][stage(k)]
-	if progress.get(k,0)>=4:
+	var trial:int=[12,28,65,145][mini(3,step)]
+	if step>=4:
 		trial=18
 		if k=="T" and Coast.Device.state(item.device).swing: trial+=44
 	return maxi(1,roundi(base*(1.15+rate/100.)))+trial+extra
 
-func handover(s,k:String,uid:String,day:int,amount:int)->String:
-	if not s.coast.available(s) or remaining(s)<=0 or day!=s.day.day: return "今天的跑腿已经出发了。"
-	var item:Dictionary=s.inv.items.get(uid,{})
-	if not item or not stock(s,k).any(func(a):return a.id==uid) or quote(s,k,item)!=amount: return "货品或需求已变，请再选一次。"
-	var miss:=missed(s) if k=="M" else {}
-	var buyer:String=miss.name if miss else BONDS[k].name
-	if today!=day:
-		posted=0
-		today=day
-	posted+=1
-	if miss:
-		recovered[miss.id]=day
-		for key in recovered.keys():
-			if recovered[key]<day-2: recovered.erase(key)
-	if item.has("device"):
-		item.device.holder=buyer
-		s.bench.outside[uid]=item.device
-	s.inv.remove(uid)
-	s.day.post(amount,"零售",buyer,item.kind,1,int(item.get("cost",0)),amount)
-	s.market.sold(s,[item],{"name":buyer,"id":"sample","kind":item.kind,"story":true},amount,false)
-	s.day.record("%s收下%s。"%[buyer,s.inv.info(item.kind).name])
-	s.trade.prune(s.inv)
-	s.changed()
-	return ""
+# sell_group 已核过人、货、原价。只接收这张刚从柜台过账的单，不从全店流水猜测买主。
+func paid(s,g:Dictionary,item:Dictionary)->void:
+	var k:String=g.neighbour
+	if not here(s,k) or not eligible(k,item) or s.inv.items.has(item.id) or s.trade.current().get("outcome")!="sold": return
+	dates[k]=s.day.day
+	progress[k]=mini(4,int(progress.get(k,0))+1)
+	var buyer:Dictionary=BONDS[k]
+	var kind:String=s.inv.info(item.kind).name
+	var note:String=g.name+"给"+buyer.name+"买走了"+kind+"。"
+	if progress[k]==1:
+		if not _receive(s,k): note+="没地方放回礼，下次见面再拿。"
+		if k=="R": note+="下次邮差会带件裁缝铺的雨衣来，拿油布、棉绳和 %d G 换。"%STITCH_FEE
+	elif progress[k]==2:
+		s.market.introduce(s,buyer.partner,kind)
+	elif progress[k]==3:
+		note+={"L":"守灯人想要一台收得清港务台的收音机。","R":"下回要一件结实的雨衣。","T":"下回要台开到高档也安静的扇子。"}[k]
+	elif g.neighbour_round==3: note+="给"+Coast.PORTS[k].name+"的介绍信也写好了。"
+	s.day.record(note)
 
 func supply_hint(s)->String:
 	var left:int=s.day.days_left(s.inv)

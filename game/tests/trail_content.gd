@@ -214,7 +214,9 @@ func _quality() -> void:
 		check(batch and batch[0].q==h.quality_for_risk(rng,risk), "实物按所在街区取值 "+id)
 	for bin in Trail.Roads.BINS:
 		var line:int=Trail.Roads.BINS[bin]
-		check(Trail.stock_risk(bin)==["low","medium","medium","high","high"][line], "长街按货位取档 "+bin)
+		var station:=floori(bin.get_slice("_",2).to_int()/float(Trail.Roads.SPAN))
+		var district:=line+int(station>=8)
+		check(Trail.stock_risk(bin)==["low","medium","medium","high","high","high"][district], "长街按货位所在街区取档 "+bin)
 	for risk in ["low","medium","high"]:
 		var rng:=RandomNumberGenerator.new()
 		rng.seed=82731

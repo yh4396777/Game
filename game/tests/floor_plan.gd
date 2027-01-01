@@ -67,6 +67,7 @@ func close_plan(use_mouse:=false)->void:
 	check(not g.panel.visible and g.world.goal=="" and g.s.dump()==before and face==g.world.facing,"合起纸与机身不走、不换层、不动货")
 
 func shot(label:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or "--shots" not in OS.get_cmdline_user_args(): return
 	var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
 	if folder.is_empty(): return
@@ -77,6 +78,8 @@ func shot(label:String)->void:
 func examine(label:String)->void:
 	var previous:Array[Rect2]=[]
 	var names:=[]
+	for glyph in "雾港杂货铺楼层图街区低潮东西涨第日B1F203456789":
+		check(chart.NOTES.has_char(glyph.unicode_at(0)),label+" 原笔迹 "+glyph)
 	check(chart._selected=="" and g.world.goal=="",label+" 打开不自动圈答案")
 	check(chart._pen==(Color("101715") if T.deep else T.PEN),label+" 墨色和模式一致")
 	for id:String in chart._labels:

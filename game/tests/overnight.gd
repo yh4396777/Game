@@ -9,6 +9,7 @@ func frames(n:int,axis:=0)->void:
 	for i in n: g.step(1./60.,axis)
 
 func capture(label:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	# 等待绘制的几帧内，外部窗口切换不能插入另一场失焦。失焦与恢复在床边单独触发。
 	g.sandbox=true
 	await shot(label)

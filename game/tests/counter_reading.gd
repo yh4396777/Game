@@ -197,9 +197,10 @@ func run():
 		await shot("reply")
 		stress()
 		await shot("story")
-		for i in 8:
+		for i in p._flow._chunks.size()+1:
 			if not p._flow.reading: break
 			key(KEY_ENTER)
+		check(not p._flow.reading,"读完全部台词才出现回答")
 		await shot("choices")
 		for i in 6: key(KEY_DOWN)
 		check(p._choices[6].has_focus() and p._choices[6].get_global_rect().end.y<=813 and not p.shortcuts.has(KEY_5),"seven choices")

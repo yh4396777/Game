@@ -115,7 +115,7 @@ func _build() -> void:
 			b.draw.connect(_product.bind(b,kind))
 			var w:=width-313
 			T.label(self,info.name,Rect2(x+76,y,w,h*.53),px)
-			T.label(self,"品质 %d"%offer.q,Rect2(x+76,y+h*.5,w,h*.48),T.px(17),T.SOFT)
+			T.label(self,"品质 %d"%offer.q,Rect2(x+76,y+h*.5,w,h*.48),T.px(T.CAPTION),T.SOFT)
 			T.label(self,status,Rect2(x+width-237,y+h*(.45 if b.disabled else 0.),237,h*(.55 if b.disabled else 1.)),T.px(18),T.SOFT if b.disabled else T.PAPER,HORIZONTAL_ALIGNMENT_RIGHT)
 			y+=h+4
 

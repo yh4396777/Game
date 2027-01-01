@@ -328,7 +328,9 @@ static func test_batch(inv,samples:Array,power:Dictionary) -> String:
 	var pending:={}
 	for sample in samples:
 		if not _current(inv,sample): return "有瓶水动过了，重新挑一批再测。"
-		if sample.get("liquid","")=="water" and sample.proof<3: pending[sample.id]=true
+		if sample.loc!="bag" or sample.get("liquid","")!="water" or sample.get("ml",0)<=0:
+			return "把要验的水带到台上。"
+		if sample.proof<3: pending[sample.id]=true
 	if pending.size()>power.get("energy",0): return "需要 %d 点能源，现有 %d 点。"%[pending.size(),power.get("energy",0)]
 	if pending.is_empty(): return ""
 	power.energy-=pending.size()

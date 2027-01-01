@@ -85,7 +85,7 @@ func door(big:bool)->void:
 	Hand.move(g,at+Vector2(0,63))
 	settle(4)
 	check(outside.home_pull>.6 and outside.home_pull<.9 and s.away() and s.run.remaining<air,"门跟手，未松手仍然耗气")
-	check(g.grip.visible and "结束今晚" in g.grip.accessibility_name and " E" not in g.grip.hint,"门旁保留后果，不露按键")
+	check(g.grip.visible and "结束今晚" in g.grip.accessibility_name and " E" not in g.grip.hint and not "按住" in g.grip.hint,"门旁保留后果，不露按键和操作说明")
 	await shot("open-a-crack"+suffix)
 	Hand.move(g,at+Vector2(0,4))
 	Hand.mouse(g,at+Vector2(0,4),false)

@@ -15,12 +15,12 @@ static func render(p,arg:String) -> void:
 	var key:=arg.get_slice(":",0)
 	var contact:Dictionary=s.local_trade.BONDS[key]
 	var first:bool=not Contacts.knows_address(s,key)
-	var replies:=[["street_accept","地址写这儿吧。" if first else "我记着呢。"],["back","我先走了。"]]
+	var replies:=[["street_accept","西巷九号，开门了你来。" if first else "我记着呢。"],["back","我先走了。"]]
 	if key=="R" and s.water_book.can_meet(s):
 		if ":" in arg:
 			_post(p,contact,arg)
 			return
-		if not s.water_book.sent_on: replies.insert(1,["post/ask","周婶跟石师傅，见着了吗？"])
+		if not s.water_book.sent_on: replies.insert(1,["post/ask","那瓶水，还要捎吗？" if s.water_book.met_on else "车架上还空着个瓶套？"])
 		else: replies.insert(1,["post/recall","上回那趟跑得怎样？"])
 	_show(p,contact.partner,Contacts.Cast.name_for(contact.partner),Contacts.line(s,key),replies)
 
@@ -36,7 +36,7 @@ static func _post(p,contact:Dictionary,arg:String)->void:
 		elif w.recipient=="keep": body="成，我空着车架走。有人问起，就说咱这趟没捎上。"
 		else: body="捆好了。半升，一瓶，给%s。我在车把上划个记号，别送岔了。"%w.RECIPIENTS[w.recipient]
 	elif mode=="ask":
-		body="周婶替六家排队，今儿轮到她。老石离岗打水就扣工钱。阿莫斯说你在西巷开了铺子，我就来问问。车架只剩一个瓶套，肯白捎一瓶吗？"
+		body="周婶替六家人排队打水，老石离岗就扣工钱。车上能捎一瓶，你肯送吗？"
 		replies=[["post/pick","你先看看我包里的水。"],["post/keep","这一趟，我恐怕帮不上。"],["back","我还得想想。"]]
 	elif mode=="keep":
 		body="那我就走了。两家都得自己去旧街提水。车开了，这一趟就赶不上了。"
@@ -45,7 +45,7 @@ static func _post(p,contact:Dictionary,arg:String)->void:
 		var items:Array=w.bottles(s)
 		var i:=clampi(arg.get_slice(":",2).to_int(),0,maxi(0,items.size()-1))
 		if items.is_empty():
-			body="邮袋里还有信，只捎原封半升的瓶装水，得验过能喝。留给自己或答应别人的别动。包里没合适的，下回再说。"
+			body="得是原封的半升瓶，验过能喝。你自留的、许了人的，我不拿。"
 			replies=[["back","我回去找找。"],["post/keep","这一趟就别捎了。"]]
 		elif mode=="pick":
 			var item:Dictionary=items[i]
@@ -54,8 +54,8 @@ static func _post(p,contact:Dictionary,arg:String)->void:
 			if items.size()>1: replies.insert(2,["post/pick:"+str((i+1)%items.size()),"换一瓶看看。　%d / %d"%[i+1,items.size()]])
 		elif mode in ["house","bunk"]:
 			var warning:="你手头能放心喝的水就这一瓶了。" if w.last_water(s) else ""
-			body=warning+"这一瓶连瓶送出，不收钱，捎走就拿不回了。"+("老石得自己离岗去排队。" if mode=="house" else "周婶排到的这趟就落空了。")
-			replies=[["post/ask","慢点，先别捆。"],["post/send_"+mode,"送给%s，半升，白送。"%w.RECIPIENTS[mode]]]
+			body=warning+"连瓶白送，捆上车我可就走了。"
+			replies=[["post/ask","慢点，先别捆。"],["post/send_"+mode,"捎给%s。半升，不要钱。"%w.RECIPIENTS[mode]]]
 			p.set_meta("post_offer",{"item":items[i].duplicate(true),"last":w.last_water(s),"who":mode,"day":s.day.day})
 	_show(p,contact.partner,Contacts.Cast.name_for(contact.partner),body,replies)
 
@@ -113,11 +113,8 @@ static func stall(p,part:String) -> void:
 		"notice":
 			_show(p,"vendor","邻店老板","食堂的清运单。你肯签个名，我就挂摊前。\n来往的人都看得见。不想签也成，箱子归你。",[
 				["stall_price","先放回去。"],["stall_name","签上维克·雷恩。"],back])
-			var sheet:=Control.new()
-			sheet.mouse_filter=Control.MOUSE_FILTER_IGNORE
-			p.card.add_child(sheet)
-			sheet.draw.connect(preload("res://ui/water_papers.gd").witness.bind(sheet,p.get_meta("paper_right",false)))
-			sheet.accessibility_name="旧食堂清运单。柜架、营业牌一箱，送到西巷九号。签名处空着。"
+			var sheet:=preload("res://ui/water_papers.gd").Witness.new()
+			sheet.present(p)
 
 static func _show(p,who:String,speaker:String,body:String,options:Array,prior:="") -> void:
 	var past:=[]

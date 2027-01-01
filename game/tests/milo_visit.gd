@@ -45,6 +45,60 @@ func _drag(at:Vector2)->void:
 	ev.button_mask=MOUSE_BUTTON_MASK_LEFT
 	root.push_input(ev,true)
 
+func _hover(at:Vector2)->void:
+	var ev:=InputEventMouseMotion.new()
+	ev.position=at
+	ev.global_position=at
+	ev.relative=Vector2(4,1)
+	root.push_input(ev,true)
+
+func _pad(button:JoyButton)->void:
+	var event:=InputEventJoypadButton.new()
+	event.button_index=button
+	for down in [true,false]:
+		event.pressed=down
+		root.push_input(event,true)
+
+func _backward()->void:
+	var ev:=InputEventKey.new()
+	ev.keycode=KEY_TAB
+	ev.shift_pressed=true
+	for down in [true,false]:
+		ev.pressed=down
+		root.push_input(ev,true)
+
+func _rows(card,expected:Array)->void:
+	var lines:Array=card._printed.lines
+	check(lines.size()==expected.size(),"实物行数 "+str(expected)+" "+str(lines.size()))
+	if lines.size()!=expected.size() or lines.is_empty(): return
+	var stage:String=card.beat.stage
+	var serial:int=card._serial
+	var path:Array=card.path.duplicate()
+	var visitor=card._gloss
+	var place:Transform2D=card._projection()
+	for j in lines.size():
+		var mark:Dictionary=lines[j]
+		var at:Vector2=place*card._printed.center(j)
+		_hover(at)
+		check(mark.zh==expected[j] and visitor.line==expected[j] and visitor.accessibility_name==expected[j],"原字 "+str(mark.text)+" "+visitor.line)
+		check(visitor.visible and not visitor.get_rect().has_point(at) and not visitor.get_rect().intersects(card._speech.get_rect()),"译文避开原字和字幕 "+str(mark.text))
+		for k in range(j):
+			var other:Dictionary=lines[k]
+			# 还原到行自身的纸面坐标。屏幕外接矩形会把斜纸两行的空隙也算成字。
+			var footprint:Rect2=mark.place.affine_inverse()*other.place*other.rect
+			check(not mark.rect.intersects(footprint),"实物字不重叠 "+str(mark.text)+" "+str(other.text)+" "+str(mark.rect)+" "+str(footprint))
+	_hover(Vector2(55,73))
+	check(visitor.line=="" and not visitor.visible,"移出纸面译文全收")
+	for j in lines.size():
+		key(KEY_TAB if j%2 else KEY_T)
+		check(visitor.index==j and visitor.line==expected[j],"键盘逐行 "+expected[j])
+	_pad(JOY_BUTTON_Y)
+	check(visitor.index==0 and visitor.line==expected.front(),"手柄逐行")
+	_backward()
+	check(visitor.index==lines.size()-1 and visitor.line==expected.back(),"反向逐行")
+	check(card.beat.stage==stage and card._serial==serial and card.path==path,"读原件不替答")
+	_hover(Vector2(45,74))
+
 func _meeting(large:bool)->void:
 	var s=_start(large)
 	if not s or not _to("start"): return
@@ -60,6 +114,18 @@ func _meeting(large:bool)->void:
 	hit("respond/"+("thumb" if large else "sleeve"))
 	if not _to("seven",4): return
 	await shot("book"+suffix)
+	var face=g.panel.get_child(0)
+	var front:=["西岸康复院","义肢科　训练记录","米洛","右手　2082 年"]
+	_rows(face,front)
+	click(face._book._page.pivot,MOUSE_BUTTON_WHEEL_UP)
+	check(face._book._page.near and face.beat.stage=="seven","未说好前只能凑近看封面")
+	click(face._book._page.pivot)
+	check(not face._book._page.back and face.beat.stage=="seven","封面挡住下一句")
+	_rows(face,front)
+	key(KEY_TAB)
+	await shot("milo-front"+suffix)
+	_pad(JOY_BUTTON_LEFT_SHOULDER)
+	check(not face._book._page.near and not face._gloss.visible,"缩回封面清除译文")
 	if large:
 		hit("respond/recall")
 	else:
@@ -85,7 +151,7 @@ func _meeting(large:bool)->void:
 		await shot("taken")
 		key(KEY_ESCAPE)
 		check(not notes._comparison.visible and notes._paper.back,"收起手机还能看纸")
-		hit("back")
+		key(KEY_ESCAPE)
 		check(_saved_stage(s,"pictured"),"拍照下楼前可续玩")
 		check(not notes._home.photo_lifted,"住院单放回原处")
 		_approach("till")
@@ -96,18 +162,45 @@ func _meeting(large:bool)->void:
 	var card=g.panel.get_child(0)
 	var book=card._book
 	var center:Vector2=book._page.pivot
+	check(card._direct and g.panel._choices.is_empty(),"手册翻页不再给同一动作的答句")
 	_pointer(center,true)
 	_drag(center-Vector2(48,7))
 	check(book.busy(),"按住手册")
+	key(KEY_T)
+	key(KEY_1)
+	check(not card._gloss.visible and card.beat.stage=="lamps","抬起手册不能透读或替答")
 	g._background(true)
 	g._background(false)
 	check(not book.busy() and not book._page.back and card.beat.stage=="lamps","失焦松手，手册还扣着")
 	_pointer(center-Vector2(48,7),false)
 	if large: key(KEY_ENTER)
-	else: click(center)
+	else:
+		_pointer(center,true)
+		_drag(center-Vector2(266,9))
+		_pointer(center-Vector2(266,9),false)
 	if not _to("drawing"): return
 	check(book._page.back and book._slip.visible and book._compare!=large,"翻开手册，未挪开票")
 	await shot("compare"+suffix)
+	var stamps:=["西岸　2082 年"]
+	if not large: stamps.append("东岸　2083 年")
+	_rows(card,stamps)
+	_hover(book._slip.position)
+	check(not card._gloss.visible,"票上不浮现下面的字")
+	var pin:Vector2=book._sheet()*book.COVER.get_center()
+	click(pin,MOUSE_BUTTON_WHEEL_UP)
+	check(book._page.near and book._slip.position.distance_to(book._sheet()*book.COVER.get_center())<.05 and book._slip.scale.x>1.2,"领货票和底下那张纸一起放大")
+	_rows(card,stamps)
+	key(KEY_T)
+	await shot("milo-stamp"+suffix)
+	key(KEY_Z)
+	if not large:
+		click(book.PHONE,MOUSE_BUTTON_WHEEL_UP)
+		check(book._enlarged=="phone" and not book._page.near,"只放大对照照片")
+		_rows(card,stamps)
+		_hover(card._printed.center(1))
+		await shot("milo-phone")
+		click(book.PHONE,MOUSE_BUTTON_WHEEL_DOWN)
+	check(card.beat.stage=="drawing" and card.beat.i==0,"查看纸上的字不会提前敲笔")
 	if not _to("drawing",1): return
 	if large: hit("respond/metal")
 	else:
@@ -125,6 +218,16 @@ func _meeting(large:bool)->void:
 	hit("respond/wood")
 	if not _to("wood"): return
 	var at:Vector2=book._slip.position
+	check(g.panel._choices.is_empty() and card._direct,"不重复放挪票按钮")
+	var stamp:Vector2=card._printed.center(0)
+	_pointer(at,true)
+	_drag(stamp)
+	key(KEY_T)
+	check(not card._gloss.visible and book._covered(stamp) and book.lettering().lines.size()==stamps.size()-1,"实票盖住章时不读背后的字")
+	g._background(true)
+	g._background(false)
+	_pointer(stamp,false)
+	check(book._slip.position==at and not book.busy() and card.beat.stage=="wood","失焦归还票据")
 	_pointer(at,true)
 	_drag(at+Vector2(47,15))
 	check(book.busy() and book._slip.position.x>at.x,"票跟着手走")
@@ -178,7 +281,7 @@ func _meeting(large:bool)->void:
 	if large: key(KEY_T)
 	await shot("revisit"+suffix)
 	key(KEY_ESCAPE)
-	hit("back")
+	key(KEY_ESCAPE)
 
 	var snapshot:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
 	if not large:
@@ -203,6 +306,16 @@ func _meeting(large:bool)->void:
 	check(("别家" in greeting) if large else ("一班一袋" in greeting),"没订咖啡的人不谈交货")
 	if not _to("start",1): return
 	await shot("weigh"+suffix)
+	var weight=g.panel.get_child(0)
+	var cargo:=["七号仓","船名","黎明四号","货物","废铜","总重","3.5 吨"]
+	_rows(weight,cargo)
+	click(weight._printed.center(4))
+	key(KEY_Z)
+	check(weight._book._enlarged=="weigh" and weight.beat.i==1,"单据不穿透听下去")
+	_rows(weight,cargo)
+	_hover(weight._printed.center(4))
+	await shot("cargo"+suffix)
+	key(KEY_Z)
 	if not _to("start",3): return
 	key(KEY_1)
 	if not _to("road"): return
@@ -251,6 +364,122 @@ func _dispatch(s,path:String)->bool:
 	check(s.market.submit(s,"milo",selection,true)!="","不能重复退订")
 	return true
 
+func _bid(outcome:String,large:bool)->void:
+	var s=_day(17,7)
+	g._apply_access({"show_keys":false,"instant":true,"quiet_motion":true,"large":large,"ink":large})
+	g.world.markers=false
+	s.flow.flags.merge({"sign":true,"mobile":true,"bag":true,"till":true,"shelf":true},true)
+	s.flow.acknowledged=16
+	s.inv.field.mark("open_plate",s.inv.issue(),"installed")
+	s.pickup.call_on=16
+	s.pickup.learned=true
+	var owned:=outcome!="absent"
+	if owned:
+		s.water_book.reel=s.inv.add(s.water_book.REEL,"shelf",78,s.water_book.ORIGIN)
+		check(s.water_book.has_reel(s),"原带在铺里")
+	s.pickup.schedule(s)
+	s.prepare_counter()
+	var i:int=s.trade.queue.find_custom(func(q): return q.get("scene_id","")=="offer")
+	check(i>=0,"安德烈来问原带")
+	if i<0: return
+	s.trade.queue.push_front(s.trade.queue.pop_at(i))
+	check(s.trade.open(s.day,s.market.orders)=="","开门等安德烈")
+	s.day.hour=8
+	g._sync(true)
+	_approach("till")
+	if not _to("start",9): return
+	hit("respond/quote")
+	if not _to("quote"): return
+	var card=g.panel.get_child(0)
+	var leaf=card._offer
+	var start:Vector2=leaf.pivot
+	var initial:int=s.day.cash
+	var original:String=s.water_book.reel
+	var path:Array=card.path.duplicate()
+	var rect:=Rect2(Vector2.ZERO,leaf.dimensions)
+	check(not leaf.back and card._direct and g.panel._choices.is_empty(),"翻面只看纸")
+	var front:=["声音素材收购单","地方声音馆","第十一卷","感官记录原带","一盘","现付","现付 4,800 G"]
+	var back:=["分发清单","南岸","三家康复院","新兵营","东、西两岸","晴天版","雨声另存"]
+	for ink in card._offer_inks:
+		for line in ink.lines:
+			check(rect.grow(-38).encloses(line.place*line.rect),"报价条目不压纸边 "+line.text)
+	if outcome!="absent":
+		_rows(card,front)
+		await shot("bid-front-"+outcome)
+		click(start,MOUSE_BUTTON_WHEEL_UP)
+		_rows(card,front)
+		_hover(card._projection()*card._printed.center(6))
+		await shot("bid-price-"+outcome)
+		check(card._offer.near and card._gloss.visible,"放大后价格译文")
+		_pointer(start,true)
+		_drag(start+Vector2(249,14))
+		key(KEY_ENTER)
+		key(KEY_2)
+		key(KEY_T)
+		check(leaf._moving() and not leaf.back and not card._gloss.visible and card.path==path,"松手前不偷读，不替答")
+		key(KEY_ESCAPE)
+		_pointer(start,false)
+		check(g.panel.visible and card.beat.stage=="quote" and not leaf._moving(),"取消还在报价前")
+		leaf._stilled=false
+		key(KEY_R)
+		check(leaf._moving(),"键盘翻页尚未落稳")
+		g._background(true)
+		g._background(false)
+		leaf._stilled=true
+		check(not leaf._moving() and not leaf.back and card.path==path,"失焦中断翻页")
+		_pointer(start,true)
+		_drag(start+Vector2(72,-28))
+		_pointer(start+Vector2(72,-28),false)
+		check(card.path==path and not leaf.back,"拖得不够就退回本页")
+		_pointer(start,true)
+		_drag(start-Vector2(288,14))
+		_pointer(start-Vector2(288,14),false)
+	else: _pad(JOY_BUTTON_A)
+	if not _to("reverse"): return
+	check(leaf.back and card.path.size()==path.size()+1,"实际翻稳才读去向")
+	if outcome!="absent":
+		_rows(card,back)
+		_hover(card._projection()*card._printed.center(4))
+		await shot("bid-distribution-"+outcome)
+		key(KEY_R)
+		check(not leaf.back and card.path==path and not card._gloss.visible,"反翻报价不接受价格")
+		key(KEY_SPACE)
+		check(leaf.back and card.beat.stage=="reverse","再翻只推进一句")
+	if not _to("terms"): return
+	hit("respond/bid")
+	if not _to("bid"): return
+	key(KEY_R)
+	if not _to("terms"): return
+	check(initial==s.day.cash and s.water_book.has_reel(s)==owned and s.pickup.offer=="","复看报价不扣带、不入账")
+	if outcome=="sold":
+		hit("respond/sell")
+		if not _to("sell"): return
+		check("管不着" in card._speech.text and "4,800 G" in g.panel._choices[1].accessibility_name,"签前保留后果与价钱")
+		var commit:Vector2=g.panel._choices[1].get_global_rect().get_center()
+		_pointer(start,true)
+		_drag(commit+Vector2(245,0))
+		key(KEY_2)
+		_pointer(commit+Vector2(245,0),false)
+		check(s.day.cash==initial and s.water_book.has_reel(s) and card.beat.stage=="sell" and not card._offer.back,"翻页松在成交答话上也不能成交")
+		_rows(card,front)
+		await shot("bid-confirm")
+		click(start,MOUSE_BUTTON_RIGHT)
+		check(card.beat.stage=="terms" and s.water_book.has_reel(s),"确认可以反悔")
+		hit("respond/sell")
+		hit("respond/@sold")
+		g.command("visit_done/sold")
+		check(s.day.cash==initial+4800 and not s.inv.items.has(original) and s.water_book.sold,"收款一次，交出原件")
+	elif outcome=="kept":
+		hit("respond/keep")
+		if not _to("keep",1): return
+		hit("respond/@kept")
+		check(s.day.cash==initial and s.water_book.has_reel(s) and s.inv.items.has(original),"拒绝保留原件")
+	else:
+		hit("respond/absent")
+		hit("respond/@absent")
+		check(s.day.cash==initial and not s.water_book.sold,"无原带无收款")
+	check(s.pickup.offer==outcome,"安德烈来访 "+outcome)
+
 func run()->void:
 	g=Main.new()
 	g.sandbox=true
@@ -260,6 +489,9 @@ func run()->void:
 	await process_frame
 	await _meeting(false)
 	await _meeting(true)
+	await _bid("sold",false)
+	await _bid("kept",true)
+	await _bid("absent",false)
 	g.panel.clear()
 	g.audio.end_run()
 	g.queue_free()

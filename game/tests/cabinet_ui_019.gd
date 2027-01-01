@@ -23,6 +23,10 @@ func _place(x:int) -> void:
 	# Clicking the upper edge of the cabinet must place it on this floor.
 	var rect:=C.drawer_face(x)
 	click(g.world.stage.to_global(rect.position+Vector2(8,4)))
+	check(g.layout.visible and g.layout.confirm.visible and g.s.facilities.units.size()==before,"点柜面只核用料，尚未安装")
+	if g.layout.confirm.visible:
+		check(g.layout.ghost.facilities.preview.x==C.COUNTER_SITES[C.drawer_index(x)] and g.layout.ghost.facilities.preview.level==1,"柜面边沿对应同层凹位")
+		click(g.layout.confirm.get_global_rect().get_center())
 	check(not g.layout.visible and g.s.facilities.units.size()==before+1,"mouse placement on cabinet face")
 	if g.layout.visible: g.layout.cancel()
 

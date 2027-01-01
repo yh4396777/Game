@@ -133,6 +133,8 @@ func offer(uid:String) -> void:
 	await protected_grain(uid)
 	g._apply_access({"large":true,"ink":true,"quiet_motion":true})
 	key(KEY_E)
+	var line:String=g.panel._flow._body.text.replace("\n","")
+	check(not g.panel._flow.reading and "一份谷物" in line and "明晚" in line and "两只" in line and "退不了" in line and button("baker/give").is_visible_in_tree(),"大字也在交割前同屏读全数量、领取日和不可退")
 	await shot("baker-offer-large")
 	var here:Vector2=s.feet
 	s.feet.x-=90

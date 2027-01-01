@@ -34,12 +34,14 @@ func click(point: Vector2) -> void:
 		root.push_input(event,true)
 
 func frame(label:String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	var leak:=preload("res://tests/visible_copy.gd").leak(game.panel)
 	check(leak.is_empty(),label+" 暴露内部编号 "+leak)
 	if not shots: return
 	for i in 3: await process_frame
 	await RenderingServer.frame_post_draw
-	var dir:=ProjectSettings.globalize_path("res://../build/v3-field").simplify_path()
+	var dir:=OS.get_environment("FOG_TRAIL_SHOTS")
+	if dir=="": dir=ProjectSettings.globalize_path("res://../build/v3-field").simplify_path()
 	DirAccess.make_dir_recursive_absolute(dir)
 	check(root.get_texture().get_image().save_png(dir.path_join(label+suffix+".png"))==OK,label)
 
@@ -202,3 +204,15 @@ func review() -> void:
 	s.run.remaining=58.5
 	game.step(.1)
 	await frame("watch")
+	var motion:=InputEventMouseMotion.new()
+	motion.position=game.hud._watch_center()
+	motion.global_position=motion.position
+	root.push_input(motion,true)
+	game.hud.refresh(false)
+	check(game.hud._read_watch and "0:59" in game.hud.accessibility_name,"指向旧怀表才展开时间")
+	await frame("watch-read")
+	motion.position=Vector2(946,514)
+	motion.global_position=motion.position
+	root.push_input(motion,true)
+	game.hud.refresh(false)
+	check(not game.hud._read_watch,"移开后收回时间")

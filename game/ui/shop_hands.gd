@@ -5,10 +5,11 @@ const Keys=preload("res://ui/keymap.gd")
 const Read=preload("res://ui/reading.gd")
 const WalkIns=preload("res://shop/walk_ins.gd")
 const Prices=preload("res://shop/street_prices.gd")
+const Routes=preload("res://raid/wing_routes.gd")
 const HOLD:=.64
 const DRAG:=83.
-const WORDS:={"till":"装收银台","shelf":"架薄柜","sign":"翻牌营业","shutter_pull":"拉一截卷闸","exit":"拉门回店"}
-const AXIS:={"till":Vector2.UP,"shelf":Vector2.UP,"sign":Vector2.RIGHT,"shutter_pull":Vector2.DOWN,"exit":Vector2.DOWN}
+const WORDS:={"till":"装收银台","shelf":"架薄柜","sign":"翻牌营业","shutter_pull":"拉一截卷闸","exit":"拉门回店",Routes.CHAIN:"攀过锚链",Routes.DRAIN:"蹚过泄水管",Routes.CHUTE:"抓住滑道"}
+const AXIS:={"till":Vector2.UP,"shelf":Vector2.UP,"sign":Vector2.RIGHT,"shutter_pull":Vector2.DOWN,"exit":Vector2.DOWN,Routes.CHAIN:Vector2.DOWN,Routes.DRAIN:Vector2.RIGHT,Routes.CHUTE:Vector2.UP}
 var focus_id:=""
 var held:=""
 var committing:=""
@@ -27,6 +28,7 @@ var _target:=Rect2()
 var _at_actor:=Vector2.ZERO
 var _last:=Vector2.ZERO
 var _sample:=0.
+var _worn:={}
 
 func _ready()->void:
 	size=Vector2(1600,900)
@@ -39,6 +41,7 @@ static func applies(g,id:String)->bool:
 	var m=g.world
 	if not s.flow.modern or not m.places.has(id) or m.stair: return false
 	if s.away():
+		if id in Routes.WORN_PATHS: return not Routes.wear_offer(s,id).is_empty()
 		return id=="exit" and s.flow.stage=="trading" and m.still_at_door and m.at_night_door()
 	if s.level!=1: return false
 	if id=="shutter_pull": return s.neighbours.can_try_door(s)
@@ -66,7 +69,10 @@ func _note(g,id:String)->String:
 		"till","shelf":
 			var parts:=PackedStringArray()
 			for kind in g.s.flow.PARTS[id]: parts.append(g.s.inv.info(kind).name+" × 1")
-			return "　".join(parts)+"　用时 1 小时"
+			return "　".join(parts)
+		Routes.CHAIN,Routes.DRAIN,Routes.CHUTE:
+			var use:=Routes.wear_offer(g.s,id)
+			return "%s　耐久 %d → %d"%[use.name,use.left,use.left-1] if use else ""
 		"exit": return "进门就结束今晚的夜探。"
 		"sign": return sign_note(g.s)
 	return ""
@@ -91,12 +97,13 @@ func _show(g,id:String,linger:=false)->void:
 		_sample=.36
 	_place(g)
 	# 出门时给街景留空，只有碰门后才说结束一趟的后果。
-	visible=not g.notice.visible and (id!="exit" and g.world.markers or _ready_key or held!="" or _rest>0. or g.world._hover_id==id)
+	visible=not g.notice.visible and (id!="exit" and id not in Routes.WORN_PATHS and g.world.markers or _ready_key or held!="" or _rest>0. or g.world._hover_id==id)
 	var action:String=WORDS[id]
-	if progress>=1. and held=="shutter_pull": action="松手听响"
+	if progress>=1. and held in Routes.WORN_PATHS: action="松手过去"
+	elif progress>=1. and held=="shutter_pull": action="松手听响"
 	elif progress>=1. and held!="": action="松开回店" if id=="exit" else ("松开营业" if id=="sign" else "松手安好")
 	elif _ready_key and g.panel.show_keys: action="回车  "+action
-	else: action=("按住 "+Keys.label(KEY_E)+"  " if g.panel.show_keys else "按住")+action
+	elif g.panel.show_keys: action="按住 "+Keys.label(KEY_E)+"  "+action
 	hint=action
 	accessibility_name=hint+"。"+_details
 	g.world.grip_label=id if visible else ""
@@ -116,6 +123,7 @@ func _push(g,value:float)->void:
 	m.marks.queue_redraw()
 	if focus_id in ["shutter_pull","sign"]: m.details.queue_redraw()
 	if focus_id=="exit": m.street.trail_stage.pull_home(progress)
+	if focus_id in Routes.WORN_PATHS: m.street.trail_stage.pull_crossing(focus_id,progress)
 	if focus_id in ["till","shelf"]:
 		m.house.installing=focus_id
 		m.house.lift=progress
@@ -134,6 +142,7 @@ func cancel(g)->void:
 	focus_id=""
 	_ready_key=false
 	_owner=0
+	_worn={}
 	_dragging=false
 	_rest=0.
 	hint=""
@@ -146,6 +155,7 @@ func start(g,id:String,pointer:bool,at:=Vector2.ZERO)->bool:
 	if held!="": return true
 	g.notice.hide()
 	held=id
+	_worn=Routes.wear_offer(g.s,id)
 	_owner=g.s.get_instance_id()
 	_date=g.s.day.day
 	_mouse=pointer
@@ -159,7 +169,7 @@ func start(g,id:String,pointer:bool,at:=Vector2.ZERO)->bool:
 	return true
 
 func _same(g,id:String)->bool:
-	return _owner==g.s.get_instance_id() and _date==g.s.day.day and _can_touch(g,id)
+	return _owner==g.s.get_instance_id() and _date==g.s.day.day and _can_touch(g,id) and (id not in Routes.WORN_PATHS or not _worn.is_empty() and _worn==Routes.wear_offer(g.s,id))
 
 func _finish(g,commit:bool)->void:
 	var id:=focus_id
@@ -167,12 +177,14 @@ func _finish(g,commit:bool)->void:
 	if not allowed:
 		cancel(g)
 		return
+	var original:=_worn
 	if not commit:
 		var keyboard:=not _mouse
 		cancel(g)
 		attend(g,id)
 		# 可用两次独立按键完成，避免把连续的 E 输入当作确认。
 		_ready_key=keyboard
+		_worn=original
 		_owner=g.s.get_instance_id()
 		_date=g.s.day.day
 		_show(g,id)
@@ -183,6 +195,7 @@ func _finish(g,commit:bool)->void:
 		"sign": g.command("open")
 		"shutter_pull": preload("res://ui/neighbourhood.gd").sound_trial(g,false)
 		"exit": g.command("finish_at_door")
+		Routes.CHAIN,Routes.DRAIN,Routes.CHUTE: g._crossing(id,original.action)
 		_: g.command("lesson/"+id)
 	committing=""
 
@@ -196,11 +209,11 @@ func handle(g,ev:InputEvent)->bool:
 			if _dragging:
 				var direction:Vector2=AXIS[held]
 				var pull:=delta.dot(direction)
-				if held=="sign": pull=absf(pull)
+				if held in ["sign",Routes.DRAIN]: pull=absf(pull)
 				_push(g,clampf(pull/DRAG,0.,1.) if absf(delta.dot(direction.orthogonal()))<80. else 0.)
 			return true
 		if ev is InputEventMouseButton and _mouse and ev.button_index==MOUSE_BUTTON_LEFT and not ev.pressed:
-			_finish(g,progress>=1. and ev.position.distance_to(_last)<36.)
+			_finish(g,progress>=1. and ev.position.distance_to(_last)<36. and get_viewport_rect().has_point(ev.position))
 			return true
 		if ev is InputEventKey and not _mouse and Keys.resolve(ev.keycode)==KEY_E:
 			if not ev.pressed: _finish(g,progress>=1.)
@@ -219,7 +232,7 @@ func handle(g,ev:InputEvent)->bool:
 	return false
 
 func advance(g,delta:float,axis:int)->void:
-	if axis!=0 or g.s.day.pressure>=5 or (held!="" and not _same(g,held)):
+	if axis!=0 or g.s.day.pressure>=5 or (held!="" and not _same(g,held)) or (_ready_key and focus_id in Routes.WORN_PATHS and not _same(g,focus_id)):
 		cancel(g)
 		return
 	var near:String=g.world.nearby()
@@ -243,7 +256,7 @@ func _draw()->void:
 	var h:=line*(1+rows.size())
 	var x:=clampf(anchor.x+68.,82.,1510.-width)
 	var y:=clampf(anchor.y-h-44.,150.,673.-h)
-	if focus_id in ["till","shelf","exit"]:
+	if focus_id in ["till","shelf","exit"] or focus_id in Routes.WORN_PATHS:
 		# 拿取说明避开老雷的肩膀和正在升起的柜面。
 		x=clampf(maxf(anchor.x,_at_actor.x)+145.,66.,1534.-width)
 		if x<_at_actor.x+110.: x=clampf(minf(anchor.x,_at_actor.x)-width-140.,66.,1534.-width)

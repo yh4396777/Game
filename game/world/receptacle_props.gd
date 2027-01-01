@@ -6,14 +6,26 @@ const Local = preload("res://world/room_receptacle.gd")
 const QUAY = preload("res://art/foreshore.png")
 const STEEL = preload("res://art/locker.png")
 const ENAMEL = preload("res://art/trunk.png")
-const PAPER = preload("res://art/lunch.png")
+const SHELLS=preload("res://art/street_containers.png")
+const State=Receptacles.Shell
+# 中线是钉合的箱体底边，翻起的纸耳和木盖另外量。
+const CARDBOARD:=[Rect2(66,107,312,238),Rect2(469,105,314,240),Rect2(845,51,373,300)]
+const SLATS:=[Rect2(52,551,336,241),Rect2(459,539,334,252),Rect2(868,425,336,366)]
+const ENAMEL_LIDS:=[Rect2(54,960,330,265),Rect2(461,953,328,272),Rect2(869,850,332,375)]
 const INK := Color("10171c")
 const BRASS := Color("efc27e")
 const EDGE := Color("94a7a3")
 const Rack=preload("res://world/rack_parts.gd")
 
-static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: PropLight.Light = null, part:="",loose:=false) -> void:
+static func at_site(c:CanvasItem,inv,loc:String,foot:Vector2,light:PropLight.Light)->void:
+	var stock:Array=inv.list_at(loc)
+	var state:=Receptacles.shell(inv,loc,stock)
+	var part:String=preload("res://art/loose_parts.gd").piece(stock[0]) if stock else ""
+	draw(c,loc,foot,state!=State.EMPTY,light,part,inv.field.loose.has(loc),state==State.SEARCHED)
+
+static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: PropLight.Light = null, part:="",loose:=false,searched:=false) -> void:
 	if light==null: light = PropLight.sample()
+	var state:=State.EMPTY if not full else (State.SEARCHED if searched else State.SHUT)
 	var kind := Receptacles.kind(loc)
 	var style := Receptacles.style(loc)
 	if style=="manhole":
@@ -23,7 +35,7 @@ static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: P
 		var rect:=Receptacles.bounds(loc,foot)
 		var mat:="wood" if style in Local.CABINETS else "metal"
 		if style!="hanging_net": light.shade(c,foot,rect.size.x,rect.size.y,mat)
-		Local.draw(c,style,rect,full,light.tint(Receptacles.tint(loc),mat))
+		Local.draw(c,style,rect,full,light.tint(Receptacles.tint(loc),mat),searched)
 		if style!="hanging_net": light.paint(c,foot,rect.size.x,rect.size.y,mat)
 		return
 	if kind=="salvage":
@@ -64,17 +76,18 @@ static func draw(c: CanvasItem, loc: String, foot: Vector2, full: bool, light: P
 	if lift > 0:
 		c.draw_set_transform(foot)
 		_mount(c,style,lift,light)
+		light.shade(c,Vector2(0,-lift),size.x,size.y-lift,material)
 	c.draw_set_transform(foot-Vector2(0,lift),0,scale)
 	match kind:
 		"locker","safe":
 			if style == "pair":
 				for side in [-1,1]:
 					c.draw_set_transform(foot+Vector2(side*size.x*.25,0),0,scale*Vector2(.5,1))
-					_cabinet(c,model,full,false,paint if side==1 else paint.darkened(.19))
-			else: _cabinet(c,model,full,kind=="safe",paint)
-		"bin": _bin(c,full,style,paint)
-		"parcel": _parcel(c,full,paint)
-		"crate": _crate(c,full,style,paint)
+					_cabinet(c,model,full,false,paint if side==1 else paint.darkened(.19),searched and side==1)
+			else: _cabinet(c,model,full,kind=="safe",paint,searched)
+		"bin": _bin(c,state,style,paint)
+		"parcel": _parcel(c,state,paint)
+		"crate": _crate(c,state,style,paint)
 	c.draw_set_transform(Vector2.ZERO)
 	var surface := foot-Vector2(0,lift)
 	if style=="net":
@@ -100,27 +113,20 @@ static func _mount(c: CanvasItem, style: String, lift: float, light: PropLight.L
 			for y in [-91,-12]:
 				c.draw_circle(Vector2(x,y),2,Color("857764"))
 
-static func _crate(c: CanvasItem, full: bool, style: String, paint: Color) -> void:
-	var tint := paint*(Color(1.52,1.42,1.29) if full else Color("acb3bd"))
-	if style in ["slats","band"]:
-		c.draw_texture_rect_region(QUAY,Rect2(-35,-48,70,48),Rect2(381,578,173,157),tint)
-		c.draw_rect(Rect2(-35,-54,70,8),INK if not full else Color("886c4e")*paint)
-		for x in [-29,24]:
-			c.draw_rect(Rect2(x,-52,5,52),Color("555963") if style=="band" else Color("705037")*paint)
-			for y in [-42,-8]: c.draw_circle(Vector2(x+2,y),1.2,EDGE)
-		if full: c.draw_line(Vector2(-32,-53),Vector2(33,-53),BRASS,1.2)
-		else: c.draw_line(Vector2(-33,-55),Vector2(30,-61),Color("74543a"),4,true)
-		return
-	c.draw_texture_rect_region(QUAY,Rect2(-36,-54,72,56),Rect2(12,518,631,490),tint)
-	if full:
-		c.draw_line(Vector2(6,-47),Vector2(26,-46),BRASS,1.4,true)
-	else:
-		# 撬下的盖板倚在绳网旁。
-		c.draw_colored_polygon([Vector2(3,-47),Vector2(25,-46),Vector2(28,-41),Vector2(5,-42)],INK)
-		c.draw_texture_rect_region(QUAY,Rect2(3,-54,23,7),Rect2(382,576,172,45))
-		c.draw_line(Vector2(3,-54),Vector2(25,-54),EDGE,1)
+static func _crate(c:CanvasItem,state:int,style:String,paint:Color)->void:
+	var h:float=Receptacles.LIDS.crate[state].y
+	var grade:=paint*Color(1.15,1.19,1.21)
+	if state==State.EMPTY: grade=grade.darkened(.28)
+	c.draw_texture_rect_region(SHELLS,Rect2(-36,-h,72,h),SLATS[state],grade)
+	if style=="band":
+		for x in [-31,25]:
+			c.draw_texture_rect_region(STEEL,Rect2(x,-36,6,35),Rect2(514,0,105,260),paint*Color(1.48,1.73,1.95))
+			for y in [-32,-6]: c.draw_circle(Vector2(x+3,y),1.2,EDGE*paint)
+	elif style=="net":
+		# 渔网始终搭在左边，避开右侧活动锁鼻与箱口。
+		c.draw_texture_rect_region(QUAY,Rect2(-38,-42,37,43),Rect2(51,651,320,357),paint)
 
-static func _cabinet(c: CanvasItem, size: Vector2, full: bool, safe: bool, paint: Color) -> void:
+static func _cabinet(c: CanvasItem, size: Vector2, full: bool, safe: bool, paint: Color, searched:bool) -> void:
 	var face := Rect2(-size.x*.5,-size.y,size.x-5,size.y-4)
 	c.draw_rect(Rect2(face.position+Vector2(4,1),face.size),Color("252d31"))
 	c.draw_rect(face,paint*(Color("535965") if safe else Color("5b6765")))
@@ -139,6 +145,11 @@ static func _cabinet(c: CanvasItem, size: Vector2, full: bool, safe: bool, paint
 		door.size.x = 12
 		c.draw_rect(door.grow(2),Color("435250"))
 		c.draw_rect(Rect2(door.end.x,door.get_center().y,5,3),EDGE)
+	elif searched:
+		# 门页斜掩，右侧能看见黑缝和锁舌，箱内还有东西。
+		door.size.x-=10
+		c.draw_rect(Rect2(door.end.x,door.get_center().y,5,3),BRASS*paint)
+		c.draw_line(Vector2(door.end.x,door.position.y+1),Vector2(door.end.x,door.end.y),EDGE,1.7)
 	var tint := Color(1.68,1.75,1.9)
 	c.draw_texture_rect_region(STEEL,door,Rect2(514,0,821,265),paint*(tint if full else Color.WHITE))
 	c.draw_line(door.position,Vector2(door.position.x,door.end.y),EDGE,1)
@@ -156,54 +167,28 @@ static func _cabinet(c: CanvasItem, size: Vector2, full: bool, safe: bool, paint
 			c.draw_rect(Rect2(-15,y+2,25,1),Color("a9c0b7a1"))
 		c.draw_rect(Rect2(-11,-91,17,7),INK)
 		c.draw_rect(Rect2(-10,-90,15,5),Color("d6c39b"))
-		c.draw_texture_rect_region(STEEL,Rect2(-3,-56,20,10),Rect2(345,262,1105,458),Color(1.75,1.7,1.6))
-		c.draw_line(Vector2(9,-52),Vector2(16,-52),BRASS,1.2)
+		c.draw_texture_rect_region(STEEL,Rect2(door.end.x-22,-56,20,10),Rect2(345,262,1105,458),Color(1.75,1.7,1.6))
+		c.draw_line(Vector2(door.end.x-10,-52),Vector2(door.end.x-3,-52),BRASS,1.2)
 
-static func _parcel(c: CanvasItem, full: bool, paint: Color) -> void:
-	var tone := (Color("c79c75") if full else Color("947962"))*paint
-	c.draw_texture_rect_region(PAPER,Rect2(-29,-34,58,34),Rect2(828,55,602,914),tone)
-	c.draw_rect(Rect2(17,-34,12,34),Color("35150481"))
-	c.draw_rect(Rect2(-10,-34,7,34),Color("85452e")*paint)
-	c.draw_rect(Rect2(0,-25,14,12),Color("e7dbc5")*paint)
-	for i in 3:
-		c.draw_rect(Rect2(2,-22+i*3,9-i*2,1),Color("71675b"))
-	if full:
-		c.draw_rect(Rect2(-29,-42,58,8),Color("d4af83")*paint)
-		c.draw_rect(Rect2(-10,-42,7,8),Color("b46338")*paint)
-		c.draw_rect(Rect2(-29,-35,58,1),BRASS*paint)
-	for x in [-26,14,19,26]:
-		c.draw_line(Vector2(x,-32),Vector2(x-1,-26+sin(x)*3),Color("532d1844"),1.)
-	if not full:
-		c.draw_rect(Rect2(-29,-42,58,8),INK)
-		c.draw_colored_polygon([Vector2(-29,-42),Vector2(-34,-52),Vector2(17,-49),Vector2(17,-42)],tone)
-		c.draw_colored_polygon([Vector2(17,-42),Vector2(29,-42),Vector2(36,-35),Vector2(22,-34)],tone.lightened(.13))
-		c.draw_colored_polygon([Vector2(-29,-34),Vector2(17,-34),Vector2(12,-27),Vector2(-35,-27)],tone.lightened(.22))
+static func _parcel(c:CanvasItem,state:int,paint:Color)->void:
+	# 完整胶带、掀起一角、撕开并翻下四耳。空盒保持纸板原宽，纸耳伸出桌沿。
+	var size:Vector2=Receptacles.LIDS.parcel[state]
+	var grade:=paint*Color(1.14,1.23,1.33)
+	if state==State.EMPTY: grade=grade.darkened(.23)
+	c.draw_texture_rect_region(SHELLS,Rect2(Vector2(-size.x*.5,-size.y),size),CARDBOARD[state],grade)
 
-static func _bin(c: CanvasItem, full: bool, style: String, paint: Color) -> void:
-	var wheels := style=="wheels"
-	if wheels:
-		for x in [-18,18]:
-			c.draw_circle(Vector2(x,-6),6,INK)
-			c.draw_circle(Vector2(x,-6),3,Color("586569"))
-	c.draw_texture_rect_region(ENAMEL,Rect2(-22,-59,44,51 if wheels else 59),Rect2(183,306,535,501),Color(2.1,2.15,2.18)*paint)
-	for x in [-22,-14,14,22]:
-		c.draw_rect(Rect2(x,-57,2,43),Color("111a19a1"))
-		c.draw_rect(Rect2(x+2,-57,1,42),Color("93ad9870"))
-	if style == "drum":
-		for y in [-48,-17,-3]:
-			c.draw_rect(Rect2(-24,y,48,3),Color("66706b")*paint)
-	elif style == "skip":
-		for x in [-26,22]:
-			c.draw_rect(Rect2(x,-52,4,48),Color("705d4b")*paint)
+static func _bin(c:CanvasItem,state:int,style:String,paint:Color)->void:
+	var src:Rect2=ENAMEL_LIDS[state]
+	var h:float=Receptacles.LIDS.bin[state].y
+	# 转运斗和铁皮桶直接落地。仅带轮桶保留底轮。
+	if style!="wheels": src.size.y-=31.
+	var grade:=paint*Color(1.19,1.26,1.32)
+	if state==State.EMPTY: grade=grade.darkened(.27)
+	c.draw_texture_rect_region(SHELLS,Rect2(-29,-h,58,h),src,grade)
+	if style=="drum":
+		for y in [-41,-11]:
+			c.draw_texture_rect_region(ENAMEL,Rect2(-29,y,58,5),Rect2(206,365,525,104),paint*Color(1.93,2.16,2.4))
+			c.draw_line(Vector2(-27,y),Vector2(27,y),EDGE*paint,1.)
+	elif style=="skip":
 		for i in 5:
-			c.draw_line(Vector2(-18+8*i,-46),Vector2(-14+8*i,-37),Color("cea969"),4,true)
-	c.draw_rect(Rect2(-26,-64,52,8),INK)
-	if full:
-		c.draw_rect(Rect2(-29,-68,58,8),Color("5a6860")*paint)
-		c.draw_rect(Rect2(-26,-70,52,3),EDGE)
-		c.draw_rect(Rect2(-10,-66,20,4),INK)
-		c.draw_line(Vector2(-9,-66),Vector2(9,-66),BRASS,1.4)
-	else:
-		c.draw_colored_polygon([Vector2(-25,-64),Vector2(-29,-80),Vector2(23,-80),Vector2(25,-64)],Color("495852")*paint)
-		c.draw_rect(Rect2(-29,-81,53,3),EDGE)
-		c.draw_rect(Rect2(-11,-76,20,4),INK)
+			c.draw_line(Vector2(-20+9*i,-17),Vector2(-15+9*i,-8),Color("cea969")*paint,4,true)

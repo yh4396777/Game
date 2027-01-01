@@ -1,6 +1,8 @@
 extends RefCounted
 ## 槐树街的退件。片头与床头用同一份笔迹和印章。
 const T=preload("res://ui/theme.gd")
+const Ink=preload("res://ui/field_ink.gd")
+const Pickup=preload("res://story/pickup.gd")
 const CLIPPING=preload("res://art/freight_slip.png")
 const ROOM=preload("res://art/pickup/receipt.png")
 
@@ -10,6 +12,44 @@ const SURNAMES:=["Qiao","Feng","Lin","He","Zeng","Qian","Xie","Tang","Fu","Shao"
 const CHINESE:="乔冯林何曾钱谢唐傅邵白丁"
 const FRONT:="雾港失散人口查询处，第三次退件。申请人维克·雷恩。原电话 "+NUMBER+"，已停用。被寻人，妈。请填全名。"
 const REVERSE:="纸背的姓全被划掉了。雾港旧城房产拍卖，槐树街九号，楼下店铺，楼上住宅。公用电话 "+NUMBER+"。"
+
+# 安德烈拿来的收购联。抬头与总价占整行，去向与份数分别落在各自的字上。
+const OFFER_SIZE:=Vector2(714,470)
+
+static func offer_ink(back:bool,large:bool,deep:bool)->Ink:
+	var ink:=Ink.new()
+	var black:=Color("111719" if deep else "232b2d")
+	var blue:=Color("162e39" if deep else "314450")
+	var rust:=Color("60180e" if deep else "823321")
+	var ask:=T.money(Pickup.REEL_PRICE)
+	var title:=40 if large else 33
+	var body:=33 if large else 27
+	ink.write(Vector2(76,100),"DISTRIBUTION" if back else "PURCHASE OFFER",
+		"分发清单" if back else "声音素材收购单",title,blue,T.display())
+	var rows:=[
+		["South Bank","南岸","3 rehab centers","三家康复院"],
+		["Recruit camps","新兵营","Both banks","东、西两岸"],
+		["Sunny mix","晴天版","Rain archived","雨声另存"]
+	] if back else [
+		["Sound archive","地方声音馆","Vol. 11","第十一卷"],
+		["Sensory master","感官记录原带","1 reel","一盘"],
+		["Cash offer","现付",ask,"现付 "+ask]
+	]
+	for i in rows.size():
+		var entry:Array=rows[i]
+		var y:float=[197.,272.,378.][i]
+		var right:=T.display() if i==2 and not back else T.story()
+		var px:=title if i==2 and not back else body
+		var offset:=right.get_string_size(entry[2],0,-1,px).x
+		ink.write(Vector2(77,y),entry[0],entry[1],body,rust if i==2 else blue,T.story())
+		ink.write(Vector2(637.-offset,y),entry[2],entry[3],px,rust if i==2 else black,right)
+	return ink
+
+static func draw_offer(c:CanvasItem,ink:Ink)->void:
+	c.draw_texture_rect(CLIPPING,Rect2(Vector2.ZERO,OFFER_SIZE),false,Color("d4dce1"))
+	for y in [122,127,219,312]:
+		c.draw_line(Vector2(76,y),Vector2(638,y),Color("354a52",.22 if y==219 else .58),1.1 if y in [127,219] else 2.,true)
+	ink.draw(c)
 
 static func draw_sheet(c:CanvasItem,front:bool,rect:Rect2,large:bool,deep:bool,translated:=false)->void:
 	var region:=Rect2(169 if front else 937,373,413,272)
@@ -45,9 +85,9 @@ static func _return_notice(c:CanvasItem,page:Transform2D,large:bool,cn:bool,ink:
 		var y:=173.+91.*i
 		c.draw_string(font,Vector2(17,y),labels[i],0,-1,label,ink)
 		c.draw_line(Vector2(218,y+12),Vector2(712,y+12),line,1.4,true)
-	c.draw_string(font,Vector2(247,172),"Vic Rane",0,-1,body,ink)
+	c.draw_string(T.LEI,Vector2(247,172),"Vic Rane",0,-1,body,ink)
 	if cn: c.draw_string(font,Vector2(498,171),"维克·雷恩",0,-1,label,ink)
-	c.draw_string(T.display(),Vector2(244,265),NUMBER,0,-1,title+2,ink)
+	c.draw_string(T.LEI,Vector2(244,265),NUMBER,0,-1,title+2,ink)
 	c.draw_string(font,Vector2(522,263),"已停用" if cn else "Inactive",0,-1,label,ink)
 	c.draw_set_transform_matrix(page*Transform2D(-.082,Vector2(587,46)))
 	c.draw_rect(Rect2(-126,-43,252,86),Color(rust,.91),false,3.5,true)
@@ -58,8 +98,8 @@ static func _return_notice(c:CanvasItem,page:Transform2D,large:bool,cn:bool,ink:
 		c.draw_string(T.display(),Vector2(-114,-3),"RETURNED",1,228,label,rust)
 		c.draw_string(font,Vector2(-115,28),"3rd notice",1,230,label-5,rust)
 	c.draw_set_transform_matrix(page*Transform2D(-.043,Vector2(331,338)))
-	c.draw_string(T.display(),Vector2(-102,19),"MOM",1,204,title+8,ink)
-	if cn: c.draw_string(font,Vector2(139,21),"妈",0,-1,body,ink)
+	c.draw_string(T.LEI,Vector2(-102,19),"MOM",1,204,title+8,ink)
+	if cn: c.draw_string(T.LEI,Vector2(139,21),"妈",0,-1,body,ink)
 	# 字被圈了两笔，红铅笔沿纸纹有细微断续。
 	var circle:=PackedVector2Array()
 	for j in 43:

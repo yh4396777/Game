@@ -176,7 +176,7 @@ static func _draw(c: Node2D, id: String, p) -> void:
 	c.draw_string(T.story(),Vector2(624,151),route.name,0,-1,T.px(34),INK)
 	c.draw_string(label,Vector2(868,151),Harbor.DISTRICTS[id],0,-1,T.px(20),SOFT)
 	c.draw_string(label,Vector2(628,203),route.risk,0,-1,T.px(22),RED if route.risk=="高危" else SOFT)
-	c.draw_string(label,Vector2(736,203),("%s    每晚一趟"%s.weather_name()) if s.flow.modern else "%d 分钟" % (route.time/60),0,-1,T.px(20),SOFT)
+	c.draw_string(label,Vector2(736,203),"每晚一趟",0,-1,T.px(20),SOFT)
 	var upper := Harbor.street_level(id)==2
 	var approach := ""
 	if upper:

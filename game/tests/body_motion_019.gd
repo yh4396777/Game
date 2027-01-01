@@ -14,8 +14,8 @@ func _consume(g,id:String,op:String)->void:
 		g.panel.clear()
 		return
 	var modal=pack._consumption
-	if op=="measure": modal._set_amount(1500)
-	await _frame(op)
+	if op=="drink": modal._set_amount(1500)
+	await _frame("measure" if op=="drink" else op)
 	modal._ok.pressed.emit()
 	verify(not is_instance_valid(pack._consumption),"committed "+op)
 	g.panel.clear()
@@ -75,7 +75,7 @@ func play()->void:
 	var lags:=[]
 	var states:=[]
 	for n in 3:
-		if n==1: await _consume(g,water,"measure")
+		if n==1: await _consume(g,water,"drink")
 		if n==2: await _consume(g,meal,"eat")
 		for j in 24: g.step(1./60.)
 		verify(s.body.pace()==[.6,.8,1.][n],"pace")

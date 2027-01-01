@@ -285,7 +285,11 @@ func originals()->void:
 			if kind=="disc_seat":
 				s.level=2
 				s.feet=Vector2(562,465)
-				verify("七张票" in s.records.wipe(s) or s.records.flags.has("heard"),"paper trail survives lost record")
+				verify("七张票" in s.records.wipe(s) and s.records.flags.has("stubs"),"paper trail survives lost record")
+				verify(not s.records.flags.has("date") and not s.records.flags.has("heard") and not s.records.heard.has("seatB"),"餐票不能代翻轮渡簿或听录音")
+				verify(not s.records.can_invite(),"唱片已不在，不能凭纸票约试听")
+				s.records.claim(s,"receipt")
+				verify(s.records.route=="" and not s.records.flags.has("license"),"只有票根，不代签回条")
 			verify(s.inv.add(kind,"bag",77,"测试")=="" and not s.inv.items.values().any(func(it): return it.kind==kind),"no replacement "+kind)
 			s.finish(true)
 	# 营业牌进入装配，序章木箱不用三日搜刮周期。

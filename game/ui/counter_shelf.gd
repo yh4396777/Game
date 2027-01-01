@@ -1,9 +1,10 @@
 extends RefCounted
 ## 货架与格子从同一批原件取货，只有在台上确认后才移动库存。
+const Study=preload("res://ui/charcoal.gd")
 const T=preload("res://ui/theme.gd")
 const Props=preload("res://ui/counter_props.gd")
 const Goods=preload("res://ui/till_goods.gd")
-const Room=preload("res://art/behind_till.png")
+const Rack=preload("res://art/walnut_case.png")
 const AREA:=Rect2(0,32,582,834)
 const TOGGLE:=Rect2(14,43,173,62)
 const UP:=Rect2(309,46,90,56)
@@ -58,7 +59,7 @@ func _pages()->int:
 	return maxi(1,ceili(_items.size()/float(COUNT)))
 
 func _position(i:int)->Rect2:
-	return Rect2(42+168*(i%3),135.+185*floori(i/3.),151,143)
+	return Rect2(42+168*(i%3)-123.*_turn*_turn,135.+185*floori(i/3.),151,143)
 
 func _item_at(point:Vector2)->int:
 	for i in _slots.size():
@@ -83,6 +84,13 @@ func _facts(g,item:Dictionary)->String:
 	var title:String=g.s.inv.info(item.kind).name
 	var label:String=g.TITLES[item.loc] if item.loc in g.TITLES else g.s.inv.bin_name(item.loc)
 	var price:String=T.money(int(g._prices[item.id])) if g._eligible(item.id) else "客人不收"
+	if g._guest.has("shift_limit"):
+		var note:String=g._batch_note(item)
+		var chosen:String=g._picked_as(item.id)
+		if chosen!="": title+="　"+chosen
+		if note!="" and g._eligible(item.id): return title+"　"+price+"\n"+note
+		if not g._eligible(item.id) and item.kind==g._guest.kind:
+			price="留用" if item.has("material") else "只收店里做的"
 	return "%s　%s　%s"%[label,title,price]
 
 func key(g,e:InputEventKey)->bool:
@@ -142,9 +150,7 @@ func mouse(g,e:InputEventMouse)->bool:
 				_press=_point
 			elif UP.has_point(_point): _flip(g,-1)
 			elif DOWN.has_point(_point): _flip(g,1)
-			elif LAST.has_point(_point):
-				if g._next_lot>0: g._fill_order()
-				elif g._can_pack(): g.p.command.emit("trade_pack")
+			elif LAST.has_point(_point) and g._can_pack(): g.p.command.emit("trade_pack")
 	return true
 
 func update(g,dt:float)->void:
@@ -152,19 +158,22 @@ func update(g,dt:float)->void:
 		_turn=maxf(0.,_turn-dt*5.)
 		g.queue_redraw()
 
-func _timber(g,r:Rect2,light:float)->void:
-	var src:=Rect2(455,750,636,104)
-	g.draw_texture_rect_region(Room,r,Rect2(src.position*Room.get_size()/Vector2(1600,900),src.size*Room.get_size()/Vector2(1600,900)),Color(light,light,light))
-	g.draw_line(r.position,r.position+Vector2(r.size.x,0),Color("ac916b94"),2.)
-	g.draw_line(r.end-Vector2(r.size.x,0),r.end,Color("110e0be8"),4.)
+func _timber(g,r:Rect2,y:float,h:float,light:=1.)->void:
+	# 同一架子保留三块不同的搁板。图中竖档不压到中间那排货。
+	var size:=Rack.get_size()
+	var src:=Rect2(0,y*size.y/253.,size.x*.507,h*size.y/253.)
+	light*=.78 if T.deep else 1.
+	g.draw_texture_rect_region(Rack,r,src,Color(light,light,light))
 
 func draw(g)->void:
 	var shift:=-123.*_turn*_turn
-	g.draw_set_transform(Vector2(shift,0),0.)
-	T.carbon(g,AREA.grow(10),.965)
-	_timber(g,Rect2(5,112,26,584),1.16)
-	_timber(g,Rect2(550,112,24,584),1.16)
-	for y in [112,286,471,656]: _timber(g,Rect2(2,y,574,28),1.22)
+	var x:=-4.+shift
+	_timber(g,Rect2(x,29,590,96),0,37,.77)
+	_timber(g,Rect2(x,113,590,189),0,64,1.15)
+	_timber(g,Rect2(x,302,590,185),64,53,1.18)
+	_timber(g,Rect2(x,487,590,185),117,48,1.16)
+	_timber(g,Rect2(x,672,590,96),165,46,.86)
+	_timber(g,Rect2(x,768,590,98),211,42,.78)
 	g._button(TOGGLE,"看货簿")
 	if _pages()>1:
 		g._button(UP,"‹")
@@ -183,20 +192,21 @@ func draw(g)->void:
 		if left>0 and not (_dragging and _chosen==row.id and left==1):
 			Props.shadow(g,Vector2(r.get_center().x,r.end.y+3),size.x)
 			if i==_hot and not T.reduced: box.position.y-=10.
-			Goods.draw(g,item.kind,box)
-		if row.units.size()>1 or not left:
+			Goods.draw(g,Study.study(item),box)
+		var batch_pick:bool=selected>0 and g._guest.has("shift_limit")
+		if row.units.size()>1 or (not left and not batch_pick):
 			var field:=Rect2(r.end-Vector2(61,29),Vector2(66,38))
 			T.carbon(g,field,.96)
-			g._text(g,field.position+Vector2(0,27),"×%d"%left if left else "已取",16,T.PAPER,65,HORIZONTAL_ALIGNMENT_CENTER)
+			g._text(g,field.position+Vector2(0,28),"×%d"%left if left else "已取",T.CAPTION,T.PAPER,65,HORIZONTAL_ALIGNMENT_CENTER)
+		if batch_pick:
+			var mark:=r.position+Vector2(0,15) if left else r.get_center()+Vector2(-r.size.x+12,-12)
+			g._pick_mark(g,mark,int(r.size.x),row.units)
 		if _hot==i: g.draw_line(Vector2(r.position.x+30,r.end.y+13),Vector2(r.end.x-30,r.end.y+13),T.PAPER,2.)
 	if _hot>=0 and _hot<_slots.size() and g.s.inv.items.has(_slots[_hot].id):
 		Props.caption(g,_facts(g,g.s.inv.items[_slots[_hot].id]),Vector2(288,729),568,18)
 	elif not _items: Props.caption(g,"货架空了",Vector2(288,729),400)
-	if g._guest.has("shift_limit") and g._next_lot>0:
-		g._button(LAST,"照单装好　%d %s"%[g._guest.shift_limit,g.Prices.SHIFT_GOODS[g._guest.kind]],true,true)
-	elif g._can_pack(): g._button(LAST,"翻随身包")
-	g.draw_set_transform(Vector2.ZERO,0.)
+	if g._can_pack(): g._button(LAST,"翻随身包")
 	if _dragging and g.s.inv.items.has(_chosen):
 		var kind:String=g.s.inv.items[_chosen].kind
 		var sz:=Goods.size_for(kind)
-		Goods.draw(g,kind,Rect2(_point-sz*.5,sz))
+		Goods.draw(g,Study.study(g.s.inv.items[_chosen]),Rect2(_point-sz*.5,sz))

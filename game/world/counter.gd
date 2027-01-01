@@ -77,6 +77,7 @@ var _overlay: Node2D
 var _shade: GradientTexture2D
 var _phone:Sprite3D
 var _notice_board:Sprite3D
+var _doorstep=preload("res://world/old_barrow.gd").new()
 const NOTICE_RECT:=Rect2(578,304,63,121)
 const NOTICE_Z:=13.46
 const PHONE_ZONE:=Rect2(1111,424,54,67)
@@ -463,6 +464,7 @@ func initialize() -> void:
 	item = _plane(im,Rect2(0,0,53,53),10.78,8)
 	_notice_board=_plane(preload("res://art/shop_signs.png"),NOTICE_RECT,NOTICE_Z,5,Rect2(734,126,507,973))
 	_notice_board.hide()
+	_doorstep.mount(self,soft)
 	_phone=_plane(preload("res://art/terminal.png"),PHONE_ZONE,10.76,9,Rect2(323,57,649,804))
 	_phone.rotation.y=-.34
 	_phone.rotation.x=-.17
@@ -695,10 +697,13 @@ func _cast(role: String, phase: String, x: float, y: float, depth: float, facing
 	var damp:=clampf(_life.rain*(1.-lamp*.71),.1,1.)
 	var sky:=Color(.75,.82,.91).lerp(Color(.53,.66,.79),smoothstep(14.,20.,_s.day.hour))
 	visitor.lighting(sky.darkened(damp*.11),Color(1.,.84,.64)*lamp*.70,clampf((898.-x)/120.,-1.,1.))
-	visitor.set_stride(180.,285.)
+	# 来客从门槛走向柜台时越走越近。步相按画面位移算，腿长也要投到同一平面。
+	visitor.steps.walk.perspective=true
+	visitor.set_stride(180.,285.*STREET/depth)
 	visitor.speaking=_s.trade.serving
 	visitor.receiving=visitor.speaking
-	visitor.perform(phase,(x-449.)*facing/180.,facing,0.,false,damp>.33,clock)
+	var start:=449. if facing>0 else 719.
+	visitor.perform(phase,Locomotion.start(facing)+(x-start)*facing/180.,facing,0.,false,damp>.33,clock)
 	for mat in [visitor.surface,visitor.finish,visitor.complexion]:
 		mat.set_shader_parameter("wet",damp)
 		mat.set_shader_parameter("window_light",Vector4(.23,.31,.39,-.85)*(1.-smoothstep(327.,840.,x)))
@@ -1004,6 +1009,7 @@ func update_stage(map, delta: float, enabled: bool) -> void:
 	if _notice_board.visible:
 		_notice_board.modulate=Color("fff3d4") if map._hover_id=="board" else Color("bfb5a3")
 		_pins.board=projected(_notice_board.global_position)
+	_doorstep.sync(self,map)
 	_reverse_angle(delta)
 
 func _local_point(screen: Vector2, depth: float) -> Vector2:
@@ -1016,6 +1022,8 @@ func target(screen: Vector2) -> String:
 	if desk_view and desk_view.visible: return ""
 	if plate_mesh.visible and PLATE_AREA.has_point(_local_point(screen,PLATE_DEPTH)): return "sign"
 	if _notice_board.visible and NOTICE_RECT.has_point(_local_point(screen,NOTICE_Z)): return "board"
+	var outside:String=_doorstep.target(self,screen)
+	if outside!="": return outside
 	if _pins.has("counter_phone") and PHONE_ZONE.has_point(_local_point(screen,10.76)): return "counter_phone"
 	if _drawer_state:
 		var local:=_local_point(screen,DRAWER_Z)

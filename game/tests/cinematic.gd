@@ -127,7 +127,22 @@ func run():
 		if p._responses: break
 		key(KEY_E)
 	key(KEY_C)
-	check(s.day.shop=="closed","early close shortcut")
+	check(s.day.shop=="open" and p.page=="dialog" and p._responses,"看完现场回到原来的回答")
+	# 旧日程的机位样本没有门边的营业牌。这里按正常队列送走这几位，不能靠旧热键跳过去。
+	for visit in 16:
+		if s.day.shop!="open": break
+		if not p.visible:
+			game.step(2.)
+			game.interact("till")
+		for n in 8:
+			if p._responses: break
+			key(KEY_E)
+		if not s.trade.serving: break
+		if s.trade.current().get("important",false):
+			if p.page=="more": game.command("conclude")
+			else: game.command("more")
+		else: game.command("dismiss")
+	check(s.day.shop=="closed","最后一位离店才打烊")
 	game.command("confirm/18")
 	game.command("depart")
 	check(s.away(),"depart")

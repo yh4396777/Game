@@ -42,6 +42,7 @@ func resize(game) -> void:
 		layer.size = frame.size
 	# 暂停、读信或失焦时没有世界时钟。窗口变动只更新投影，不推进剧情与人物。
 	m.building.reframe(m)
+	m._night_exposure.reframe(m)
 	game.beam.fit(frame)
 	m.marks.queue_redraw()
 	if m.lens._front: m.lens._front.queue_redraw()

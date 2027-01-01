@@ -113,6 +113,9 @@ static func allows(s,id:String,arg:="")->bool:
 		"supply_log": return slip(s)
 		"local_stock": return Stock.local_open(s)
 		"suppliers","supply","cart": return Stock.local_open(s) and f.rank>=2
+		"coast","voyage": return false
+		"quay": return s.coast.landing!="" and s.coast.available(s)
+		"pilot": return s.coast.launch_ready(s)
 		"delivery": return f.stage=="trading" and not s.away() and f.deliveries.any(func(row):return row.eta<=s.day.day)
 		"shop_rank": return Stock.local_open(s) and Growth.allows(s,"upgrade")
 		"management": return false
@@ -125,6 +128,12 @@ static func allows(s,id:String,arg:="")->bool:
 static func offered(p,intent:String)->bool:
 	return p.visible and p._choices.any(func(b):return is_instance_valid(b) and not b.disabled and b.get_meta("intent","")==intent)
 
+static func at_threshold(g)->bool:
+	if g.paused or g.focus_lost or g.world.stair or g.s.coast.landing!="" or g.s.away(): return false
+	if not g.world.places.has("door"): return false
+	var door:Array=g.world.places.door
+	return g.s.level==door[1] and absf(g.s.feet.x-float(door[0]))<=47.
+
 static func command(g,op:String,param:String)->bool:
 	var s=g.s
 	var p=g.panel
@@ -136,13 +145,18 @@ static func command(g,op:String,param:String)->bool:
 			if s.flow.stage!="trading" or p.page not in ["night","routes"] or p.arg in ["papers","filter"]: return false
 			if op in ["routes","mark"]:
 				if not s.away() or s.harbor.roaming or param.is_empty(): return false
-			elif s.away() or p.page!="night" or p.arg!="": return false
+			elif not at_threshold(g) or p.page!="night" or p.arg!="": return false
+			elif not p.card or not p.card.has_method("ready_for") or not p.card.ready_for(op+("/"+param if param!="" else "")): return false
 			return offered(p,op+("/"+param if param!="" else ""))
-		"register_port": return Phone.known(s,param)
+		"register_port": return not g.paused and not g.focus_lost and p.visible and Phone.known(s,param)
 		"phone","shop_rank","build": return allows(s,op,param)
 		"shop": return offered(p,"shop/"+param) and facility(s,param)
 		"supplier": return offered(p,"supplier/"+param)
-		"market": return param=="tao" or offered(p,"market/"+param)
+		"market":
+			if param.begins_with("freight"):
+				if g.paused or g.focus_lost or not _market(s,param) or s.coast.landing!="": return false
+				if not ((p.page=="phone" and p.arg=="05") or (p.page=="market" and p.arg.begins_with("freight"))): return false
+			return param=="tao" or offered(p,"market/"+param)
 		"page":
 			if not offered(p,"page/"+param): return false
 			return allows(s,param.get_slice(":",0),param.get_slice(":",1) if ":" in param else "")
@@ -152,6 +166,8 @@ static func command(g,op:String,param:String)->bool:
 		"desk_do": return p.page=="desk" and allows(s,"desk",p.arg) and offered(p,"desk_do/"+param)
 		"deal":
 			if p.page!="market" or not _market(s,p.arg): return false
-			if param.begins_with("charter:"): return p.arg=="freight:charter"
+			if param.begins_with("charter:") or param.begins_with("freight:"):
+				if g.paused or g.focus_lost or s.coast.landing!="" or not p.arg.begins_with("freight:"): return false
+				if param.begins_with("charter:") != (p.arg=="freight:charter"): return false
 			return offered(p,"deal/"+param)
 	return true

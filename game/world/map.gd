@@ -81,6 +81,7 @@ var light_scheme:Dictionary
 var _capture:=BackBufferCopy.new()
 var _finish:=ColorRect.new()
 var _grade:=ShaderMaterial.new()
+var _night_exposure:=preload("res://world/night_exposure.gd").new()
 var _insert: Node2D
 var _placing := false
 var _vignette: GradientTexture2D
@@ -216,7 +217,7 @@ func refresh(reset := false) -> void:
 	bearings.enter(self)
 	_objects.clear()
 	for id: String in places:
-		_objects[id] = Places.object_rect(s,id)
+		_objects[id] = Rect2(1495,476,99,141) if id=="pilot" else Places.object_rect(s,id)
 		if not _objects[id].has_area():
 			_objects[id]=Rect2(places[id][0]-23,765-150*places[id][1]-67,46,65)
 	if places.has("sign"): _objects.sign=Rect2(223,498,52,46)
@@ -501,6 +502,7 @@ func navigate(delta: float, axis: int, sneak: bool, mode:=Locomotion.RUN) -> voi
 	var walk_cycle:float=Actor.CYCLE_PX*(lens.room.SCALE if lens.in_room else 1.)
 	if closeup.visible: walk_cycle=closeup.WALK_CYCLE
 	var nominal:=Locomotion.cycle(mode,sneak,walk_cycle,85. if closeup.visible else Locomotion.RUN_CYCLE)
+	if Locomotion.brisk(s,mode,sneak): nominal=Locomotion.FIELD_CYCLE*walk_cycle/Locomotion.CYCLE
 	building.keeper.steps.walking=sneak or mode==Locomotion.WALK
 	player.set_cycle(building.keeper.steps,nominal,pace,s.body.thirsty())
 	if street.visible:
@@ -525,7 +527,7 @@ func navigate(delta: float, axis: int, sneak: bool, mode:=Locomotion.RUN) -> voi
 	if axis:
 		cancel_walk()
 	var run_speed:=Locomotion.RUN_SPEED*(.47 if closeup.visible else 1.)
-	var speed:=Locomotion.speed(mode,sneak,walk_cycle,run_speed)*delta*pace
+	var speed:=Locomotion.travel_speed(s,mode,sneak,walk_cycle,run_speed)*delta*pace
 	if dodge: speed = 520.0*minf(delta,s.run.slip)
 	if stair:
 		facing = -stair
@@ -656,6 +658,7 @@ func update_view(delta: float, accepts_input: bool) -> void:
 	lens.track(self,delta,accepts_input)
 	_finish.visible=not closeup.visible and not lens.in_room
 	_capture.visible=_finish.visible
+	_night_exposure.sync(self)
 	if street.visible and not s.harbor.lines.bells.is_empty(): details.queue_redraw()
 	if pier.visible: pier.frame(self,delta)
 	if _ferry.visible:

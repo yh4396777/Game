@@ -91,6 +91,7 @@ func _stock() -> void:
 		var suffix:=" · 双铅封" if paired else (" · 铅封" if has_seal else "")
 		check(Bottom.state(s,loc)==("sealed" if has_seal else ""), "现场封条 " + loc)
 		check(s.harbor.TrailRun.places(s)[loc][2] == R.label(loc)+suffix, "有货提示 " + loc)
+		check(R.shell(s.inv,loc,s.inv.list_at(loc))==R.Shell.SHUT and R.empty_feedback(s,loc)=="","完整实物可开 "+loc)
 		for item in s.inv.list_at(loc):
 			var source:String=row.name + " · " + R.label(loc)
 			if loc==Landed.SLUICE and item.kind=="dynamo": source=Landed.SOURCE
@@ -100,6 +101,17 @@ func _stock() -> void:
 		var empty:=R.label(loc)+(suffix if has_seal else " · 空")
 		check(s.inv.list_at(loc).is_empty() and s.harbor.TrailRun.places(s)[loc][2]==empty, "取空后仍能找到未拆的封条 " + loc)
 		check(s.case_available(loc)==has_seal, "只给仍封着的空箱开锁 " + loc)
+		var upper:Rect2=Locations.object_rect(s,loc)
+		check(upper.get_center().x==foot.x and upper.end.y==foot.y and upper.encloses(R.bounds(loc,foot)),"掀盖不挪脚点 "+loc)
+		if R.LIDS.has(R.kind(loc)) and not R.LOCAL_NAMES.has(R.style(loc)):
+			check(upper.position.y<R.bounds(loc,foot).position.y and upper.size.y<150,"上沿可点但不跨层 "+loc)
+		var pass_through:bool=has_seal or R.kind(loc)=="salvage" or R.LOCAL_NAMES.has(R.style(loc))
+		check(R.empty_feedback(s,loc).is_empty()==pass_through,"专用操作与铅封不被空壳截断 "+loc)
+		if loc==Trail.LAUNDRY_BOX:
+			var dropped:String=s.inv.add("cord","ground_"+loc,59,"掉落物")
+			check(dropped!="" and R.empty_feedback(s,loc)=="","盒旁掉件可捡")
+			s.inv.remove(dropped)
+			check(R.empty_feedback(s,loc)!="","没有掉件才略过空盒")
 		if has_seal:
 			check(s.open_case(loc)=="" and s.inv.items[pick].loc=="bag", "同一副针可重复开锁 " + loc)
 			var found:Array=s.inv.list_at(loc)
@@ -107,6 +119,8 @@ func _stock() -> void:
 			for item in found: s.inv.remove(item.id)
 			s.harbor.TrailRun.populate(s)
 			check(not s.case_available(loc) and Bottom.state(s,loc)=="open" and s.harbor.TrailRun.places(s)[loc][2]==R.label(loc)+" · 空", "拆后不再冒出夹层 " + loc)
+	for id in ["fridge","tools","shipment","district_event","story_coat","road_device"]:
+		check(R.empty_feedback(s,id)=="","寄存、线索与到港交货仍可进入 "+id)
 	s.day.day += 1
 	for loc in Trail.BINS:
 		s.harbor.trail.arrive(Trail.BINS[loc])
@@ -154,7 +168,8 @@ func _run() -> void:
 	for n in 3: await process_frame
 	if DisplayServer.get_name() != "headless" and "--shots" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
-		var folder := ProjectSettings.globalize_path("res://../build/trail-map").simplify_path()
+		var folder:=OS.get_environment("FOG_TRAIL_SHOTS")
+		if folder=="": folder=ProjectSettings.globalize_path("res://../build/trail-map").simplify_path()
 		DirAccess.make_dir_recursive_absolute(folder)
 		check(root.get_texture().get_image().save_png(folder.path_join("receptacles.png")) == OK,"保存取空前后对照")
 	print("Receptacles: %d checks, %d failed" % [checks,failed])

@@ -30,12 +30,12 @@ func hit(cmd:String) -> void:
 			return
 	check(false,"No active button "+cmd+" on "+g.panel.arg)
 
-func drag(source:String,target:String) -> void:
+func drag(source:String,target:String,point:=Vector2.ZERO) -> void:
 	var start:=Vector2.ZERO
-	var finish:=Vector2.ZERO
+	var finish:=point
 	for b in g.panel._choices:
 		if b.get_meta("intent","")==source: start=b.get_global_rect().get_center()
-		if b.get_meta("intent","")==target: finish=b.get_global_rect().get_center()
+		if target!="" and b.get_meta("intent","")==target: finish=b.get_global_rect().get_center()
 	var e:=InputEventMouseButton.new()
 	e.position=start
 	e.global_position=start
@@ -62,6 +62,7 @@ func key(code:Key) -> void:
 		root.push_input(e,true)
 
 func capture(label:String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
 	for n in 4: await process_frame
 	await RenderingServer.frame_post_draw
@@ -133,7 +134,10 @@ func run() -> void:
 	key(KEY_ESCAPE)
 	g.panel.set_meta("cart",[])
 	var parts:=supply(C.PLANS.purifier[3])
+	s.facilities.tracked="purifier"
 	g.show_page("facilities","plan:purifier")
+	hit("facility/track:purifier")
+	check(s.facilities.tracked=="" and g.panel._choices.size()==1 and g.panel._choices[0].get_meta("intent","")=="facility/place:purifier","料齐的图纸还可撤销原追踪，撤销后只留机身")
 	await capture("plan")
 	hit("facility/place:purifier")
 	check(g.layout.visible,"layout open")
@@ -146,9 +150,26 @@ func run() -> void:
 	hit("facility/place:purifier")
 	click(Vector2(707,407),MOUSE_BUTTON_RIGHT)
 	check(not g.layout.visible and s.facilities.units.is_empty(),"cancel by right click")
+	var at:Vector2=g.world.stage.to_global(Vector2(1163,573))
+	drag("facility/place:purifier","",at)
+	check(g.layout.visible and g.layout.confirm.visible and s.inv.items.has(parts[0]) and s.facilities.units.is_empty(),"图纸上的净水机直接拖到一楼，只递出用料单")
+	if g.layout.confirm.visible:
+		var piece:Dictionary=s.inv.items[parts[0]]
+		var quality:int=piece.q
+		piece.q-=1
+		click(g.layout.confirm.get_global_rect().get_center())
+		check(not g.layout.confirm.visible and s.facilities.units.is_empty() and s.inv.items.has(parts[0]),"料已换过，过期报价不能安装")
+		piece.q=quality
+		g.layout.confirm.pressed.emit()
+		check(s.facilities.units.is_empty(),"旧的确认不能重放")
+	if g.layout.visible: key(KEY_ESCAPE)
 	hit("facility/place:purifier")
 	g.step(.6)
 	click(g.world.stage.to_global(Vector2(1163,573)))
+	check(g.layout.visible and g.layout.confirm.visible and s.inv.items.has(parts[0]) and s.facilities.units.is_empty(),"选位置不先吃料")
+	if g.layout.confirm.visible:
+		check(g.layout.confirm.accessibility_name.contains("金属板") and g.layout.confirm.accessibility_name.contains("密封材料"),"安装前可读两端材料")
+		click(g.layout.confirm.get_global_rect().get_center())
 	check(s.facilities.units.has("unit_1"),"click place")
 	if not s.facilities.units.has("unit_1"):
 		quit(1)

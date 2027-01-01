@@ -234,7 +234,7 @@ func _draw() -> void:
 
 func inscriptions() -> Array[Dictionary]:
 	var name_px:=T.px(T.LINE_ITEM)
-	var note_px:=T.px(16)
+	var note_px:=T.px(T.CAPTION)
 	var lines:Array[Dictionary]=[{"text":_title,"y":-4.,"px":name_px,"width":162.,"color":T.PAPER}]
 	if _ordinal!="": lines.append({"text":_ordinal,"y":-name_px-6.,"px":note_px,"width":104.,"color":T.SOFT})
 	var parts:=_detail.split("  ",false)

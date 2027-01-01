@@ -44,7 +44,7 @@ static func flight(m,dt:float,quiet:bool,mode:=Locomotion.RUN) -> void:
 			return
 		m.vertical_choice="drop" if route.kind=="drop" else "normal"
 		var feet:Vector2=actor.position
-		feet.x=move_toward(feet.x,route.entry,dt*Locomotion.speed(mode,quiet)*pace)
+		feet.x=move_toward(feet.x,route.entry,dt*Locomotion.travel_speed(s,mode,quiet)*pace)
 		_pose(m,feet,"walk")
 		s.feet=feet
 		if feet.x!=route.entry: return
@@ -84,6 +84,7 @@ static func flight(m,dt:float,quiet:bool,mode:=Locomotion.RUN) -> void:
 	if not landed: return
 	s.level+=dir
 	s.feet=p
+	if kind=="pipe": s.harbor.TrailRun.StreetLife.Chain.release(s.harbor.trail)
 	# 旧帆布和软袋护住落脚，载重仍决定落地声能传多远。只触发一次同层调查。
 	if kind=="drop": s.run.noise(p.x,s.level,144.+minf(156.,s.inv.weight()*.009))
 	m.stair=0

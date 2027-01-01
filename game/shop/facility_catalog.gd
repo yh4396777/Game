@@ -202,6 +202,13 @@ static func lines_for(plan:String,tier:int) -> Array:
 static func can_produce(plan:String,line:String,tier:int) -> bool:
 	return PLANS.has(plan) and line in lines_for(plan,tier)
 
+const KITCHEN_SIZE:=Vector2i(6,4)
+
+static func cabinet_size(plan:String,tier:int)->Vector2i:
+	if plan=="locker": return Vector2i(7+tier,6)
+	if plan in COLD: return Vector2i(3+tier,4)
+	return Vector2i(5+tier,4)
+
 static func lot_capacity(unit:Dictionary,line:String) -> int:
 	return unit.tier if line in PARALLEL_LINES else 1
 

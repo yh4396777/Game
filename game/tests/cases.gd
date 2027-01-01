@@ -47,6 +47,7 @@ func _paint() -> void:
 	await RenderingServer.frame_post_draw
 
 func _shot(label: String) -> bool:
+	preload("res://tests/visible_copy.gd").review(root,label,_check)
 	await create_timer(.24).timeout
 	await _paint()
 	var pic:=root.get_texture().get_image()

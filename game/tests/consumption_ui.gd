@@ -50,7 +50,27 @@ func _key(code:Key) -> void:
 		key.pressed=down
 		root.push_input(key,true)
 
+func _digits(text:String)->void:
+	for digit in text:
+		var key:=InputEventKey.new()
+		key.keycode=digit.unicode_at(0)
+		key.unicode=digit.unicode_at(0)
+		for down in [true,false]:
+			key.pressed=down
+			root.push_input(key,true)
+
+func _click_button(button:Control)->void:
+	var at:=button.get_global_rect().get_center()
+	for down in [true,false]:
+		var event:=InputEventMouseButton.new()
+		event.position=at
+		event.global_position=at
+		event.pressed=down
+		event.button_index=MOUSE_BUTTON_LEFT
+		root.push_input(event,true)
+
 func _shot(label:String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
 	await process_frame
 	await RenderingServer.frame_post_draw
@@ -67,13 +87,18 @@ func _layout(dialog:Control) -> void:
 	for child in dialog.get_children():
 		if not child is Control or not child.visible: continue
 		var rect:Rect2=child.get_rect()
+		if child is Button or child is LineEdit or child is Label and child!=title:
+			check(child.get_theme_font("font")==T.FONT and child.get_theme_font_size("font_size")>=T.px(18),"深墨操作与余量共用背包正文字 "+dialog._op)
+		if child is OptionButton:
+			var menu:PopupMenu=child.get_popup()
+			check(menu.get_theme_font("font")==T.FONT and menu.get_theme_font_size("font_size")==child.get_theme_font_size("font_size"),"验水工具的列表与选中项同字")
 		if not dialog._sheet.encloses(rect): fits=false
 		for other in visible:
 			if other.intersects(rect): fits=false
 		visible.append(rect)
 	check(fits,"modal controls fit without overlap: "+dialog._op)
 	check(dialog.is_ancestor_of(root.gui_get_focus_owner()),"modal owns keyboard focus")
-	if dialog._op in ["eat","drink","measure"]:
+	if dialog._op in ["eat","drink","pour"]:
 		for control in [dialog._preview,dialog._ok]:
 			var font:Font=control.get_theme_font("font")
 			var width:=font.get_string_size(control.text,0,-1,control.get_theme_font_size("font_size")).x
@@ -117,7 +142,7 @@ func _opening() -> void:
 	view._gui_input(mouse)
 	mouse.pressed=false
 	view._gui_input(mouse)
-	check(view._menu.map(func(entry):return entry[0])==["drink","measure"],"清仓物资能吃喝，暂不出现售货、固定和丢弃")
+	check(view._menu.map(func(entry):return entry[0])==["drink"],"清仓饮用只有一个入口，暂不出现售货、固定和丢弃")
 	await _shot("opening-water")
 	_key(KEY_ESCAPE)
 	state.inv.finish_run(true)
@@ -269,20 +294,21 @@ func _intake_feedback() -> void:
 	await process_frame
 	_menu(bottle,"drink")
 	var dialog:=panel._consumption
-	check(dialog._ok.text=="喝 500 mL" and "还缺 1000 mL" in dialog._preview.text,"500 mL 不承诺解渴")
+	check(dialog._qty.text=="500" and "还缺 1000 mL" in dialog._preview.text,"500 mL 不承诺解渴")
 	await _shot("half-litre")
 	dialog._ok.pressed.emit()
 	check(state.inv.items[bottle].ml==0 and panel._hint=="瓶空了，还缺 1000 mL 水。","空瓶报告真实缺口")
 	_menu(tall,"drink")
 	dialog=panel._consumption
-	check(dialog._ok.text=="喝 1000 mL" and "瓶里剩 500 mL" in dialog._preview.text,"够喝时只取所需分量")
+	check(dialog._qty.text=="1000" and "瓶里剩 500 mL" in dialog._preview.text,"够喝时只取所需分量")
 	_layout(dialog)
 	dialog._ok.pressed.emit()
 	check(state.inv.items[tall].ml==500 and "还剩 500 mL" in panel._hint and "喝够了" in panel._hint,"喝够后说明余量")
-	_menu(tall,"measure")
+	_menu(tall,"drink")
 	dialog=panel._consumption
+	check(not dialog._qty.text and dialog._ok.disabled,"不渴时可以再喝，但不能默认喝完整瓶")
 	dialog._set_amount(150)
-	check(dialog._ok.text=="喝 150 mL" and "瓶里剩 350 mL" in dialog._preview.text and "已喝够" in dialog._preview.text,"手调分量同步说明余量")
+	check(dialog._qty.text=="150" and "瓶里剩 350 mL" in dialog._preview.text and "已喝够" in dialog._preview.text,"手调分量同步说明余量")
 	_escape()
 	state.body.water=0
 	_menu(beef,"eat")
@@ -301,6 +327,8 @@ func _intake_feedback() -> void:
 	state.body.water=1300
 	_menu(raw,"drink")
 	var unknown:String=panel._consumption._preview.text
+	check(panel._consumption._qty.placeholder_text=="按需" and panel._consumption._ml==-1,"不根据未知水质猜出默认毫升")
+	await _shot("unknown-auto")
 	_escape()
 	state.inv.items[raw].quality=10.
 	_menu(raw,"drink")
@@ -312,6 +340,131 @@ func _intake_feedback() -> void:
 	panel.free()
 	panel=prior
 	T.large=large
+
+# 从背包菜单经引擎输入框、确认按钮到原瓶结算。只在过量时限制确定，不改写玩家输入。
+func _single_amount(large:bool)->void:
+	var state:=Session.new()
+	state.new_game(102)
+	state.flow.stage="trading"
+	var prior:=panel
+	var style:=[T.large,T.deep,T.hints]
+	T.large=large
+	T.deep=large
+	T.hints=false
+	panel=Pack.new()
+	root.add_child(panel)
+	panel.setup(state.inv,"bag","随身包",T.FONT)
+	panel.connect_actions(state,Callable())
+	panel._large=large
+	var water:=state.inv.add("water","bag",60,"旧街")
+	var bottle:=state.inv.add("bottle","bag",50,"回收")
+	state.inv.items[water].quality=70.
+	var suffix:="-large" if large else "-normal"
+	await process_frame
+	panel._center_on(water)
+	_tap(panel._pointer,MOUSE_BUTTON_RIGHT)
+	var ops:=panel._menu.map(func(row):return row[0])
+	check(ops.count("drink")==1 and "measure" not in ops and "pour" in ops,"饮用与倒入各一次")
+	await _shot("one-drink"+suffix)
+	_escape()
+	panel._center_on(water)
+	_key(KEY_E)
+	await process_frame
+	var d:=panel._consumption
+	_layout(d)
+	check(d._op=="drink" and d._qty.text=="500" and d._cancel.has_focus(),"未知水 E 只预览，默认放回")
+	check(d.get_children().any(func(c):return c is Pack.ConsumptionDialog.ItemView and c.notes.get("液面","").contains("500 mL")),"瓶中液面取自这瓶水")
+	check(d.find_children("*","LineEdit",true,false).size()==1 and d.find_children("*","Slider",true,false).is_empty(),"只有一个毫升输入框")
+	for b in d.find_children("*","Button",true,false):
+		check("mL" not in b.text and b.text!="全部","无固定档位")
+	_key(KEY_ENTER)
+	check(not is_instance_valid(panel._consumption) and state.inv.items[water].ml==500 and state.body.water==0,"默认回车不喝未知水")
+	_menu(water,"pour")
+	panel._center_on(bottle)
+	_tap(panel._pointer)
+	await process_frame
+	d=panel._consumption
+	_layout(d)
+	_key(KEY_UP)
+	check(d._qty.has_focus(),"分装量可从确认键上移直达")
+	_digits("430")
+	await process_frame
+	check(d._qty.text=="430" and "原瓶 70 mL" in d._preview.text and "另一瓶 430 mL" in d._ok.accessibility_description,"键入 430，两瓶数量同步显示与朗读")
+	await _shot("pour-430"+suffix)
+	_key(KEY_ENTER)
+	check(d._ok.has_focus() and state.inv.items[water].ml==500,"编辑回车只结束输入")
+	_key(KEY_ENTER)
+	check(state.inv.items[water].ml==70 and state.inv.items[bottle].ml==430,"确认后原件只分装一次")
+	_menu(water,"drink")
+	await process_frame
+	d=panel._consumption
+	check(d._qty.text=="70" and "没测过" in d._risk.text and d._cancel.has_focus(),"七十毫升保留风险和原瓶")
+	check(d.get_children().any(func(c):return c is Pack.ConsumptionDialog.ItemView and c.notes.get("液面","").contains("70 mL")),"分装后同一瓶的液面降低")
+	_layout(d)
+	await _shot("seventy"+suffix)
+	_key(KEY_UP)
+	_digits("71")
+	await process_frame
+	check(d._ok.disabled and d._qty.text=="71" and "70" in d._preview.text,"超量不能替玩家改成喝完")
+	_key(KEY_ENTER)
+	_key(KEY_ESCAPE)
+	check(not is_instance_valid(panel._consumption) and state.inv.items[water].ml==70 and panel._focus_id()==water,"取消回到本瓶")
+	_menu(water,"pour")
+	panel._center_on(bottle)
+	_tap(panel._pointer)
+	d=panel._consumption
+	var before:=state.inv.dump().duplicate(true)
+	_key(KEY_UP)
+	_digits("17")
+	await process_frame
+	check("重测" in d._risk.text and d._qty.text=="17","混水前说明水质证明作废")
+	panel.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	d._ok.pressed.emit()
+	check(not is_instance_valid(panel._consumption) and before==state.inv.dump(),"失焦后残留确定事件不能动任何一瓶")
+	_menu(water,"drink")
+	await process_frame
+	d=panel._consumption
+	_key(KEY_UP)
+	_digits("23")
+	await process_frame
+	check("47 mL" in d._preview.text and "23 毫升" in d._qty.accessibility_description and "没测过" in d._ok.accessibility_description,"未知水只预览物理余量")
+	_key(KEY_ENTER)
+	check(d._cancel.has_focus() and before==state.inv.dump(),"风险饮用输完仍停在算了")
+	_click_button(d._ok)
+	d._ok.pressed.emit()
+	check(state.inv.items[water].ml==47 and state.body.water==23 and state.inv.items[bottle].ml==430,"主动喝 23，不重扣")
+	state.inv.items[water].proof=2
+	_menu(water,"drink")
+	await process_frame
+	d=panel._consumption
+	check(d._qty.text=="47" and d._ok.has_focus(),"已验过的余量仍可直接确认")
+	_key(KEY_ENTER)
+	check(state.inv.items[water].ml==0 and state.inv.items[water].kind=="empty_bottle" and state.body.water==70,"喝完留下原瓶")
+	panel._center_on(water)
+	_tap(panel._pointer,MOUSE_BUTTON_RIGHT)
+	check(not panel._menu.any(func(row):return row[0] in ["drink","pour"]),"空瓶不再提供喝或倒")
+	_escape()
+	_menu(bottle,"drink")
+	await process_frame
+	d=panel._consumption
+	_click_button(d._qty)
+	check(d._qty.has_focus() and d._qty.has_selection(),"点分装瓶的数字可直接替换")
+	_digits("31")
+	_click_button(d._ok)
+	check(state.inv.items[bottle].ml==399 and state.body.water==101,"同帧键入并确认不沿用旧数量")
+	_menu(bottle,"drink")
+	await process_frame
+	d=panel._consumption
+	_click_button(d._qty)
+	_digits("400")
+	_click_button(d._ok)
+	check(is_instance_valid(panel._consumption) and state.inv.items[bottle].ml==399 and d._ok.disabled,"同帧超量也禁止喝下")
+	_escape()
+	panel.free()
+	panel=prior
+	T.large=style[0]
+	T.deep=style[1]
+	T.hints=style[2]
 
 func _cabinet_provisions() -> void:
 	var state:=Session.new()
@@ -454,7 +607,7 @@ func _counter() -> void:
 	panel=game.panel.pack
 	await process_frame
 	check(panel._windows.gear.open and state.body.status().contains("饥饿") and state.body.status().contains("口渴"),"gear status")
-	_menu(a,"measure")
+	_menu(a,"drink")
 	panel._consumption._set_amount(200)
 	panel._consumption._ok.pressed.emit()
 	check(state.body.status()=="饥饿" and state.inv.items[a].ml==300,"thirst clears immediately")
@@ -496,6 +649,7 @@ func _run() -> void:
 	await _gear()
 	await _mending()
 	await _intake_feedback()
+	for large in [false,true]: await _single_amount(large)
 	await _cabinet_provisions()
 	s.new_game(42)
 	s.flow.stage="trading"
@@ -537,17 +691,17 @@ func _run() -> void:
 	await _shot("insert")
 	_key(KEY_ESCAPE)
 	check(root.gui_get_focus_owner()==panel and panel._focus_id()==water,"cancel returns keyboard focus to water")
-	_menu(water,"measure")
+	_menu(water,"drink")
 	await process_frame
 	_layout(panel._consumption)
 	await _shot("measure")
 	check(panel._consumption._ok.text=="还是喝" and panel._consumption._risk.text.contains("没测过"),"unknown warning")
-	panel._consumption._slider.value=700
-	check(panel._consumption._qty.value==700 and panel._consumption._preview.text.contains("800 mL"),"amount and projection")
+	panel._consumption._set_amount(700)
+	check(panel._consumption._qty.text=="700" and panel._consumption._preview.text.contains("800 mL"),"amount and projection")
 	check(panel._consumption._ok.accessibility_description.contains("800 mL"),"accessible preview follows the selected amount")
 	panel._consumption._change.pressed.emit()
 	panel._consumption._drink.pressed.emit()
-	check(panel._consumption._op=="measure" and panel._consumption._qty.value==700,"去验水再返回，仍是刚挑的分量")
+	check(panel._consumption._op=="drink" and panel._consumption._qty.text=="700","去验水再返回，仍是刚挑的分量")
 	_escape()
 	check(not is_instance_valid(panel._consumption) and s.inv.items[water].ml==1500 and commits==0,"cancel does not consume")
 	_key(KEY_E)
@@ -567,7 +721,7 @@ func _run() -> void:
 	modal._ok.pressed.emit()
 	modal._ok.pressed.emit()
 	check(s.inv.items[water].proof==3 and s.inv.items[instrument].battery.charge==9 and commits==2,"one sample, one charge")
-	_menu(water,"measure")
+	_menu(water,"drink")
 	panel._consumption._set_amount(700)
 	panel._consumption._ok.pressed.emit()
 	check(s.inv.items[water].ml==800 and s.body.water==700 and commits==3,"measured consumption")
@@ -579,7 +733,7 @@ func _run() -> void:
 	_key(KEY_ENTER)
 	await process_frame
 	_layout(panel._consumption)
-	check(panel._consumption._qty.max_value==800,"limit")
+	check(panel._consumption._maximum==800,"limit")
 	panel._consumption._set_amount(310)
 	panel._consumption._ok.pressed.emit()
 	check(s.inv.items[bottle].ml==310 and s.inv.items[water].ml==490 and commits==4,"choose bottle")

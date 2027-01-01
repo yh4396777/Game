@@ -2,6 +2,9 @@ extends RefCounted
 ## 建筑剖面。按房间用途决定墙面分带、通高、窗外标高与挑台，最后才铺可行走的前沿。
 const Hall = preload("res://art/galleries.png")
 const Mark = preload("res://world/waymarks.gd")
+const Depth=preload("res://world/harbor_depth.gd")
+const Clinic=preload("res://art/west_lane/west_clinic.png")
+const Services=preload("res://art/west_lane/port_services.png")
 const Wall = preload("res://art/cutaways.png")
 const Hull = preload("res://art/below_deck.png")
 const Bed = preload("res://art/room.png")
@@ -57,23 +60,47 @@ static func draw(t,span:Vector2,high:float,top:float) -> void:
 	var x1:=span.y
 	var room:=Rect2(x0,top,x1-x0,y-top)
 	var depth:=Color("5c727d") if row.wing in ["tower","sewer","mill"] else Color("70605a")
-	if row.wing=="tower" and int(row.get("floor",1))>0:
-		# 塔身两边留出真实的海天，越高的层看到越多海面。
-		c.draw_texture_rect_region(Harbor,Rect2(-367,y-832,2384,1298),Rect2(0,50,1672,725),Color("334958"))
+	var tower:bool=row.wing=="tower" and int(row.get("floor",1))>0
+	if tower or row.id in OPEN_AIR:
+		# 塔外与窗格内透出的海平面使用同一层。只让真正的楼筒延伸到脚下。
+		c.draw_rect(Rect2(x0-6,y,x1-x0+12,810),DARK)
+		if tower:
+			c.draw_texture_rect_region(Hull,Rect2(x0,top-448,x1-x0,448),Rect2(88,269,1357,493),Color("394959"))
+			Mark.feather(c,Hull,Rect2(x0,y+58,x1-x0,347),Rect2(48,51,1401,676),Color("3b4759"),0.,0.,.19,.49)
 	else:
 		c.draw_rect(Rect2(-700,-650,3450,2530),DARK)
 	if row.id!="dorm_roof":
-		Mark.feather(c,Mill,Rect2(x0,top-198,x1-x0,198),Rect2(1,0,1665,267),depth.darkened(.47),.13,.13,.76)
+		# 居民楼上层是相邻房间，只有厂房与塔身才有梁架和管道。
+		if row.wing in ["dorm","villa","salon"]:
+			Mark.feather(c,Wall,Rect2(x0-67,top-168,x1-x0+134,168),Rect2(4,518,1524,240),Color("464959"),.08,.08,.79)
+		else:
+			Mark.feather(c,Mill,Rect2(x0-61,top-198,x1-x0+122,198),Rect2(1,0,1665,267),depth.darkened(.47),.13,.13,.76)
 	Mark.feather(c,Bed if row.wing in ["villa","dorm","salon"] else Mill,
 		Rect2(x0,y,x1-x0,165),Rect2(0,714,1670,214),depth,.08,.08,0.,.62)
 	if row.id in OPEN_AIR:
 		_sky(t,room)
+	elif row.id=="dorm_clinic":
+		# 窗下是处理间，楼上是留观病床。空墙对准楼梯门，床架、帘与药柜留在右侧。
+		c.draw_texture_rect_region(Clinic,Rect2(x0,top,x1-x0,high-top),Rect2(2,1,2168,357),Color("c1ccd3"))
+		c.draw_texture_rect_region(Clinic,Rect2(x0,high,x1-x0,y-high),Rect2(2,367,2168,355),Color("a6bac6"))
+		Mark.shaft(c,Vector2(x0+121,top+47),Vector2(x0+315,high),66,117,Color("9cc7f126"))
+		Mark._glow(c,Vector2(x0+room.size.x*.866,top+37),Vector2(127,128),Color("f7bb6851"))
+		Mark._glow(c,Vector2(x0+room.size.x*.4,y-15),Vector2(235,37),Color("7fbde539"))
+	elif row.id in ["dorm_evidence","salon_cellar"] and high<y:
+		# 浴室上层是淋浴排间，冰库上层是冷藏室，下面保留供水和压缩设备。
+		var bath:bool=row.id=="dorm_evidence"
+		var panel:=Rect2(2,1,2168,355) if bath else Rect2(2,375,2168,346)
+		c.draw_texture_rect_region(Services,Rect2(x0,top,x1-x0,high-top),panel,
+			Color("a5bebe") if bath else Color("a3bcd3"))
+		_wall(c,row,Rect2(x0,high,x1-x0,y-high))
+		Mark._glow(c,Vector2(x0+room.size.x*(.86 if bath else .08),top+49),Vector2(151,128),Color("efb3764a"))
+		if not bath: Mark._glow(c,Vector2(x1-117,high-12),Vector2(205,61),Color("b1dafa43"))
 	elif high<y and row.id not in ["villa_hall","villa_store","salon_hall","mill_hall","mill_watch","sewer_hall","salon_gallery"]:
 		var upper:=Rect2(x0,top,x1-x0,high-top)
 		var material:Array=WALLS[row.wing]
 		match row.id:
 			"villa_cellar","salon_store","dorm_cellar": material=[Hull,3,"766d65"]
-			"villa_gallery","salon_evidence","dorm_clinic": material=[Hall,2,"98a3ac"]
+			"villa_gallery","salon_evidence": material=[Hall,2,"98a3ac"]
 			"dorm_store","dorm_gallery": material=[Wall,2,"a7a1a4"]
 			"tower_weights","tower_link","dorm_listen": material=[Hull,0,"768795"]
 			"salon_stage","salon_listen": material=[Hall,3,"996558"]
@@ -89,6 +116,8 @@ static func draw(t,span:Vector2,high:float,top:float) -> void:
 			if row.id in ["villa_hall","villa_store","villa_roof"]: _glass(c,room,row.id)
 		"salon":
 			if row.id in ["salon_stage","salon_roof","salon_gallery","salon_hall","salon_secret"]: _velvet(c,room,row.id)
+	Depth.reveal(c,room,high,row.wing in ["sewer","mill","tower"],row.id=="dorm_roof",tower)
+	if high<y: Depth.sill(c,x0,high+10,x1-x0,DARK)
 	for side in [x0,x1]:
 		var edge:float=side+(108. if side==x0 else -108.)
 		if row.id!="dorm_roof":
@@ -119,9 +148,8 @@ static func _wall(c:Node2D,row:Dictionary,r:Rect2) -> void:
 		"villa_cellar","salon_store","tower_hall":
 			var start:=Vector2(41,23) if row.id=="villa_cellar" else Vector2(410,153)
 			c.draw_texture_rect_region(Kettle,r,Rect2(start,Vector2(1654,708)-start),Color("968275") if row.wing!="tower" else Color("738d96"))
-		"dorm_gallery","dorm_store","dorm_clinic","villa_roof","dorm_secret":
-			var first:=210. if row.id=="dorm_clinic" else 32.
-			c.draw_texture_rect_region(Bed,r,Rect2(first,130,1560-first,582),Color("98a8a6"))
+		"dorm_gallery","dorm_store","villa_roof","dorm_secret":
+			c.draw_texture_rect_region(Bed,r,Rect2(32,130,1528,582),Color("98a8a6"))
 		"mill_hall","mill_gallery","mill_press","mill_verdict":
 			var start:=0. if row.id=="mill_hall" else (366. if row.id=="mill_gallery" else 169.)
 			c.draw_texture_rect_region(Mill,r,Rect2(start,30,1670.-start,683),Color("879898"))
@@ -150,15 +178,10 @@ static func _sky(t,r:Rect2) -> void:
 	var c:Node2D=t._scene
 	var row:Dictionary=t._row
 	var coast:bool=row.wing=="tower"
-	var height:=clampf(float(row.get("floor",3)),1.,8.)
-	var tint:=SEA if coast else Color("8a9bac")
-	var art:=Harbor if coast else Hills
-	var horizon:=clampf(165.+height*29.,180.,397.) if coast else 197.
 	if row.id=="dorm_roof":
-		Mark.feather(c,Hills,Rect2(r.position.x-350,r.end.y-555,r.size.x+700,555),Rect2(9,65,1633,652),tint,.21,.21,.34)
 		c.draw_texture_rect_region(Grill,Rect2(r.position.x,r.end.y-44,r.size.x,46),Rect2(12,106,1510,236),Color("9babb7"))
 		return
-	c.draw_texture_rect_region(art,r,Rect2(7,horizon,1650,376),tint.lerp(t.scheme.ambient,.16))
+	c.draw_rect(r,Color(SEA if coast else t.scheme.ambient,.115))
 	var pitch:=96. if coast else 168.
 	var n:=maxi(2,roundi(r.size.x/pitch))
 	for i in range(1,n):
@@ -206,19 +229,10 @@ static func _tower(c:Node2D,r:Rect2,id:String) -> void:
 
 static func _truss(c:Node2D,r:Rect2,id:String) -> void:
 	if id in ["mill_entry","mill_cellar","mill_evidence","mill_verdict","mill_secret"]: return
-	var count:=maxi(3,roundi(r.size.x/81.))
 	var a:=r.position+Vector2(0,4)
 	var b:=r.end
 	var depth:=32. if id=="mill_roof" else 23.
-	for k in count:
-		var p:=a+Vector2(k*r.size.x/count,0)
-		var q:=p+Vector2(r.size.x/count,depth)
-		c.draw_line(p,q,STEEL,5.,true)
-		c.draw_line(Vector2(p.x,q.y),Vector2(q.x,p.y),DARK,6.,true)
-		c.draw_circle(q,3.,BRASS,true,-1.,true)
-	for dy in [0.,depth]:
-		c.draw_line(a+Vector2(0,dy),Vector2(b.x,a.y+dy),DARK,9.)
-		c.draw_line(a+Vector2(0,dy-3),Vector2(b.x,a.y+dy-3),Color("9a8b71"),1.4)
+	Mark.Hoist.runway(c,a.x,a.y,r.size.x,depth)
 	if id in ["mill_hall","mill_press","mill_watch","mill_quench","mill_slag"]:
 		var z:=b.y-53.
 		# 同层跨段使用相同机床中心线、托辊间距与工字梁高度。

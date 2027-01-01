@@ -31,8 +31,31 @@ func setup(session, map) -> void:
 const Keys = preload("res://ui/keymap.gd")
 const Pocket = preload("res://ui/pocket_icons.gd")
 const NightFrame = preload("res://world/night_frame.gd")
+const Clock = preload("res://ui/filter_dial.gd")
+const WATCH_PAGES:=["pack","inspect","echo","lock","trunk","radio"]
+var _read_watch:=false
+
+# 旧城区的怀表仅在旧街区场景使用。现在的夜探只读 FieldReserves 上的滤罐。
+func _watch_center()->Vector2:
+	if _page in WATCH_PAGES: return Vector2(800,57)
+	return Vector2(1469,106) if T.large else Vector2(1484,87)
+
+func _on_watch(point:Vector2)->bool:
+	if s.flow.modern or not s.away() or (_blocked and _page not in WATCH_PAGES): return false
+	return point.distance_to(_watch_center())<=(31. if _page in WATCH_PAGES else (72. if T.large else 48.))
+
+func _watch_pointer(read:bool)->void:
+	if _read_watch==read: return
+	_read_watch=read
+	queue_redraw()
+
+func _input(event:InputEvent)->void:
+	if s==null or s.flow.modern or not event is InputEventMouseMotion: return
+	_watch_pointer(_on_watch(get_global_transform().affine_inverse()*event.position))
 
 func _ready() -> void:
+	get_window().mouse_exited.connect(_watch_pointer.bind(false))
+	get_window().focus_exited.connect(_watch_pointer.bind(false))
 	add_child(reserves)
 	for kind in ["mobile","bag"]:
 		var b:=T.button(self,"",Rect2(713 if kind=="mobile" else 807,796,80,64),command.emit.bind(kind))
@@ -66,8 +89,10 @@ func refresh(blocked: bool, active_page := "") -> void:
 	blocked=blocked or world.closeup.next_visit!="" or world.closeup.finishing
 	var cut:bool=world.transitioning() and (not world.passage.continuous or is_instance_valid(world._insert))
 	reserves.sync(s,blocked or world.stair or cut)
+	var page:String=active_page if blocked else ""
+	if _blocked!=blocked or _page!=page or s.flow.modern or not s.away(): _read_watch=false
 	_blocked = blocked
-	_page = active_page if blocked else ""
+	_page = page
 	var away: bool = s.away()
 	if s.flow.modern and not away and not blocked and not s.trade.serving and _condition!=s.body.status():
 		_condition=s.body.status()
@@ -97,12 +122,14 @@ func refresh(blocked: bool, active_page := "") -> void:
 	var arrival: bool = waiting and (offscreen or captions) and patience>=59 and not world.closeup.departing()
 	var name_id := str(s.trade.current().get("name","")) if waiting else ""
 	var state := [s.body.status(),s.get_instance_id(),s.flow.modern,s.day.day,s.day.cash,T.hints,blocked,_page,away,T.large,T.deep,ceili(s.run.remaining),s.run.health,world.quiet,
-			snappedf(s.run.exit_time,0.1),warning,arrival,name_id,patience if warning else 0]
+			snappedf(s.run.exit_time,0.1),warning,arrival,name_id,_read_watch]
 	if state == _last: return
 	_last = state
+	var old_watch:bool=not s.flow.modern and away and (not blocked or _page in WATCH_PAGES)
+	accessibility_name="怀表 "+Clock.clock(s.run.remaining) if old_watch else ""
 	interact.visible = (arrival or warning) and _page not in ["pause","access","help","settings","save_error"]
 	if interact.visible:
-		interact.text = "%s还等 %d 秒" % [name_id,patience] if warning else ("%s到了。" % name_id if offscreen else "门铃响了")
+		interact.text = "%s还在柜前等。" % name_id if warning else ("%s到了。" % name_id if offscreen else "门铃响了")
 		interact.add_theme_color_override("font_color",T.RUST if warning else T.PAPER)
 		interact.add_theme_font_size_override("font_size",T.px(T.BODY))
 		interact.position=Vector2(404,32) if _page=="pack" else Vector2(566,34)
@@ -119,27 +146,31 @@ func _draw() -> void:
 			if s.away() and not s.harbor.trail.road.is_empty(): _needle()
 			if not s.away() and _left>0. and not s.trade.serving and (not world.closeup.visible or world.closeup._approach<.05): _body_note()
 		return
-	if not s.away() or (_blocked and _page not in ["pack","inspect","echo","lock","trunk","radio"]): return
+	if not s.away() or (_blocked and _page not in WATCH_PAGES): return
 	var remaining := ceili(s.run.remaining)
-	var caption := "%02d:%02d" % [floori(remaining/60.0),remaining%60]
+	var caption:=Clock.clock(remaining) if _read_watch else ""
 	var ink := T.RUST if remaining<=60 else T.PAPER
 	var px := T.px(T.BODY)
-	if _page in ["pack","inspect","echo","lock","trunk","radio"]:
-		# Stay out of the inventory and the lock. Investigation still costs time.
-		var center:=Vector2(800,57)
-		var zone:=Rect2(center-Vector2(114,28),Vector2(228,56))
+	if _page in WATCH_PAGES:
+		var center:=_watch_center()
+		var span:=228. if _read_watch else 124.
+		var zone:=Rect2(center-Vector2(span*.5,28),Vector2(span,56))
 		T.shade(self,zone.grow(23),Vector2(.5,.48),.96)
 		if T.deep: T.carbon(self,zone,.99)
-		T.text(self,caption,739,center.y+px*.36,px,ink,122,HORIZONTAL_ALIGNMENT_CENTER)
+		if _read_watch:
+			T.text(self,caption,739,center.y+px*.36,px,ink,122,HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			draw_arc(center,20.,0.,TAU,48,T.RULE,2.,true)
+			draw_arc(center,20.,-PI*.5,-PI*.5+TAU*clampf(remaining/s.run.DURATION,0.,1.),48,ink,3.,true)
 		if _page in ["pack","inspect","echo"]:
-			for x in [866,875]: draw_rect(Rect2(x,center.y-9,4,18),T.PAPER)
+			for x in [zone.end.x-40.,zone.end.x-31.]: draw_rect(Rect2(x,center.y-9,4,18),T.PAPER)
 		if s.run.exit_time>0:
-			draw_arc(Vector2(722,center.y),13,-PI*.5,-PI*.5+TAU*s.run.exit_time/s.run.HOLD,32,T.PAPER,2.3,true)
+			draw_arc(Vector2(zone.position.x+23.,center.y),13,-PI*.5,-PI*.5+TAU*s.run.exit_time/s.run.HOLD,32,T.PAPER,2.3,true)
 		return
 	_watch(remaining,caption)
 
 func _watch(seconds: int, caption: String) -> void:
-	var center:=Vector2(1469,106) if T.large else Vector2(1484,87)
+	var center:=_watch_center()
 	var scale_factor:=1.5 if T.large else 1.0
 	draw_set_transform(center,0,Vector2.ONE*scale_factor)
 	var metal := Color("a69674ab")
@@ -150,10 +181,15 @@ func _watch(seconds: int, caption: String) -> void:
 	for n in 12:
 		var u:=Vector2.UP.rotated(n*PI/6)
 		draw_line(u*43,u*(37 if seconds<=60 else 40),type if seconds<=60 else metal,1.4,true)
-	var hand:=Vector2.UP.rotated(seconds*PI/30.)
-	draw_line(hand*36,hand*46,type,2.8,true)
-	for n in caption.length():
-		draw_string(T.FONT,Vector2(-35+n*14,8),caption[n],HORIZONTAL_ALIGNMENT_CENTER,14,22,type)
+	if caption=="":
+		# 长针走一圈是一分钟，短针正对的刻度就是分钟数。
+		var hand:=Vector2.UP.rotated(seconds*PI/30.)
+		var minute:=Vector2.UP.rotated(seconds*PI/360.)
+		draw_line(-minute*5.,minute*22.,T.GOLD,4.,true)
+		draw_line(-hand*7.,hand*37.,type,2.2,true)
+		draw_circle(Vector2.ZERO,3.,T.GOLD,true,-1,true)
+	else:
+		draw_string(T.FONT,Vector2(-35,8),caption,HORIZONTAL_ALIGNMENT_CENTER,70,22,type)
 	draw_set_transform(Vector2.ZERO,0)
 
 func _day_line() -> void:

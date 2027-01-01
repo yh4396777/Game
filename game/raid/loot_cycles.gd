@@ -44,8 +44,7 @@ static func _lost(s,kind:String,id:String) -> void:
 		s.flow.flags.glasses_lost=true
 		s.day.record("墨镜连同旧货一起被清走了。废线夜市的拾得人还记得我。")
 	elif kind=="disc_seat":
-		s.records.custody="lost"
-		s.day.record("《空座》原件被清走了。旧磅房那叠票里还留下了七个人的名字。")
+		s.records.lost_original(s)
 	else:
 		s.day.record("没能带回%s，原件已经找不回来了。"%s.inv.info(kind).name)
 

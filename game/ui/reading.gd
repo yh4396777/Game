@@ -9,20 +9,48 @@ static func rows(body: String, width: int, px: int, face: Font = null) -> Array[
 	if not face: face = T.story()
 	if not _units:
 		_units = RegEx.new()
-		_units.compile("[0-9]+(?:[.：:][0-9]+)?[ 　]*[G份天克小时瓶分]?|……|.")
+		# 把连续的句尾标点和引号留在最后一个字上。金额、引号和数字不会被上一行单独切走。
+		_units.compile("[「『“‘《（]*(?:[0-9]+(?:[.：:][0-9]+)?[ 　]*[G份天克小时瓶分]?|……|.)[，。？！、：；」』”’》）]*")
 	var result: Array[String] = []
 	for beat in body.split("\n",false):
 		var line := ""
 		for hit in _units.search_all(beat):
 			var token: String = hit.get_string()
 			if not line.is_empty() and face.get_string_size(line+token,0,-1,px).x>width:
-				var cut := line.length()
-				if cut>1 and (token in "，。？！、」”）" or line.right(1) in "「“（"): cut-=1
-				result.append(line.left(cut))
-				line=line.substr(cut)
+				result.append(line)
+				line=""
 			line+=token
 		if line!="": result.append(line)
 	return result
+
+# 只平衡说话的停顿。票据、字段和已有的硬换行不重排，数字和引号仍以 rows 的词组为准。
+static func speech(body:String,px:int,width:=0)->Array[String]:
+	if width<=0: width=Band.measure()
+	var cue:Array[String]=[]
+	for beat in body.split("\n",false):
+		var split:=rows(beat,width,px)
+		if split.size()>=2:
+			var face:=T.story()
+			var pair:String=split[-2]+split[-1]
+			var low:=maxi(1,pair.length()-split[-2].length()-4)
+			var best:=INF
+			var a:=""
+			for unit in _units.search_all(pair):
+				a+=unit.get_string()
+				if a.length()<low or a.length()>=pair.length(): continue
+				var first:=face.get_string_size(a,0,-1,px).x
+				if first>width: break
+				var b:=pair.substr(a.length())
+				var last:=face.get_string_size(b,0,-1,px).x
+				if last>width: continue
+				var pause:=a.right(1) in "！？。，、；：……”』」"
+				var cost:=absf(first-last)-(px*6. if pause else 0.)+(px*4. if b.length()<=3 else 0.)
+				if cost<best:
+					best=cost
+					split[-2]=a
+					split[-1]=b
+		cue.append_array(split)
+	return cue
 
 static func typeset(label: Label, px: int, height: int) -> void:
 	label.add_theme_font_override("font",T.story())
@@ -42,16 +70,19 @@ var _cursor:=0
 var _live:=Rect2()
 var _limit:=0.
 var _at:=0.
+var _start:=0
+var _end:=0
+var _furthest:=0
 var _archive_scroll:=0.
 var _archive_end:=0.
 var _has_history:=false
 var _dragging:=false
+var _drag_distance:=0.
 var _host
 var _name:=""
 var focus:=0
 var reviewing:=false
 var reading:=false
-var service:Button
 
 func layout(p,last:String,lines:Array,actions:Array,past:Array,unheard:bool,preferred:int,speaker_name:="")->void:
 	_host=p
@@ -66,8 +97,8 @@ func layout(p,last:String,lines:Array,actions:Array,past:Array,unheard:bool,pref
 	var px:=T.px(T.REPLY)
 	var y:=0
 	for i in lines.size():
-		var pieces:=rows(lines[i],Band.WIDTH-Band.gutter(p.show_keys)-8,px)
-		var h:=step+maxi(pieces.size()-1,0)*T.px(36)
+		var pieces:=speech(lines[i],px,mini(Band.WIDTH-Band.gutter(p.show_keys)-8,Band.measure()+72))
+		var h:=step+maxi(pieces.size()-1,0)*Band.reply_line()
 		# 左侧给同一支炭笔光标留出空间，随动且随可见行一起裁切。
 		var b:=Band.reply(_paper,"\n".join(pieces),Rect2(24,y,Band.WIDTH,h),i,p.show_keys,p.command.emit.bind(actions[i]))
 		b.set_meta("intent",actions[i])
@@ -76,23 +107,26 @@ func layout(p,last:String,lines:Array,actions:Array,past:Array,unheard:bool,pref
 		_buttons.append(b)
 		p._choices.append(b)
 		y+=h
-	var shown:=mini(4*step,y)
-	if y>shown: shown=mini(shown,813-Band.TOP-Band.GAP-Band.line()*2)
-	shown=maxi(step,shown)
-	var bottom:=813 if y>shown else Band.EDGE
+	var cue:=speech(last,T.px(T.SPEECH))
+	# 四条短回答可以同时看全，过长的按整条移动。保留台面、说话人和最后一句。
+	var full:=mini(4*step,Band.EDGE-Band.TOP-Band.GAP-Band.line()*mini(2,cue.size()))
+	var bottom:=Band.EDGE if y<=full else 813
+	var shown:=mini(y,mini(full,bottom-Band.TOP-Band.GAP-Band.line()*mini(2,cue.size())))
+	for b in _buttons: shown=maxi(shown,ceili(b.size.y))
 	var top:=bottom-shown
-	_limit=maxf(0,y-shown)
 	position=Vector2(Band.LEFT,top)
 	size=Vector2(Band.WIDTH,shown)
 	_clip.position=Vector2(-24,0)
 	_clip.size=size+Vector2(24,0)
 	_paper.size=Vector2(_clip.size.x,y)
-	var room:=maxi(1,floori((top-Band.TOP-Band.GAP)/float(Band.line())))
-	var cue:=rows(last,Band.WIDTH,T.px(T.SPEECH))
+	_furthest=_first_to_include(_buttons.size()-1)
+	_limit=_buttons[_furthest].position.y
+	_start_at(0)
+	var room:=mini(2,maxi(1,floori((top-Band.TOP-Band.GAP)/float(Band.line()))))
 	var history:=past.duplicate()
 	# 正在听的长句逐段读完。已听完的句子保留最后一段，其余原话仍可上翻。
 	if cue.size()>room and unheard:
-		var span:=maxi(1,floori((Band.EDGE-Band.TOP-16.)/Band.line()))
+		var span:=2
 		# 完整的阅读页无需为尚未出现的回答留空，只在最后一页留足接话位置。
 		var consumed:=0
 		while cue.size()-consumed>room:
@@ -177,7 +211,6 @@ func _state()->void:
 	_archive.visible=reviewing
 	_body.visible=not reviewing
 	if _byline: _byline.visible=not reviewing
-	if service: service.visible=answering
 	if _host.counter_tools: _host.counter_tools.queue_redraw()
 	for b in _buttons:
 		b.focus_mode=FOCUS_ALL if answering else FOCUS_NONE
@@ -194,14 +227,28 @@ func _follow(index:int)->void:
 	focus=index
 	var use:int=_host.KeyMap.key(KEY_E)
 	if _host.shortcuts.has(use): _host.shortcuts[use]=_buttons[index].get_meta("intent")
-	var r:=_buttons[index].get_rect()
-	if r.position.y<_at or r.size.y>size.y: _move(r.position.y)
-	elif r.end.y>_at+size.y: _move(r.end.y-size.y)
+	if index<_start: _start_at(index)
+	elif index>=_end: _start_at(_first_to_include(index))
 
-func _move(where:float)->void:
-	_at=clampf(roundf(where),0,_limit)
+func _first_to_include(index:int)->int:
+	var low:=index
+	var bottom:=_buttons[index].get_rect().end.y
+	while low>0 and bottom-_buttons[low-1].position.y<=size.y: low-=1
+	return low
+
+func _start_at(first:int)->void:
+	_start=clampi(first,0,_furthest)
+	_at=_buttons[_start].position.y
 	_paper.position.y=-_at
+	_end=_start+1
+	while _end<_buttons.size() and _buttons[_end].get_rect().end.y-_at<=size.y: _end+=1
+	_clip.size.y=_buttons[_end-1].get_rect().end.y-_at
 	queue_redraw()
+
+func _roll(step:int)->void:
+	_start_at(_start+step)
+	var next:=clampi(focus,_start,_end-1)
+	if next!=focus: _buttons[next].grab_focus()
 
 func bookmark()->Dictionary:
 	if reviewing: return {"index":0,"fraction":_archive_scroll/maxf(1.,_archive_end),"past":true,"focus":focus}
@@ -214,7 +261,9 @@ func restore(mark:Dictionary)->void:
 	_show_page(mark.index if mark.fraction<0. else _chunks.size())
 	if mark.past and _has_history: _history(mark.fraction*_archive_end)
 	elif not reading:
-		_move(_limit*mark.fraction)
+		var first:=0
+		while first<_furthest and _buttons[first+1].position.y<=roundf(_limit*mark.fraction): first+=1
+		_start_at(first)
 		_follow(focus)
 
 func _history(offset:float)->void:
@@ -236,7 +285,7 @@ func _scroll(amount:float)->void:
 	elif reading:
 		_show_page(_cursor+(1 if amount>0 else -1))
 	elif amount<0 and _at==0. and _has_history: _history(_archive_end)
-	else: _move(_at+amount)
+	elif amount!=0.: _roll(1 if amount>0 else -1)
 
 func handle(ev:InputEvent)->bool:
 	if ev is InputEventMouseButton:
@@ -244,8 +293,9 @@ func handle(ev:InputEvent)->bool:
 			if ev.pressed: _scroll(T.px(72)*(1 if ev.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1))
 			return true
 		if ev.button_index==MOUSE_BUTTON_LEFT:
+			_drag_distance=0.
 			if not ev.pressed: _dragging=false
-			elif reading:
+			elif reading and _body.get_global_rect().has_point(ev.position):
 				_show_page(_cursor+1)
 				return true
 			elif reviewing:
@@ -253,7 +303,15 @@ func handle(ev:InputEvent)->bool:
 				_dragging=true
 			elif _body.get_global_rect().has_point(ev.position): _dragging=true
 	if ev is InputEventMouseMotion and _dragging:
-		_scroll(-ev.relative.y)
+		if reviewing:
+			_scroll(-ev.relative.y)
+		else:
+			_drag_distance-=ev.relative.y
+			var step:=float(Band.choice_h())
+			while absf(_drag_distance)>=step:
+				var amount:=signf(_drag_distance)*step
+				_drag_distance-=amount
+				_scroll(amount)
 		return true
 	if not ev is InputEventKey or not ev.pressed: return false
 	match ev.keycode:
@@ -279,8 +337,8 @@ func _draw()->void:
 	if reading:
 		T.pointer(self,Vector2(size.x+12,Band.EDGE-28-position.y),T.SOFT,5)
 	elif _limit>0:
-		var y:float=(size.y-36.)*(_at/_limit)
+		var y:float=(_clip.size.y-36.)*(_at/_limit)
 		draw_line(Vector2(size.x+13,y),Vector2(size.x+13,y+36),Color(T.SOFT,.65),2.0)
 		if _at<_limit:
-			var foot:=size+Vector2(12,-8)
+			var foot:=Vector2(size.x+12,_clip.size.y-8)
 			draw_polyline(PackedVector2Array([foot+Vector2(-6,-5),foot,foot+Vector2(6,-5)]),T.SOFT,2.,true)

@@ -221,6 +221,8 @@ static func collect(s,uid:int,to_bin:=false,cell:=Vector2i(-1,-1),orientation:=-
 			return (reason if reason!="" else "背包放不下")+"，货物仍在箱里。"
 		s.inv.items[id].cost=item.cost
 		if item.has("age"): s.inv.items[id].age=item.age
+		if s.flow.deliveries.size()==s.flow.supply_serial and not s.flow.flags.get("port",false):
+			s.day.record("金燕子送货单 · 回单背面有几家商号的分机，南堤托运是 05。")
 		s.flow.deliveries.erase(row)
 		return ""
 	return "已领取。"

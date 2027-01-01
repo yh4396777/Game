@@ -139,8 +139,10 @@ func _trip() -> void:
 	key(KEY_ESCAPE)
 	check(s.inv.pending_loot().size()>=2,"晾衣巷实物入包")
 	approach("trail_pump")
-	key(KEY_2)
+	key(KEY_DOWN)
+	gate_key(true)
 	settle(54)
+	gate_key(false)
 	check(t.at=="pump" and t.doors.get("laundry")=="smash","撞门进入泵房")
 	if t.at!="pump": return
 	for i in 120:

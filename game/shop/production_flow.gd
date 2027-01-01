@@ -3,7 +3,6 @@ extends RefCounted
 const C=preload("res://shop/facility_catalog.gd")
 const Orders=preload("res://shop/order_lines.gd")
 const Grid=preload("res://pack/grid.gd")
-const LIMIT:=3
 const BINS:=["cabinet","locker"]
 var learned:={}
 var links:={}
@@ -47,7 +46,23 @@ func _access(s,id:String)->String:
 	if not links.has(id) and f.units[id].batch: return "先领走托盘里的这批货。"
 	return ""
 
-func info(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictionary:
+# 纸上填的是成品件数，既不按批次折算，也不因换柜或升级替店主修改。
+# 空柜给出绝对上限。实际能否摆得下还要在本次扣料前用 _fits 逐格核对。
+static func _maximum(size:Vector2i,shape:String)->int:
+	var footprint:=Grid.cells(shape).size()
+	return floori(float(size.x*size.y)/footprint)
+
+static func _bounds(s,id:String,line:String,bin_id:String)->Vector2i:
+	var out:Dictionary=C.machine_recipe(s.facilities.units[id],line).out
+	var kind:String=out.keys()[0]
+	return Vector2i(out[kind],_maximum(s.inv.dimensions(bin_id),s.inv.info(kind).shape))
+
+static func quantity_issue(target:int,bounds:Vector2i)->String:
+	if target<bounds.x: return "一批至少 %d 件"%bounds.x
+	if target>bounds.y: return "空柜最多放 %d 件"%bounds.y
+	return ""
+
+func info(s,id:String,line:String,bin_id:String,target:int,refuel:bool)->Dictionary:
 	var f=s.facilities
 	if not s.flow.modern or not learned.has(id) or f.units[id].level<0: return {}
 	var active:=links.has(id)
@@ -55,25 +70,29 @@ func info(s,id:String,line:String,bin_id:String,limit:int,refuel:bool)->Dictiona
 		var rule:Dictionary=links[id]
 		line=rule.line
 		bin_id=rule.bin
-		limit=rule.limit
+		target=rule.target
 		refuel=rule.refuel
 	elif line=="": line=learned[id].back()
 	var bins:=_bins(f.units)
-	if not line in learned[id] or not bin_id in bins or limit not in range(1,LIMIT+1): return {}
-	var q:=_quote(s,id,line,bin_id,limit,refuel,true)
-	return {"line":line,"active":active,"bin":bin_id,"limit":limit,"max":LIMIT,"bins":bins,"refuel":refuel,
-		"learned":learned[id].duplicate(),"status":q.status,"reason":_access(s,id),
-		"stock":q.stock,"amount":q.amount,"lots":q.lots,"target":q.target,
-		"usable":q.usable,"ready":q.ready,
+	if not line in learned[id] or not bin_id in bins or target<0: return {}
+	var bounds:=_bounds(s,id,line,bin_id)
+	var issue:=quantity_issue(target,bounds) if target else ""
+	var q:=_quote(s,id,line,bin_id,target if issue=="" else 0,refuel,true)
+	return {"line":line,"active":active,"bin":bin_id,"max":bounds.y,"bins":bins,"refuel":refuel,
+		"learned":learned[id].duplicate(),"status":q.status,"reason":_access(s,id),"issue":issue,
+		"stock":q.stock,"amount":q.amount,"lots":q.lots,"target":target,
+		"usable":q.usable,"ready":q.ready,"voucher":q.voucher,
 		"inputs":q.ids if q.ready else [],"coupon":q.coupon if q.ready else "","energy":s.power.energy}
 
-func enable(s,id:String,line:String,limit:int,bin_id:String,refuel:bool)->String:
+func enable(s,id:String,line:String,target:int,bin_id:String,refuel:bool)->String:
 	if links.has(id): return "已经在自动补货。"
 	if not learned.has(id) or line not in learned[id]: return "这台机器还没做过这件货。"
-	if bin_id not in _bins(s.facilities.units) or limit not in range(1,LIMIT+1): return "重新选个柜子，定好要补几件。"
+	if bin_id not in _bins(s.facilities.units): return "重新选个柜子。"
+	var issue:=quantity_issue(target,_bounds(s,id,line,bin_id))
+	if issue!="": return issue
 	var err:=_access(s,id)
 	if err!="": return err
-	links[id]={"line":line,"limit":limit,"bin":bin_id,"refuel":refuel}
+	links[id]={"line":line,"target":target,"bin":bin_id,"refuel":refuel}
 	var u:Dictionary=s.facilities.units[id]
 	s.day.record("%s · 自动补货到%s"%[u.name,s.inv.bin_name(bin_id)])
 	_try_start(s,id)
@@ -157,7 +176,7 @@ static func _usable(s,it:Dictionary,material:String,keep:Dictionary,excluded:Dic
 		return false
 	return it.get("liquid","")!="water" or it.capacity==500
 
-func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool,show_inputs:=false)->Dictionary:
+func _quote(s,id:String,line:String,bin_id:String,target:int,refuel:bool,show_inputs:=false)->Dictionary:
 	var f=s.facilities
 	var u:Dictionary=f.units[id]
 	var spec:=C.machine_recipe(u,line)
@@ -167,7 +186,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool,show_inp
 	var stock:=0
 	for it in items:
 		if it.kind==kind and _full(s,it): stock+=1
-	var q:={"stock":stock,"amount":amount,"target":amount*limit,"lots":1,"ids":[],"status":"","ready":false,"coupon":"","usable":{}}
+	var q:={"stock":stock,"amount":amount,"target":target,"voucher":false,"lots":1,"ids":[],"status":"","ready":false,"coupon":"","usable":{}}
 	if u.batch:
 		if u.batch.line==line: q.lots=u.batch.lots
 		if not u.batch.left:
@@ -181,10 +200,15 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool,show_inp
 		# 缺电时也能看见柜里的实料。只读计数，不预扣，也不借用另一只柜。
 		keep=_reserve(s,bin_id,spec.need,gap)
 		for key in spec.need: q.usable[key]=0
+		var coupons:=0
 		for item in items:
+			if item.kind=="energy" and not keep.has(item.id) and not _protected(s,item): coupons+=1
 			var material:String=f.ingredient(item.kind,spec.need)
 			if spec.need.has(material) and _usable(s,item,material,keep):
 				q.usable[material]+=1
+		# 配方要用掉的券不能再拿来供电。
+		q.voucher=coupons>int(spec.need.get("energy",0))
+	if target<=0: return q
 	var pending:=0
 	for key in links:
 		if links[key].bin==bin_id and f.units[key].batch: pending+=f.output(key).out.get(kind,0)
@@ -195,7 +219,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool,show_inp
 		q.status="酸雨暂停"
 		return q
 	if s.power.energy<1 and not refuel:
-		q.status="缺 1 点储能，用能源券充电"
+		q.status="缺 1 点储能"
 		return q
 	if not show_inputs: keep=_reserve(s,bin_id,spec.need,gap)
 	# 先用快过期的货，再用低品级材料，保留好货给柜台。
@@ -214,7 +238,7 @@ func _quote(s,id:String,line:String,bin_id:String,limit:int,refuel:bool,show_inp
 		var order:=C.machine_recipe(u,line,lots)
 		_pack_order(s,q,bin_id,items,keep,gap,order.need,kind)
 		if q.ready:
-			q.status="明早开工" if links.has(id) else "开启后马上做 %d 批"%lots
+			q.status="明早开工" if links.has(id) else "现在做 %d 件"%(lots*amount)
 			break
 	return q
 
@@ -260,7 +284,7 @@ func _try_start(s,id:String)->void:
 	var rule:Dictionary=links[id]
 	var u:Dictionary=s.facilities.units[id]
 	if u.batch: return
-	var q:=_quote(s,id,rule.line,rule.bin,rule.limit,rule.refuel)
+	var q:=_quote(s,id,rule.line,rule.bin,rule.target,rule.refuel)
 	if not q.ready: return
 	# 水线只收同种整瓶，原瓶逐只跟随这批，不分装、不改编号。
 	var batch:={"line":rule.line,"lots":q.lots,"left":C.machine_recipe(u,rule.line,q.lots).days,"began":s.day.day,
@@ -322,13 +346,18 @@ func restore(data:Dictionary,units:Dictionary,today:int)->bool:
 		if u.batch.has("auto") and not is_same(u.batch.auto,true): return false
 		if not data.links.has(id) and u.batch.has("auto"): return false
 	var rules:Dictionary=data.links.duplicate(true)
+	var items:Dictionary=preload("res://core/content.gd").table("items") if rules else {}
 	for id in rules:
 		var rule=rules[id]
 		if not data.learned.has(id) or not rule is Dictionary or rule.size()!=4 or not rule.get("refuel") is bool: return false
-		if rule.get("line") not in data.learned[id] or rule.get("bin") not in bins or not _integer(rule.get("limit"),1,LIMIT): return false
+		if rule.get("line") not in data.learned[id] or rule.get("bin") not in bins: return false
 		var u:Dictionary=units[id]
-		if u.level<0 or (u.batch and (not u.batch.has("auto") or u.batch.line!=rule.line or u.batch.lots>rule.limit)): return false
-		rule.limit=int(rule.limit)
+		var out:Dictionary=C.machine_recipe(u,rule.line).out
+		var kind:String=out.keys()[0]
+		var size:=C.KITCHEN_SIZE if rule.bin=="kitchen" else C.cabinet_size(units[rule.bin].plan,units[rule.bin].tier)
+		if not _integer(rule.get("target"),out[kind],_maximum(size,items[kind].shape)): return false
+		if u.level<0 or (u.batch and (not u.batch.has("auto") or u.batch.line!=rule.line or u.batch.lots*out[kind]>rule.target)): return false
+		rule.target=int(rule.target)
 	var counts:Dictionary=data.received.duplicate()
 	if counts and data.date==0: return false
 	for kind in counts:

@@ -36,7 +36,7 @@ static func _sizes() -> Dictionary:
 	var sizes := {
 		"opening_box": Vector2i(6, 4), "freight": Vector2i(6, 4),
 		"sound_archive": Vector2i(2, 1),
-		"bag": Vector2i(8, 6), "kitchen": Vector2i(6, 4),
+		"bag": Vector2i(8, 6), "kitchen": CabinetSpec.KITCHEN_SIZE,
 		"shelf": Vector2i(6, 3), "store": Vector2i(12, 8)
 	}
 	for room in Field.BOX_IDS: sizes[room] = Field.BOX_SIZE
@@ -134,9 +134,7 @@ func _read_cabinets(units:Dictionary,out:Dictionary,saved:bool) -> bool:
 
 
 static func cabinet_size(plan:String,tier:int) -> Vector2i:
-	if plan=="locker": return Vector2i(7+tier,6)
-	if plan in CabinetSpec.COLD: return Vector2i(3+tier,4)
-	return Vector2i(5+tier,4)
+	return CabinetSpec.cabinet_size(plan,tier)
 
 static func _bin_size(unit:Dictionary) -> Vector2i:
 	return cabinet_size(unit.plan,unit.tier)

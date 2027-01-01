@@ -1,6 +1,8 @@
 extends RefCounted
 ## 夜探内院剖面。门、灯、调查物与梯井均以同一个楼面为基准。
 const Shell = preload("res://world/wing_shell.gd")
+const Depth=preload("res://world/harbor_depth.gd")
+const Vertical=preload("res://raid/vertical_routes.gd")
 const Mark = preload("res://world/waymarks.gd")
 const Harbor = preload("res://art/port.png")
 const Hills = preload("res://art/far.png")
@@ -15,6 +17,7 @@ const Gear = preload("res://art/fixtures.png")
 const Furniture = preload("res://art/harbor_furniture.png")
 const Fittings = preload("res://art/harbor_fittings.png")
 const Wood = preload("res://art/harbor_props.png")
+const TOOLBOX:=Rect2(6,874,383,327)
 const Apron = preload("res://art/apron.png")
 const Lock = preload("res://art/locker.png")
 const Pages = preload("res://art/terminal.png")
@@ -42,6 +45,16 @@ static func lamp(wing:String) -> Color:
 static func _progress(t) -> int:
 	return t._s.harbor.trail.cases.get(t._row.wing,0)
 
+static func _mounted(t,x:float,y:float,hue:Color,radius:float,power:float)->void:
+	var p:Dictionary=t._profile
+	if p.top>p.base and y<t._floor:
+		var landing:float=p.stair-Vertical.SPAN[p.climb]
+		if absf(landing-x)<51.:
+			x=landing-69. if landing-69.>t._row.left-22. else landing+69.
+		for fixed in t.lights:
+			if fixed.y==y and absf(fixed.x-x)<53.: return
+	t._add(x,y,hue,radius,power)
+
 static func sources(t) -> void:
 	var row:Dictionary=t._row
 	var y:float=t._floor
@@ -50,17 +63,17 @@ static func sources(t) -> void:
 		if gate.get("hidden",false): continue
 		var fy:=765.-150.*Layout.floor_at(row.id,gate)
 		var light:=hue if gate.open else Color("e78961")
-		t._add(gate.x+(33 if gate.axis==0 else 0),fy,light,136,.69)
+		_mounted(t,gate.x+(33 if gate.axis==0 else 0),fy,light,136,.69)
 	if t._profile.top>t._profile.base:
-		t._add(t._profile.stair-89,y-150,hue,176,.72)
-	if row.bin!="": t._add(row.box+55,765.-150.*t._profile.box,hue,160,.73)
+		_mounted(t,t._profile.stair-Vertical.SPAN[t._profile.climb],y-150,hue,176,.72)
+	if row.bin!="": _mounted(t,row.box+55,765.-150.*t._profile.box,hue,160,.73)
 	match row.role:
 		"verdict":
 			t._add(805,y,CLEAR if t._s.harbor.trail.Cases.solved(_progress(t)) else hue,207,.9)
 		"listen","evidence": t._add(820,y,hue,216,.98)
 		_:
 			if row.id=="salon_stage" or row.id=="salon_roof":
-				t._add(810,y-150 if t._profile.top>t._profile.base else y,hue,220,.76)
+				_mounted(t,810,y-150 if t._profile.top>t._profile.base else y,hue,220,.76)
 				return
 			var center:=float(712+posmod(row.name.hash(),224))
 			for source in t.lights:
@@ -77,6 +90,12 @@ static func room(t) -> void:
 	var high:=y-(150. if two else 0.)
 	var ceiling:=Shell.ceiling(row,high)
 	Shell.draw(t,span,high,ceiling)
+	if row.id=="dorm_roof":
+		var line:=PackedVector2Array()
+		for j in 33:
+			var u:=j/32.
+			line.append(Vector2(lerpf(span.x,span.y,u),ceiling+sin(PI*u)*21.))
+		c.draw_polyline(line,DARK,2.2,true)
 	c.draw_line(Vector2(span.x,y),Vector2(span.y,y),Color(lamp(row.wing),.45),1.5)
 	_landmark(t,row.id,y,high)
 	for gate in t._gates.values():
@@ -90,6 +109,9 @@ static func room(t) -> void:
 	for source in t.lights:
 		if row.id in ["salon_stage","salon_roof"] and source.x==810: continue
 		var mount:=high+12. if two and source.y>high else ceiling
+		if row.id=="dorm_roof":
+			mount+=sin(PI*(source.x-span.x)/(span.y-span.x))*21.
+			c.draw_circle(Vector2(source.x,mount),3.5,IRON,true,-1,true)
 		c.draw_line(Vector2(source.x,source.y-128),Vector2(source.x,mount),IRON,1.4)
 		match row.wing:
 			"villa","salon": t._picture(Furniture,Rect2(27,334,426,337),source.x-3,source.y-101,36,29,source.tint)
@@ -119,8 +141,25 @@ static func room(t) -> void:
 static func _piece(t,art:Texture2D,src:Rect2,x:float,y:float,w:float,h:float,tint:Color,material:="wood") -> void:
 	var p:=Vector2(x,y)
 	var light=t.light_at(p)
-	light.shade(t._scene,p,w,h,material)
+	if art==Wood and src==TOOLBOX:
+		# 同一张图里，铁箱底比齿轮盒高出四分之一箱高。用铆接矮座接到地板。
+		var base:=x-.092*w
+		light.shade(t._scene,Vector2(base,y),w*.84,h,"metal")
+		t._picture(Depth.Frame,Rect2(532,161,471,137),base,y,w*.84,h*.315,
+			light.tint(tint.darkened(.09),"metal"))
+		Mark._glow(t._scene,Vector2(base,y-.26*h),Vector2(w*.93,h*.12),Color("080c10ca"))
+		light.shade(t._scene,p+Vector2(.17*w,0.),w*.61,h*.53,"metal")
+		material="metal"
+	else: light.shade(t._scene,p,w,h,material)
 	t._picture(art,src,x,y,w,h,light.tint(tint,material))
+
+static func _model(t,x:float,y:float,width:float,tint:Color)->void:
+	var h:=width*.32
+	_piece(t,Depth.Frame,Depth.CABINET,x,y+1.,width,h,tint.darkened(.12))
+	var foot:=y-h+5.
+	Mark._glow(t._scene,Vector2(x,foot),Vector2(width*.8,8),Color("0a0e11ef"))
+	t._picture(Furniture,Rect2(12,704,464,303),x,foot,width*.87,width*.57,
+		t.light_at(Vector2(x,y)).tint(tint,"wood"))
 
 static func _landmark(t,id:String,y:float,high:float) -> void:
 	var c:Node2D=t._scene
@@ -130,7 +169,6 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 	var couch:=Rect2(14,29,484,269)
 	var office:=Rect2(4,68,411,337)
 	var picture:=Rect2(522,711,483,305)
-	var toolbox:=Rect2(15,882,364,305)
 	var crates:=Rect2(10,570,491,401)
 	var lathe:=Rect2(4,351,495,330)
 	var motor:=Rect2(514,382,506,277)
@@ -142,17 +180,18 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 	match id:
 		"villa_store":
 			for x in [548,644,929,1174]:
-				var size:=93.+24.*sin(x)
-				_piece(t,Furniture,plants,x,y,size,size,Color("bbd5a1"))
+				var size:=83.+22.*sin(x)
+				_piece(t,Furniture,plants,x,y+1.,size,size,Color("a8c399"))
 			for x in [643,868,985]:
-				_piece(t,Furniture,plants,x,high,82.,82.,Color("8bb69e"))
+				_piece(t,Depth.Frame,Depth.TROUGH,x,high+1.,79.,29.,Color("849a8e"),"metal")
+				t._picture(Furniture,plants,x,high-24.,66.,66.,Color("8bb69e"))
 		"villa_hall":
 			_piece(t,Furniture,couch,809,y,144.,76.,warm)
 			_piece(t,Furniture,plants,538,y,88.,88.,cold)
-			_piece(t,Furniture,Rect2(12,704,464,303),789,high,124.,81.,warm)
+			_model(t,789,high,116.,warm)
 		"villa_entry":
 			_piece(t,Wood,Rect2(412,890,428,269),518,y,144.,90.,warm)
-			_piece(t,Furniture,Rect2(12,704,464,303),829,y,140.,92.,warm)
+			_model(t,829,y,128.,warm)
 			_piece(t,Furniture,plants,1123,y,89.,89.,cold)
 		"villa_watch":
 			for x in [565.,844.,1082.]:
@@ -178,7 +217,7 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 			_easel(t,680,y)
 			t._picture(Furniture,picture,984,y-39.,126.,79.,warm)
 			t._picture(Pier,Rect2(41,117,1263,642),984,y-49.,102.,56.,warm.darkened(.12))
-			_piece(t,Wood,toolbox,975,y,59.,48.,warm)
+			_piece(t,Wood,TOOLBOX,975,y,59.,48.,warm)
 		"villa_cellar","salon_store":
 			for x in [741.,927.] if id=="villa_cellar" else [476.,621.,1174.]:
 				_rack(t,x,y,111.,4)
@@ -196,7 +235,7 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 			_piece(t,Wood,office,722,y,102.,78.,Color("de837a"))
 		"villa_roof":
 			_piece(t,Apron,crates,704,y,129.,103.,warm)
-			_piece(t,Furniture,Rect2(12,704,464,303),1036,y,99.,64.,cold)
+			_model(t,1036,y,104.,cold)
 		"dorm_hall":
 			_piece(t,Fittings,motor,503,y,162.,91.,warm,"metal")
 			for x in [798,974,1136]:
@@ -232,7 +271,6 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 		"dorm_gallery","dorm_store","dorm_clinic":
 			var clinic:=id=="dorm_clinic"
 			if clinic:
-				_bunk(t,793,high,false)
 				_piece(t,Gear,pump,642,y,82.,79.,cold,"metal")
 				_piece(t,Wood,office,663,high,99.,72.,cold)
 				t._picture(Gear,Rect2(30,792,319,230),642,high-44.,45.,34.,warm)
@@ -271,7 +309,7 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 			_scrap(t,857.,y,id=="mill_slag")
 			_piece(t,Apron,crates,994,y,103.,82.,cold)
 		"mill_watch","mill_roof","mill_link","mill_press":
-			var x:=819. if id=="mill_link" else 727.
+			var x:=954. if id=="mill_link" else 727.
 			_hook(t,x,high,id=="mill_press")
 			if id=="mill_watch":
 				for k in [0,1,3,4]:
@@ -279,7 +317,7 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 				t._picture(Goods,reel,834.,y-53.,39.,36.,warm)
 			elif id=="mill_link":
 				_piece(t,Apron,crates,549,y,97.,78.,warm)
-				_piece(t,Wood,toolbox,812,y,64.,54.,cold)
+				_piece(t,Wood,TOOLBOX,812,y,64.,54.,cold)
 			elif id=="mill_roof":
 				_piece(t,Apron,Rect2(490,194,537,292),945,y,113.,61.,cold)
 			else:
@@ -290,15 +328,18 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 		"mill_hall","mill_gallery":
 			var x:=813. if id=="mill_hall" else 601.
 			_piece(t,Fittings,lathe,x,y,192.,126.,cold,"metal")
-			_hook(t,x+187.,high,false)
+			# 工台上方留出检修门和门灯，门前开箱时不会把滑轮看成锁。
+			_hook(t,827. if id=="mill_hall" else 747.,high,false)
 			if id=="mill_gallery":
 				_piece(t,Apron,Rect2(1024,76,509,407),901,y,135.,108.,warm)
 		"mill_secret","mill_store","mill_cellar","salon_cellar":
 			var x:=645. if id=="salon_cellar" else 748.
 			_piece(t,Fittings,motor,x,y,166.,92.,cold,"metal")
 			if id=="mill_store":
-				for i in 4:
-					_piece(t,Wood,toolbox,597.+i*98.,high,87.,73.,cold)
+				# 备模架和虎钳留在二层，楼梯口不堆箱。可搜的料箱仍在下面。
+				_piece(t,Gear,Rect2(737,764,343,293),653.,high,112.,96.,cold)
+				_piece(t,Apron,Rect2(1024,76,509,407),802.,high,134.,107.,cold,"metal")
+				_piece(t,Wood,TOOLBOX,884.,high,63.,53.,cold)
 			elif id=="mill_cellar": _trough(t,934.,y)
 			elif id=="salon_cellar":
 				for k in 3: _piece(t,Gear,pump,853.+k*96.,y,91.,99.,cold,"metal")
@@ -366,7 +407,9 @@ static func _landmark(t,id:String,y:float,high:float) -> void:
 			else: _piece(t,Apron,Rect2(512,529,481,452),796,high,78.,74.,cold)
 		"tower_store","tower_evidence":
 			if id=="tower_store":
-				for j in 3: _piece(t,Wood,toolbox,779.+j*87.,high,76.,63.,cold)
+				# 卷带与备件靠舷窗一侧，重锤井的门扇两边都要让开。
+				_piece(t,Wood,TOOLBOX,778.,high,64.,54.,cold)
+				_piece(t,Goods,reel,838.,high,43.,42.,warm)
 			else:
 				_piece(t,Gear,pump,995,y,101.,96.,cold,"metal")
 				for i in 4: _piece(t,Goods,reel,556.+i*52.,y,54.,54.,warm)
@@ -514,10 +557,11 @@ static func _scrap(t,x:float,y:float,slag:bool) -> void:
 static func _hook(t,x:float,high:float,chains:bool) -> void:
 	var c:Node2D=t._scene
 	var ceiling:=Shell.ceiling(t._row,high)
-	for dx in [-54.,54.]:
-		c.draw_line(Vector2(x+dx,ceiling+21.),Vector2(x+dx,high-136.),IRON,4.)
-	if chains: t._picture(Apron,Rect2(996,527,530,485),x,high-33.,156.,133.,Color("a89e8e"))
-	else: t._picture(Fittings,Rect2(1051,343,479,346),x,high-29.,164.,118.,Color("a9a68e"))
+	var level:=ceiling+(36. if t._row.id=="mill_roof" else 27.)
+	if chains:
+		t._picture(Apron,Rect2(996,527,530,485),x,level+121.,148.,135.,Color("a89e8e"))
+	else:
+		Mark.Hoist.tackle(c,x,level,clampf(high-level-42.,78.,127.))
 
 static func _trough(t,x:float,y:float) -> void:
 	var c:Node2D=t._scene

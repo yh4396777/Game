@@ -168,6 +168,7 @@ static func key(t) -> String:
 
 static func _leave(s) -> void:
 	var h=s.harbor
+	h.TrailRun.StreetLife.Chain.release(h.trail)
 	if not s.run.patrols.is_empty(): h.patrols[key(h.trail)]=s.run.patrols.duplicate(true)
 
 static func _arrive(s) -> void:
@@ -226,7 +227,7 @@ static func move(m,dt:float,axis:int,sneak:bool,mode:=Locomotion.RUN) -> void:
 	var p:Vector2=m.player.position
 	var old:=p.x
 	var id:=""
-	var stride:float=Locomotion.speed(mode,sneak)*dt*preload("res://pack/return_load.gd").pace(s)
+	var stride:float=Locomotion.travel_speed(s,mode,sneak)*dt*preload("res://pack/return_load.gd").pace(s)
 	var motion:="walk"
 	if s.run.shaken>0:
 		m.player.pose(m.facing,false)

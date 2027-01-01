@@ -1,6 +1,7 @@
 extends RefCounted
 ## 桌板、物件和粉笔字各占一层。灯下的原物和缩图取同一个取景框。
 const BENCH=preload("res://art/sort_bench.png")
+const FITTINGS=preload("res://art/bench_pieces.png")
 const CORD=preload("res://art/sort_objects.png")
 const RAW=preload("res://art/sort_parts.png")
 const KIT=preload("res://art/sort_supplies.png")
@@ -13,6 +14,37 @@ const C=preload("res://ui/charcoal.gd")
 const T=preload("res://ui/theme.gd")
 const CHALK:=Color("edece3")
 const FADED:=Color("b9c0c0")
+
+# 取自同一台机器上的可拆实物。同款故障件在试机前仍是同样的轮廓。
+static func fitting(model:String,slot:String,variant:String)->int:
+	match slot:
+		"swing": return 0
+		"board":
+			if model=="fan": return 7 if variant=="quiet" else 6
+			return {"radio":1,"record":8,"box":9}[model]
+		"speaker": return 2
+		"plug": return 3
+		"tone": return 5 if variant=="original" else 4
+		"knob": return 10
+		"screw": return 11
+		"grill": return 12
+		"blade": return 13
+		"cover": return {"radio":14,"record":15,"box":16,"fan":17}[model]
+	return -1
+
+static func sample(p,cell:int,x:int,y:int,edge:int)->void:
+	var picture:=Control.new()
+	p.card.add_child(picture)
+	picture.position=Vector2(roundi(x*p.card.get_meta("column_scale",1.)),y)
+	picture.size=Vector2(edge,edge)
+	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	picture.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	picture.set_meta("fitting",cell)
+	var source:=Rect2(192*(cell%6),192*(cell/6),192,192)
+	picture.draw.connect(func():
+		for dy in [5.,2.]:
+			picture.draw_texture_rect_region(FITTINGS,Rect2(Vector2(.56,1)*dy,picture.size),source,Color(0,0,0,.35))
+		picture.draw_texture_rect_region(FITTINGS,Rect2(Vector2.ZERO,picture.size),source,Color(.9,.88,.87)))
 
 static func _region(kind:String)->Rect2:
 	if CUTS.has(kind): return CUTS[kind]
@@ -28,6 +60,12 @@ static func _region(kind:String)->Rect2:
 static func on_table(c:CanvasItem,kind:String,area:Rect2,tint:=Color.WHITE,hero:=false) -> void:
 	const Parts=preload("res://art/loose_parts.gd")
 	var part:="cord@hawser" if kind=="hawser" else kind
+	if C.Indigo.CUTS.has(part):
+		if hero:
+			for i in [25.,14.,6.,2.]:
+				C.Indigo.draw(c,part,Rect2(area.position+Vector2(.65,1)*i,area.size),Color(0,0,0,.24))
+		C.Indigo.draw(c,part,area,tint)
+		return
 	if Parts.CUTS.has(part):
 		if hero:
 			for i in [25.,14.,6.,2.]:
@@ -94,9 +132,11 @@ static func open(p,tabs:Dictionary,review:bool,tab:="sort") -> void:
 	surface.draw.connect(func():
 		surface.draw_texture_rect(BENCH,Rect2(0,0,1600,900),false,Color(.79,.84,.88) if p.deep_ink else Color.WHITE)
 		if tab!="sort": T.shade(surface,Rect2(-170,12,1020,978),Vector2(.48,.52),.86)
+		# 同一块窗光经过页名和旧货行的余额。留住窗棂，字下收暗。
+		T.shade(surface,Rect2(-180,-118,849,327),Vector2(.47,.61),.80 if p.deep_ink else .67)
 		C.line(surface,Vector2(92,125),Vector2(1506,124),Color(CHALK,.33),1.))
-	legend(p,"手作台",104,41,266,76,32,CHALK,true)
-	if tab in ["stock","parts"]: legend(p,"%d G"%p.s.day.cash,335,53,265,62,24,FADED)
+	legend(p,"手作台",104,41,216,76,T.TITLE,CHALK,true)
+	if tab in ["stock","parts"]: legend(p,"%d G"%p.s.day.cash,319,48,228,62,24,T.PAPER)
 	if not review:
 		var x:=mini(765,1398-tabs.size()*155)
 		for key in tabs:
@@ -105,6 +145,8 @@ static func open(p,tabs:Dictionary,review:bool,tab:="sort") -> void:
 			x+=155
 	var close:Button=p._btn("×","back",1447,43,68,false,75,T.px(30))
 	close.accessibility_name="返回"
+	if not review and tab in ["rack","make"] and p.s.level==2:
+		preload("res://ui/wrist_oiler.gd").new().install(p,surface,tabs.size()>=6)
 	if tab!="sort":
 		p._area(103,66,1394,780)
 		p.card.set_meta("own_surface",true)

@@ -1,6 +1,7 @@
 extends RefCounted
-## 左边选成品，右边核对这一次会裁掉哪块料。只在确认时转移实物。
-const L=preload("res://ui/ledger.gd")
+## 左侧翻样，右侧留着当次原件。拎起材料或工具都能开工，未落下时原件仍在原处。
+const Mat=preload("res://ui/bench_pick.gd")
+const Art=preload("res://ui/bench_draw.gd")
 const T=preload("res://ui/theme.gd")
 const Craft=preload("res://shop/handcraft.gd")
 const Charcoal=preload("res://ui/charcoal.gd")
@@ -35,7 +36,8 @@ static func branch(s,kind:String)->Array:
 static func close_book(g)->bool:
 	var arg:String=g.panel.arg
 	if not arg.begins_with("make:1:"): return false
-	g.show_page("desk",view(arg.get_slice(":",2),arg.ends_with(":fine")))
+	var table:Mat=g.panel.card.get_node("BenchPicks")
+	table.reopen(view(arg.get_slice(":",2),arg.ends_with(":fine")))
 	return true
 
 static func _first(s)->String:
@@ -53,41 +55,6 @@ static func _first(s)->String:
 			pick=kind
 			score=progress
 	return pick
-
-# 货和包内共用同一幅画、同一层接触影。纸面只用来写字，缺料仍保留轮廓。
-static func _sample(p,kind:String,cx:int,cy:int,side:int,missing:=false)->void:
-	var n:=Node2D.new()
-	p.card.add_child(n)
-	n.position=Vector2(L.col(p,cx),cy)
-	n.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	n.draw.connect(func():
-		var area:=Rect2(Vector2.ONE*(-side*.5),Vector2.ONE*side)
-		Icons.stock(n,kind,area,Color(1,1,1,.52 if missing else 1.)))
-
-static func _product(p,kind:String,book:=false)->void:
-	var y:=180
-	if not book: _sample(p,kind,234,277,232)
-	L.label(p,p.s.inv.info(kind).name,483,y,238,54,26).add_theme_font_override("font",T.story())
-	L.label(p,Craft.USE[kind],483,y+54,576,48,22,T.SOFT)
-	var a:=Vector2(L.col(p,483),y+121)
-	var b:=Vector2(L.col(p,1050),y+121)
-	p.card.draw.connect(Charcoal.line.bind(p.card,a,b,Color(T.SHEET,.46)))
-
-static func _action(p,title:String,cmd:String)->Button:
-	var b:=L.button(p,title,cmd,777,650,273,true,60)
-	b.add_theme_font_override("font",T.story())
-	b.add_theme_color_override("font_focus_color",T.GOLD)
-	return b
-
-static func invite(p)->void:
-	var kind:=_first(p.s)
-	_product(p,kind)
-	_materials(p,Craft.quote(p.s,kind),311,true)
-	_action(p,"查看用料","desk/"+view(kind)).set_meta("entry",true)
-
-static func _where(inv,loc:String)->String:
-	if inv.is_bin(loc): return inv.bin_name(loc)
-	return {"bag":"背包","store":"仓库","shelf":"主陈列柜"}.get(loc,"库存")
 
 static func _missing(s,part:String)->String:
 	for row in s.flow.deliveries:
@@ -111,58 +78,6 @@ static func _cord(s,plan:Dictionary)->String:
 	for item in Goods.stock(s):
 		if Goods.special_cord(item): return item.id
 	return ""
-
-static func _materials(p,plan:Dictionary,y:int,preview:=false)->void:
-	var s=p.s
-	var cord:=_cord(s,plan)
-	for part in Craft.RECIPES[plan.kind]:
-		if part=="cord" and cord!="":
-			_sample(p,Charcoal.study(s.inv.items[cord]),513,y+30,53)
-			L.label(p,"系缆绳",557,y,148,60,22,T.PAPER)
-			L.button(p,"引船桩 · 查看分料","desk/sort:0:"+cord,749,y,302,false,59,19)
-			y+=60
-			continue
-		var missing:bool=part in plan.missing
-		_sample(p,part,513,y+30,53,missing)
-		L.label(p,s.inv.info(part).name,557,y,148,60,22,T.PAPER)
-		if part in plan.held:
-			L.right(p,"已留用",729,y,316,60,19,T.RUST)
-		elif preview:
-			L.right(p,"0 / 1" if missing else "1 / 1",729,y,316,60,22,T.RUST if missing else T.SOFT)
-		elif missing:
-			L.right(p,_missing(s,part),729,y,316,60,19,T.RUST)
-		else:
-			for id in plan.ids:
-				var item:Dictionary=s.inv.items[id]
-				if item.kind!=part: continue
-				L.right(p,"%s　品质 %d"%[_where(s.inv,item.loc),item.q],710,y,335,60,19,T.SOFT)
-				break
-		y+=60
-
-static func _recipe(p,plan:Dictionary,fine:bool,y:int,selected:bool)->void:
-	var key:String=plan.kind
-	var name:String=p.s.inv.info(key).name
-	var height:=61 if p.s.skills.knows("pick") else 70
-	var b:=L.button(p,"","desk/"+view(key,fine),38,y,395,false,height)
-	var pending:=_cord(p.s,plan)!=""
-	var absent:int=plan.missing.size()-int(pending)
-	b.accessibility_name=name+("　系缆绳待分料" if pending else "")
-	if absent: b.accessibility_name+="　缺 %d 样"%absent
-	elif not pending: b.accessibility_name+="　料齐"
-	b.set_meta("selected",selected)
-	b.set_meta("custom_focus",true)
-	if selected: b.set_meta("entry",true)
-	var x:=L.col(p,79)
-	b.draw.connect(func():
-		if selected:
-			Charcoal.line(b,Vector2(2,8),Vector2(0,61),T.PAPER,3.)
-			Charcoal.line(b,Vector2(6,20),Vector2(4,55),Color(T.SHEET,.7))
-		Icons.stock(b,key,Rect2(L.col(p,40)-26,(height-52)*.5,52,52))
-		if b.has_focus():
-			Charcoal.line(b,Vector2(x,b.size.y-4),Vector2(x+44,b.size.y-4),T.PAPER,2.))
-	L.label(p,name,117,y,185,height,22,T.FOCUS if selected else T.PAPER)
-	var count:="待分料" if pending else "%d / %d"%[plan.ids.size(),Craft.RECIPES[key].size()]
-	L.right(p,count,303,y,110,height,19,T.SOFT if plan.missing else T.PAPER)
 
 # 只比较手边这份料能投进的空机。每批用料按实际配方核对，不把并行数算进一批。
 static func machine_note(s,plan:Dictionary)->String:
@@ -189,51 +104,179 @@ static func machine_note(s,plan:Dictionary)->String:
 		return row.caption%counts.min()+"，带簧 %d 包"%counts.max()
 	return row.caption%counts[0]
 
+const ACTION:={"patch":"裁布贴","gloves":"缝手套","kit":"组装修理包","spare_filter":"封滤芯",
+	"flashlight":"焊手电","packaging":"扎包材","lockpick":"弯制锁针"}
+
+static func _sample(b:Button,kind:String,r:Rect2,selected:bool)->void:
+	var hot:=b.is_hovered() or b.has_focus()
+	var placed:=r
+	if hot and not T.reduced: placed.position.y-=4
+	Icons.stock(b,kind,placed,Color.WHITE if hot or selected else Color("c3c5c1"))
+	if selected or hot:
+		var y:=b.size.y-4
+		Charcoal.line(b,Vector2(12,y),Vector2(b.size.x-14,y-1),T.PAPER if selected else T.SOFT,1.7)
+
+static func _samples(p,mat:Mat,kind:String,fine:bool,book:bool)->void:
+	var nearby:=branch(p.s,kind)
+	var sample:=Craft.RECIPES.keys().filter(func(key): return Craft.shown(p.s,key))
+	var visible:Array=sample if book else nearby
+	if not book:
+		var display:CanvasItem
+		var area:=Rect2(90,159,325,265)
+		if visible.size()==1:
+			# 眼前就这一件样品时，大件本身就是键盘落点，不再并排放第二份。
+			var focus:=mat.leaf(view(kind,fine),area,"样品，"+p.s.inv.info(kind).name)
+			focus.set_meta("custom_focus",true)
+			focus.draw.connect(func():
+				if focus.has_focus() or focus.is_hovered(): Charcoal.line(focus,Vector2(94,275),Vector2(232,274),T.SOFT,1.6))
+			focus.set_meta("entry",true)
+			focus.grab_focus()
+			display=focus
+			area.position=Vector2.ZERO
+			visible=[]
+		else:
+			display=Node2D.new()
+			p.card.add_child(display)
+		display.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		display.draw.connect(func():Icons.stock(display,kind,area))
+		Art.legend(p,p.s.inv.info(kind).name,8,429,493,56,25,T.PAPER,true,HORIZONTAL_ALIGNMENT_CENTER)
+		Art.legend(p,Craft.USE[kind],6,482,497,95,20,T.SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
+	for i in visible.size():
+		var key:String=visible[i]
+		var selected:bool=key==kind
+		var left:=roundi(251.-visible.size()*75.)
+		var label:String=p.s.inv.info(key).name
+		var box:=Rect2(17,162+i*73,470,69) if book else Rect2(left+i*150,579,143,99)
+		var b:Button=mat.leaf(view(key,fine),box,label) if selected else p._btn("","desk/"+view(key,fine),box.position.x,box.position.y,box.size.x,false,box.size.y)
+		b.accessibility_name=label
+		b.set_meta("custom_focus",true)
+		b.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		var rect:=Rect2(12,2,64,61) if book else Rect2(20,0,99,90)
+		b.draw.connect(_sample.bind(b,key,rect,selected))
+		if selected:
+			b.set_meta("entry",true)
+			b.set_meta("selected",true)
+			b.grab_focus()
+		if book:
+			Art.legend(p,label,114,162+i*73,284,69,21,T.PAPER)
+			var plan:=Craft.quote(p.s,key,fine)
+			if plan.missing:
+				Art.legend(p,"缺 "+str(plan.missing.size()),380,162+i*73,91,69,19,T.RUST,false,HORIZONTAL_ALIGNMENT_RIGHT)
+				b.accessibility_description="缺 %d 样"%plan.missing.size()
+		else:
+			var note:=Art.legend(p,label,182,684,317,53,19,T.SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
+			note.visible=false
+			if not selected:
+				b.mouse_entered.connect(note.show)
+				b.mouse_exited.connect(note.hide)
+				b.focus_entered.connect(note.show)
+				b.focus_exited.connect(note.hide)
+	if nearby.size()<sample.size() or book:
+		var title:="收起样册" if book else "翻看样册"
+		mat.leaf(view(kind,fine,not book),Rect2(12,687,165,53),title,title)
+
+static func _missing_piece(p,mat:Mat,plan:Dictionary,part:String,r:Rect2)->void:
+	var s=p.s
+	var cmd:=""
+	var label:String=s.inv.info(part).name
+	var detail:=_missing(s,part)
+	var image_kind:=part
+	var cord:=_cord(s,plan) if part=="cord" else ""
+	var another:=mat.picks.has(part) and not Craft.options(s,part).is_empty()
+	if another:
+		detail="另挑一件"
+		cmd="desk/"+p.arg
+	elif cord!="":
+		label="系缆绳"
+		detail="去分料"
+		image_kind=Charcoal.study(s.inv.items[cord])
+		cmd="desk/sort:0:"+cord
+	elif part in plan.held: detail="已留用"
+	elif part=="patch":
+		cmd="desk/"+view("patch")
+		detail="裁布贴"
+	elif part=="cloth" and s.bench.bought.get("cloth",0)!=s.day.day and not s.flow.deliveries.any(func(row):return row.kind=="cloth") and Access.desk(s,"stock:0:cloth"):
+		cmd="desk/stock:0:cloth"
+		detail="旧货行"
+	var side:=minf(r.size.y-98.,r.size.x-38.)
+	var icon:=Rect2(Vector2(r.get_center().x-side*.5,r.position.y+10.),Vector2.ONE*side)
+	if cmd!="":
+		var b:Button
+		if another:
+			var next:=mat.picks.duplicate()
+			next.erase(part)
+			b=mat.leaf(p.arg,r,"缺"+label+"，"+detail,"",next)
+		else: b=p._btn("",cmd,r.position.x,r.position.y,r.size.x,false,r.size.y)
+		b.accessibility_name="缺"+label+"，"+detail
+		b.set_meta("custom_focus",true)
+		b.draw.connect(func():
+			if b.is_hovered() or b.has_focus(): Charcoal.line(b,Vector2(8,b.size.y-5),b.size-Vector2(7,4),Mat.BLUE,2.))
+		detail+="  ›"
+	mat.marks.draw.connect(func():
+		Icons.stock(mat.marks,image_kind,icon,Color(1,1,1,1. if cord!="" else .42)))
+	mat.note(label,Rect2(r.position.x,r.end.y-87,r.size.x,43),21,Mat.GHOST,HORIZONTAL_ALIGNMENT_CENTER)
+	mat.note(detail,Rect2(r.position.x-4,r.end.y-48,r.size.x+8,51),18,Mat.BLUE if cmd!="" else Mat.RUST,HORIZONTAL_ALIGNMENT_CENTER)
+
 static func render(p)->void:
 	var s=p.s
 	var kind:String=p.arg.get_slice(":",2)
 	if not Craft.shown(s,kind): kind=_first(s)
 	var fine:bool=p.arg.get_slice(":",3)=="fine"
-	var plan:=Craft.quote(s,kind,fine)
-	var nearby:=branch(s,kind)
-	var sample:=Craft.RECIPES.keys().filter(func(key): return Craft.shown(s,key))
 	var book:bool=p.arg.get_slice(":",1)=="1"
-	var visible:Array=sample if book else nearby
-	var spacing:=63 if s.skills.knows("pick") else 73
-	# 翻开样册才用整列查找。合上后把当前成品留在窗下，右侧的用料和操作不挪位。
-	var first:=184 if book else 409
-	for i in visible.size():
-		var key:String=visible[i]
-		_recipe(p,plan if key==kind else Craft.quote(s,key),fine,first+i*spacing,key==kind)
-	if nearby.size()<sample.size() or book:
-		L.button(p,"收起样册" if book else "翻看样册","desk/"+view(kind,fine,not book),868,180,182,false,54)
-	_product(p,kind,book)
-	_materials(p,plan,311)
-	var alternative:=machine_note(s,plan)
-	if alternative!="": L.label(p,alternative,483,316+60*plan.ids.size(),567,55,19,T.SOFT)
-	if Craft.quote(s,kind,not fine).ids!=plan.ids:
-		L.mark(L.button(p,"留好料","desk/"+view(kind),483,560,163,false,51,19),not fine)
-		L.mark(L.button(p,"用好料","desk/"+view(kind,true),662,560,163,false,51,19),fine)
-	if plan.error!="":
-		p._line(633)
-		L.right(p,plan.error,441,654,605,53,22,T.RUST)
-	elif plan.missing:
-		if "patch" in plan.missing and "patch" not in plan.held:
-			p._line(633)
-			_action(p,"查看布贴用料","desk/"+view("patch",fine))
-		elif "cloth" in plan.missing and "cloth" not in plan.held and s.bench.bought.get("cloth",0)!=s.day.day and not s.flow.deliveries.any(func(row):return row.kind=="cloth"):
-			p._line(633)
-			_action(p,"看旧货行的布","desk/stock:0:cloth")
+	var choosing:String=p.get_meta("bench_next",{}).get("focus","")
+	var picks:=Mat.consume(p)
+	var plan:=Craft.quote(s,kind,fine,picks)
+	var mat:=Mat.new()
+	mat.install(p,Rect2(528,162,838,576),picks)
+	_samples(p,mat,kind,fine,book)
+	var parts:Array=Craft.RECIPES[kind]
+	var result:String=s.inv.info(kind).name if book else ""
+	if plan.missing:
+		result+="　" if result!="" else ""
+		result+="缺 %d 样料"%plan.missing.size()
 	else:
-		p._line(633)
-		var intent:="desk_do/make:%s:%s:%s"%[kind,"fine" if fine else "low",plan.ticket]
-		var result:="成品品质 %d"%plan.quality
+		result+="　" if result!="" else ""
+		result+="做好后装进背包"
 		if plan.cost>0: result+="　材料成本 %d G"%plan.cost
-		var extra:int=s.flow.counter_book.craft_pay(s,plan.ids)
-		if extra: result+="　主柜散客 +%d G"%extra
-		L.label(p,result,49,651,710,57,22,T.PAPER)
-		_action(p,"制作并装入背包",intent)
+	mat.note(result,Rect2(569,187,752,56),21,Mat.INK,HORIZONTAL_ALIGNMENT_LEFT,true)
+	mat.rule(Vector2(560,249),Vector2(1332,249))
+	var cols:=mini(2,parts.size())
+	var tall:=parts.size()<3
+	for i in parts.size():
+		var part:String=parts[i]
+		var row:=i/2
+		var width:=543./cols
+		var box:=Rect2(548+(i%2)*width,265+row*199,width-14,363 if tall else 196)
+		if part in plan.missing:
+			_missing_piece(p,mat,plan,part,box)
+			continue
+		for id in plan.ids:
+			var it:Dictionary=s.inv.items[id]
+			if it.kind!=part: continue
+			var b:=mat.material(it,box)
+			if choosing==part and b.focus_mode!=Control.FOCUS_NONE: b.grab_focus()
+			break
+	if plan.error!="":
+		mat.note(plan.error,Rect2(1098,322,226,229),20,Mat.RUST,HORIZONTAL_ALIGNMENT_CENTER)
+	elif not plan.missing:
+		var intent:="desk_do/make:%s:%s:%s"%[kind,"fine" if fine else "low",plan.ticket]
+		var tool:=mat.tool(intent,Mat.job(kind),ACTION[kind],Rect2(1105,318,220,278))
+		tool.accessibility_description="消耗所选原件，做好的"+s.inv.info(kind).name+"放进背包。"
+		mat.note("用掉这块布" if kind=="patch" else "用掉所选原件",Rect2(1098,598,233,51),18,Mat.GHOST,HORIZONTAL_ALIGNMENT_CENTER)
+		p.card.set_meta("make_ticket",plan.ticket)
+		p.card.set_meta("make_snapshot",plan.ids.map(func(id):return s.inv.items[id].duplicate(true)))
+	else:
+		mat.marks.draw.connect(func():
+			Mat.art(mat.marks,Mat.job(kind),Rect2(1115,348,194,194),Color(1,1,1,.24)))
+	mat.trace(machine_note(s,plan),Rect2(553,661,786,53))
 
 static func offered(p,param:String)->bool:
-	if p.page!="desk" or p.arg.get_slice(":",0)!="make": return false
+	if p.page!="desk" or not p.card or p.card.get_meta("make_ticket","")!=param.get_slice(":",3): return false
 	return p._choices.any(func(b): return not b.disabled and b.get_meta("intent","")=="desk_do/"+param)
+
+static func finish(p,param:String,received:Array)->String:
+	var picks:Dictionary=p.card.get_meta("bench_picks",{})
+	p.card.remove_meta("make_ticket")
+	for original in p.card.get_meta("make_snapshot",[]):
+		if p.s.inv.items.get(original.id,{})!=original: return "选好的料换过了，再挑一次吧。"
+	return Craft.make(p.s,param.get_slice(":",1),param.get_slice(":",2)=="fine",param.get_slice(":",3),received,picks)

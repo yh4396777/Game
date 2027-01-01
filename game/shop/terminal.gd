@@ -9,6 +9,10 @@ static func contacts() -> Dictionary:
 
 const PORT_NUMBER:="6823017"
 
+# 每领出一件，实物入柜或入包后才从配送箱销掉对应单行。查价、付钱和送达都不能产生这个差额。
+static func took_delivery(s)->bool:
+	return s.flow.supply_serial>s.flow.deliveries.size()
+
 static func known(s,code:String) -> bool:
 	if not s.flow.modern: return contacts().has(code)
 	var flags:Dictionary=s.flow.flags
@@ -16,9 +20,11 @@ static func known(s,code:String) -> bool:
 	if code==s.pickup.NUMBER: return s.pickup.news_on>0
 	if code==PORT_NUMBER:
 		return flags.has("port") or s.trade.clues.has("number") or flags.has("reply") and flags.get("asked_port",false)
-	# 旧街接散件。其余商号随整箱货单给出号码，座机旧分机不在手机通讯录里。
-	if code=="05": return s.flow.rank>=2 and s.day.day>=3
-	return code=="01" or s.flow.rank>=2 and code in ["02","03","04"]
+	# 阿莫斯介绍的旧街摊一直用 01。港口分机来自供货人或收过的金燕子送货单。
+	if code=="01": return true
+	if s.flow.rank<2 or not (flags.get("port",false) or took_delivery(s)): return false
+	if code=="05": return s.day.day>=3
+	return code in ["02","03","04"]
 
 static func quote(s,number: String,kind: String) -> Dictionary:
 	if s.flow.modern: return {}

@@ -81,6 +81,7 @@ func gates(id := "") -> Dictionary:
 func cross(key: String, s=null, action:="") -> int:
 	var gate: Dictionary = gates().get(key, {})
 	if gate.is_empty(): return -1
+	if action.begins_with("grip/") and (gate.usable or gate.latch not in ["anchor","dorm_inside"]): return -1
 	if action.begins_with("wade/") and (gate.usable or gate.latch!="sewer_inside"): return -1
 	if not gate.usable:
 		if s==null or s.harbor.trail!=self or not Routes.pass_once(s,gate,action): return -1
@@ -116,11 +117,57 @@ func due_bins(day: int) -> Array[String]:
 		if due(bin, day): result.append(bin)
 	return result
 
-# 品相按固定地段，路上新增的检修井只出井下散件。
+# 同一货位的品相和夹藏物跟着实际街区。往返走、隔站拉货都只认箱号。
+static func stock_segment(bin:String) -> String:
+	if not Roads.BINS.has(bin): return BINS.get(bin,"")
+	var east:=int(bin.get_slice("_",2).to_int()>=Roads.COUNT/2)
+	return Roads.LINKS[Roads.BINS[bin]][east]
+
 static func stock_risk(bin: String) -> String:
-	var id: String = Roads.LINKS[Roads.BINS[bin]][0] if Roads.BINS.has(bin) else BINS[bin]
-	var segment: Dictionary = SEGMENTS[id]
+	var segment: Dictionary = SEGMENTS[stock_segment(bin)]
 	return "high" if segment.get("role")=="secret" else STOCK_RISK[segment.zone]
+
+# 一号索收本站旧货，二号索走沿线日用品，三号索送当地修缮料。
+# 有沿街铺面的站点沿用原来那门生意。印花作坊的蓝印油布单独记来源。
+const DEPOTS:={
+	"lanes":[["cloth","cord","wax","screw"],["wire","screw","seal","pipe"]],
+	"harbor":[["cord","cloth","tin","oilskin"],["plank","seal","spring","wire"]],
+	"works":[["metal","tin","cell","coil"],["spring","wire","screw","fitting"]],
+	"market":[["cloth","wax","soap","cup"],["wire","lens","bulb","cell"]],
+	"heights":[["cloth","soap","cup","coffee"],["bulb","seal","lens","coil"]],
+	"signal":[["cord","oilskin","cell","lens"],["wire","bulb","coil","test_cell"]]
+}
+
+static func stock_pool(bin:String) -> Array:
+	if BINS.has(bin): return SEGMENTS[BINS[bin]].items
+	if not Roads.BINS.has(bin): return []
+	if bin==preload("res://shop/landed_goods.gd").PRINT_BIN: return ["oilskin"]
+	if bin in Roads.MANHOLES: return ["wire","metal","screw","seal"]
+	var curb:=Roads.curb(bin)
+	if curb: return curb[2]
+	var line:int=Roads.BINS[bin]
+	var index:=bin.get_slice("_",2).to_int()
+	var n:=index%Roads.SPAN
+	if n==27: return Roads.STOCK[line]
+	if n==7:
+		var station:=Roads.name_of({"line":line,"index":index})
+		for row in Roads.NEIGHBORS:
+			if station in row[0]: return row[2]
+	return DEPOTS[SEGMENTS[stock_segment(bin)].zone][int(n==46)]
+
+# 每个货位每轮把几样常备料各排一次，轮次之间重新洗牌。按日期排班，
+# 玩家不去也照常轮转。只换头一件，格数、余货和夹藏物仍由原来的规则决定。
+static func _rotation(seed_value:int,bin:String,day:int,count:int) -> int:
+	var rng:=RandomNumberGenerator.new()
+	var slot:=day-1+posmod(hash([seed_value,bin]),count)
+	rng.seed=hash(["班货",seed_value,bin,floori(slot/float(count))])
+	var order:=range(count)
+	for i in range(count-1,0,-1):
+		var j:=rng.randi_range(0,i)
+		var old:int=order[i]
+		order[i]=order[j]
+		order[j]=old
+	return order[slot%count]
 
 # 日戳在外层成功放入库存后提交。重试和同一夜读档都不改变抽取结果。
 func cargo(bin: String, day: int, seed_value: int) -> Array[String]:
@@ -129,16 +176,12 @@ func cargo(bin: String, day: int, seed_value: int) -> Array[String]:
 	if bin==preload("res://shop/landed_goods.gd").SLUICE and not stamps.has(bin):
 		result.append("dynamo")
 		return result
-	if bin==preload("res://shop/landed_goods.gd").PRINT_BIN:
-		result.append("oilskin")
-		return result
-	var pool: Array = Roads.STOCK[Roads.BINS[bin]] if Roads.BINS.has(bin) else SEGMENTS[BINS[bin]].items
-	if bin in Roads.MANHOLES: pool=["wire","metal","screw","seal"]
-	var curb:=Roads.curb(bin)
-	if curb: pool=curb[2]
+	var pool:=stock_pool(bin)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("街箱/%s/%s/%s" % [seed_value,bin,day])
 	var first := rng.randi_range(0, pool.size() - 1)
+	if pool.size()>1 and (Roads.BINS.has(bin) or bin.ends_with("_secret") or BINS[bin] in ["gantry","turbine","underlight"]):
+		first=_rotation(seed_value,bin,day,pool.size())
 	result.append(pool[first])
 	if pool.size() > 1 and rng.randf() < 0.35:
 		result.append(pool[(first + rng.randi_range(1, pool.size() - 1)) % pool.size()])

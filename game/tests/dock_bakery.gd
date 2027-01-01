@@ -165,8 +165,16 @@ func trial(mode:String)->bool:
 	hit(send)
 	check(a.trips==2 and s.day.cash==cash+232,"第二车")
 	_fit("常供入口"+mode)
+	var card:Control=g.panel.card
+	var exits:=card.find_children("*","Button",true,false).filter(func(b):return b.get_meta("intent","")=="back")
+	check(exits.size()==1 and exits[0].text=="×" and exits[0].has_focus(),"收货票只有一处返回炉边")
+	await _picture("second-"+mode)
+	if exits: click(exits[0].get_global_rect().get_center())
+	check(g.panel.arg==use and a.station=="" and s.day.cash==cash+232,"点叉只回炉边")
+	hit(cart)
 	hit(terms)
 	_fit("常供复核"+mode)
+	check(root.gui_get_focus_owner().get_meta("intent","")=="back","谈常供默认再想想")
 	await _picture("terms-"+mode)
 	key(KEY_ESCAPE)
 	g.command(start)
@@ -223,7 +231,7 @@ func daily()->bool:
 	check(a.schedule(s,id,a.quote(s,id,2),true)=="","签约")
 	for i in 8: check(s.inv.add("grain","kitchen",70,"头天的谷子")!="","备两天的料")
 	s.power.energy=4
-	check(f.auto_set(s,id,"bread",2)=="","后厨补到四个")
+	check(f.auto_set(s,id,"bread",4)=="","后厨补到四个")
 	for date in [9,10]:
 		s.day.shop="closed"
 		s.flow.acknowledged=s.day.day

@@ -4,6 +4,8 @@ extends Control
 signal chosen(id: String)
 
 const T = preload("res://ui/theme.gd")
+const NOTES=preload("res://fonts/SurveyMarks.ttf")
+const Pencil=preload("res://ui/charcoal.gd")
 const SHEET := Vector2(1100,660)
 const BLUE := T.PEN
 const FAINT := Color("20364283")
@@ -88,6 +90,7 @@ const LABEL_GAP:=12
 const LEFT:=138.
 const WALL:=885.
 const EDGE:=1040.
+const FIXTURES:=["door","handbench","delivery","till","bed","kitchen","galley","to_street","shelf","closet_home","store","records","build","cold","sealed","tank","office"]
 
 # 剖面按场景里的落脚点画。物品、客人、委托和状态都在实物旁看。
 var _points:Dictionary={}
@@ -314,9 +317,9 @@ func _draw() -> void:
 		draw_polygon(PackedVector2Array([Vector2(start,frame.position.y),Vector2(end,frame.position.y),Vector2(end,frame.end.y),Vector2(start,frame.end.y)]),
 			PackedColorArray([dark,clear,clear,dark]))
 
-func _text(label:String,p:Vector2,px:int,tint:Color)->void:
+func _text(label:String,p:Vector2,px:int,tint:Color,written:=false)->void:
 	var size_px:=T.px(px)
-	var face:=T.story()
+	var face:Font=NOTES if written else T.print_face()
 	var extent:=face.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px)
 	var baseline:=(face.get_ascent(size_px)-face.get_descent(size_px))*.5
 	_ink.draw_string(face,p+Vector2(-extent.x*.5,baseline),label,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,tint)
@@ -326,9 +329,10 @@ func _line(x:float,y:float,u:float,v:float,w:=1.,color:=Color.TRANSPARENT)->void
 
 func _print_chart()->void:
 	var s=game.s
-	_text(s.harbor.title() if s.away() else "雾港杂货铺",Vector2(217,66),T.TITLE,_pen)
-	_text("楼层图",Vector2(964,66),T.BODY,_pen)
-	_line(900,94,1028,94,1.5,_soft)
+	_text(s.harbor.title() if s.away() else "雾港杂货铺",Vector2(217,61),T.TITLE,_pen,not s.away())
+	_text("楼层图",Vector2(964,61),T.BODY,_red,true)
+	Pencil.line(_ink,Vector2(908,87),Vector2(1016,83),_red,1.75)
+	Pencil.line(_ink,Vector2(930,91),Vector2(1001,86),Color(_red,.5),1.)
 	_ink.draw_colored_polygon(PackedVector2Array([Vector2(1059,4),Vector2(1096,41),Vector2(1056,47)]),Color("3429144b"))
 	_ink.draw_colored_polygon(PackedVector2Array([Vector2(1060,4),Vector2(1096,40),Vector2(1059,42)]),Color("ded0ae"))
 	_structure()
@@ -337,9 +341,9 @@ func _print_chart()->void:
 		var p:=box.get_center()
 		var foot:=_pin(id)
 		_text(_caption(id),p,T.BODY,_pen)
-		var icon:=id in ["door","handbench","delivery","till","bed","kitchen","galley","to_street"]
+		var icon:=id in FIXTURES
 		var top:=foot.y-(24. if icon else 0.)
-		if p.y+31.<top: _line(p.x,p.y+24,foot.x,top,1.4,_soft)
+		if p.y+26.<top: _line(p.x,p.y+22,foot.x,top,1.4,_soft)
 		if icon: _landmark(id,Vector2(foot.x,foot.y+11))
 		else: _ink.draw_circle(foot,3.7,_pen)
 	_margins()
@@ -358,8 +362,8 @@ func _structure()->void:
 		var y:=_floor(level)
 		var here:bool=s.level==level
 		var mark_y:=y-_pitch*.652
-		_text(["B1","1F","2F","3F"][level],Vector2(88,mark_y),T.TAB,_red if here else _pen)
-		if here: _line(65,mark_y+24,112,mark_y+20,2.8,_red)
+		_text(["B1","1F","2F","3F"][level],Vector2(88,mark_y),T.BODY,_red if here else _pen,true)
+		if here: Pencil.line(_ink,Vector2(61,mark_y+24),Vector2(117,mark_y+20),_red,2.4)
 		_line(LEFT-2,y,_steps.x if level!=_levels.front() else WALL+3,y,4)
 		_line(_steps.y,y,WALL+3,y,4)
 		_line(LEFT+1,y+5,WALL-1,y+5,1,_soft)
@@ -492,6 +496,38 @@ func _plant(level:int,y:float)->void:
 func _landmark(id:String,p:Vector2)->void:
 	_ink.draw_set_transform(p)
 	match id:
+		"shelf","store","sealed":
+			_line(-19,1,-19,-27,2)
+			_line(19,1,19,-27,2)
+			for y in [-24,-13,-2]: _line(-22,y,22,y,1.65)
+			for x in [-15,-7,7]:
+				_line(x,-14,x,-21,4)
+				_line(x,-21,x,-23,2)
+			_ink.draw_rect(Rect2(-13,-10,12,7),_pen,false,1.4,true)
+			_line(5,-6,13,-6,6,_soft)
+		"closet_home","cold","tank":
+			_ink.draw_rect(Rect2(-12,-29,24,28),_pen,false,1.8,true)
+			_line(-15,-30,15,-30,2)
+			_line(-9,-1,-9,2,2)
+			_line(9,-1,9,2,2)
+			if id=="closet_home":
+				_line(0,-28,0,-2,1.4)
+				for d in [-4,4]: _line(d,-17,d,-11,1.8)
+			else:
+				_line(-12,-20,12,-20,1.7)
+				_line(-8,-17,-8,-7,2)
+		"records","build","office":
+			_line(-20,-14,20,-14,2.5)
+			for x in [-16,16]: _line(x,-13,x,1,2)
+			_line(-16,-7,16,-7)
+			_ink.draw_rect(Rect2(-11,-20,22,6),_pen,false,1.6,true)
+			if id=="records":
+				_line(-10,-20,-14,-29,1.8)
+				_line(-14,-29,6,-29,1.6)
+				_line(6,-29,11,-20,1.6)
+			else:
+				_line(-5,-23,12,-23,2.2)
+				_line(-7,-26,14,-26,1.5)
 		"door","to_street":
 			_line(-14,2,-14,-31,2)
 			_line(14,2,14,-31,2)
@@ -571,6 +607,11 @@ func _mark()->void:
 	_pencil.draw_colored_polygon(PackedVector2Array([p+Vector2(-9,8),p+Vector2(0,-12),p+Vector2(9,8),p+Vector2(0,5)]),_red)
 	if not _labels.has(_selected): return
 	var box:Rect2=_labels[_selected]
+	var foot:=_pin(_selected)
+	var lead:=box.get_center()+Vector2(0,25 if T.large else 21)
+	var end:=foot-Vector2(0,24 if _selected in FIXTURES else 0)
+	if end.y>lead.y+3:
+		Pencil.line(_pencil,lead,lead.lerp(end,_stroke),Color(_red,.85),1.8)
 	var ring:=PackedVector2Array()
 	for i in range(1+ceili(_stroke*64)):
 		var angle:=1.29+i*.106

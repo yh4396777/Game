@@ -46,6 +46,8 @@ var unlocked := false
 var tuning := 884
 var torch := ""
 var restore_issue := ""
+# 物件编号只留在这次拒读诊断里。读档提示不引用存档里的自由文本。
+var restore_detail := ""
 
 func new_game(seed_value:int) -> void:
 	pickup=preload("res://story/pickup.gd").new()
@@ -88,6 +90,7 @@ func away() -> bool:
 	return day.raid == "away"
 
 func enter(area := "",filter_day:=0) -> String:
+	if coast.landing!="": return "先把船开回店里。"
 	if filter_day!=0:
 		if area!="trail" or filter_day!=day.day or not Air.offered(self): return "换芯前再看看包里的东西。"
 		if day.cash<Air.FEE: return "换芯还差 %d G。"%(Air.FEE-day.cash)
@@ -166,6 +169,7 @@ func finish(success: bool) -> String:
 	return result
 
 func close_day(use_can := false,supper_cost:=0) -> String:
+	if coast.landing!="": return "船还在外港。"
 	if inv.extra_slots>0: return "先把临时格的物品卸下"
 	var tutorial:bool=flow.stage=="ready"
 	var weather:=weather_name()
@@ -353,6 +357,7 @@ func dump() -> Dictionary:
 
 func restore(data: Dictionary) -> bool:
 	restore_issue=""
+	restore_detail=""
 	# Reject foreign snapshots before inventory, calendar or quest state can change.
 	if not data.get("flow") is Dictionary or data.flow.get("design")!=flow.VERSION or data.flow.has("legacy"):
 		restore_issue="存档版本不兼容"
@@ -364,6 +369,10 @@ func restore(data: Dictionary) -> bool:
 	if not data.power.has("energy") or not data.ending.is_empty(): return false
 	if not data.inventory.get("field") is Dictionary or not data.inventory.field.has("originals"): return false
 	if not data.world.has_all(["seed","x","floor","tao","note","relief","installs","broadcast","unlocked","tuning","torch"]): return false
+	# 存档将 64 位种子按十进制原样写回整数。只有 JSON 浮点数要额外检查安全精度。
+	if not data.world.seed is int and not flow.whole(data.world.seed): return false
+	# 夜市里卖走的是本日摊位上的那一件。核对现货前先恢复当天抽签依据。
+	draw_seed=int(data.world.seed)
 	if not inv.restore(data.inventory):
 		return false
 	if not gear.restore(data.gear): return false
@@ -413,7 +422,7 @@ func restore(data: Dictionary) -> bool:
 		var unit:Dictionary=facilities.units[id]
 		for uid in unit.batch.get("vessels",[]):
 			if in_use.has(uid) or not inv.issued(uid) or inv.items.has(uid):
-				restore_issue="设施「%s」的容器 %s 归属冲突"%[unit.name,str(uid).left(16)]
+				restore_issue=_restore_problem("机器里用的容器和库存对不上","设施「%s」的容器 %s 归属冲突"%[unit.name,str(uid).left(16)])
 				return false
 			in_use[uid]=true
 	for field in ["foley","display","parcel"]:
@@ -426,11 +435,12 @@ func restore(data: Dictionary) -> bool:
 	tao = w.tao
 	note = w.note
 	relief = w.relief
-	draw_seed = int(w.seed)
 	if flow.modern and not harbor.TrailRun.Bottom.consistent(self): return false
 	harbor.lines.reconcile(self)
 	if not local_trade.restore(data.local_trade,self): return false
-	if not coast.restore(data.coast,self): return false
+	if not coast.restore(data.coast,self):
+		restore_issue="停船的位置或当面收款的记录不符。"
+		return false
 	if not pickup.restore(data.pickup,self):
 		restore_issue="取货人的来访记录与订单对不上。"
 		return false
@@ -451,33 +461,37 @@ func restore(data: Dictionary) -> bool:
 	preload("res://shop/placement.gd").restore(self,w.installs)
 	return harbor.reconcile(self) if flow.modern else true
 
+func _restore_problem(message:String,detail:String)->String:
+	restore_detail=detail
+	return message
+
 # Validate cross-references after each module has checked its own records.
 func _reference_error(data:Dictionary) -> String:
 	if (trade.memories.has("rain_statement") or trade.queue.any(func(g):return g.id=="rain_return" and g.kind=="cell")) and not records.counter.visited:
 		return "邱平的录音机缺少夜市旧货摊的来往记录。"
 	if flow.settled>=day.day or (flow.settled>0 and body.last_sleep!=flow.settled):
-		return "第 %d 日的睡眠结算记录不一致"%day.day
-	if torch!="" and not lit(): return "找不到随身手电筒 %s"%torch.left(16)
+		return _restore_problem("就寝日期和打烊记录对不上","第 %d 日的睡眠结算记录不一致"%day.day)
+	if torch!="" and not lit(): return _restore_problem("随身物品里找不到手电筒","找不到随身手电筒 %s"%torch.left(16))
 	for uid in data.trade.holds:
-		if not inv.items.has(uid): return "预留品 %s 已缺失"%uid.left(16)
+		if not inv.items.has(uid): return _restore_problem("留给客人的货不在库存里","预留品 %s 已缺失"%uid.left(16))
 	var pickups:={}
 	for guest in trade.queue:
 		if guest.has("lot"):
 			var days:int=flow.counter_book.familiar(guest.id,guest.kind)
 			var expected:=3 if days>=2 and trade.level>=3 else 2
 			if days==0 or guest.lot!=expected or not guest.get("local_pick",false) or guest.story or guest.seller or guest.kind in ["water","milk","juice","soda"]:
-				return "顾客复购与实际成交记录不符"
+				return _restore_problem("熟客上次买的东西和账本对不上","顾客复购与实际成交记录不符")
 		if not guest.has("pickup"): continue
 		var id:String=guest.pickup
-		if pickups.has(id): return "取货单「%s」重复登记"%id.left(24)
+		if pickups.has(id): return _restore_problem("同一张取货单重复登记了","取货单「%s」重复登记"%id.left(24))
 		pickups[id]=true
 		var order:Dictionary=market.orders.get(id,{})
-		if not order: return "取货人「%s」缺少订单 %s"%[guest.name.left(18),id.left(24)]
+		if not order: return _restore_problem("找不到取货人对应的订单","取货人「%s」缺少订单 %s"%[guest.name.left(18),id.left(24)])
 		if order.due!=day.day or guest.kind!=order.kind or guest.budget!=order.total-order.deposit:
-			return "取货单「%s」的日期、货物或尾款不符"%id.left(24)
+			return _restore_problem("取货单的日期、货物或尾款不符","取货单「%s」的日期、货物或尾款不符"%id.left(24))
 	for id in market.orders:
 		if market.flags.has("result:"+id) or market.refunds.has(id):
-			return "订单「%s」已有结算记录"%id.left(24)
+			return _restore_problem("待交货的订单里有一笔已经结清","订单「%s」已有结算记录"%id.left(24))
 	var mark=data.get("reading",{})
 	if not mark is Dictionary: return "对话进度格式有误"
 	if mark and (not trade.serving or trade.queue.is_empty() or mark.get("day")!=day.day or mark.get("visit")!=trade.arrived or mark.get("guest")!=trade.queue.front().id):
@@ -526,6 +540,7 @@ func key_in_bag() -> bool:
 	return false
 
 func can_seek_aid() -> bool:
+	if coast.landing!="": return false
 	if day.pressure<3 or day.pressure>=5 or day.raid!="fresh" or day.hour<18 or day.hour>=22 or day.shop=="open":
 		return false
 	return not flow.modern or (flow.stage=="trading" and flow.can_leave(self)=="")

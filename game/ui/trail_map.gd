@@ -1,21 +1,13 @@
 extends Node2D
-## 铺门笺与旧纸图。纸图只读藏品，不订阅世界状态。
+## 纸图只读藏品。铺门是独立的实景，不能从地图或手机操作。
 const T = preload("res://ui/theme.gd")
 const Reading=preload("res://ui/reading.gd")
 const Sketch = preload("res://ui/harbor_sketch.gd")
 const PaperIndex = preload("res://ui/paper_index.gd")
-const Chart = preload("res://ui/chart.gd")
 const Keys = preload("res://ui/keymap.gd")
-const Load=preload("res://pack/return_load.gd")
-const Air=preload("res://raid/air.gd")
-const Prices=preload("res://shop/street_prices.gd")
-const INK := Color("203937")
-const TEAL := Color("315952")
-const RED := Color("972f20")
-const SEPIA := Color("5c4832")
+const Threshold=preload("res://ui/night_threshold.gd")
 const SHEET := Rect2(250,120,1100,660)
 const COPY_WIDTH:=344
-const EXTRA_PITCH:=66
 var _papers: Array[Dictionary]
 var _index := 0
 var _paper: ShaderMaterial
@@ -26,11 +18,21 @@ var _clip_page := -1
 var _book: RefCounted
 var _mark := -1
 var _run_id:String
+var _folio:=Sketch.new()
+var _panel
+var _outside:=false
+var _held:=false
+var _down:=Vector2.ZERO
+var _rest:=Vector2.ZERO
+var _tilt:=0.
+const TAB_INK:=Color("263637")
+const LONG_NOTE:=23
+const HEADING:=32
 
 static func render(p) -> void:
 	if not p.s.away() and p.arg!="papers":
 		p.set_meta("map_phone",false)
-		_door(p)
+		Threshold.new().setup(p)
 		return
 	var pages: Array[Dictionary] = p.s.harbor.trail.stories.maps()
 	if pages.is_empty():
@@ -40,15 +42,16 @@ static func render(p) -> void:
 	p.card.pivot_offset = SHEET.size * .5
 	var ink := new()
 	ink._papers = pages
+	ink._panel=p
+	ink._rest=p.card.position
 	ink._paper = _background(p.card, OLD_PAPER)
 	p.card.add_child(ink)
+	ink.add_child(ink._folio)
+	ink.get_window().focus_exited.connect(ink._cancel)
 	var initial:=-1
 	if pages.size() > 1:
 		initial=ink._index_pages(p)
-		ink._leaf(p,-1,"上一张",49)
-		ink._leaf(p,1,"下一张",841)
 	ink._turn(initial)
-	_button(p,Keys.hint(KEY_M,"收起",p.show_keys),"back",Rect2(435,555,230,68)).set_meta("entry",true)
 
 # 纸夹随本次翻阅保留。只挂在这一本旧纸图上，不写入存档或改动公用纸样。
 func _index_pages(p) -> int:
@@ -63,7 +66,7 @@ func _index_pages(p) -> int:
 		tab.set_meta("title",page.title)
 		tab.draw.connect(PaperIndex.tab.bind(tab,i,page.motif,p.show_keys and Keys.key(KEY_M)!=KEY_1+i))
 		_tabs.append(tab)
-	_clip = _tool(p,"clip_paper",Rect2(425,17,290,80),_release_clip)
+	_clip = _tool(p,"clip_paper",Rect2(418,4,105,84),_release_clip)
 	_clip.button_down.connect(func(): _clip_page=_index)
 	_clip.draw.connect(PaperIndex.clip.bind(_clip,p.show_keys and Keys.key(KEY_M)!=KEY_C))
 	if _mark>=0:
@@ -112,41 +115,111 @@ func _refresh_tabs() -> void:
 	_clip.accessibility_name="取下纸夹" if _mark==_index else ("夹住这张" if _mark<0 else "移到这张")
 	_clip.queue_redraw()
 
-func _leaf(p, delta: int, title: String, x: int) -> void:
-	var hint := ("←  " + title if delta < 0 else title + "  →") if p.show_keys else title
-	var b := T.button(p.card,hint,Rect2(x,555,210,68),_turn.bind(delta),false,T.px(T.BODY))
-	b.set_meta("intent","previous_paper" if delta<0 else "next_paper")
-	b.focus_entered.connect(p._focus_tick)
-	b.mouse_entered.connect(p._hover.bind(b))
-	p._choices.append(b)
-	_style(b,false)
+func _cancel()->void:
+	_held=false
+	_outside=false
+	_clip_page=-1
+	if _lift: _lift.kill()
+	var card:=get_parent() as Control
+	if not card: return
+	card.position=_rest
+	card.rotation=_tilt
+
+func _over_tool(at:Vector2)->bool:
+	for tab in _tabs:
+		if tab.get_rect().has_point(at): return true
+	return _clip and _clip.get_rect().has_point(at)
+
+func handle_cursor(point:Vector2)->int:
+	if _held: return Input.CURSOR_DRAG
+	var at:Vector2=get_parent().get_global_transform().affine_inverse()*point
+	if _over_tool(at): return Input.CURSOR_POINTING_HAND
+	if _papers.size()>1 and Rect2(Vector2.ZERO,SHEET.size).has_point(at): return Input.CURSOR_MOVE
+	return Input.CURSOR_ARROW
+
+func _close()->void:
+	_cancel()
+	_panel.command.emit("back")
+
+func _release(step:int)->void:
+	_held=false
+	if step: _turn(step)
+	else: _return_to_desk()
+
+func _return_to_desk()->void:
+	var card:=get_parent() as Control
+	if _lift: _lift.kill()
+	if T.reduced:
+		card.position=_rest
+		card.rotation=_tilt
+		return
+	_lift=create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_lift.set_parallel()
+	_lift.tween_property(card,"position",_rest,.16)
+	_lift.tween_property(card,"rotation",_tilt,.16)
+
+func _mouse(ev:InputEventMouse)->bool:
+	var card:=get_parent() as Control
+	var at:Vector2=card.get_global_transform().affine_inverse()*ev.position
+	var in_sheet:=Rect2(Vector2.ZERO,SHEET.size).has_point(at)
+	var delta_x:float=ev.position.x-_down.x
+	if ev is InputEventMouseMotion:
+		if not _held: return false
+		if not T.reduced:
+			var d:=clampf(delta_x,-155.,155.)
+			card.position=_rest+Vector2(d*.58,absf(d)*-.038)
+			card.rotation=_tilt+d*.00034
+		return true
+	if not ev is InputEventMouseButton: return false
+	if ev.button_index==MOUSE_BUTTON_RIGHT and ev.pressed:
+		if _held or _outside: _cancel()
+		else: _close()
+		return true
+	if ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if ev.pressed and in_sheet and not _held and _papers.size()>1: _turn(-1 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 1)
+		return true
+	if ev.button_index!=MOUSE_BUTTON_LEFT: return false
+	if not ev.pressed:
+		if not get_viewport_rect().has_point(ev.position):
+			_cancel()
+			return true
+		if _clip and not _clip.get_rect().has_point(at): _clip_page=-1
+		if _held:
+			_release(-signi(roundi(delta_x)) if absf(delta_x)>=91. else 0)
+			return true
+		if _outside:
+			_outside=false
+			if not in_sheet and not _over_tool(at): _close()
+			return true
+		return false
+	if _over_tool(at): return false
+	_outside=not in_sheet
+	if in_sheet and _papers.size()>1:
+		_held=true
+		_down=ev.position
+		if _lift: _lift.kill()
+	return true
 
 func _input(ev: InputEvent) -> void:
 	if not is_visible_in_tree() or get_parent().is_queued_for_deletion(): return
-	if _papers.size()<2: return
-	var step := 0
-	if ev is InputEventKey and ev.pressed and not ev.echo:
-		if ev.ctrl_pressed or ev.alt_pressed or ev.meta_pressed or Keys.resolve(ev.keycode)==KEY_M: return
-		if ev.keycode>=KEY_1 and ev.keycode<KEY_1+_papers.size():
-			get_viewport().set_input_as_handled()
-			_open(ev.keycode-KEY_1)
-			return
-		if ev.keycode==KEY_C:
-			get_viewport().set_input_as_handled()
-			if not _clip.button_pressed: _toggle_clip()
-			return
-		if ev.keycode in [KEY_LEFT,KEY_PAGEUP]: step = -1
-		if ev.keycode in [KEY_RIGHT,KEY_PAGEDOWN]: step = 1
-	elif ev is InputEventMouseButton:
-		if not ev.pressed:
-			if ev.button_index==MOUSE_BUTTON_LEFT and not Rect2(Vector2.ZERO,_clip.size).has_point(_clip.get_global_transform().affine_inverse()*ev.position):
-				_clip_page=-1
-			return
-		if ev.button_index==MOUSE_BUTTON_WHEEL_UP: step = -1
-		if ev.button_index==MOUSE_BUTTON_WHEEL_DOWN: step = 1
-	if step:
-		get_viewport().set_input_as_handled()
-		_turn(step)
+	var viewport:=get_viewport()
+	if ev is InputEventMouse:
+		if _mouse(ev): viewport.set_input_as_handled()
+		return
+	if not ev is InputEventKey or not ev.pressed or ev.echo: return
+	if ev.ctrl_pressed or ev.alt_pressed or ev.meta_pressed: return
+	if _held or _outside:
+		if ev.keycode==KEY_ESCAPE: _cancel()
+		viewport.set_input_as_handled()
+		return
+	if Keys.resolve(ev.keycode)==KEY_M or _papers.size()<2: return
+	if ev.keycode>=KEY_1 and ev.keycode<KEY_1+_papers.size(): _open(ev.keycode-KEY_1)
+	elif ev.keycode==KEY_C:
+		if not _clip.button_pressed: _toggle_clip()
+	elif ev.keycode in [KEY_LEFT,KEY_PAGEUP]: _turn(-1)
+	elif ev.keycode in [KEY_RIGHT,KEY_PAGEDOWN]: _turn(1)
+	else: return
+	viewport.set_input_as_handled()
 
 func _turn(step: int) -> void:
 	_clip_page=-1
@@ -158,21 +231,13 @@ func _turn(step: int) -> void:
 	var seed_value := posmod(hash(page.id),997)
 	_paper.set_shader_parameter("offset",float(seed_value))
 	_paper.set_shader_parameter("perforated",page.motif=="rail")
-	var rest := -.022 + .004*(seed_value%10)
-	if _lift: _lift.kill()
-	card.rotation = rest
+	_folio.open(page.motif)
+	_tilt=-.022+.004*(seed_value%10)
 	if not T.reduced:
-		card.rotation += .031 * signi(step)
-		_lift = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		_lift.tween_property(card,"rotation",rest,.16)
+		card.rotation=_tilt+.025*signi(step)
+		if card.position==_rest: card.position.x+=signi(step)*12.
+	_return_to_desk()
 	queue_redraw()
-
-static func _sheet(p, r: Rect2) -> Node2D:
-	p._area(r.position.x, r.position.y, r.size.x, r.size.y)
-	_background(p.card,Chart.PAPER)
-	var pen := Node2D.new()
-	p.card.add_child(pen)
-	return pen
 
 static func _background(card: Control, code: String) -> ShaderMaterial:
 	var page := ColorRect.new()
@@ -186,98 +251,6 @@ static func _background(card: Control, code: String) -> ShaderMaterial:
 	mat.shader = shader
 	page.material = mat
 	return mat
-
-static func _button(p, title: String, command: String, r: Rect2, strong := false) -> Button:
-	var b: Button = p._btn(title, command, r.position.x, r.position.y, r.size.x, strong, r.size.y, T.px(T.ACTION if strong else T.BODY))
-	_style(b, strong or command=="aid")
-	return b
-
-static func _style(b: Button, accent: bool) -> void:
-	b.set_meta("custom_focus", true)
-	for state in ["normal","hover","pressed","focus"]:
-		b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-		b.add_theme_color_override(state, RED if accent or state!="font_color" else INK)
-	b.draw.connect(func():
-		if not (b.has_focus() or b.is_hovered()): return
-		var a := Vector2(b.size.x * .5, b.size.y - 6)
-		b.draw_line(a - Vector2(39,0), a + Vector2(40,-1), RED, 2.5, true))
-
-static func _door(p) -> void:
-	var s = p.s
-	if p.arg=="filter" and Air.offered(s):
-		var cost:="换芯后滤罐多 %d 秒，只用这一晚。\n付 %d G，手里剩 %d G。"%[int(Air.BONUS),Air.FEE,s.day.cash-Air.FEE]
-		if s.day.cash<Air.FEE:
-			p._choice("旧街摊换芯","还差 %d G。原来的滤罐照样能用。"%(Air.FEE-s.day.cash),"","back")
-		else:
-			p._choice("旧街摊换芯",cost,"换芯出发","filter_depart/"+str(s.day.day),"先不换")
-		return
-	var reason: String = s.flow.can_leave(s)
-	var evening: bool = s.day.hour >= 18 and s.day.hour < 22
-	if reason.is_empty() and not evening: reason = "夜探时段为 18:00 至 22:00。"
-	if reason.is_empty() and s.day.pressure >= 5: reason = "压力过高，今晚无法外出。"
-	var extras := []
-	if not s.harbor.rewards.is_empty() and evening and s.day.raid == "fresh":
-		var ticket: Dictionary = s.harbor.rewards.front()
-		extras.append(["领取%s　%d 分" % [s.inv.info(ticket.kind).name, ticket.q], "claim"])
-	if s.can_seek_aid(): extras.append(["求助一餐一水 · 放弃夜探", "aid"])
-	if Air.offered(s):
-		extras.push_front(["旧街摊换芯　%d G　多 %d 秒"%[Air.FEE,int(Air.BONUS)],"filter_offer/"+str(s.day.day)])
-	var w := 760 if T.large else 568
-	var seconds:=Air.capacity(s)
-	var spare:=seconds>Air.BASE
-	var wanted:=Prices.wanted(s) if reason.is_empty() else ""
-	var tide: String = {"low":"低潮", "east":"东街涨潮", "west":"西街涨潮"}[s.harbor.tide(s.day.day)]
-	var weather := "%02d:00　%s　%s" % [s.day.hour, s.weather_name(), tide]
-	var note := reason
-	if reason.is_empty():
-		var time:=preload("res://ui/field_reserves.gd").clock(seconds)
-		note="滤罐  "+time+("　出门装入包内滤芯 ×1" if spare else "　今晚只走一趟")
-		note+="\n跑得越快越费气，翻箱也耗气。"
-		note+="\n耗尽就撤回，带不回新找到的东西。"
-		if spare: note+="\n标成自留的滤芯不消耗。"
-		if Load.bare_limit(s)>Load.PIPE_LOAD: note+="\n吃饱了，攀管能背 %d kg。"%(Load.pipe_limit(s)/1000)
-		else: note+="\n吃饱后，攀管能多背 %d kg。"%(Load.MEAL_BONUS/1000)
-		if s.body.illness>0: note+="\n肠胃不舒服，喝足也省不了力。"
-		elif s.Run.water_saving(s)>0: note+="\n水喝够了，侧闪省 %d 点体力。"%int(s.Run.WATER_SAVING)
-		else: note+="\n喝足后，侧闪省 %d 点体力。"%int(s.Run.WATER_SAVING)
-		if wanted!="": note+="\n"+wanted
-	var rows:=Reading.rows(note,w-94,T.px(T.BODY))
-	var y:=208+T.px(31)*(rows.size()-1)+T.px(24)
-	var height:=y+109+extras.size()*EXTRA_PITCH
-	var pen := _sheet(p, Rect2(1490-w, 450-height*.5, w, height))
-	p.card.pivot_offset = p.card.size*.5
-	p.card.rotation = -.018
-	p.card.accessibility_name = weather + "。" + note
-	pen.draw.connect(_note.bind(pen, w, weather, rows))
-	if reason.is_empty():
-		_button(p, Keys.hint(KEY_E, "推门夜探", p.show_keys), "depart/trail", Rect2(24,y,w*.52-32,70), true)
-		p.shortcuts[KEY_E] = "depart/trail"
-	_button(p, Keys.hint(KEY_B, "背包", p.show_keys), "bag", Rect2(w*.52,y,w*.24-6,70))
-	p.shortcuts[KEY_B] = "bag"
-	p.shortcuts[KEY_TAB] = "bag"
-	_button(p, "留下", "back", Rect2(w*.76,y,w*.20,70)).set_meta("entry", true)
-	y+=78
-	for action in extras:
-		_button(p, action[0], action[1], Rect2(32,y,w-64,62))
-		y+=EXTRA_PITCH
-
-static func _note(c: Node2D, w: int, weather: String, rows:Array[String]) -> void:
-	# 夜班笺上的旧铺门印，暖光从卷帘下漏出来。
-	var base := Vector2(95,128)
-	c.draw_set_transform(base)
-	c.draw_rect(Rect2(-37,-63,74,63), INK, false, 2)
-	c.draw_rect(Rect2(-33,-59,66,55), Color(TEAL,.22))
-	for y in range(-58,-8,6): c.draw_line(Vector2(-33,y), Vector2(33,y), INK, 1.5)
-	c.draw_line(Vector2(-44,-68),Vector2(44,-68),INK,5)
-	c.draw_line(Vector2(-30,-6),Vector2(30,-6),RED,4)
-	c.draw_line(Vector2(-49,1),Vector2(48,1),INK,2)
-	for x in range(-30,31,9): c.draw_line(Vector2(x,5),Vector2(x*1.35,15),Color(RED,.6),1.3)
-	c.draw_set_transform(Vector2.ZERO)
-	c.draw_string(T.display(),Vector2(168,84),"临街门",0,-1,T.px(T.TITLE),INK)
-	c.draw_string(T.FONT,Vector2(169,131),weather,0,-1,T.px(T.LINE_ITEM),TEAL)
-	c.draw_line(Vector2(42,162),Vector2(w-42,160),Color(INK,.6),1.6)
-	for i in rows.size(): c.draw_string(T.story(),Vector2(52,208+i*T.px(31)),rows[i],0,w-94,T.px(T.BODY),INK)
 
 # 每张旧纸的破口、渍圈、地图底纹和描线只随纸张变化。翻回同一页笔迹不抖动。
 const OLD_PAPER := """
@@ -312,10 +285,10 @@ void fragment() {
 	edge=min(edge,dist.x+.53*abs(p.y-328.)-4.-21.*grain(p/91.+offset))-tear;
 	float ripple=tear*.3+grain(q/34.)*2.;
 	float light=crease(p.x-354.+ripple)+crease(722.-p.x+ripple)+crease(p.y-328.+ripple);
-	float ring=length((p-vec2(953.-mod(offset,145.),461.))*vec2(.93,1.))+ripple;
+	float ring=length((p-vec2(1022.-mod(offset,114.),580.))*vec2(.93,1.))+ripple;
 	float stain=(1.-smoothstep(0.,8.,abs(ring-85.)))*.24*grain(q/17.)+.13*smoothstep(.60,.89,tide);
 	float worn=(1.-smoothstep(0.,53.,edge))*(.06+.20*dust);
-	vec3 tint=mix(vec3(.90,.81,.62),vec3(.82,.83,.74),hash2(vec2(offset)));
+	vec3 tint=mix(vec3(.86,.81,.71),vec3(.80,.81,.76),hash2(vec2(offset)));
 	vec3 paper=tint-vec3(.74,.90,1.)*(worn+stain+length(p-vec2(520.,332.))*.00019);
 	paper+=light+.077*(pulp-.5)+.055*(dust-.5)+.078*(tide-.5);
 	float mask=smoothstep(-.67,.67,edge);
@@ -325,15 +298,20 @@ void fragment() {
 """
 
 func _draw() -> void:
-	var page := _papers[_index]
-	Sketch.new().draw(self,page.motif)
-	# 铅印标题和手记分开。折痕处不排小字。
-	draw_set_transform(Vector2(67,105),-.035)
-	var title_w:=T.display().get_string_size(page.title,0,-1,T.px(T.TITLE)).x
-	draw_string(T.display(),Vector2.ZERO,page.title,0,335,T.px(T.TITLE),INK)
-	draw_polyline(PackedVector2Array([Vector2(-1,15),Vector2(title_w*.6,13),Vector2(title_w+5,15)]),Color(SEPIA,.74),1.55,true)
-	draw_set_transform(Vector2(736,241),.015)
-	draw_string(T.story(),Vector2.ZERO,page.source,0,COPY_WIDTH,T.px(T.LINE_ITEM),RED)
-	var note: String = page.note.replace("，","，\n")
-	draw_multiline_string(T.story(),Vector2(0,67),note,0,COPY_WIDTH,T.px(T.BODY),-1,INK)
+	var page:=_papers[_index]
+	# 稿纸横折穿过第 328 行，题签与铅笔记事各在一边。
+	var ink:=Color("10191b") if T.deep else TAB_INK
+	var title_size:=T.px(HEADING)
+	var body_size:=T.px(LONG_NOTE)
+	draw_set_transform(Vector2(751,252),-.047)
+	draw_string(T.PENCIL,Vector2.ZERO,page.title,0,COPY_WIDTH,title_size,ink)
+	var end:=T.PENCIL.get_string_size(page.title,0,-1,title_size).x
+	draw_polyline(PackedVector2Array([Vector2(-4,12),Vector2(end*.51,16),Vector2(end+8,13)]),Color("7b3227ce"),1.9,true)
+	var rows:=Reading.rows(page.note.replace("，","，\n"),COPY_WIDTH,body_size,T.PENCIL)
+	for j in rows.size():
+		var at:=Vector2(749+5*sin(float(j)*3.9),391+j*T.px(36))
+		draw_set_transform(at,-.031+.006*j)
+		draw_string(T.PENCIL,Vector2.ZERO,rows[j],0,COPY_WIDTH,body_size,ink)
 	draw_set_transform(Vector2.ZERO)
+	# 抄图的出处压在图下，签名和页夹不占第二份位置。
+	draw_string(T.story(),Vector2(63,581),page.source,0,540,T.px(T.LINE_ITEM),T.print_ink(T.Ink.INFO))

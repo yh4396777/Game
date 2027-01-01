@@ -31,6 +31,7 @@ var _level := 0
 var _time := 0.
 var _previous := 0.
 var _source := float(X)
+var rig:=preload("res://world/chain_rig.gd").new()
 
 static func point(s) -> Array:
 	if not s.harbor.roaming or s.harbor.area!="street": return []
@@ -44,12 +45,17 @@ func bind(s) -> void:
 	var spot := point(s)
 	visible = not spot.is_empty()
 	if not visible:
+		if rig.present: rig.clear()
 		_line=-1
 		_s=null
 		return
 	var road: Dictionary = s.harbor.trail.road
 	var off:=preload("res://raid/yards.gd").asleep(s.harbor.trail)
-	if _s==s and _line==road.line and _index==road.index and isolated==off: return
+	var same:bool=_s==s and _line==road.line and _index==road.index and isolated==off
+	rig.bind(s,X,spot[1],not same)
+	if same:
+		if rig.present: queue_redraw()
+		return
 	isolated=off
 	_s=s
 	_line=road.line
@@ -82,10 +88,14 @@ func use(s) -> String:
 	disabled=CUT
 	_ring(EAST if s.feet.x<=X else WEST)
 	queue_redraw()
-	return "右边的铃响了，灯会熄八秒。" if _source==EAST else "左边的铃响了，灯会熄八秒。"
+	return ("右边" if _source==EAST else "左边")+"的铃响了，探照灯暂时灭了。"
 
 func frame(dt: float, feet: Vector2, quiet: bool) -> void:
-	if isolated or dt<=0. or not _present(_s): return
+	if dt<=0. or not _present(_s): return
+	if rig.present:
+		rig.advance(dt)
+		if isolated: queue_redraw()
+	if isolated: return
 	_time+=dt
 	alarm=maxf(0.,alarm-dt)
 	disabled=maxf(0.,disabled-dt)
@@ -103,6 +113,7 @@ func frame(dt: float, feet: Vector2, quiet: bool) -> void:
 func _draw() -> void:
 	if _line<0: return
 	var tint: Color=HUES[_line]
+	rig.draw(self)
 	# 先铺扫光再画设备，让不透光的底座截断灯斑。
 	if not isolated and disabled<=0.:
 		Marks._glow(self,Vector2(scan-X,-1),Vector2(REACH*2.,16),Color(beam_tint(),.41))
@@ -110,7 +121,9 @@ func _draw() -> void:
 	for x in [WEST,EAST]:
 		var peg:=Vector2(x-X,-98)
 		_post(peg,4.)
-		draw_texture_rect_region(Icons.COUNTER,Rect2(peg.x-12,peg.y-3,24,51),Icons.SUNDRIES.chime,Color("b59c77"))
+		draw_set_transform(peg,rig.swing(signi(int(x)-X)) if rig.present else 0.)
+		draw_texture_rect_region(Icons.COUNTER,Rect2(-12,-3,24,51),Icons.SUNDRIES.chime,Color("b59c77"))
+		draw_set_transform(Vector2.ZERO)
 		if alarm>0. and _source==x: _pulse(peg+Vector2(0,22))
 	_post(LIGHT,9.)
 	match _line:
@@ -141,8 +154,14 @@ func _draw() -> void:
 		for y in [-51,-26]: draw_circle(Vector2(x,y),1.,Color("a59379"))
 	draw_rect(Rect2(-16,-54,32,31),EDGE,false,1.4)
 	var end:=Vector2(9,-29 if down else -48)
-	draw_line(Vector2(-6,-39),end,Color("adadb0"),4.,true)
-	draw_circle(end,4.,Color("e97441"))
+	var hinge:=Vector2(-6,-39)
+	draw_circle(hinge,5.2,SHADE,true,-1.,true)
+	draw_line(hinge,end,SHADE,6.,true)
+	draw_line(hinge,end,Color("a69b84"),3.3,true)
+	draw_line(hinge+Vector2.UP,end+Vector2.UP,Color("e2d2ae"),.9,true)
+	draw_circle(hinge,2.7,EDGE,true,-1.,true)
+	draw_line(hinge-Vector2(1,1),hinge+Vector2(1,1),SHADE,1.,true)
+	draw_texture_rect_region(rig.Gear,Rect2(end-Vector2(6,6),Vector2(12,12)),Rect2(1114,610,182,182))
 	if down and not isolated:
 		draw_arc(Vector2(-6,-39),7.,-PI*.5,TAU*disabled/CUT-PI*.5,28,Color("d0c6a1"),1.8,true)
 		if disabled<1. and sin(disabled*17.)>0.: draw_circle(Vector2(10,-49),2.,Color.WHITE)

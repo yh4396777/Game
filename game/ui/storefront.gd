@@ -42,62 +42,7 @@ static func view(p,id:String,arg:String) -> void:
 		"report": _report(p,f.report)
 
 static func _report(p,r:Dictionary) -> void:
-	var sales:int=r.rows["商品销售"]
-	var paid:int=r.rows["订单收入"]
-	var total:=sales+paid
-	var change:int=r.cash-p.s.market.day_start
-	var news:=preload("res://shop/street_prices.gd").closing_note(p.s,r.date)
-	var width:=718 if p.large_type else 525
-	var row:=T.px(39)
-	var counts:=PackedStringArray()
-	if r.arrived>0: counts.append("接待 %d 人"%r.arrived)
-	if r.count>0: counts.append("成交 %d 笔"%r.count)
-	if r.get("units",0)>0: counts.append("售出 %d 件"%r.units)
-	if r.get("completed",0)>0: counts.append("交单 %d 笔"%r.completed)
-	var lines:=[]
-	if sales and paid: lines.append(["商品销售",sales])
-	if paid: lines.append(["订单收入",paid])
-	if not paid or sales: lines.append(["营业收入",total])
-	if change!=r.net: lines.append(["今日现金变化",change])
-	lines.append(["现有现金",r.cash])
-	# 同张账单的金额保留相同基线和字号，大数只扩展纸宽。
-	for pair in lines:
-		var px:=T.px(24)
-		var amount:=T.money(pair[1],pair[0]=="今日现金变化")
-		width=maxi(width,108+ceili(T.FONT.get_string_size(pair[0]+amount,0,-1,px).x))
-	var summary:=Reading.rows("　".join(counts),width-88,T.px(19))
-	var tonight:String=p.s.flow.counter_book.summary(p.s)
-	var notes:=Reading.rows(tonight,width-88,T.px(18))
-	var extra:String=p.s.flow.counter_book.extra(r.date)
-	if extra!="": notes.append_array(Reading.rows(extra,width-88,T.px(18)))
-	if news!="": notes.append_array(Reading.rows(news,width-88,T.px(18)))
-	var head:=102 if p.large_type else 84
-	var button_h:=72 if p.large_type else 56
-	var count:=summary.size()+lines.size()+notes.size()
-	row=mini(row,floori(float(836-head-button_h-70)/count))
-	var foot:=head+row*count+43
-	p._card("第 %d 日  ·  打烊"%r.date,width,foot+button_h+27,false)
-	var y:=head
-	for line in summary:
-		p._label(line,44,y,width-88,row,T.px(19),T.SOFT).add_theme_font_override("font",T.story())
-		y+=row
-	p._line(y+10)
-	y+=22
-	for pair in lines:
-		var main:bool=pair[0]=="营业收入" or pair[0]=="订单收入" and not sales
-		var px:=T.px(T.ACTION)
-		p._label(pair[0],44,y,width-88,row,px,T.PAPER if main else T.SOFT)
-		var amount:=T.money(pair[1],pair[0]=="今日现金变化")
-		var available:=width-108-ceili(T.FONT.get_string_size(pair[0],0,-1,px).x)
-		var value:Label=p._label(amount,width-44-available,y,available,row,px,T.GOLD if main else T.PAPER)
-		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		y+=row
-	for note in notes:
-		p._label(note,44,y+12,width-88,row,T.px(18),T.PAPER).add_theme_font_override("font",T.story())
-		y+=row
-	var action:Button=p._btn("收好账单","ack",width-259,foot,222,true,button_h,T.px(22))
-	action.accessibility_name="收好账单，确认打烊报告"
-	action.set_meta("entry",true)
+	preload("res://ui/closing_roll.gd").new().setup(p,r)
 
 static func _provisions(s,risks:Array)->String:
 	# 只指向能动的实物或今晚确实能到的现货，不把未检测的水算作饮水。
@@ -144,7 +89,7 @@ static func _sleep(p)->void:
 	if due: lines.append("明日到期 %d 单"%due)
 	if not risks and s.market.debt>0 and d.cash>0:
 		lines.append("今晚补退定金 %d G。"%mini(s.market.debt,d.cash))
-	if s.flow.stage=="ready": lines.append("明早开张，开业金 100 G。")
+	if s.flow.stage=="ready": lines.append("明早开张。")
 	elif d.raid=="fresh" and not risks: lines.append("睡下就错过今晚的夜探。")
 	if s.facilities.chillers().size()>s.power.energy: lines.append("储能不足，部分冷柜今晚按常温保存。")
 	if risks:

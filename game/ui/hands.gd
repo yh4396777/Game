@@ -4,18 +4,16 @@ signal leave
 const D=preload("res://shop/device.gd")
 const T=preload("res://ui/theme.gd")
 const Stage=preload("res://world/bench_stage.gd")
-const TOOLS=["手","软刷","测试笔","修理包"]
-const FOOT:=Rect2(34,767,1028,105)
-const TRAY:=Rect2(1096,112,218,58)
-const BOX:=Rect2(1320,112,222,58)
-const EXIT:=Rect2(1382,22,163,59)
-const FLIP:=Rect2(839,26,164,57)
-const EXPLODE:=Rect2(653,26,166,57)
-const POWER:=Rect2(828,783,197,63)
-const MODE:=Rect2(609,783,211,63)
-const PROGRAM:=Rect2(1102,744,391,54)
-const TIPS:=Rect2(1097,804,326,55)
-const INSPECT:=Vector2(1321,604)
+const Hardware=preload("res://ui/repair_hardware.gd")
+const TOOLS=Hardware.TOOL_NAMES
+const BOX=Hardware.BOX
+const TRAY=Hardware.TRAY
+const EXIT=Hardware.EXIT
+const INSPECT=Hardware.INSPECT
+const PROGRAM=Hardware.PROGRAM
+const CuePin=preload("res://ui/curtain_pin.gd")
+var curtain:=CuePin.new()
+var heard_here:=false
 var s
 var b
 var d:Dictionary
@@ -32,6 +30,9 @@ var last:=Vector2.ZERO
 var dial:=Vector2.ZERO
 var status:=""
 var reading:=""
+var sound_id:=""
+var spoken_news:=""
+var _host
 var pointer:=Vector2.ZERO
 var chosen:=""
 var running:=false
@@ -40,7 +41,6 @@ var wipe_point:=0
 var seam:=0
 var compatible:=0
 var effect:=0.
-var grip:=Vector3.ZERO
 var prev_angle:=0.
 var latch:=""
 var slots:={}
@@ -49,7 +49,31 @@ var next_turn:=4.
 var disc_out:=false
 var travel:=0.
 
+var fittings:=Hardware.new()
+var hot:=""
+var pointing:=false
+var joy:=false
+var preview_flip:=false
+var preview_angle:=0.
+var preview_turn:=0.
+var hand_scale:=1.
+var selected_kit:=""
+var kit_unit:Dictionary={}
+var selected_part:Dictionary={}
+var grip_shape:=Transform3D.IDENTITY
+var source:Dictionary={}
+var origin_pid:=""
+var pending_press:=""
+var arm_angle:=0.
+var _analog:={}
+var _snapshot:Dictionary={}
+var _claimed:=0
+var _unscrewed:=false
+var _took_tool:=false
+var _twist:=0.
+
 func setup(panel) -> void:
+	_host=panel
 	s=panel.s
 	b=s.bench
 	audio=panel.sound
@@ -57,7 +81,10 @@ func setup(panel) -> void:
 	size=Vector2(1600,900)
 	add_child(stage)
 	stage.setup(s,d)
+	fittings.lay_desk(stage)
 	stage.mode=int(d.get("mode",0))
+	focus_mode=Control.FOCUS_ALL
+	grab_focus()
 	add_child(player)
 	if d.id==s.neighbours.theatre.uid:
 		add_child(cue)
@@ -69,6 +96,9 @@ func setup(panel) -> void:
 	ink.mouse_filter=MOUSE_FILTER_IGNORE
 	ink.draw.connect(_paint)
 	refresh()
+	if d.id==s.neighbours.theatre.uid and s.neighbours.theatre.background and s.neighbours.theatre.playable(s):
+		_play()
+		_update()
 
 func refresh() -> void:
 	stage.anchors.clear()
@@ -80,20 +110,15 @@ func refresh() -> void:
 	var n:=0
 	for pid in group:
 		if box and not D.fits(d,group[pid]): continue
-		var rect:=Rect2(1100+(n%3)*149,186+(n/3)*112,142,108)
+		var rect:=Hardware.seat(n)
 		slots[pid]=rect
-		stage.anchors[pid]=rect.get_center()-Vector2(0,14)
+		stage.anchors[pid]=rect.get_center()
 		n+=1
 	stage.sync_table()
-	ink.queue_redraw()
-
-func _text(txt:String,pos:Vector2,px:=22,color:=T.PAPER,w:=-1.) -> void:
-	T.text(ink,txt,pos.x,pos.y,T.px(px),color,w)
-
-func _button(r:Rect2,txt:String,selected:=false) -> void:
-	var parts:=txt.split("  ",false,1)
-	var count:=r==TRAY or r==BOX
-	T.tool(ink,r,txt if count else parts[0],"" if count or parts.size()<2 else parts[1],selected,r.has_point(pointer))
+	if d.id==s.neighbours.theatre.uid and not d.parts.has("cover") and not is_instance_valid(curtain.grip):
+		curtain.attach(stage.model,s.neighbours.theatre.aligned)
+	fittings.arrange(self)
+	_update()
 
 func _part_name(part:Dictionary) -> String:
 	var name:=D.label(d.model,part.slot)
@@ -106,130 +131,192 @@ func _part_name(part:Dictionary) -> String:
 
 # 节目单、检视和焊接共用右侧托盘，隐藏的操作不能截获鼠标。
 func _tray_free()->bool:
-	return stage.held=="" and not disc_out and not stage.exploded and not (tool==3 and chosen!="")
+	return stage.held=="" and not disc_out and not stage.exploded and not _seated()
 
 func _program_action()->String:
 	if d.id!=s.neighbours.theatre.uid or not _tray_free(): return ""
 	if not d.parts.has("cover"):
-		return "重读节目单  H" if s.neighbours.theatre.studied else "查看节目单  H"
-	if s.neighbours.theatre.heard and not s.foley.archive_click and not s.neighbours.theatre.aligned and s.neighbours.theatre.playable(s):
-		return "录下换幕声  H"
+		return "节目单"
+	if running and stage.playing and heard_here and not s.foley.archive_click and not s.neighbours.theatre.aligned and s.neighbours.theatre.playable(s):
+		return "录下换幕声"
 	return ""
 
-func _paint() -> void:
-	var now:=0. if T.reduced else Time.get_ticks_msec()*.001
-	T.shade(ink,Rect2(-720,-119,3150,277),Vector2(.5,.42),.9)
-	_text(s.inv.info(D.actual_kind(d) if D.closed(d) else d.kind).name,Vector2(55,66),31)
-	if d.owner in b.CLIENTS: _text(b.CLIENTS[d.owner]+"寄存",Vector2(390,64),20,T.SOFT,256)
-	if not disc_out:
-		_button(EXPLODE,"分解图  X",stage.exploded)
-		_button(FLIP,"转面  F")
-	_button(EXIT,"收工  Esc")
-	if not disc_out and not stage.exploded:
-		_button(TRAY,"托盘  %d"%d.tray.size() if d.tray else "托盘",not box)
-		_button(BOX,"适配件  %d"%compatible if compatible else "零件盒",box)
-	for pid in slots:
-		var r:Rect2=slots[pid]
-		var p:Dictionary=b.locate(d,pid)
-		if p.is_empty(): continue
-		ink.draw_rect(r,Color("fff4d619") if r.has_point(pointer) else Color("080c101c"))
-		ink.draw_rect(r,T.FOCUS if pid==chosen else T.RULE,false,1.8)
-		var txt:=D.label(d.model,p.slot)
-		T.text(ink,txt,r.position.x,r.end.y-9,T.px(18),T.PAPER,r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-	if stage.held!="":
-		var p:Dictionary=b.locate(d,stage.held)
-		if not p.is_empty():
-			_text(_part_name(p),Vector2(1102,750),19,T.PAPER,436)
-			_button(Rect2(1103,768,178,55),"翻面  R")
-			_button(Rect2(1295,768,234,55),"放回  Esc")
-			if not d.parts.has(p.slot) and stage.face(p.slot) and D.blocked(d,p.slot,true)=="":
-				var at:=stage.project(p.slot)
-				ink.draw_arc(at,23,0,TAU,48,T.MINT,2,true)
-				if stage.held_at.distance_to(at)<60: ink.draw_circle(at,13,Color("f1e5bc67"))
-	elif chosen!="" and slots.has(chosen) and tool!=3:
-		_text(_part_name(b.locate(d,chosen)),Vector2(1102,660),19,T.PAPER,436)
-	if _tray_free():
-		var time:="" if d.work else preload("res://ui/work_orders.gd").work_time(s,d)
-		var program:=_program_action()
-		if program!="": _button(PROGRAM,program)
-		if time!="": _text(time,Vector2(1113,708),20,T.RUST if "错过" in time else T.SOFT)
-		if d.model=="radio":
-			_text("%05.1f   MHz"%(d.freq*.1),Vector2(1113,757),25)
-			var x:float=1113+384.*(d.freq-880)/200.
-			ink.draw_line(Vector2(1113,778),Vector2(1497,778),T.RULE,3)
-			ink.draw_line(Vector2(x,770),Vector2(x,786),T.GOLD,3)
-		_button(TIPS,"操作提示  F1",help)
-	if disc_out:
-		T.carbon(ink,MODE.grow(16),.96)
-		_button(MODE,"唱片归位  M",true)
-	elif not stage.exploded and stage.held=="":
-		T.carbon(ink,FOOT,.96)
-		for i in 4:
-			_button(_tool_rect(i),TOOLS[i]+"  "+str(i+1),tool==i)
-		_button(MODE,D.MODES[d.model][stage.mode]+"  M")
-		_button(POWER,"停止  空格" if running else ("试机" if tool==1 else "试机  空格"),running)
-	if focus!="" and d.parts.has(focus) and drag!="lift" and stage.held=="":
-		var at:=stage.project(focus)
-		ink.draw_arc(at,25,0,TAU,50,T.PAPER,1.6,true)
-		var tip:=D.label(d.model,focus)
-		if focus=="knob" and d.model=="radio": tip="边缘调频　中心提起"
-		if focus=="screw": tip+="　逆时针松开" if d.turn<.01 else ("　提起" if d.turn>=D.TURNS-.01 else "　旋紧 / 松开")
-		if d.probed.has(focus): tip+=" · "+str(d.probed[focus])
-		var width:=T.FONT.get_string_size(tip,0,-1,T.px(20)).x+40
-		var tx:=at.x+34 if at.x+width<1024 else at.x-width-34
-		var ty:=clampf(at.y,142,653)
-		tx=clampf(tx,55,1058-width)
-		T.carbon(ink,Rect2(tx,ty-30,width,64),.94)
-		_text(tip,Vector2(tx+20,ty+10),20)
-	if tool==1 and stage.face("body"):
-		var at:=stage.dust_point(wipe_point) if pointer==Vector2.ZERO else pointer
-		if at.x<1060:
-			ink.draw_arc(at,32,0,TAU,32,Color("f2debd9e"),2,true)
-			for n in 8:
-				ink.draw_line(at+Vector2(-9+n*3,7),at+Vector2(4+n*2,-13),Color("bc9365"),3,true)
-			ink.draw_line(at+Vector2(10,-9),at+Vector2(41,-51),Color("936447"),12,true)
-	if tool==3 and chosen!="" and d.tray.has(chosen):
-		_text("沿触点向右焊接　→",Vector2(1115,702),22,T.GOLD)
-		for n in 5:
-			var point:=Vector2(1140+82*n,746)
-			if n>0: ink.draw_line(point-Vector2(82,0),point,T.MINT if n<seam else T.RULE,4,true)
-			ink.draw_circle(point,12,T.MINT if n<seam else Color("b07653"))
-			if n==seam: ink.draw_arc(point,21,0,TAU,36,T.FOCUS,3,true)
-	var line:=status if status!="" else reading
-	if status=="" and not running:
-		if stage.exploded: line=""
-		elif stage.held!="": line=("B  放入托盘" if box else "B  放入零件盒") if T.hints else ""
-		elif disc_out: line=""
-		elif drag=="disc": line="向右移出盘片"
-		elif tool==3: line="每件耗用一个修理包" if chosen!="" else "托盘里选坏件　·　每件耗用一个修理包"
-		elif tool==0 and d.model=="record" and _over_disc(pointer) and T.hints: line="M  换片"
-	if line!="":
-		T.carbon(ink,Rect2(47,682,973,75),.91)
-		_text(line,Vector2(66,730),21,T.PAPER,924.)
-	if running:
-		for i in 39:
-			var amp:=1. if not stage.lit or player.stream==null or not player.playing else 3.+12.*absf(sin(i*1.78+now*7.)*cos(i*.2-now))
-			ink.draw_line(Vector2(801+i*5,720-amp),Vector2(801+i*5,720+amp),T.MINT,2.5,true)
-	if help:
-		var lines:=[TOOLS[tool],"空处拖转　·　滚轮缩放　·　右键平移　·　双击聚焦",
-			"F 转面　·　Home 复位　·　X 看分解图　·　1 至 4 换工具"]
-		match tool:
-			0:
-				lines.append("方向键转动　·　Tab 选部件　·　回车提起　·　Q 松 / E 紧螺钉")
-				lines.append("V 选散件　·　回车拿取或压入　·　R 翻面　·　B 换盒")
-				lines.append("M 换档　·　空格试机"+("　·　旋钮或 [ ] 调频" if d.model=="radio" else ""))
-			1: lines.append("方向键移刷　·　空格落刷")
-			2: lines.append("Tab 选部件　·　回车测量")
-			3:
-				lines.append("V 选坏件　·　回车拿起　·　沿触点拖动或按 → 走线")
-				lines.append("每件耗用一个修理包")
-		T.carbon(ink,Rect2(72,116,982,53*lines.size()+46),.99)
-		for i in lines.size(): _text(lines[i],Vector2(108,176+53*i),28 if i==0 else 20,T.GOLD if i==0 else T.PAPER)
+func _pin_available()->bool:
+	var t=s.neighbours.theatre
+	return d.id==t.uid and not t.aligned and t.heard and tool==0 and not d.parts.has("cover") and _tray_free() and curtain.visible(stage) and t.at_bench(s)
 
-func _tool_rect(i:int) -> Rect2:
-	return Rect2(51+i*137,783,134,63)
+func _seat_pin()->void:
+	if _pin_available():
+		status=s.neighbours.theatre.align_cue(s)
+		if s.neighbours.theatre.aligned:
+			audio.cue("latch")
+			s.changed()
+	curtain.set_amount(float(s.neighbours.theatre.aligned))
+	focus=""
+
+# 试完后让唱机继续转，就能从柜台听见。中断、换机和失焦不启动背景播放。
+func _leave_machine()->void:
+	var t=s.neighbours.theatre
+	if d.id==t.uid and t.at_bench(s):
+		t.background=running and stage.playing and t.heard and t.playable(s)
+	leave.emit()
+
+func machine_name()->String:
+	# 故障由测试和拆修来判定。没试过之前不把通断结果写进机器名。
+	var kind:String=d.kind
+	if d.model=="radio" and D.tuned(d): kind="receiver"
+	return s.inv.info(kind).name
+
+func _live()->bool:
+	return s.bench==b and is_same(b.rack.get(d.id),d) and is_inside_tree() and is_visible_in_tree()
+
+func _update()->void:
+	if not _live(): return
+	fittings.controls(self)
+	fittings.present(self)
+	if d.model!="radio" and d.parts.has("knob") and drag not in ["dial","lift"]:
+		stage.model.pieces.knob.rotation.z=-.79 if stage.mode else .23
+	var line:=_line(true)
+	var nameplate:=machine_name()
+	if d.owner in b.CLIENTS: nameplate+="，"+b.CLIENTS[d.owner]+"寄存"
+	if stage.exploded: nameplate+="，分解图"
+	elif stage.held!="": nameplate+="，拿着"+_part_name(b.locate(d,stage.held))
+	elif box: nameplate+="，零件盒"
+	accessibility_name=nameplate
+	accessibility_description=line if line!="" else _spoken_tools()
+	ink.queue_redraw()
+
+func _spoken_tools()->String:
+	if help: return "。".join(_assistance())
+	if stage.exploded: return "方向键转动，退出键收起图纸。"
+	if stage.held!="": return "R 翻面，回车装回，B 换盒，退出放回。"
+	if _pin_available(): return "H 看节目单。Tab 选换幕销。"
+	if _program_action()!="": return "H "+_program_action()+"。"
+	var hand:String=TOOLS[tool]+"。"
+	if d.model=="radio": hand+="%.1f 兆赫。"%(d.freq*.1)
+	return hand+D.MODES[d.model][stage.mode]+"。F 转面，Tab 选部件，V 选散件，F1 查看工具。"
+
+func _subject()->String:
+	if help: return ""
+	if drag=="pin": return "pin"
+	if drag=="dial": return focus
+	if drag=="lift": return latch
+	if pointing: return hot
+	if chosen!="" and slots.has(chosen): return "part:"+chosen
+	return focus
+
+func _tip(tag:String,spoken:bool)->String:
+	var detail:=spoken or T.hints
+	if tag.begins_with("part:"):
+		var piece:Dictionary=b.locate(d,tag.get_slice(":",1))
+		return "" if piece.is_empty() else _part_name(piece)
+	if tag.begins_with("tool:"):
+		var nameplate:String=TOOLS[int(tag.get_slice(":",1))]
+		return nameplate if not detail else nameplate+"　"+str(int(tag.get_slice(":",1))+1)
+	var plain:=""
+	var guide:=""
+	match tag:
+		"pin": return CuePin.WARNING+("　按 A 压下" if joy else "　回车压下") if detail else CuePin.WARNING
+		Hardware.TIN:
+			plain="零件盒" if not box else "托盘"
+			guide="B"
+		Hardware.RETURN: plain="原机托盘"; guide="B"
+		Hardware.CROSS: plain="收工"; guide="Esc"
+		Hardware.PAPER: plain="收起图纸" if stage.exploded else "分解图"; guide="X　右键读说明"
+		Hardware.ACTUAL: plain=_program_action(); guide="H"
+		"disc": plain=D.MODES.record[stage.mode]; guide="移出唱片" if not disc_out else "放回唱片"
+		"power": plain="停机" if running else "试机"; guide="空格"
+		"record:0","record:1": plain=D.MODES.record[int(tag.get_slice(":",1))]
+		"band": plain="调频" if stage.mode==0 else "试音"; guide="M"
+		"knob":
+			plain="旋钮"
+			if d.model=="radio": plain+="　%.1f MHz"%(d.freq*.1)
+			elif d.model in ["fan","box"]: plain+="　"+D.MODES[d.model][stage.mode]
+			if tool==0: guide="按下停机" if running else "按下试机"
+		_:
+			if not d.parts.has(tag): return ""
+			plain=D.label(d.model,tag)
+			if tag=="screw": guide="提起" if d.turn>=D.TURNS-.01 else "转动"
+	if d.probed.has(tag): plain+="　"+str(d.probed[tag])
+	if detail and guide!="": plain+="　"+guide
+	return plain
+
+func _line(spoken:=false)->String:
+	if help: return "。".join(_assistance()) if spoken else ""
+	if _subject()=="pin" and _pin_available(): return _tip("pin",spoken)
+	if status!="": return status
+	if _seated(): return _joint_cost()
+	if stage.held!="":
+		var part:Dictionary=b.locate(d,stage.held)
+		if part: return _part_name(part)+("　背面" if preview_flip else "")
+	if reading!="":
+		if spoken or _host.captions: return reading
+		if spoken_news!="": return spoken_news
+	var caption:=_subject()
+	if not spoken and pointing and not T.hints: return ""
+	if caption=="": return ""
+	return _tip(caption,spoken)
+
+func _assistance()->Array:
+	if joy:
+		return ["A 拿放　B 收手　Y 转面","X 换工具　肩键选机件或散件","方向键转动　左杆看角度　右杆看近远","按左杆换盒　按右杆换档　菜单试机","按下左右肩键旁的扳机松紧螺钉或调频"]
+	if stage.held!="":
+		return ["抓边拖转　滚轮看近远","回车装入　R 翻面　B 换盒","Esc 放回原处"]
+	if stage.exploded: return ["拖动或方向键转动","滚轮看近远　X 收图"]
+	match tool:
+		1: return ["拖软刷擦灰","方向键移刷　空格落刷","1 放下刷子"]
+		2: return ["探笔碰到零件才有读数","Tab 选部件　回车测量","1 放下探笔"]
+		3: return ["烙铁放到盘里要修的零件上","V 选零件　回车放上焊台","向右走线　每件用一个修理包","1 放下烙铁"]
+	var lines:=["拖机身转面　滚轮看近远　中键平移","F 翻转　Home 摆正　X 看图","Tab 选部件　回车拿放　Q 松 E 紧","V 选散件　B 换盒　1 至 4 换工具","空格试机　M 换档"]
+	if d.model=="radio": lines.append("转旋钮或按方括号调频")
+	if _program_action()!="": lines.append("H "+_program_action())
+	if _pin_available(): lines.append("换幕销沿槽往下推，松手前能退回")
+	return lines
+
+func _help_leaf()->void:
+	var lines:=_assistance()
+	var width:=703.
+	var height:=lines.size()*54.+63.
+	var x:=803.
+	var y:=188.
+	T.carbon(ink,Rect2(x,y,width,height),.98)
+	for i in lines.size():
+		T.text(ink,lines[i],x+39.,y+65.+54.*i,T.px(T.LINE_ITEM),T.PAPER,width-66.)
+
+func _paint()->void:
+	if not _live(): return
+	fittings.stationery(self)
+	var selected:=_subject()
+	if selected=="pin" and _pin_available(): Hardware.lower_ink(ink,curtain.spot(stage,curtain.amount)+Vector2(0,29),34.)
+	if drag=="" and not help and stage.held=="" and selected!="" and d.parts.has(selected) and stage.face(selected) and not stage.exploded:
+		var at:Vector2=stage.project(selected)
+		if selected=="screw" and pointing: at=_nearest_head(pointer)
+		if selected=="knob" and fittings.projection.has("knob"): at=fittings.projection.knob
+		if not fittings.tray_covers(at) and at.y<830 and at.y>69: Hardware.lower_ink(ink,at+Vector2(0,24),38.)
+	if stage.held!="" and not help:
+		var p:Dictionary=b.locate(d,stage.held)
+		if p and not d.parts.has(p.slot) and stage.face(p.slot) and D.blocked(d,p.slot,true)=="":
+			var at:Vector2=stage.project(p.slot)
+			if stage.held_at.distance_to(at)<62: Hardware.lower_ink(ink,at+Vector2(0,34),53.)
+	var line:=_line()
+	if line!="":
+		var px:=T.px(T.BODY)
+		var words:=preload("res://ui/reading.gd").rows(line,902,px,T.FONT)
+		var width:=minf(959.,T.FONT.get_string_size(line,0,-1,px).x+65.)
+		var step:=T.px(31)
+		var rise:=maxi(0,words.size()-1)*step
+		T.carbon(ink,Rect2(46,765-rise,width,92+rise),.82 if status=="" else .93)
+		for i in words.size():
+			T.text(ink,words[i],74,821-rise+i*step,px,T.GOLD if tool==3 and chosen!="" else T.PAPER,902.)
+	fittings.tool_in_hand(self)
+	if help: _help_leaf()
 
 func _process(dt:float) -> void:
+	if not _live(): return
+	if d.id==s.neighbours.theatre.uid and not s.neighbours.theatre.at_bench(s):
+		interrupt()
+		leave.emit()
+		return
 	if running or effect>0:
 		effect-=dt
 		ink.queue_redraw()
@@ -237,17 +324,33 @@ func _process(dt:float) -> void:
 		if stage.model.revolutions>=next_turn:
 			next_turn+=4.
 			cue.play()
+			heard_here=true
 			s.neighbours.theatre.heard=true
-			reading="第四圈，轻轻一响。背盖下露出一角节目单。"
+			reading="第四圈，咔哒一声。"
+			_update()
 	if running and not player.playing and stage.playing and d.model!="fan":
 		stage.playing=false
 
 func _rest() -> void:
+	heard_here=false
 	player.stop()
 	running=false
 	stage.playing=false
 	stage.lit=false
 	reading=""
+	spoken_news=""
+	sound_id=""
+
+func _hear(result:Dictionary)->void:
+	sound_id=result.sound
+	reading=result.text
+	spoken_news=result.text if sound_id=="silent" else ""
+	player.play_test(sound_id)
+	if sound_id=="radio":
+		b._credit(s,d)
+		b.announce(s)
+		spoken_news=b.radio_line(s)
+		reading+="　·　"+spoken_news
 
 func _play() -> void:
 	status=""
@@ -262,16 +365,11 @@ func _play() -> void:
 	stage.playing=result.active
 	stage.lit=result.lit
 	running=true
-	reading=result.text
-	player.play_test(result.sound)
+	_hear(result)
 	if d.id==s.neighbours.theatre.uid and result.active:
 		next_turn=stage.model.revolutions+4.
 		preload("res://world/keepsake_audio.gd").loop_track(player)
-		reading="唱针很稳。再听一会儿……" if not s.neighbours.theatre.aligned else "换幕销归位，舞厅今晚可以开场了。"
-	if result.sound=="radio":
-		b._credit(s,d)
-		b.announce(s)
-		reading+="　·　"+b.radio_line(s)
+		reading="唱针很稳。" if not s.neighbours.theatre.aligned else "换幕销归位了。"
 	audio.cue("dial")
 
 func _tune(amount:int) -> void:
@@ -285,47 +383,72 @@ func _tune(amount:int) -> void:
 	stage.pose()
 	if running and stage.mode==1:
 		var r:=D.listen(d,1)
-		if reading!=r.text:
-			reading=r.text
-			player.play_test(r.sound)
-		if r.sound=="radio":
-			b._credit(s,d)
-			b.announce(s)
-			reading+="　·　"+b.radio_line(s)
+		# 刻度轮在同一信号区内滑动时，不再次播报同一班船。
+		if sound_id!=r.sound: _hear(r)
 
 func _select(t:int) -> void:
 	_cancel()
 	tool=t
 	status=""
+	focus=""
 	if tool!=0: _rest()
-	pointer=Vector2.ZERO
 	if t==3 and box:
 		box=false
 		refresh()
 	if t==3 and b.repair_kit(s)=="": status=b.missing_kit(s)
 
-func _cancel() -> void:
+func _restore_grip()->void:
+	if latch!="" and stage.model.pieces.has(latch):
+		stage.model.pieces[latch].transform=grip_shape
+	latch=""
+	origin_pid=""
+	source={}
+
+func _put_back()->void:
+	preview_flip=false
+	_snapshot={}
+	stage.release()
+	hand_scale=1.
+
+func _cancel()->void:
+	if drag=="pin": curtain.set_amount(float(s.neighbours.theatre.aligned))
 	if disc_out or drag=="disc":
 		stage.model.set_disc_lift(0.,0.)
 		disc_out=false
+		travel=0.
 		stage.mode=int(d.get("mode",0))
-	if drag=="lift" and stage.model.pieces.has(latch):
-		stage.model.pieces[latch].position=grip
+	_restore_grip()
+	if drag=="dial": stage.pose()
 	drag=""
-	latch=""
 	chosen=""
+	selected_kit=""
+	kit_unit={}
+	selected_part={}
 	seam=0
-	stage.release()
+	pending_press=""
+	_claimed=0
+	_put_back()
 	ink.queue_redraw()
 
+func interrupt()->void:
+	if not is_inside_tree() or not is_instance_valid(stage) or not stage.model or d.is_empty(): return
+	_cancel()
+	_rest()
+	_analog.clear()
+	tool=0
+	hot=""
+	focus=""
+	status=""
+	pointing=false
+	help=false
+	_update()
+
 func _notification(what:int) -> void:
-	if not is_inside_tree(): return
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		_cancel()
-		_rest()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]: interrupt()
 
 func _cycle() -> void:
 	var keys:=[]
+	if _pin_available(): keys.append("pin")
 	for slot in D.SLOTS[d.model]:
 		if not d.parts.has(slot) or not stage.face(slot): continue
 		if slot=="screw" or D.blocked(d,slot)=="" or tool==2 and not d.parts.has("cover"):
@@ -333,6 +456,10 @@ func _cycle() -> void:
 	focus="" if keys.is_empty() else keys[(keys.find(focus)+1)%keys.size()]
 	chosen=""
 	status=""
+	selected_part={}
+	selected_kit=""
+	kit_unit={}
+	seam=0
 
 func _turn(amount:float) -> void:
 	if focus!="screw" or not stage.face("screw") or not d.parts.has("screw"): return
@@ -346,6 +473,7 @@ func _turn(amount:float) -> void:
 
 func _lift(slot:String) -> void:
 	_rest()
+	if not d.parts.has(slot): return
 	var pid:String=d.parts[slot].id
 	status=b.detach(s,d.id,slot)
 	if status!="": return
@@ -356,33 +484,69 @@ func _lift(slot:String) -> void:
 	refresh()
 	chosen=pid
 
+func _joint_cost()->String:
+	return "焊好"+D.label(d.model,selected_part.slot)+"要用一个修理包。"
+
 func _grasp(pid:String) -> void:
+	if not slots.has(pid): return
+	var part:Dictionary=b.locate(d,pid)
+	if part.is_empty(): return
 	if tool==3 and d.tray.has(pid):
 		chosen=pid
 		seam=0
-		if not d.tray[pid].broken:
+		selected_part=part
+		selected_kit=b.repair_kit(s)
+		kit_unit=s.inv.items.get(selected_kit,{})
+		if not part.broken:
 			status="这件没坏，省下修理包吧。"
 			chosen=""
-		elif b.repair_kit(s)=="":
+		elif selected_kit=="":
 			status=b.missing_kit(s)
 			chosen=""
-		else: status="焊好"+D.label(d.model,d.tray[pid].slot)+"要用一个修理包。"
+		else: status=_joint_cost()
 		return
 	tool=0
 	focus=""
 	status=""
 	chosen=pid
+	_snapshot=part
+	preview_flip=part.flip
 	stage.grasp(pid,INSPECT)
 
+func _valid_hand()->bool:
+	return stage.held!="" and is_same(b.locate(d,stage.held),_snapshot) and _snapshot.get("id","")==stage.held
+
+func _move(at:Vector2)->void:
+	stage.move_hand(at)
+	if not _valid_hand(): return
+	if at==INSPECT: stage.ghost.scale*=hand_scale
+	# 临时翻看的角度只留在手中。随时存档，架上仍是原来那一面。
+	if preview_flip!=_snapshot.flip: stage.ghost.rotation.y+=PI
+
+func _flip()->void:
+	if not _valid_hand(): return
+	preview_flip=not preview_flip
+	stage.inspect_angle=0.
+	_move(INSPECT)
+	status=""
+	audio.cue("paper")
+
 func _fit() -> void:
-	var pid:=stage.held
-	var p:Dictionary=b.locate(d,pid)
-	if p.is_empty(): return
-	if not stage.face(p.slot):
-		status="接口在另一面，先把机器转过来。"
+	if not _valid_hand():
+		_cancel()
+		refresh()
 		return
+	var pid:=stage.held
+	var p:Dictionary=_snapshot
+	if not stage.face(p.slot):
+		status="接口在另一面。"
+		return
+	var resting:bool=p.flip
+	p.flip=preview_flip
 	status=b.install(s,d.id,pid,p.slot)
-	if status!="": return
+	if status!="":
+		p.flip=resting
+		return
 	_rest()
 	_cancel()
 	stage.rebuild()
@@ -392,13 +556,23 @@ func _fit() -> void:
 
 func _switch() -> void:
 	if stage.held!="":
+		if not _valid_hand():
+			_cancel()
+			refresh()
+			return
 		var pid:=stage.held
 		status=b.transfer(s,d.id,pid,not box)
-		if status!="": return
+		if status!="":
+			_move(INSPECT)
+			return
+		_snapshot.flip=preview_flip
+		_snapshot={}
 	_cancel()
 	box=not box
 	tool=0
+	focus=""
 	refresh()
+	audio.cue("lid")
 
 func _wipe(from:Vector2,to:Vector2) -> void:
 	if not stage.face("body"): return
@@ -420,46 +594,121 @@ func _wipe(from:Vector2,to:Vector2) -> void:
 		if effect<=0: audio.cue("paper")
 		effect=.14
 
-func _solder() -> void:
-	if not d.tray.has(chosen) or not d.tray[chosen].broken: return
-	var kit:String=b.repair_kit(s)
-	if kit=="":
-		status=b.missing_kit(s)
-		_cancel()
-		return
+func _probe(slot:String)->void:
+	if not d.parts.has(slot) or not stage.face(slot): return
+	focus=slot
+	status=D.check_part(d,slot)
+	audio.cue("tune")
+
+func _solder()->void:
+	if not _joint_ready(): return
+	if seam>=5: return
 	seam+=1
 	audio.cue("tune")
-	if seam<5: return
-	status=b.mend(s,d.id,chosen,kit)
+	if seam==5 and drag!="solder": _finish_joint()
+
+func _joint_ready()->bool:
+	if selected_kit=="" or chosen=="": return false
+	if not is_same(d.tray.get(chosen),selected_part) or not selected_part.broken or selected_part.id!=chosen:
+		status="零件挪过了。"
+		_cancel()
+		refresh()
+		return false
+	if not is_same(kit_unit,s.inv.items.get(selected_kit)) or kit_unit.get("kind","")!="kit":
+		status="刚才那包焊料不在手边了。"
+		_cancel()
+		return false
+	return true
+
+func _finish_joint()->void:
+	if seam!=5 or not _joint_ready(): return
+	status=b.mend(s,d.id,chosen,selected_kit)
 	if status=="":
-		status="焊点接通　·　用掉一个修理包"
+		status="焊点接通了。用掉一个修理包。"
 		stage.rebuild()
 	_cancel()
 	refresh()
 
+func _mode(index:int)->void:
+	_rest()
+	if disc_out:
+		stage.model.set_disc_lift(0.,0.)
+		disc_out=false
+		travel=0.
+	else: stage.mode=clampi(index,0,1)
+	d.mode=stage.mode
+	status=D.MODES[d.model][stage.mode]
+	audio.cue("dial")
+
+func _program()->void:
+	if _program_action()=="": return
+	focus=""
+	if not d.parts.has("cover"):
+		status=s.neighbours.theatre.study(s)
+	else: status=s.neighbours.theatre.record(s)
+
+func _zoom(direction:int)->void:
+	if stage.held!="":
+		if drag=="hand":
+			stage.inspect_angle+=direction*PI/4.
+			if absf(stage.inspect_angle)>=PI*.5:
+				preview_flip=not preview_flip
+				stage.inspect_angle=0.
+			_move(pointer)
+		elif drag=="":
+			hand_scale=clampf(hand_scale+.12*direction,.57,1.22)
+			_move(INSPECT)
+		return
+	if drag!="" or disc_out: return
+	d.view[2]=clampf(d.view[2]+.09*direction,.76,1.9)
+	stage.pose()
+
+func _explore()->void:
+	_cancel()
+	_rest()
+	tool=0
+	focus=""
+	status=""
+	stage.exploded=not stage.exploded
+	stage.pose()
+
+func _next_loose()->void:
+	if slots.is_empty(): return
+	var prior:=chosen
+	_cancel()
+	chosen=slots.keys()[(slots.keys().find(prior)+1)%slots.size()]
+	focus=""
+	status=""
+
 func _key(ev:InputEventKey) -> void:
 	var k:=ev.keycode
-	if help or k==KEY_F1:
-		help=not help
-		return
-	if k==KEY_H and _program_action()!="":
-		if not d.parts.has("cover") and s.neighbours.theatre.studied:
-			status="「第四圈落幕」 · 退休放映员愿收原机"
-		else:
-			status=s.neighbours.theatre.study(s) if not d.parts.has("cover") else s.neighbours.theatre.record(s)
+	if help:
+		help=false
 		return
 	if k==KEY_ESCAPE:
-		if stage.exploded: stage.exploded=false; stage.pose()
-		elif drag!="" or chosen!="" or stage.held!="" or disc_out: _cancel()
-		else: leave.emit()
+		if stage.exploded: _explore()
+		elif drag!="" or chosen!="" or stage.held!="" or disc_out:
+			_cancel()
+			status=""
+			focus=""
+		else: _leave_machine()
 		return
-	if disc_out and k!=KEY_M: return
+	if drag!="": return
+	if k==KEY_F1:
+		help=true
+		return
+	if disc_out:
+		if k==KEY_M: _mode(stage.mode)
+		return
+	if k==KEY_H:
+		_program()
+		return
+	if k in [KEY_EQUAL,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT]:
+		_zoom(1 if k in [KEY_EQUAL,KEY_KP_ADD] else -1)
+		return
 	var v:Array=d.view
 	if k==KEY_X:
-		_cancel()
-		_rest()
-		stage.exploded=not stage.exploded
-		stage.pose()
+		_explore()
 		return
 	if k==KEY_F:
 		v[0]=0. if cos(v[0])<0 else PI
@@ -467,10 +716,13 @@ func _key(ev:InputEventKey) -> void:
 		v[3]=0.
 		v[4]=0.
 		focus=""
+		status=""
 		stage.pose()
 		return
 	if k==KEY_HOME:
-		d.view=[-.28,.32,.84 if d.model=="fan" else .93,0.,0.]
+		d.view=[-.28,.23 if d.model in ["fan","radio"] else .49,.84 if d.model=="fan" else .93,0.,0.]
+		focus=""
+		status=""
 		stage.pose()
 		return
 	if k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
@@ -478,12 +730,13 @@ func _key(ev:InputEventKey) -> void:
 		var dy:=int(k==KEY_DOWN)-int(k==KEY_UP)
 		if tool==1:
 			wipe_point=wrapi(wipe_point+dx*2+dy*20,0,D.DUST)
-			pointer=Vector2.ZERO
-		elif tool==3 and dx>0: _solder()
+		elif tool==3 and selected_kit!="" and dx>0: _solder()
 		elif stage.held!="":
 			stage.inspect_angle+=dx*.28
-			stage.move_hand(INSPECT)
+			if absf(stage.inspect_angle)>=PI*.5: _flip()
+			_move(INSPECT)
 		else:
+			focus=""
 			v[0]+=dx*.17
 			v[1]+=dy*.16
 			stage.pose()
@@ -491,39 +744,29 @@ func _key(ev:InputEventKey) -> void:
 	if stage.exploded: return
 	match k:
 		KEY_1,KEY_2,KEY_3,KEY_4: _select(k-KEY_1)
-		KEY_TAB: _cycle()
-		KEY_Q,KEY_E: _turn(.9 if k==KEY_Q else -.9)
-		KEY_BRACKETLEFT,KEY_BRACKETRIGHT: _tune((-1 if k==KEY_BRACKETLEFT else 1)*(5 if ev.shift_pressed else 1))
-		KEY_R:
-			if stage.held!="":
-				var p:Dictionary=b.locate(d,stage.held)
-				p.flip=not p.flip
-				stage.inspect_angle=0
-				stage.move_hand(INSPECT)
-				status=""
-		KEY_V:
-			if not slots.is_empty():
-				stage.release()
-				chosen=slots.keys()[(slots.keys().find(chosen)+1)%slots.size()]
-				focus=""
+		KEY_TAB:
+			if stage.held=="": _cycle()
+		KEY_Q,KEY_E:
+			if stage.held=="": _turn(.9 if k==KEY_Q else -.9)
+		KEY_BRACKETLEFT,KEY_BRACKETRIGHT:
+			if stage.held=="": _tune((-1 if k==KEY_BRACKETLEFT else 1)*(5 if ev.shift_pressed else 1))
+		KEY_R: _flip()
+		KEY_V: _next_loose()
 		KEY_B: _switch()
 		KEY_M:
-			_rest()
-			if disc_out:
-				stage.model.set_disc_lift(0.,0.)
-				disc_out=false
-			else: stage.mode=1-stage.mode
-			d.mode=stage.mode
-			audio.cue("dial")
+			if stage.held=="": _mode(1-stage.mode)
 		KEY_SPACE:
+			if stage.held!="": return
 			if tool==1 and not running: _wipe(stage.dust_point(wipe_point),stage.dust_point(wipe_point))
 			else: _play()
 		KEY_ENTER,KEY_KP_ENTER:
 			if stage.held!="": _fit()
 			elif chosen!="": _grasp(chosen)
+			elif focus=="pin" and _pin_available(): _seat_pin()
 			elif focus!="" and d.parts.has(focus) and stage.face(focus):
-				if tool==2: status=D.check_part(d,focus)
-				else: _lift(focus)
+				if tool==2: _probe(focus)
+				elif tool==0: _lift(focus)
+			elif _program_action()!="": _program()
 
 func _disc_pos(offset:float) -> Vector2:
 	var m=stage.model
@@ -537,49 +780,142 @@ func _over_disc(pos:Vector2) -> bool:
 	var hit=Plane(Vector3.UP,at).intersects_ray(m.to_local(stage.eye.position),ray)
 	return hit!=null and hit.distance_to(at)<m.DISC_RADIUS
 
+func _nearest_head(at:Vector2)->Vector2:
+	var heads:=stage.model.screw_heads()
+	var nearest:=stage.eye.unproject_position(heads[0].global_position)
+	for cap:Node3D in heads:
+		var p:=stage.eye.unproject_position(cap.global_position)
+		if p.distance_squared_to(at)<nearest.distance_squared_to(at): nearest=p
+	return nearest
+
+func _loose_at(pos:Vector2)->String:
+	for pid in slots:
+		if pid==fittings.docked: continue
+		if slots[pid].has_point(pos) and stage.on_table.has(pid) and stage.on_table[pid].visible: return pid
+	return ""
+
+func _part_under(pos:Vector2)->String:
+	if fittings.tray_covers(pos) or BOX.has_point(pos) or EXIT.has_point(pos) or Hardware.LEAF.has_point(pos): return ""
+	if PROGRAM.has_point(pos) and _program_action()!="": return ""
+	for i in range(1,4):
+		if Hardware.tool_rect(i).has_point(pos): return ""
+	var mesh:=stage.pick(pos)
+	if mesh=="body" or mesh=="" or not stage.face(mesh): return ""
+	return mesh
+
+func _seated()->bool:
+	return tool==3 and chosen!="" and selected_kit!="" and not selected_part.is_empty()
+
+func _target(pos:Vector2)->String:
+	if help: return ""
+	if EXIT.has_point(pos): return Hardware.CROSS
+	if disc_out: return "disc" if _over_disc(pos) else ""
+	if box and not stage.exploded:
+		if Hardware.TRAY_RETURN.has_point(pos): return Hardware.RETURN
+	elif stage.held=="" and Hardware.LEAF.has_point(pos): return Hardware.PAPER
+	if stage.exploded: return ""
+	if BOX.has_point(pos): return Hardware.TIN
+	if stage.held!="":
+		if pos.distance_to(stage.held_at)<209.: return "held"
+		return ""
+	if PROGRAM.has_point(pos) and _program_action()!="": return Hardware.ACTUAL
+	if _seated():
+		if pos.distance_to(Hardware.pad(0))<38.: return "lead"
+	else:
+		for i in range(1,4):
+			if Hardware.tool_rect(i).has_point(pos): return "tool:"+str(i)
+	var pid:=_loose_at(pos)
+	if pid!="": return "part:"+pid
+	if fittings.tray_covers(pos): return ""
+	if _pin_available() and pos.distance_to(curtain.spot(stage,0.))<clampf(28.*d.view[2],20.,44.): return "pin"
+	var mesh:=stage.pick(pos)
+	if tool==0:
+		if d.model=="record" and _over_disc(pos) and mesh=="body": return "disc"
+		var switch:=fittings.machine(self,mesh,pos)
+		if switch!="": return switch
+	if mesh in ["","body"] or not stage.face(mesh): return ""
+	return mesh
+
+func handle_cursor(point:Vector2)->int:
+	if not _live() or help: return Input.CURSOR_ARROW
+	if drag!="": return Input.CURSOR_DRAG
+	var tag:=hot if pointing and point==pointer else _target(point)
+	if tag in [Hardware.CROSS,Hardware.PAPER,Hardware.ACTUAL,Hardware.RETURN,Hardware.TIN,"lead","power","band"] or tag.begins_with("record:"):
+		return Input.CURSOR_POINTING_HAND
+	if tag!="" or point.x<1062: return Input.CURSOR_MOVE
+	return Input.CURSOR_ARROW
+
+func _snapshot_slot(key:String)->void:
+	latch=key
+	source=d.parts[key]
+	origin_pid=source.id
+	grip_shape=stage.model.pieces[latch].transform
+
+func _same_slot()->bool:
+	return latch!="" and is_same(d.parts.get(latch),source) and source.id==origin_pid
+
 func _press(pos:Vector2,double:bool) -> void:
 	start=pos
 	last=pos
 	status=""
-	if help: help=false; return
-	if PROGRAM.has_point(pos) and _program_action()!="": _simulate(KEY_H); return
-	if EXIT.has_point(pos): _cancel(); leave.emit(); return
-	if disc_out:
-		if MODE.has_point(pos): _simulate(KEY_M)
-		elif _over_disc(pos): drag="disc"
+	hot=_target(pos)
+	pending_press=""
+	_took_tool=false
+	arm_angle=0.
+	if hot=="pin":
+		drag="pin"
+		focus=""
+		chosen=""
 		return
-	if EXPLODE.has_point(pos): _simulate(KEY_X); return
-	if FLIP.has_point(pos): _simulate(KEY_F); return
+	if hot==Hardware.CROSS:
+		drag="tap"
+		pending_press=hot
+		return
+	if disc_out:
+		if hot=="disc":
+			drag="disc"
+			travel=1.
+		return
+	if stage.held!="":
+		if hot==(Hardware.RETURN if box else Hardware.TIN):
+			drag="tap"
+			pending_press=hot
+			return
+		if hot=="held" and absf(pos.x-stage.held_at.x)>55.:
+			drag="inspect"
+			preview_angle=stage.inspect_angle
+		else:
+			drag="hand"
+			_move(pos)
+		return
+	if hot in [Hardware.PAPER,Hardware.ACTUAL,Hardware.RETURN,Hardware.TIN,"power","band"] or hot.begins_with("record:"):
+		drag="tap"
+		pending_press=hot
+		return
 	if stage.exploded:
 		drag="orbit"
 		return
-	if TRAY.has_point(pos) or BOX.has_point(pos):
-		if BOX.has_point(pos)!=box: _switch()
+	if hot.begins_with("tool:"):
+		var next:=int(hot.get_slice(":",1))
+		_took_tool=tool==next
+		_select(next)
+		drag="tool"
 		return
-	if stage.held!="":
-		if Rect2(1103,768,178,55).has_point(pos): _simulate(KEY_R)
-		elif Rect2(1295,768,234,55).has_point(pos): _cancel()
-		else:
+	if hot.begins_with("part:"):
+		_grasp(hot.get_slice(":",1))
+		if stage.held!="":
 			drag="hand"
-			stage.move_hand(pos)
+			_move(pos)
 		return
-	for i in 4:
-		if _tool_rect(i).has_point(pos): _select(i); return
-	if POWER.has_point(pos): _play(); return
-	if MODE.has_point(pos): _simulate(KEY_M); return
-	for pid in slots:
-		if slots[pid].has_point(pos):
-			_grasp(pid)
-			if stage.held!="": drag="hand"
-			return
-	if tool==3 and chosen!="" and pos.distance_to(Vector2(1140,746))<34:
+	if hot=="lead":
 		drag="solder"
 		seam=0
 		_solder()
 		return
-	if TIPS.has_point(pos) and _tray_free(): help=true; return
-	if pos.x>1075: return
-	if double:
+	if pos.x>1062 and hot=="":
+		if tool!=0: _select(0)
+		return
+	if double and hot=="":
 		var v:Array=d.view
 		v[2]=1.49
 		v[3]=clampf(v[3]+Stage.CENTER.x-pos.x,-390,390)
@@ -590,44 +926,96 @@ func _press(pos:Vector2,double:bool) -> void:
 		drag="wipe"
 		_wipe(pos,pos)
 		return
-	if tool==0 and d.model=="record" and _over_disc(pos) and stage.pick(pos)=="body":
+	if tool==2:
+		drag="probe"
+		return
+	if hot=="disc":
 		_rest()
 		drag="disc"
 		focus=""
 		travel=0.
 		return
-	focus=stage.pick(pos)
-	if focus=="body" or focus=="":
+	focus=hot if d.parts.has(hot) else ""
+	if focus=="" or tool==3:
 		focus=""
 		drag="orbit"
 		return
-	if tool==2:
-		status=D.check_part(d,focus)
-		audio.cue("tune")
-		return
-	if focus=="screw" or focus=="knob" and d.model=="radio" and pos.distance_to(stage.project("knob"))>23:
-		dial=stage.project(focus)
-		if focus=="screw":
-			var other:=stage.eye.unproject_position(stage.model.to_global(stage.pivots.screw*Vector3(-1,1,1)))
-			if other.distance_to(pos)<dial.distance_to(pos): dial=other
+	if focus!="knob" and running: _rest()
+	if focus=="screw" or focus=="knob" and Hardware.on_dial(self,pos):
+		_snapshot_slot(focus)
+		dial=_nearest_head(pos) if focus=="screw" else fittings.projection.get("knob",stage.project("knob"))
 		prev_angle=(pos-dial).angle()
+		preview_turn=d.turn
+		arm_angle=0.
+		_unscrewed=false
+		_twist=0.
 		drag="dial"
 		return
 	status=D.blocked(d,focus)
 	if status!="": return
+	_snapshot_slot(focus)
+	if focus=="knob": stage.model.pieces.knob.position.z-=.042
 	drag="lift"
-	latch=focus
-	grip=stage.model.pieces[latch].position
 
 func _simulate(k:Key) -> void:
 	var ev:=InputEventKey.new()
 	ev.keycode=k
 	_key(ev)
 
+## 移动预览沿原机的轴心拉出。放手后再核编号，未落在托盘里仍归原位。
+func _drag_out(pos:Vector2)->void:
+	if not _same_slot(): return
+	var delta:=pos-start
+	var node:Node3D=stage.model.pieces[latch]
+	var distance:=delta.length()
+	var pull:=clampf(distance/55.,0.,1.)
+	var original:Vector3=stage.model.to_global(grip_shape.origin)
+	var from_depth:=stage.eye.position.z-original.z
+	var blend:=smoothstep(66.,322.,distance)
+	var depth:=lerpf(from_depth-.45*pull,minf(3.72,from_depth),blend)
+	var projected:=stage.eye.unproject_position(original)
+	var point:=projected.lerp(start,blend)+delta*pull
+	var unit:=stage.eye.project_position(Vector2(1,0),from_depth).distance_to(stage.eye.project_position(Vector2.ZERO,from_depth))
+	var extent:Vector3=stage.bounds[latch].size
+	var diameter:=maxf(extent.x,maxf(extent.y,extent.z))
+	var scale_to:=depth/from_depth*lerpf(1.,clampf(unit*115./diameter,.10,1.19),blend)
+	var held_basis:Basis=stage.model.global_basis*grip_shape.basis
+	var transform_in_hand:=Transform3D(held_basis.scaled(Vector3.ONE*scale_to),stage.eye.project_position(point,depth))
+	transform_in_hand.origin-=transform_in_hand.basis*stage.bounds[latch].get_center()*blend
+	node.global_transform=transform_in_hand
+
+func _rotate(pos:Vector2)->void:
+	if not _same_slot() or pos.distance_to(dial)<9.: return
+	if focus=="screw" and preview_turn>=D.TURNS-.01 and pos.distance_to(dial)>96.:
+		_unscrewed=true
+		_drag_out(pos)
+		return
+	if _unscrewed:
+		stage.model.pieces.screw.transform=grip_shape
+		_unscrewed=false
+	var angle:=(pos-dial).angle()
+	var delta:=angle_difference(prev_angle,angle)
+	if last.distance_to(dial)<5.: delta=0.
+	prev_angle=angle
+	arm_angle+=delta
+	if focus=="screw":
+		preview_turn=clampf(preview_turn-delta,0.,D.TURNS)
+		stage.model.set_turn(preview_turn)
+	elif d.model=="radio":
+		_twist+=delta*30.
+		var advance:=roundi(_twist)
+		_twist-=advance
+		_tune(advance)
+	else:
+		stage.model.pieces.knob.rotation.z=clampf((-.79 if stage.mode else .23)-arm_angle,-.9,.41)
+
 func _motion(pos:Vector2) -> void:
 	var diff:=pos-last
 	var v:Array=d.view
 	match drag:
+		"pin":
+			if _pin_available(): curtain.move(stage,pos)
+			else: _cancel()
 		"disc":
 			var axis:=_disc_pos(1.)-_disc_pos(0.)
 			var slide:float=(pos-start).dot(axis)/maxf(1.,axis.length_squared())
@@ -638,91 +1026,217 @@ func _motion(pos:Vector2) -> void:
 			v[0]+=diff.x*.009
 			v[1]+=diff.y*.009
 			focus=""
+			hot=""
 			stage.pose()
 		"pan":
 			v[3]=clampf(v[3]+diff.x,-390.,390.)
 			v[4]=clampf(v[4]+diff.y,-285.,285.)
 			stage.pose()
+		"tool":
+			if start.distance_to(pos)>18 and tool==1:
+				drag="wipe"
+				_wipe(pos,pos)
 		"wipe": _wipe(last,pos)
-		"lift":
-			var delta:=pos-start
-			var z:=.21 if stage.face("body") else -.21
-			stage.model.pieces[latch].position=grip+Vector3.BACK*z*minf(1,delta.length()/34.)
-			if delta.length()>=36:
-				_lift(latch)
-				drag=""
-				if chosen!="":
-					_grasp(chosen)
-					drag="hand"
-					stage.move_hand(pos)
-		"dial":
-			var angle:=(pos-dial).angle()
-			var move:=angle_difference(prev_angle,angle)
-			if pos.distance_to(dial)>=9.:
-				if focus=="screw": _turn(-move)
-				else: _tune(roundi(move*30))
-				prev_angle=angle
-			if focus=="screw" and d.turn>=D.TURNS-.01 and pos.distance_to(dial)>100.:
-				_lift(focus)
-				drag=""
-		"hand": stage.move_hand(pos)
+		"lift": _drag_out(pos)
+		"dial": _rotate(pos)
+		"hand": _move(pos)
 		"inspect":
-			stage.inspect_angle+=diff.x*.011
-			stage.move_hand(INSPECT)
+			stage.inspect_angle=preview_angle+clampf((pos.x-start.x)*.015,-PI,PI)
+			_move(INSPECT)
 		"solder":
-			if seam>0 and pos.distance_to(Vector2(1140+82*seam,746))<32: _solder()
+			if seam>0 and seam<5:
+				var pad:=Hardware.pad(seam)
+				var nearest:=Geometry2D.get_closest_point_to_segment(pad,last,pos) if pos!=last else last
+				while seam>0 and seam<5 and nearest.distance_to(pad)<29.:
+					_solder()
+					if seam>=5 or seam<=0: break
+					pad=Hardware.pad(seam)
+					nearest=Geometry2D.get_closest_point_to_segment(pad,last,pos) if pos!=last else last
+		"": hot=_target(pos)
 	last=pos
 
-func _drop(pos:Vector2) -> void:
-	if drag=="disc":
-		if not disc_out and travel>.53:
-			disc_out=true
-			stage.mode=1-stage.mode
-			audio.cue("paper")
-		elif disc_out and travel<.25:
-			disc_out=false
-			d.mode=stage.mode
-			audio.cue("insert")
-		travel=float(disc_out)
-		stage.model.set_disc_lift(travel,travel)
-	if drag=="lift" and latch!="": stage.model.pieces[latch].position=grip
-	if drag=="hand" and stage.held!="":
-		var p:Dictionary=b.locate(d,stage.held)
-		if pos.distance_to(start)<9.: stage.move_hand(INSPECT)
-		elif pos.x>1080:
-			if (BOX.has_point(pos) and not box) or (TRAY.has_point(pos) and box): _switch()
-			else: _cancel()
-		elif pos.distance_to(stage.project(p.slot))<63. and stage.face(p.slot):
-			_fit()
-			if stage.held!="": stage.move_hand(INSPECT)
-		else:
+func _tap(tag:String)->void:
+	match tag:
+		Hardware.CROSS:
 			_cancel()
-			status="零件留在"+("盒内" if box else "托盘")
-	if drag=="solder": seam=0
+			_leave_machine()
+		Hardware.ACTUAL: _program()
+		Hardware.PAPER: _explore()
+		Hardware.TIN,Hardware.RETURN: _switch()
+		"power": _play()
+		"band": _mode(1-stage.mode)
+		"record:0","record:1": _mode(int(tag.get_slice(":",1)))
+
+func _release_slot(pos:Vector2)->void:
+	var valid:=_same_slot()
+	var slot:=latch
+	var mode:=drag
+	_restore_grip()
+	if not valid: return
+	if mode=="dial" and slot=="screw":
+		_turn(preview_turn-float(d.turn))
+		if d.turn>=D.TURNS-.01 and status=="" and _unscrewed and TRAY.has_point(pos):
+			_lift(slot)
+	elif slot=="knob" and pos.distance_to(start)<8. and absf(arm_angle)<.09: _play()
+	elif mode=="dial":
+		if d.model!="radio" and absf(arm_angle)>.41: _mode(int(arm_angle>0))
+		stage.pose()
+	elif TRAY.has_point(pos) and pos.distance_to(start)>36.:
+		_lift(slot)
+
+func _drop_held(pos:Vector2)->void:
+	if not _valid_hand():
+		_cancel()
+		refresh()
+		return
+	var p:Dictionary=b.locate(d,stage.held)
+	if pos.distance_to(start)<9.:
+		_move(INSPECT)
+		return
+	if BOX.has_point(pos) and not box or Hardware.TRAY_RETURN.has_point(pos) and box:
+		_switch()
+		return
+	var target:=_nearest_head(pos) if p.slot=="screw" else stage.project(p.slot)
+	if not fittings.tray_covers(pos) and pos.distance_to(target)<63. and stage.face(p.slot):
+		_fit()
+		if stage.held!="": _move(INSPECT)
+		return
+	_cancel()
+
+func _drop(pos:Vector2) -> void:
+	match drag:
+		"pin":
+			if _pin_available() and curtain.amount>=.87 and pos.distance_to(curtain.spot(stage,1.))<=33.: _seat_pin()
+			else: curtain.set_amount(float(s.neighbours.theatre.aligned))
+		"tap":
+			var down_here:=pending_press in stage.model.caps and pos.distance_to(start)<8.
+			if down_here or _target(pos)==pending_press: _tap(pending_press)
+		"disc":
+			if not disc_out and travel>.53:
+				disc_out=true
+				stage.mode=1-stage.mode
+				audio.cue("paper")
+			elif disc_out and travel<.25:
+				disc_out=false
+				d.mode=stage.mode
+				audio.cue("insert")
+			travel=float(disc_out)
+			stage.model.set_disc_lift(travel,travel)
+		"tool":
+			if pos.distance_to(start)<12.:
+				if _took_tool: _select(0)
+			elif tool==2: _probe(_part_under(pos))
+			elif tool==3: _grasp(_loose_at(pos))
+		"probe": _probe(_part_under(pos))
+		"lift","dial": _release_slot(pos)
+		"hand": _drop_held(pos)
+		"inspect":
+			if absf(stage.inspect_angle-preview_angle)>PI*.46: _flip()
+			else:
+				stage.inspect_angle=preview_angle
+				_move(INSPECT)
+		"solder":
+			if seam==5 and pos.distance_to(Hardware.pad(4))<37.: _finish_joint()
+			else: seam=0
 	drag=""
-	latch=""
+	pending_press=""
+	_claimed=0
+	if _live(): hot=_target(pos)
+
+func _wheel(step:int)->void:
+	if drag=="" and help: return
+	if drag=="" and hot=="knob":
+		if d.model=="radio": _tune(step)
+		else: _mode(int(step>0))
+	else: _zoom(step)
+
+func _mouse(event:InputEventMouseButton)->void:
+	var btn:=event.button_index
+	if not event.pressed:
+		if _claimed==btn and drag!="": _drop(pointer)
+		return
+	if btn in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		_wheel(1 if btn==MOUSE_BUTTON_WHEEL_UP else -1)
+		return
+	if help:
+		help=false
+		return
+	if drag!="":
+		if btn==MOUSE_BUTTON_RIGHT: _cancel()
+		return
+	match btn:
+		MOUSE_BUTTON_LEFT: _press(pointer,event.double_click)
+		MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE:
+			start=pointer
+			last=pointer
+			if hot==Hardware.PAPER and btn==MOUSE_BUTTON_RIGHT:
+				help=true
+			elif stage.held!="":
+				drag="inspect"
+				preview_angle=stage.inspect_angle
+			elif not disc_out:
+				if btn==MOUSE_BUTTON_RIGHT and tool!=0: _select(0)
+				else: drag="pan" if btn==MOUSE_BUTTON_MIDDLE else "orbit"
+	_claimed=btn if drag!="" else 0
+
+func _controller(btn:int)->void:
+	var k:int={
+		JOY_BUTTON_A:KEY_ENTER,JOY_BUTTON_B:KEY_ESCAPE,JOY_BUTTON_DPAD_LEFT:KEY_LEFT,JOY_BUTTON_DPAD_RIGHT:KEY_RIGHT,
+		JOY_BUTTON_DPAD_UP:KEY_UP,JOY_BUTTON_DPAD_DOWN:KEY_DOWN,JOY_BUTTON_START:KEY_SPACE,JOY_BUTTON_BACK:KEY_F1,
+		JOY_BUTTON_LEFT_SHOULDER:KEY_TAB,JOY_BUTTON_RIGHT_SHOULDER:KEY_V,JOY_BUTTON_LEFT_STICK:KEY_B,
+		JOY_BUTTON_RIGHT_STICK:KEY_M,JOY_BUTTON_Y:KEY_R if stage.held!="" else KEY_F,JOY_BUTTON_X:KEY_1+(tool+1)%4
+	}.get(btn,0)
+	if k: _simulate(k)
+
+func _axis(axis:int,value:float)->void:
+	if absf(value)<.28:
+		_analog.erase(axis)
+		return
+	if absf(value)<.63 or _analog.has(axis) or help or drag!="": return
+	_analog[axis]=true
+	match axis:
+		JOY_AXIS_TRIGGER_LEFT,JOY_AXIS_TRIGGER_RIGHT:
+			var minus:=axis==JOY_AXIS_TRIGGER_LEFT
+			if focus=="screw": _simulate(KEY_Q if minus else KEY_E)
+			elif d.model=="radio": _simulate(KEY_BRACKETLEFT if minus else KEY_BRACKETRIGHT)
+		JOY_AXIS_LEFT_X: _simulate(KEY_LEFT if value<0 else KEY_RIGHT)
+		JOY_AXIS_LEFT_Y: _simulate(KEY_UP if value<0 else KEY_DOWN)
+		JOY_AXIS_RIGHT_Y: _zoom(1 if value<0 else -1)
+		JOY_AXIS_RIGHT_X:
+			if stage.held!="": _flip()
+			elif disc_out: _mode(stage.mode)
+			else: _explore()
 
 func handle(ev:InputEvent) -> void:
+	if not _live() or not can_process(): return
 	if ev is InputEventKey:
 		if not ev.pressed or ev.echo and ev.keycode not in [KEY_Q,KEY_E,KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_BRACKETLEFT,KEY_BRACKETRIGHT]: return
+		pointing=false
+		hot=""
+		joy=false
 		_key(ev)
-	elif ev is InputEventMouseMotion:
+	elif ev is InputEventJoypadButton:
+		if not ev.pressed: return
+		pointing=false
+		hot=""
+		joy=true
+		_controller(ev.button_index)
+	elif ev is InputEventJoypadMotion:
+		if absf(ev.axis_value)<.28:
+			_analog.erase(ev.axis)
+			return
+		if absf(ev.axis_value)<.63 or _analog.has(ev.axis): return
+		pointing=false
+		hot=""
+		joy=true
+		_axis(ev.axis,ev.axis_value)
+	elif ev is InputEventMouse:
+		pointing=true
+		joy=false
 		pointer=ev.position
-		_motion(pointer)
-	elif ev is InputEventMouseButton:
-		pointer=ev.position
-		if ev.pressed:
-			match ev.button_index:
-				MOUSE_BUTTON_LEFT: _press(pointer,ev.double_click)
-				MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE:
-					if stage.held!="":
-						drag="inspect"
-					else:
-						_cancel()
-						drag="pan"
-					last=pointer
-				MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN:
-					d.view[2]=clampf(d.view[2]+(.09 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else -.09),.76,1.9)
-					stage.pose()
-		elif ev.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE,MOUSE_BUTTON_RIGHT]: _drop(pointer)
-	ink.queue_redraw()
+		if ev is InputEventMouseMotion: _motion(pointer)
+		elif ev is InputEventMouseButton:
+			if drag=="": hot=_target(pointer)
+			_mouse(ev)
+	else: return
+	_update()

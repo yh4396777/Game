@@ -1,4 +1,5 @@
 extends Control
+const Shell=preload("res://world/wing_shell.gd")
 var refresh:=BackBufferCopy.new()
 var field := ColorRect.new()
 var material_light := ShaderMaterial.new()
@@ -50,5 +51,27 @@ func sync(m,delta: float,hidden: bool) -> void:
 		material_light.set_shader_parameter("source",source)
 		material_light.set_shader_parameter("axis",direction)
 		material_light.set_shader_parameter("unit",z)
-		material_light.set_shader_parameter("air",float(m.street.visible or m.pier.visible))
+		var night:bool=m.s.away() and m.s.flow.stage!="walk"
+		var outside:bool=m.street.visible or m.pier.visible
+		if night:
+			var origin:Vector2=m.stage.to_local(source)
+			var limits:=Vector2(-9999.,9999.)
+			var height:=240. if outside else 148.
+			if m.house.visible:
+				limits=Vector2(212.,1440. if m.s.harbor.area=="apartment" and m.s.level==1 else 1320.)
+			elif m.street.visible and m.street.trail_stage.visible:
+				var stage=m.street.trail_stage
+				outside=not stage.inside
+				var upper:float=m._night_exposure.floors.x
+				if m.s.feet.y>upper+1.: height=148.
+				elif not stage.avenue.visible:
+					height=195. if stage.inside else 240.
+				if not stage.avenue.visible and stage._row.has("wing"):
+					outside=stage._row.id in Shell.OPEN_AIR
+					limits=Shell.bounds(stage._row)
+					if m.s.feet.y<=upper+1.: height=upper-Shell.ceiling(stage._row,upper)
+			material_light.set_shader_parameter("walls",limits-Vector2.ONE*origin.x)
+			material_light.set_shader_parameter("ceiling",foot_delta-height)
+		material_light.set_shader_parameter("night",float(night))
+		material_light.set_shader_parameter("air",float(outside))
 		material_light.set_shader_parameter("power",power*weight)

@@ -39,6 +39,10 @@ func view(path:String,snap:="") -> void:
 	views+=1
 	var leak:=preload("res://tests/visible_copy.gd").leak(p)
 	check(leak.is_empty(),path+" 暴露内部编号 "+leak)
+	if path=="skills/pick":
+		var notes:=PackedStringArray()
+		for node in p.card.find_children("*","Label",true,false): notes.append(node.text)
+		check("能挑开锁舌" in notes and "秒" not in "".join(notes),"手艺写能做什么，不预报开锁秒数")
 	if path=="industry/item:water":
 		check(p.card.find_children("*","Label",true,false).any(func(l):return "原水  →  瓶装水" in l.text),"供水台区分原料和成品")
 	var buttons:=[]
@@ -60,6 +64,16 @@ func view(path:String,snap:="") -> void:
 				check(not r.grow(-5).intersects(other[1].grow(-5)),path+" overlapping values: "+node.text+"/"+other[0])
 			labels.append([node.text,r])
 		check(node.get_rect().end.x<=p.card.size.x+1 and node.get_rect().end.y<=p.card.size.y+1,path+" bounds "+str(node.get_rect()))
+	if path.begins_with("market/"):
+		var returns:=buttons.filter(func(b):return b.get_meta("intent","")=="back")
+		check(returns.size()<=1,path+" 同一页只留一个返回入口")
+		if path=="market/freight" and p.s.market.inbound.is_empty() and p.s.inv.list_at("freight").is_empty():
+			check(not labels.any(func(v):return "品质" in v[0] or "成色" in v[0]),"看船期时没有验过货")
+			check(buttons.any(func(b):return b.get_meta("intent","")=="market/freight:lumber" and "木板×3" in b.accessibility_name and "25 G" in b.accessibility_name and "品质" not in b.accessibility_name),"读出木板这批的量和价，验货留在南堤")
+		if path=="market/freight:lumber" and p.s.market.inbound.is_empty():
+			check(labels.any(func(v):return "预计" in v[0] and "到港" in v[0]) and not labels.any(func(v):return "品质" in v[0]),"确认页只按船期报到港时间")
+			var safe=root.gui_get_focus_owner()
+			check(safe is Button and safe.text=="先不订" and returns.is_empty(),"预付前回车返回补给船")
 	for b in buttons:
 		if b.text.is_empty(): continue
 		var r:Rect2=b.get_rect()
@@ -70,7 +84,8 @@ func view(path:String,snap:="") -> void:
 	if snap=="" or DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
 	for n in 4: await process_frame
 	await RenderingServer.frame_post_draw
-	var dir:=ProjectSettings.globalize_path("res://../build/business-ui").simplify_path()
+	var dir:=OS.get_environment("FOG_TRAIL_SHOTS")
+	if dir=="": dir=ProjectSettings.globalize_path("res://../build/business-ui").simplify_path()
 	DirAccess.make_dir_recursive_absolute(dir)
 	var suffix:="-150" if p.large_type else "-100"
 	check(root.get_texture().get_image().save_png(dir.path_join(snap+suffix+".png"))==OK,snap)
@@ -200,11 +215,56 @@ func hit_staff(worker:String) -> void:
 	hit("work/shift:"+worker)
 	check(worker in a.duty.values() and d.cash==cash-a.crew[worker].pay,"shift for the selected employee")
 
+func transfer_reviews(s) -> void:
+	s.day.day=16
+	var water:String=s.inv.add("water","bag",80,"食堂")
+	var original:String=s.inv.add("ledger","bag",92,"磅房")
+	for large in [false,true]:
+		game.panel.large_type=large
+		await view("market/canteen","canteen-return")
+		var focus=root.gui_get_focus_owner()
+		check(focus is Button and focus.text=="返回","捐水前默认留在手里")
+		check(game.panel.card.find_children("*","Label",true,false).any(func(l):return "缺两瓶水" in l.text and "0 / 2" not in l.text),"食堂只说还缺多少水")
+		key(KEY_ENTER)
+		check(s.inv.items.has(water) and s.market.given==0,"回车不捐水")
+		await view("market/pass:ledger","handoff")
+		focus=root.gui_get_focus_owner()
+		check(focus is Button and focus.text=="留着","交出原件前默认留着")
+		check(game.panel.card.find_children("*","Label",true,false).any(func(l):return "收走原件" in l.text),"交接前说明原件去向")
+		key(KEY_ENTER)
+		check(game.panel.arg=="canteen" and s.inv.items.has(original),"回车回食堂，原件还在")
+
+func legacy_watch()->void:
+	var hud=game.hud
+	var saved=hud.s
+	var sample:=Main.Session.new()
+	hud.s=sample
+	sample.day.shop="open"
+	sample.trade.queue.append({"name":"陈渡"})
+	sample.trade.patience=9.
+	hud.refresh(false)
+	check(hud.interact.visible and "陈渡" in hud.interact.text and "秒" not in hud.interact.text,"提醒有人等候，不报离开的秒数")
+	sample.day.shop="closed"
+	sample.day.raid="away"
+	sample.run.remaining=32.
+	hud.refresh(false)
+	check(hud._on_watch(hud._watch_center()) and not hud._on_watch(Vector2.ZERO) and "0:32" in hud.accessibility_name,"旧怀表只在看表和读屏时给出读数")
+	hud.refresh(true,"pack")
+	check(hud._on_watch(Vector2(800,57)) and not hud._on_watch(Vector2(1484,87)),"包内只认移动后的怀表")
+	hud.refresh(true,"pause")
+	check(not hud._on_watch(hud._watch_center()) and hud.accessibility_name=="","暂停收起旧表")
+	sample.flow.modern=true
+	hud.refresh(false)
+	check(not hud._on_watch(hud._watch_center()) and hud.accessibility_name=="","今版没有第二只表")
+	hud.s=saved
+	hud.refresh(false)
+
 func run() -> void:
 	game=Main.new()
 	game.sandbox=true
 	root.add_child(game)
 	game.set_process(false)
+	legacy_watch()
 	var s=game.s
 	var a=s.industry
 	var m=s.market
@@ -250,6 +310,10 @@ func run() -> void:
 		check(m.locked(s,m.orders[first]).is_empty(),"withdraw once")
 		for tab in ["buyers","partner:tailor","offer","stock","expand","canteen","gaps","goals","books","margins","shortages","archive","workdays","forecast","freight","freight:lumber","freight:charter"]:
 			await view("market/"+tab,tab.replace(":","-"))
+		var cancel_cash:int=s.day.cash
+		await view("market/freight:lumber")
+		key(KEY_ENTER)
+		check(p.arg=="freight" and s.day.cash==cancel_cash and m.inbound.is_empty(),"放弃预付，回到船期，尚未付款")
 		for tab in ["queue","line:brewery::automation","item:water","review","automation","repair","fields","plot:0","sites","site:customs","garden","lab","accounts","rota","staff","hire","hire::1"]:
 			await view("industry/"+tab,tab.replace(":","-"))
 		await view("industry/automation")
@@ -295,6 +359,7 @@ func run() -> void:
 	await view("settle","settle-orders")
 	m.settle(s)
 	check(statement.cash==s.day.cash and statement.rep==s.day.rep,"night forecast includes packed orders")
+	await transfer_reviews(s)
 	game.queue_free()
 	await create_timer(.4).timeout
 	print("Ledger: %d views, %d errors"%[views,errors])

@@ -2,18 +2,22 @@ extends "res://ui/foley_props.gd"
 ## Cut the working tape in place; edits do not affect the copy delivered to Xiaoman.
 const F=preload("res://shop/foley.gd")
 const Audio=preload("res://world/foley_audio.gd")
-const TRACK=Rect2(210,582,1300,182)
-const FORCE=Rect2(1170,247,330,42)
+const Pickup=preload("res://ui/foley_pickup.gd")
+const METER_FACE=preload("res://art/radio.png")
+const X0:=226
+const CH_W:=1300
+const ROW:=34
+const NAME_X:=65
+const NAME_WIDTH:=X0-NAME_X-12
+const TRACK=Rect2(X0,527,CH_W,7*ROW)
+const FORCE=Rect2(1170,225,330,42)
 const EXIT=Rect2(1416,39,118,52)
 const RECORD=Rect2(75,778,163,64)
 const LISTEN=Rect2(253,778,166,64)
 const UNDO=Rect2(434,778,164,64)
 const CLEAR=Rect2(610,778,170,64)
-const SUBMIT=Rect2(1159,455,346,62)
-const STRIKE=Rect2(1159,300,346,54)
-const X0=210
-const CH_W=1300
-const ROW:=26
+const TAPE=Rect2(1162,378,162,105)
+const STRIKE=Rect2(1159,265,346,54)
 var p
 var s
 var f
@@ -26,6 +30,9 @@ var hovered:=-1
 var grab:=-1
 var rotating:=false
 var grip:=Vector2.ZERO
+var home_position:=[]
+var home_phase:=0.
+var home_force:=0
 var pressed:=Vector2.ZERO
 var prev:=Vector2.ZERO
 var travel:=0.
@@ -42,11 +49,15 @@ var show_until:=0
 var takes:=[]
 var clearing:=false
 var playing_master:=false
+var _needle:=0.
+var pickup:Pickup
+var cassette:SubViewport
 
 func setup(host) -> void:
 	p=host
 	s=p.s
 	f=s.foley
+	accessibility_name="《末班船》拟音台"
 	if f.draft.is_empty() and s.trade.clues.has("trial:foley"): selected=4
 	size=Vector2(1600,900)
 	mouse_filter=MOUSE_FILTER_STOP
@@ -54,6 +65,7 @@ func setup(host) -> void:
 	deck.stop()
 	deck.sounding.connect(_sounding)
 	deck.ended.connect(_end)
+	cassette=Pickup.cover(self)
 	queue_redraw()
 
 func _save() -> void:
@@ -62,11 +74,20 @@ func _save() -> void:
 
 func _notification(what:int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		if grab>=0: f.layout[grab]=place(pressed-grip)
-		if shifting>=0: f.draft[shifting].t=shift_origin
+		if pickup: pickup.interrupt()
+		if grab>=0:
+			f.layout[grab]=home_position
+			if grab==0: fan_phase=home_phase
+			age.erase(grab)
+		if shifting>=0:
+			f.draft[shifting].t=shift_origin
+			cursor=shift_origin
+			if takes: takes.pop_back()
+		if sliding: force=home_force
 		sliding=false
 		rotating=false
 		slat_lift=-1.
+		settling=0.
 		grab=-1
 		shifting=-1
 		clearing=false
@@ -80,6 +101,8 @@ func _sounding(hit:Dictionary) -> void:
 	queue_redraw()
 
 func _end() -> void:
+	age.clear()
+	_needle=0.
 	playing_master=false
 	cursor=0
 	_save()
@@ -89,14 +112,26 @@ func _stop() -> void:
 	deck.stop()
 	playing_master=false
 	age.clear()
+	_needle=0.
 	_save()
 
 func _process(delta:float) -> void:
+	if pickup: pickup.tick(delta)
 	if deck.running: cursor=int(deck.elapsed)
-	if deck.running or not age.is_empty(): queue_redraw()
+	if deck.running or not age.is_empty() or settling>0.: queue_redraw()
+	settling=maxf(0.,settling-380.*delta)
+	if age.has(0) and not rotating and not T.reduced:
+		var fraction:float=clampf(age[0]*1000./Audio.duration(cue[0]),0.,1.)
+		fan_phase=fposmod(fan_phase+delta*(7.+.19*cue[0].force)*(1.-fraction),TAU)
 	for n in age.keys():
 		age[n]+=delta
 		if age[n]>Audio.duration(cue[n])*.001: age.erase(n)
+	if age.is_empty():
+		_needle=0.
+	else:
+		var peak:=_peak()
+		# 电平表起针快、落针慢。减少动效时一声只抬起，留住峰值直到静音。
+		_needle=maxf(_needle,peak) if T.reduced else lerpf(_needle,peak,1.-exp(-delta*(24. if peak>_needle else 7.)))
 	if show_until and Time.get_ticks_msec()>=show_until:
 		show_until=0
 		notice=""
@@ -162,23 +197,39 @@ func _listen(master:=false) -> void:
 	queue_redraw()
 
 func _can_submit() -> bool:
-	return f.accepted and not deck.running and (f.delivered>0 or f.ready(f.draft))
+	return not pickup and f.accepted and not deck.running and (f.delivered>0 or f.ready(f.draft) and f.at_counter(s))
 
 func _submit() -> void:
 	if not _can_submit(): return
 	if f.delivered:
 		_listen(true)
 		return
-	var why:String=f.deliver(s)
-	if why!="":
-		_say(why)
-		return
+	var ticket=f.wait_at_counter(s)
+	if not ticket: return
+	pickup=Pickup.new()
+	add_child(pickup)
+	pickup.begin(self,ticket)
+	clearing=false
+	notice=""
 	_save()
-	_say("她要带去食堂，给父亲听。")
+
+func back_to_studio()->void:
+	if not pickup: return
+	remove_child(pickup)
+	pickup.queue_free()
+	pickup=null
+	if deck.running: _stop()
+	at=Vector2.INF
+	hovered=-1
+	queue_redraw()
+
+func _position_of(n:int)->Array:
+	if n!=grab and age.has(n) and deck.running and not deck.live: return [cue[n].x,cue[n].y]
+	return f.layout[n]
 
 func _front() -> Array:
 	var rows:=range(f.available())
-	rows.sort_custom(func(a,b):return f.layout[a][1]<f.layout[b][1])
+	rows.sort_custom(func(a,b):return _position_of(a)[1]<_position_of(b)[1])
 	if grab>=0:
 		rows.erase(grab)
 		rows.append(grab)
@@ -188,10 +239,24 @@ func _pick(pos:Vector2) -> int:
 	var order:=_front()
 	order.reverse()
 	for n in order:
-		var uv:Array=f.layout[n]
+		var uv:=_position_of(n)
 		var offset:Vector2=(pos-point(uv[0],uv[1]))/depth(uv[1])
-		if absf(offset.x)<=RADII[n] and offset.y>=-HEIGHT[n]*2-5 and offset.y<=13: return n
+		if touches(n,offset): return n
 	return -1
+
+func harbor_pointer()->int:
+	if pickup: return pickup.cursor(at)
+	if grab>=0 or shifting>=0 or sliding: return Input.CURSOR_DRAG
+	if FORCE.has_point(at) or _clip_at(at)>=0 or _pick(at)>=0: return Input.CURSOR_MOVE
+	if EXIT.has_point(at) or STRIKE.has_point(at) or TAPE.has_point(at) and _can_submit(): return Input.CURSOR_POINTING_HAND
+	if RECORD.has_point(at) and (not deck.running or deck.live): return Input.CURSOR_POINTING_HAND
+	if LISTEN.has_point(at) and not deck.live and (deck.running or f.draft): return Input.CURSOR_POINTING_HAND
+	if not deck.running:
+		if UNDO.has_point(at) and (takes or f.draft): return Input.CURSOR_POINTING_HAND
+		if CLEAR.has_point(at) and f.draft: return Input.CURSOR_POINTING_HAND
+	if TRACK.grow_individual(0,39,0,0).has_point(at) or Rect2(32,TRACK.position.y,X0-32,ROW*f.available()).has_point(at):
+		return Input.CURSOR_POINTING_HAND
+	return Input.CURSOR_ARROW
 
 func _hit_rect(e:Dictionary) -> Rect2:
 	var x:=float(X0)+float(e.t)*CH_W/Audio.LIMIT
@@ -211,14 +276,15 @@ func _move(pos:Vector2) -> void:
 	elif grab>=0:
 		var k:=depth(f.layout[grab][1])
 		if rotating:
-			var hub:=pressed-grip-Vector2(0,98)*k
+			var hub:=pressed-grip+HUB*k
 			if pos.distance_to(hub)>9:
 				var angle:float=(prev-hub).angle_to(pos-hub)
 				fan_phase+=angle
 				travel+=absf(angle)*110.
 		elif slat_lift>=0:
-			slat_lift=clampf((pressed.y-pos.y)/k,0.,110.)
-			travel+=absf(pos.y-prev.y)*3.
+			var lift:=clampf((pressed.y-pos.y)/k,0.,ROLL)
+			travel+=absf(lift-slat_lift)*k*3.
+			slat_lift=lift
 		else:
 			f.layout[grab]=place(pos-grip)
 			travel+=pos.distance_to(prev)
@@ -236,13 +302,13 @@ func _move(pos:Vector2) -> void:
 		cursor=f.draft[shifting].t
 	else:
 		hovered=_pick(pos)
-		mouse_default_cursor_shape=CURSOR_DRAG if hovered>=0 else CURSOR_ARROW
 	queue_redraw()
 
 func _lift(pos:Vector2) -> void:
 	if grab>=0:
 		if pos.distance_to(pressed)<6. and travel<6. and last_shake==0: _perform(grab)
 		elif not deck.running: _save()
+		if slat_lift>0. and not T.reduced: settling=slat_lift
 	elif shifting>=0:
 		if shift_origin==f.draft[shifting].t:
 			takes.pop_back()
@@ -256,6 +322,7 @@ func _lift(pos:Vector2) -> void:
 	queue_redraw()
 
 func _press(pos:Vector2) -> void:
+	if grab>=0 or sliding or shifting>=0: return
 	if not CLEAR.has_point(pos): clearing=false
 	if EXIT.has_point(pos):
 		_leave()
@@ -272,9 +339,10 @@ func _press(pos:Vector2) -> void:
 			cursor=0
 			_save()
 		clearing=not clearing
-	elif SUBMIT.has_point(pos): _submit()
+	elif TAPE.has_point(pos): _submit()
 	elif STRIKE.has_point(pos): _perform(selected)
 	elif FORCE.has_point(pos):
+		home_force=force
 		sliding=true
 		_move(pos)
 	elif TRACK.grow_individual(0,39,0,0).has_point(pos):
@@ -288,19 +356,23 @@ func _press(pos:Vector2) -> void:
 			selected=f.draft[shifting].n
 			cursor=shift_origin
 		else: cursor=_seek(pos.x)
-	elif pos.y>TRACK.position.y and pos.y<TRACK.end.y and pos.x<X0:
-		selected=mini(f.available()-1,floori((pos.y-TRACK.position.y)/ROW))
+	elif Rect2(32,TRACK.position.y,X0-32,ROW*f.available()).has_point(pos):
+		selected=floori((pos.y-TRACK.position.y)/ROW)
 	else:
-		grab=_pick(pos)
-		if grab>=0:
+		var target:=_pick(pos)
+		if target>=0:
+			var visible_pos:=_position_of(target)
+			grab=target
+			home_phase=fan_phase
+			home_position=f.layout[target].duplicate()
 			selected=grab
 			pressed=pos
 			prev=pos
 			travel=0
 			last_shake=0
-			grip=pos-point(f.layout[grab][0],f.layout[grab][1])
-			var local:=grip/depth(f.layout[grab][1])
-			var radius:=local.distance_to(Vector2(0,-98))
+			grip=pos-point(visible_pos[0],visible_pos[1])
+			var local:=grip/depth(visible_pos[1])
+			var radius:=local.distance_to(HUB)
 			rotating=grab==0 and radius>=17 and radius<66
 			if grab==4 and absf(local.x)<35. and local.y> -35.: slat_lift=0.
 	queue_redraw()
@@ -313,6 +385,10 @@ func _leave() -> void:
 func _gui_input(ev:InputEvent) -> void:
 	if not ev is InputEventMouse: return
 	at=ev.position
+	if pickup:
+		pickup.mouse(ev)
+		accept_event()
+		return
 	if ev is InputEventMouseMotion:
 		_move(at)
 	elif ev is InputEventMouseButton:
@@ -324,7 +400,7 @@ func _gui_input(ev:InputEvent) -> void:
 				MOUSE_BUTTON_WHEEL_UP: force=mini(100,force+5)
 				MOUSE_BUTTON_WHEEL_DOWN: force=maxi(0,force-5)
 				MOUSE_BUTTON_RIGHT:
-					if grab>=0 or shifting>=0:
+					if grab>=0 or shifting>=0 or sliding:
 						_notification(NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 					elif _clip_at(at)>=0: _remove(_clip_at(at))
 					else: _leave()
@@ -332,14 +408,29 @@ func _gui_input(ev:InputEvent) -> void:
 	accept_event()
 
 func _input(e:InputEvent) -> void:
-	if not is_visible_in_tree() or not e is InputEventKey or not e.pressed: return
+	if not is_visible_in_tree(): return
+	if not pickup and e is InputEventJoypadButton and e.button_index==JOY_BUTTON_A and e.pressed and _can_submit() and not (grab>=0 or shifting>=0 or sliding):
+		get_viewport().set_input_as_handled()
+		_submit()
+		return
+	if pickup and e is InputEventKey:
+		get_viewport().set_input_as_handled()
+		if not e.echo: pickup.key(e.keycode,e.pressed)
+		return
+	if pickup and e is InputEventJoypadButton:
+		var code:int={JOY_BUTTON_A:KEY_ENTER,JOY_BUTTON_B:KEY_ESCAPE,JOY_BUTTON_X:KEY_P}.get(e.button_index,0)
+		if code:
+			get_viewport().set_input_as_handled()
+			pickup.key(code,e.pressed)
+		return
+	if not e is InputEventKey or not e.pressed: return
 	if e.echo and e.keycode not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_MINUS,KEY_EQUAL]: return
 	if e.keycode==KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		if grab>=0 or shifting>=0 or sliding or clearing: _notification(NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 		else: _leave()
 		return
-	if shifting>=0 or grab>=0: return
+	if shifting>=0 or grab>=0 or sliding: return
 	clearing=false
 	match e.keycode:
 		KEY_R:
@@ -379,31 +470,64 @@ func _action(area:Rect2,title:String,accent:=false,hot:="") -> void:
 		tint=T.FOCUS
 	if accent: draw_line(Vector2(area.position.x+6,area.end.y),area.end-Vector2(6,0),Color(tint,.64),1.6)
 	var caption:=title+("   "+hot if T.hints and hot!="" else "")
-	var px:=T.px(21)
+	var px:=T.px(T.BODY)
 	T.text(self,caption,area.position.x,area.get_center().y+px*.35,px,tint,area.size.x,1)
+
+# 右下表头与轨道画同一段采样的峰值。安静时指针回零，无声的空白不抬针。
+func _level(hit:Dictionary,phase:float)->float:
+	var strength:float=(.42+hit.y*.00058)*(.24+hit.force*.0076)
+	return Audio.peak(hit.n,phase)*strength
+
+func _peak()->float:
+	var peak:=0.
+	for n in age:
+		var phase:float=age[n]*1000./Audio.duration(cue[n])
+		peak=maxf(peak,_level(cue[n],phase))
+	return peak
+
+func _meter()->void:
+	var lit:=not age.is_empty()
+	var plate:=Rect2(1304,776,210,67)
+	draw_texture_rect_region(METER_FACE,plate,Rect2(580,151,1000,317),Color.WHITE if lit or deck.running else Color("afa49b"))
+	var pivot:=Vector2(1409,917)
+	var arc:=-PI*.5-.59
+	var ink:=Color("2c211c")
+	draw_arc(pivot,120.,arc,arc+.95,38,ink,1.5,true)
+	draw_arc(pivot,120.,arc+.95,arc+1.18,12,Color("873f29"),2.5,true)
+	for i in 21:
+		var ray:=Vector2.from_angle(arc+1.18*i/20.)
+		draw_line(pivot+ray*120.,pivot+ray*(129. if i%5==0 else 125.),ink,1.3,true)
+	var needle:=Vector2.from_angle(arc+_needle*1.18)
+	var end:=pivot+needle*127.
+	var base:=pivot+needle*(-91./needle.y)
+	draw_line(base+Vector2.ONE,end+Vector2.ONE,Color("6337297a"),3.,true)
+	draw_line(base,end,ink,1.7,true)
 
 func _track() -> void:
 	var events:Array=f.master if playing_master else f.draft
-	for j in 11:
-		var x:=X0+CH_W*j*.1
-		T.text(self,"%02d"%(j*2),x-24,TRACK.position.y-10,T.px(16),T.SOFT,48,1)
-		draw_line(Vector2(x,TRACK.position.y),Vector2(x,TRACK.end.y),T.RULE,1.)
+	# 每道短刻度对应键盘挪带的一格，长刻度之间正好容下合同要求的跨度。
+	var ticks:=int(Audio.LIMIT/500.)
+	for j in ticks+1:
+		var x:=X0+float(CH_W)*j/ticks
+		var bar:=j*500%F.MIN_SPAN==0
+		var y:=TRACK.position.y
+		draw_line(Vector2(x,y-(16. if bar else 7.)),Vector2(x,y-2.),T.SOFT if bar else T.RULE,2. if bar else 1.)
+		if bar: draw_line(Vector2(x,y),Vector2(x,TRACK.end.y),T.RULE,1.)
 	for n in f.available():
 		var y:float=TRACK.position.y+n*ROW
-		if n==selected: draw_rect(Rect2(70,y,1440,ROW),Color(T.PAPER,.047))
-		var px:=T.px(16)
+		if n==selected: draw_rect(Rect2(55,y,TRACK.end.x-55,ROW),Color(T.PAPER,.067))
+		var px:=T.px(T.CAPTION)
 		var baseline:=y+ROW*.5+px*.35
-		if T.hints: T.text(self,str(n+1),52,baseline,px,T.SOFT,21,1)
-		T.text(self,F.SOUNDS[n],77,baseline,px,Audio.COLORS[n],X0-80)
+		if T.hints: T.text(self,str(n+1),33,baseline,px,T.SOFT,24,1)
+		T.text(self,F.SOUNDS[n],NAME_X,baseline,px,T.FOCUS if n==selected else T.PAPER,NAME_WIDTH)
 	for i in events.size():
 		var hit:Dictionary=events[i]
 		var box:=_hit_rect(hit)
 		var c:Color=Audio.COLORS[hit.n]
 		draw_rect(box,Color(c,.19))
-		var strength:float=(.42+hit.y*.00058)*(.24+hit.force*.0076)
 		var extent:=Audio.duration(hit)*CH_W/float(Audio.LIMIT)
 		for j in range(1,floori(box.size.x),3):
-			var amp:float=Audio.peak(int(hit.n),j/extent)*strength*8.+1
+			var amp:float=_level(hit,j/extent)*8.+1
 			var m:=Vector2(box.position.x+j,box.get_center().y)
 			draw_line(m-Vector2(0,amp),m+Vector2(0,amp),c,2.)
 		draw_line(box.position,Vector2(box.position.x,box.end.y),c,2.)
@@ -413,51 +537,97 @@ func _track() -> void:
 	draw_line(Vector2(x,TRACK.position.y-3),Vector2(x,TRACK.end.y+1),color,2.)
 	draw_colored_polygon([Vector2(x-5,TRACK.position.y-7),Vector2(x+5,TRACK.position.y-7),Vector2(x,TRACK.position.y+3)],color)
 
+func _contract_progress()->Vector2:
+	return Vector2(minf(1.,float(f.types(f.draft))/F.MIN_KINDS),minf(1.,float(f.recorded_span(f.draft))/F.MIN_SPAN))
+
+func _condition(label:String,left:float,amount:float,divisions:int)->void:
+	var mark:=T.FOCUS if amount>=1. else T.SOFT
+	T.text(self,label,left,409,T.px(T.CAPTION),mark)
+	var start:=Vector2(left,429.)
+	var span:=Vector2(126.,0.)
+	draw_line(start,start+span,T.RULE,4.)
+	if amount>0.:
+		var fill:=amount if amount>=1. else minf(amount,.96)
+		draw_line(start,start+span*fill,mark,4.)
+	for i in range(1,divisions):
+		var at_mark:=start+span*float(i)/divisions
+		draw_line(at_mark-Vector2(0,3),at_mark+Vector2(0,3),T.DEEP,3.)
+	if amount>=1.:
+		var tip:=start+span+Vector2(10.,-1.)
+		draw_polyline(PackedVector2Array([tip-Vector2(4,3),tip+Vector2(0,1),tip+Vector2(9,-9)]),mark,2.,true)
+
 func _inspector() -> void:
 	var n:=selected
-	T.carbon(self,Rect2(1127,93,415,460),.94)
+	T.carbon(self,Rect2(1127,87,415,406),.94)
 	var detail:String=F.NAMES[n]
-	T.text(self,detail,1166,153,T.px(24),T.PAPER)
+	T.text(self,detail,1166,141,T.px(T.ACTION),T.PAPER)
 	var owner:bool=f.owns(s,n)
 	var note:="" if owner or f.delivered else "借用 %d G"%F.RENT
-	T.text(self,note,1334,152,T.px(18),T.GOLD,172,2)
-	T.text(self,F.SOUNDS[n],1166,200,T.px(21),Audio.COLORS[n])
-	T.text(self,"力度",1166,244,T.px(18),T.SOFT)
-	T.text(self,str(force),1398,244,T.px(18),T.PAPER,108,2)
+	T.text(self,note,1350,141,T.px(T.CAPTION),T.GOLD,156,2)
+	T.text(self,F.SOUNDS[n],1166,183,T.px(T.BODY),T.FOCUS if T.deep else Audio.COLORS[n])
+	T.text(self,"力度",1166,224,T.px(T.CAPTION),T.SOFT)
+	T.text(self,str(force),1398,224,T.px(T.CAPTION),T.PAPER,108,2)
 	var x:=FORCE.position.x+force*FORCE.size.x*.01
-	draw_line(Vector2(1170,268),Vector2(1500,268),T.RULE,4.)
-	draw_line(Vector2(1170,268),Vector2(x,268),T.GOLD,3.)
-	draw_circle(Vector2(x,268),7.,T.GOLD,true,-1,true)
+	draw_line(Vector2(1170,246),Vector2(1500,246),T.RULE,4.)
+	draw_line(Vector2(1170,246),Vector2(x,246),T.GOLD,3.)
+	draw_circle(Vector2(x,246),7.,T.GOLD,true,-1,true)
 	_action(STRIKE,F.MOTION[n],false,"空格")
-	draw_line(Vector2(1165,360),Vector2(1506,360),T.RULE,1.)
+	draw_line(Vector2(1165,324),Vector2(1506,324),T.RULE,1.)
+	var spoken:String=detail+"，"+F.SOUNDS[n]
+	if note!="": spoken+="，"+note
+	if deck.live: spoken+="。正在录音"
 	if f.delivered:
-		T.text(self,"第 %d 日已交母带"%f.delivered,1166,405,T.px(20),T.SOFT)
-		T.text(self,"编辑仅影响工作带",1166,441,T.px(18),T.SOFT)
-		if _can_submit(): _action(SUBMIT,"听小满的母带",false,"↵")
+		spoken+="。小满已取走母带。回车听留底。"
+		T.text(self,"母带小满拿走了。",1166,361,T.px(T.TAB),T.PAPER)
 	elif f.accepted:
 		var rent:int=f.rental(f.draft)
-		T.text(self,"酬金 %d G"%F.FEE+("　借用 −%d G"%rent if rent else ""),1166,402,T.px(18),T.PAPER)
-		if not f.ready(f.draft):
-			var first:int=Audio.LIMIT
-			for event in f.draft: first=mini(first,event.t)
-			var elapsed:=maxi(0,Audio.length(f.draft)-first)
-			T.text(self,"声源 %d / 4     %.1f / 4 秒"%[f.types(f.draft),floori(elapsed/100.)/10.],1166,440,T.px(18),T.SOFT)
-		if _can_submit(): _action(SUBMIT,"交付  +%d G"%(F.FEE-rent),true,"↵")
+		spoken+="。酬金 %d G，借用费 %d G"%[F.FEE,rent]
+		T.text(self,"酬金 %d G"%F.FEE+("　借用 −%d G"%rent if rent else ""),1166,363,T.px(T.CAPTION),T.PAPER)
+		if _can_submit():
+			spoken+="。回车拿到柜台等小满。"
+		else:
+			var marks:=_contract_progress()
+			_condition("四种声音",1166.,marks.x,F.MIN_KINDS)
+			_condition("录满四秒",1355.,marks.y,1)
+			spoken+="。四种声音，已录 %d 种。"%f.types(f.draft)+("已录满四秒。" if marks.y>=1. else "还没录满四秒。")
 	else:
 		T.text(self,"工作带",1166,411,T.px(21),T.SOFT)
+	if _can_submit():
+		var hot:=TAPE.has_point(at)
+		var box:=TAPE.grow(4. if hot else 0.)
+		draw_texture_rect(cassette.get_texture(),Rect2(box.position+Vector2(3,7),box.size),false,Color("020406ba"))
+		draw_texture_rect(cassette.get_texture(),box,false,Color.WHITE if hot else Color("dad6ca"))
+		var line:="听留底" if f.delivered else "拿到柜台"
+		if T.hints or f.delivered: T.text(self,line+("  ↵" if T.hints else ""),1337,441,T.px(T.CAPTION),T.FOCUS if hot else T.SOFT,188)
+	if accessibility_description!=spoken: accessibility_description=spoken
+
+func _gesture_hint()->String:
+	if not T.hints: return ""
+	if hovered==0: return "转扇叶，挪底座"
+	if hovered==4: return "拉把手，挪顶梁"
+	if deck.live: return "按数字键录一声"
+	if active_clip>=0 and not deck.running: return "拖动声段调顺序，右键删除"
+	if hovered>=0: return "拖动物件调远近"
+	if not deck.running: return "数字键选物件，空格试听"
+	return ""
 
 func _draw() -> void:
+	if pickup: return
 	draw_rect(Rect2(0,0,1600,900),Color("080c10ab"))
 	T.shade(self,Rect2(-400,-120,2300,1150),Vector2(.55,.4),.74)
-	T.carbon(self,Rect2(48,545,1498,321),.96)
-	draw_string(T.story(),Vector2(82,85),"末班船",0,-1,T.px(33),T.PAPER)
-	T.text(self,"小满    「我要它回来的时候。」" if f.accepted else "拟音台",280,81,T.px(21),T.SOFT)
+	T.carbon(self,Rect2(31,492,1525,374),.96)
+	draw_string(T.story(),Vector2(82,75),"末班船",0,-1,T.px(T.TITLE),T.PAPER)
+	var quote:="小满    「我要它回来的时候。」" if f.accepted else "拟音台"
+	if _can_submit() and not f.delivered: quote="小满    「我送完这趟饭，到柜台来取。」"
+	T.text(self,quote,280,73,T.px(T.BODY),T.SOFT)
 	_action(EXIT,"返回")
 	board()
 	for n in _front():
-		var pos:Array=f.layout[n]
-		if age.has(n) and deck.running and not deck.live: pos=[cue[n].x,cue[n].y]
-		prop(n,point(pos[0],pos[1]),depth(pos[1]),age.get(n,-1.),selected==n,hovered==n)
+		var pos:=_position_of(n)
+		var progress:float=age[n]*1000./Audio.duration(cue[n]) if age.has(n) else 0.
+		prop(n,point(pos[0],pos[1]),depth(pos[1]),age.get(n,-1.),selected==n,hovered==n,
+			cue[n].force if age.has(n) else force,progress)
+	microphone()
 	_inspector()
 	_track()
 	if not deck.running or deck.live: _action(RECORD,"停录" if deck.live else "录制",not _can_submit() or f.delivered>0,"R")
@@ -466,15 +636,11 @@ func _draw() -> void:
 	if not deck.running and f.draft: _action(CLEAR,"确认清带" if clearing else "清带")
 	draw_line(Vector2(74,767),Vector2(1516,767),T.RULE,1.)
 	var tip:=notice
-	if tip=="" and not age.is_empty(): tip=F.SOUNDS[last_sound.n]+"   ·   "+F.MOTION[last_sound.n]+F.NAMES[last_sound.n]
-	if tip=="" and hovered==0: tip="转动扇叶，拖动底座摆放"
-	if tip=="" and hovered==4: tip="拉动把手，拖动顶梁摆放"
-	if tip=="":
-		if deck.live: tip="按数字演奏，拖动道具调远近" if T.hints else "轻触道具演奏，拖动调远近"
-		elif f.draft.is_empty() and not f.delivered: tip="录制时轻触或摇动道具"
-		elif active_clip>=0: tip="拖动声段调顺序，右键删除"
-		elif hovered>=0: tip="拖动道具调远近"
-	T.text(self,tip,795,817,T.px(18),T.SOFT,445,1)
-	var time:="%02d.%d  /  20 s"%[floori(cursor*.001),floori(cursor*.01)%10]
-	T.text(self,time,1260,819,T.px(22),T.RUST if deck.live else T.PAPER,252,2)
-	draw_circle(Vector2(1287,810),7.,T.RUST if deck.live else T.DISABLED,true,-1,true)
+	if tip=="" and not age.is_empty() and (p.captions or deck.running and not deck.live):
+		tip=F.SOUNDS[last_sound.n]+"   ·   "+F.MOTION[last_sound.n]+F.NAMES[last_sound.n]
+	if tip=="": tip=_gesture_hint()
+	T.text(self,tip,795,817,T.px(T.CAPTION),T.SOFT,445,1)
+	if deck.live:
+		draw_circle(Vector2(74,810),9.,T.RUST,true,-1,true)
+		draw_circle(Vector2(71,807),2.,T.PAPER,true,-1,true)
+	_meter()

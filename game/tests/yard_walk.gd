@@ -83,6 +83,30 @@ func move_to(site:Dictionary,job:Array,dx:int) -> void:
 	g._sync(true)
 	settle()
 
+func return_drum(id:String,site:Dictionary)->void:
+	var s=g.s
+	var t=s.harbor.trail
+	var machinery=s.harbor.TrailRun.StreetLife
+	var drum:Dictionary=machinery.fixture(s)
+	check(drum.get("kind")=="haul" and g.world.places.has("street_fixture"),id+" 修复后有回程索")
+	if not drum.has("berth"): return
+	var wanted:int=46 if site.watch==17 else 7
+	var name_id:=Roads.bin_id({"line":site.line,"index":site.stop*Roads.SPAN+wanted})
+	check(drum.source==name_id and absi(drum.x-g.world.places.road_steps[0])>=140,"回程索连对面原箱，不挤检修阶")
+	check(not machinery.cable(s),id+" 不能站在轴前隔空拉")
+	if id=="print": await shot("works-drum")
+	approach("street_fixture")
+	var line:Dictionary=machinery.cable(s)
+	check(g.panel.page=="salvage" and g.panel.arg=="street_fixture" and line.get("loc")==name_id and line.direct,id+" 一台绞盘只默认挂对面那条索")
+	check(s.harbor.TrailRun.manifest(s,line).size()>=1 and t.due(name_id,s.day.day),id+" 未摇之前看得到货签，未记账")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and t.due(name_id,s.day.day) and not s.inv.list_at(name_id),id+" 放开不出货")
+	var copy:=Session.new()
+	check(copy.restore(JSON.parse_string(JSON.stringify(s.dump()))) and machinery.cable(copy)==line,id+" 同版续玩是同站、同层、同方向")
+	if id in preload("res://raid/yard_breach.gd").PARTS:
+		copy.harbor.trail.breaches[id]=true
+		check(not machinery.cable(copy) and not copy.harbor.TrailRun.haul(copy,line),id+" 断轴只放梯不带货")
+
 func trial(id:String) -> void:
 	start(9)
 	var site:Dictionary=Yards.SITES[id]
@@ -128,6 +152,7 @@ func trial(id:String) -> void:
 		restore_probe(id)
 		await photograph(id+str(i)+"-after")
 		count+=1
+	await return_drum(id,site)
 	var dir:=Decks.change(s)
 	check(dir!=0 and m.places.has("road_steps"),id+" 有新通道")
 	if not dir: return

@@ -12,12 +12,12 @@ static func _effect(p,key: String,available: bool) -> bool:
 	var title: String = {"pick":"无钥匙开锁","assembly":"手摇收音机","warm":"店铺保温   +%d°C" % a.insulation()}[key]
 	L.icon(p,icon,335,126,128)
 	L.label(p,title,506,155,488,59,26).add_theme_font_override("font",T.story())
-	var outcomes: Array = {"pick":Skills.PICK_SECONDS,"assembly":["基础配方","省 1 螺丝","再省 1 布料"],"warm":Skills.UPGRADES}[key]
+	var outcomes: Array = {"pick":["能挑开锁舌","拨针更快","转锁最利落"],"assembly":["基础配方","省 1 螺丝","再省 1 布料"],"warm":Skills.UPGRADES}[key]
 	var y:=280
 	for i in range(maxi(rank,0),mini(rank+2,3)):
 		var caption:String=Skills.RANKS[i]
 		if i>rank and i>0: caption+="　还差 %d 点"%(Skills.THRESHOLDS[i]-a.progress[key])
-		var benefit:="%d 秒"%outcomes[i] if key=="pick" else str(outcomes[i])
+		var benefit:String=outcomes[i]
 		L.label(p,caption,342,y,236,60,20,T.SOFT)
 		L.label(p,benefit,604,y,407,60,24,T.PAPER if i==maxi(rank,0) else T.SOFT)
 		y+=68

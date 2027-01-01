@@ -1,0 +1,8 @@
+OK record_quay 41.02 0 Record quay 285 checks, 0 failed
+OK record_live 44.30 0
+OK foley 23.65 0 Foley 207 checks, 0 failed
+OK record_handling 79.57 0 Record handling 1346 checks, 0 failed
+OK record_visit 65.85 0 Record visit 374 checks, 0 failed
+OK parcel 33.68 0 Parcel 428 checks, 0 failed
+OK ink_ui 58.08 0 Ink: 2087 checks, 0 errors
+OK typography 51.21 0 Typography 2999 checks, 68 views, 500 text nodes, 0 failed

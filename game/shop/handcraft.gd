@@ -16,7 +16,7 @@ const RECIPES:={
 }
 const USE:={
 	"patch":"缝制手套，修补手套和雨衣",
-	"spare_filter":"出门用一只，夜探多 %d 秒"%FILTER_SECONDS,
+	"spare_filter":"出门用掉一只，今晚的滤罐更耐用",
 	"gloves":"戴着爬水管，能多背 3 kg",
 	"kit":"补焊零件，修斧头和气枪",
 	"packaging":"打包食品套餐",
@@ -103,32 +103,37 @@ static func mend(s,offer:Dictionary)->String:
 	s.changed()
 	return ""
 
-static func quote(s,kind:String,fine:=false)->Dictionary:
+# 手边同一种料可以逐件翻看。只允许选一个确实能消耗的原件，选中的货后来被
+# 留用或移走时不能悄悄换下一件。绞盘原绳和蓝印油布保留专用分料做法。
+static func options(s,part:String)->Array:
+	const Goods=preload("res://shop/landed_goods.gd")
+	var choices:=[]
+	for item in s.inv.owned():
+		if item.kind!=part or Goods.special_cord(item) or Goods.special_oilskin(item): continue
+		if _free(s,item) and not _promised(s,item): choices.append(item)
+	choices.sort_custom(func(a,b):return a.q<b.q if a.q!=b.q else a.id<b.id)
+	return choices
+
+static func quote(s,kind:String,fine:=false,picks:Dictionary={})->Dictionary:
 	var plan:={"kind":kind,"ids":[],"missing":[],"held":[],"quality":0,"cost":0,"ticket":"","error":""}
 	if not shown(s,kind):
 		plan.error="还没备好做小件的材料。"
 		return plan
 	var sum:=0
 	var stamps:=[]
-	var all_items:Array=s.inv.owned()
 	for part in RECIPES[kind]:
-		var chosen:={}
-		var present:=false
-		for item in all_items:
-			if item.kind!=part: continue
-			present=true
-			# 绞盘原绳须由玩家在分料页亲自点选，普通配方不自动取走。
-			if preload("res://shop/landed_goods.gd").special_cord(item): continue
-			if not _free(s,item) or _promised(s,item): continue
-			if chosen.is_empty() or (item.q>chosen.q if fine else item.q<chosen.q): chosen=item
-		if chosen.is_empty():
+		var pieces:=options(s,part)
+		if picks.has(part):
+			pieces=pieces.filter(func(item):return item.id==picks[part])
+		if not pieces:
 			plan.missing.append(part)
-			if present: plan.held.append(part)
+			if s.inv.owned().any(func(item):return item.kind==part): plan.held.append(part)
 			continue
+		var chosen:Dictionary=pieces.back() if fine else pieces.front()
 		plan.ids.append(chosen.id)
 		sum+=chosen.q
 		plan.cost+=int(chosen.get("cost",0))
-		stamps.append([chosen.id,chosen.loc,chosen.q,int(chosen.get("cost",0))])
+		stamps.append([chosen.id,chosen.loc,chosen.kind,chosen.q,int(chosen.get("cost",0)),chosen.origin])
 	if plan.missing: return plan
 	plan.quality=roundi(float(sum)/plan.ids.size())
 	plan.ticket=str(hash([s.day.day,kind,stamps]))
@@ -137,8 +142,8 @@ static func quote(s,kind:String,fine:=false)->Dictionary:
 	elif plan.cost>2147483647: plan.error="材料成本太高，换一份。"
 	return plan
 
-static func make(s,kind:String,fine:bool,ticket:String,received:Array)->String:
-	var plan:=quote(s,kind,fine)
+static func make(s,kind:String,fine:bool,ticket:String,received:Array,picks:Dictionary={})->String:
+	var plan:=quote(s,kind,fine,picks)
 	if plan.error!="": return plan.error
 	if ticket=="" or plan.ticket!=ticket: return "选好的料换过了，再挑一次吧。"
 	var trial:=Inventory.new()

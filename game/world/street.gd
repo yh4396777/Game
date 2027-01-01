@@ -48,10 +48,12 @@ var _rain := Node2D.new()
 var _front := Node2D.new()
 var _light: GradientTexture2D
 var _wet := Rect2()
+var receiver:=preload("res://world/signal_receiver.gd").new()
+var test_lamp:=preload("res://world/gantry_test.gd").new()
 var trail_stage := preload("res://world/trail_stage.gd").new()
 
 func _init() -> void:
-	for node in [_ship,_haze,_building,_road,_pier,_rail,_front,trail_stage,_rain]: add_child(node)
+	for node in [_ship,_haze,_building,_road,_pier,_rail,_front,trail_stage,receiver,test_lamp,_rain]: add_child(node)
 
 func setup(s,air: Weather) -> void:
 	_air=air
@@ -95,6 +97,8 @@ func setup(s,air: Weather) -> void:
 	for part in [_haze,_building,_road,_pier,_rail,_front]: part.visible=not s.harbor.roaming
 	trail_stage.visible = s.harbor.roaming
 	if trail_stage.visible: trail_stage.bind(self,s)
+	receiver.bind(s)
+	test_lamp.follow(trail_stage)
 	_wet = Rect2()
 	if _tide=="west": _wet = Rect2(450,598,160,28)
 	if _tide=="east": _wet = Rect2(950,598,190,28)
@@ -136,6 +140,8 @@ func _process(delta: float) -> void:
 	var frame := get_global_transform().affine_inverse()*NightFrame.rect(self)
 	var pan := frame.get_center().x-800.0
 	if trail_stage.visible: trail_stage.frame(pan,_age)
+	receiver.frame()
+	test_lamp.follow(trail_stage)
 	_building.position.x = 0.
 	_ship.position = Vector2(557+pan*0.064,425+sin(_age*1.7)*1.35)
 	_haze.position.x = 155.*sin(_air.drift*.22)+pan*.056

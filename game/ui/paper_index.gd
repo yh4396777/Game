@@ -33,11 +33,11 @@ static func tab(b:Button,i:int,motif:String,keys:bool) -> void:
 	b.draw_colored_polygon(PackedVector2Array([Vector2(121,4),Vector2(118,23),Vector2(137,21)]),Color("80614699"))
 	b.draw_line(Vector2(119,22),Vector2(136,20),Color("fff4ca99"),1.4,true)
 	var title:String=NAMES.get(motif,"旧图")
-	if keys: b.draw_string(T.story(),Vector2(22,44),str(i+1),0,20,T.px(T.LINE_ITEM),INK)
-	var x:=TAB_TEXT_X if keys else 36.
-	b.draw_string(T.story(),Vector2(x,44),title,0,72,T.px(T.LINE_ITEM),RED if active else INK)
+	if keys and focus: b.draw_string(T.story(),Vector2(16,44),str(i+1),0,20,T.px(T.LINE_ITEM),INK)
+	var x:=TAB_TEXT_X
+	b.draw_string(T.PENCIL,Vector2(x,44),title,0,72,T.px(T.LINE_ITEM),RED if active else INK)
 	if active:
-		var half_width:=T.story().get_string_size(title,0,-1,T.px(T.LINE_ITEM)).x*.5
+		var half_width:=T.PENCIL.get_string_size(title,0,-1,T.px(T.LINE_ITEM)).x*.5
 		var ring:=PackedVector2Array()
 		for n in 44:
 			ring.append(Vector2(x+half_width,35)+Vector2.from_angle(-.31+n*.15)*Vector2(half_width+4,25))
@@ -50,13 +50,14 @@ static func tab(b:Button,i:int,motif:String,keys:bool) -> void:
 static func clip(b:Button,keys:bool) -> void:
 	var attached:bool=b.get_meta("marked")
 	var focus:=b.has_focus() or b.is_hovered()
-	var tip:=Vector2(37,-27) if attached else Vector2(12,58)
+	var tip:=Vector2(38,-12) if attached else Vector2(9,58)
 	if b.button_pressed: tip+=Vector2(4,5)
 	elif focus: tip.y-=3.
 	_wire(b,tip,-.21 if attached else -1.23,1.,b.get_meta("distant"))
 	b.draw_set_transform(Vector2.ZERO)
+	if not focus: return
 	var label:=clip_label(b,keys)
-	b.draw_string(T.story(),Vector2(CLIP_TEXT_X,51),label,0,b.size.x-CLIP_TEXT_X,T.px(T.LINE_ITEM),RED if attached or focus else INK)
+	b.draw_string(T.story(),Vector2(CLIP_TEXT_X,51),label,0,-1,T.px(T.LINE_ITEM),RED if attached or focus else INK)
 	if focus:
 		var w:=T.story().get_string_size(label,0,-1,T.px(T.LINE_ITEM)).x
 		b.draw_line(Vector2(CLIP_TEXT_X,61),Vector2(CLIP_TEXT_X+w,60),RED,1.7,true)

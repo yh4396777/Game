@@ -89,6 +89,7 @@ func reel(cup:String) -> void:
 	quit(int(errors>0))
 
 func shot(id:String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,id,check)
 	if not shots: return
 	for i in 5: await process_frame
 	await RenderingServer.frame_post_draw

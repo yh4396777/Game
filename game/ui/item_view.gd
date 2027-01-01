@@ -121,9 +121,10 @@ func _appliance(item:Dictionary,tuning:int) -> void:
 		"body":{"radio":"雾港 R 88","fan":"南风 02","box":"旧港八音","record":"海燕 HY 2"}[d.model],
 		"knob":{"radio":"调台时看红针。","fan":"低档和高档。","record":"唱盘开关","box":"播放开关"}[d.model],
 		"screw":"螺纹已松开" if d.turn>.01 else "逆时针拧松，才能揭开背盖。",
-		"cover":"接线藏在盖子底下。","board":"拆这件前得先拔插头。","speaker":"没声时，得查查这只喇叭。",
-		"tone":"有了原装板，才能听见合唱。","grill":"拆下网罩才够得着扇叶。","blade":"扇叶得跟着马达转。",
-		"swing":"少了它，风只往一边吹。","plug":"插头没接好，指示灯就不亮。"}
+		"cover":"接线藏在盖子底下。","board":"拆这件前得先拔插头。","speaker":"背面印着「春城电声」。",
+		"tone":"板上印着「回潮」。" if d.parts.get("tone",{}).get("variant","")=="original" else "板上印着「春城电声」。",
+		"grill":"拆下网罩才够得着扇叶。","blade":"扇叶得跟着马达转。",
+		"swing":"马达旁的黄铜齿轮。","plug":"四根铜针，红黑两色的线。"}
 	for slot in cabinet.pieces:
 		var node:Node3D=cabinet.pieces[slot]
 		node.visible=slot=="body" or d.parts.has(slot)

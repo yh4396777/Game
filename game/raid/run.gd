@@ -130,7 +130,8 @@ func prepare(seconds: int, door: Array, levels: Array, saved: Array, crossing:=f
 			if old.get("state") in ["alert","rush","rest","leave"]:
 				entry.state = old.state
 				if old.get("delay") is float or old.get("delay") is int:
-					entry.delay = clampf(old.delay,0.0,RECOVER)
+					var inspecting:bool=entry.state=="rest" and entry.get("sense",{}).get("task")=="scan"
+					entry.delay = clampf(old.delay,0.0,Patrol.ANSWER_SCAN if inspecting else RECOVER)
 			# 进门时不会重播前一次离开前尚未结束的受击动画。
 			if crossing and entry.get("down",false): entry.delay=0.
 		patrols.append(entry)
@@ -487,6 +488,7 @@ func restore(data: Dictionary) -> bool:
 	for actor in data.patrols:
 		if not actor is Dictionary or not actor.get("gone") is bool: return false
 		if actor.has("peaceful") and not actor.peaceful is bool: return false
+		if actor.has("sense") and not Patrol.valid(actor.sense): return false
 		if actor.get("peaceful",false) and (actor.get("live",false) or actor.get("state") in ["alert","rush"]): return false
 		# JSON 数值读回为 float。数组成员检查区分 1 和 1.0，先验数值再比值。
 		for key in ["dir","floor","x"]:

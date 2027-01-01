@@ -4,7 +4,6 @@ const Layout=preload("res://raid/trail_layout.gd")
 const Roads=preload("res://raid/avenues.gd")
 const Mark=preload("res://world/waymarks.gd")
 const Wall=preload("res://art/below_deck.png")
-const Harbor=preload("res://art/port.png")
 const Walk=preload("res://art/gangway.png")
 const Quay=preload("res://art/foreshore.png")
 const Shop=preload("res://art/opening.png")
@@ -74,8 +73,9 @@ func draw(c:Node2D) -> void:
 		c.draw_set_transform(_join(),0.,Vector2.ONE)
 		if above: _closed_deck(c,-150.)
 		if below: _closed_deck(c,150.)
-		c.draw_rect(Rect2(-77,-139,154,139),Color("070e16ac"))
-		c.draw_texture_rect_region(Harbor,Rect2(-68,-124,136,124),Rect2(618,355,361,339),Color("889aa8"))
+		# 雨棚没有背墙。抬头仍能看到同一间船厂，灯光只投在横梁下。
+		c.draw_rect(Rect2(-77,-139,154,139),Color("070e163c"))
+		Mark.shaft(c,Vector2(0,-109),Vector2(0,-4),9.,73.,Color(lantern,.18))
 		c.draw_texture_rect_region(Walk,Rect2(-68,-48,136,48),Rect2(12,106,829,236),Color("536467"))
 		for x in [-74,74]:
 			c.draw_texture_rect_region(Wall,Rect2(x-6,-144,12,145),JAMB,Color("77838b"))
@@ -104,13 +104,15 @@ func draw(c:Node2D) -> void:
 		c.draw_set_transform(Vector2.ZERO)
 		return
 	# 敞开的楼洞露出远港，地面一直延伸到暗处。闭锁时由门扇挡住这里。
-	c.draw_rect(Rect2(-43,-128,244,128),DARK)
 	if passage==Passage.THROUGH:
-		c.draw_texture_rect_region(Harbor,Rect2(-39,-118,204,116),Rect2(584,346,551,337),Color("86adb9"))
+		c.draw_rect(Rect2(-43,-128,244,128),Color(DARK,.23))
+		Mark.shaft(c,Vector2(41,-108),Vector2(27,-1),6.,63.,Color(lantern,.21))
 		c.draw_texture_rect_region(Walk,Rect2(-39,-49,207,49),Rect2(12,106,1194,236),Color("536467"))
 		c.draw_polygon([Vector2(-39,-118),Vector2(67,-118),Vector2(67,0),Vector2(-39,0)],
 			PackedColorArray([DARK,Color(DARK,0),Color(DARK,0),DARK]))
 		Mark._glow(c,Vector2(23.,2.),Vector2(146,16),Color(lantern,.32))
+	else:
+		c.draw_rect(Rect2(-43,-128,244,128),DARK)
 	c.draw_texture_rect_region(Wall,Rect2(108,-140,110,140),Rect2(1005,272,193,224),Color("39464b"))
 	for x in [-44,38,96]:
 		c.draw_texture_rect_region(Wall,Rect2(x,-127,10,127),JAMB,Color("717579"))
@@ -155,9 +157,9 @@ func _fitting(c:CanvasItem) -> void:
 				c.draw_rect(Rect2(66,y,24,1),BRASS)
 		"pump","drydock":
 			c.draw_texture_rect_region(Quay,Rect2(71,-109,53,97),Rect2(691,444,311,578),Color("dcb684"))
-			c.draw_texture_rect_region(Quay,Rect2(-42,-130,80,25),Rect2(0,0,1536,427),Color("adb4ae"))
+			c.draw_texture_rect_region(Quay,Rect2(-42,-130,80,25),Rect2(378,164,773,247),Color("adb4ae"))
 		"berth","trestle":
-			c.draw_texture_rect_region(Quay,Rect2(-48,-140,166,45),Rect2(0,0,1536,427),Color("c1b8a7"))
+			c.draw_texture_rect_region(Quay,Rect2(-48,-133,159,37),Rect2(378,164,773,247),Color("c1b8a7"))
 		"fish","spool":
 			var source:=Rect2(701,387,314,82) if west=="fish" else Rect2(1057,800,308,87)
 			c.draw_texture_rect_region(Mark.Pier if west=="fish" else Wall,Rect2(-54,-147,190,39),source,Color("917f6d"))
@@ -168,21 +170,24 @@ func _fitting(c:CanvasItem) -> void:
 			Mark._panel(c,Cloth,Mark.FABRIC,[-53,-141,128,-140,126,-109,-54,-119],tone)
 			Mark._panel(c,Cloth,Mark.FABRIC,[66,-117,102,-115,98,-11,72,-22],tone)
 		"turntable":
-			c.draw_texture_rect_region(Fittings,Rect2(-52,-146,172,39),Rect2(1045,387,476,101))
-			c.draw_texture_rect_region(Fittings,Rect2(63,-131,52,126),Rect2(1225,389,121,302))
+			Mark.Hoist.rail(c,-52.,120.,-124.)
+			c.draw_line(Vector2(88,-123),Vector2(88,-62),DARK,2.5)
+			Mark.Hoist.winch(c,86.,0.,76.)
 		"silo","forge","ridge":
-			c.draw_texture_rect_region(Fittings,Rect2(62,-121,79,60),Rect2(1051,345,479,346))
+			Mark.Hoist.winch(c,83.,0.,83.)
 			for x in range(-43,42,15):
 				c.draw_line(Vector2(x,-130),Vector2(x+9,-119),Color("bc853a"),5.,true)
 		"crane","rail","tunnel":
 			Mark._bar(c,Vector2(-51,-139),Vector2(132,-139),9.)
+			c.draw_texture_rect_region(Wall,Rect2(83,-139,32,95),JAMB,Color("6f8186"))
 			for i in 3:
 				var p:=Vector2(99,-106+i*22)
 				c.draw_circle(p,12,DARK)
 				c.draw_circle(p,8,lantern if i==2 else Color("3d3a37"))
 		"vent","plaza","lobby","signboard","roofbar":
 			c.draw_texture_rect_region(preload("res://art/thresholds.png"),Rect2(-59,-147,169,36),Rect2(514,9,505,155))
-			c.draw_texture_rect_region(Mark.Furnish,Rect2(46,-76,76,76),Rect2(1104,337,338,333),Color("96a58d"))
+			preload("res://world/harbor_depth.gd").trough(c,84,1.,83.,28.,Color("7d8684"))
+			c.draw_texture_rect_region(Mark.Furnish,Rect2(50,-90,68,68),Rect2(1104,337,338,333),Color("96a58d"))
 		"annex","relay","turbine","cable":
 			for y in [-118,-85,-52]:
 				Mark._bar(c,Vector2(81,y),Vector2(117,y),5.)

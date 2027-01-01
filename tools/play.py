@@ -23,11 +23,17 @@ WIN_TEMPLATE = TEMPLATE.with_name("windows_release_x86_64.exe")
 WIN_DIGEST = "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"
 DIST = ROOT / "dist"
 LOCAL_SUITES = (ROOT / "game/tests/rules.gd").is_file()
+RELEASE_SUITES = (
+    "ui_contract", "typography", "ink_ui", "map_phone_review", "business_ui", "field_ui",
+    "production_ui", "parcel", "pilot", "record_handling", "record_visit", "record_quay",
+    "record_story", "record_live", "foley",
+)
 SUITES = ("rules", "play", "expedition", "industry", "economy", "campaign", "storage", "sound", "music", "opening", "visits", "visitor_input", "visitor_stage", "cast_review", "decor", "motion", "station", "stage_matrix", "districts", "climate", "cinematic", "bench_models", "hands", "stitch", "commerce", "counter_reading", "business_ui", "field_ui", "ink_ui",
           "item_view", "opening_016", "overnight", "water_book", "side_streets", "raincoat_story", "phone_016", "settlement_016", "pack16", "facilities", "facilities_ui",
           "record_story", "record_live", "record_encounter", "record_visit", "night_resupply_016", "aid", "report_recovery", "ui_contract", "typography",
           "foley", "parcel", "window_display", "neighbourhood",
           "handcraft", "bench_materials", "retail_growth", "counter_growth_ui", "till_view", "counter_space", "till_antique", "dock_bakery", "return_crates", "dynamo", "transfer_advice", "production_flow", "production_ui",
+          "closing_roll", "street_evidence", "quay_exchange", "surface_ink", "bench_fittings", "family_print", "gantry_shift", "lettering", "loot_profile", "night_routes", "signal_post", "night_shift", "street_depth", "shelf_order", "guest_light", "pressure_ladder", "crew_performance", "yard_freight", "field_load", "indigo_goods", "desk_roster", "night_illumination", "search_light", "neighbour_sales", "pilot_channels", "pilot_gangway", "gate_hands", "night_threshold", "bench_pick", "route_wear", "south_freight", "trace_photos", "record_handling", "guest_footing", "dialogue_space", "water_station", "ground_contact", "record_quay", "stock_slip", "batch_rack", "count_entry", "harbor_cursor", "pilot", "wrist_oiler", "street_visual", "street_shelter",
           "first_guidance", "west_window", "west_lane_weather", "shop_landmarks", "west_lane_errands", "map_phone_review", "floor_plan", "field_decision", "west_lane_story", "harbor_performance", "milo_visit", "field_supply", "daily_needs", "keeper_face", "walk_cycle", "keeper_controls",
           "air", "case_search", "false_bottom", "find_grade", "local_containers", "search_sound", "radio_freight", "night_pressure", "street_people", "night_tools", "pack_snap", "business_access", "sorting", "night_vigor", "dry_bag", "night_counter",
           "radio_deal", "reclaim_spring", "baker", "pickup_rehearsal",
@@ -56,16 +62,18 @@ def find_engine():
     raise RuntimeError("找不到 Godot 4.8 stable，请将 GODOT_BIN 设为编辑器可执行文件路径。")
 
 
-def headless(exe, *args):
+def headless(exe, *args, env=None, project=None):
+    project = GAME if project is None else project
     print("Godot", *args, flush=True)
     result = subprocess.run(
-        [exe, "--headless", "--path", GAME, *args], cwd=GAME, timeout=240,
+        [exe, "--headless", "--path", project, *args], cwd=project, timeout=240, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
     )
     print(result.stdout, end="", flush=True)
     # Some GDScript failures don't cause the engine to exit with a non-zero code.
     if result.returncode or "ERROR:" in result.stdout:
         raise RuntimeError(f"Godot 执行失败，退出码 {result.returncode}。")
+    return result.stdout
 
 
 def check_template(template=TEMPLATE, digest=DIGEST):
@@ -91,7 +99,45 @@ def check_template(template=TEMPLATE, digest=DIGEST):
         shutil.copyfile(source, template)
 
 
+def isolated_env(directory):
+    env = {name: value for name, value in os.environ.items() if not name.startswith("FOG_")}
+    for key in ("APPDATA", "LOCALAPPDATA", "HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        env[key] = str(directory)
+    return env
+
+
+def run_suite(exe, suite):
+    with TemporaryDirectory(prefix="fog-review-") as directory:
+        env = isolated_env(directory)
+        if suite == "boot":
+            headless(exe, "--quit-after", "60", "--", "--test", env=env)
+        else:
+            headless(exe, "--script", f"res://tests/{suite}.gd", env=env)
+
+
+def check_player_copy(exe):
+    # 第一遍查运行源和导出配置，第二遍实际走界面与物件。不让试用存档、截图落到玩家目录。
+    if not LOCAL_SUITES:
+        raise RuntimeError("缺少游戏的界面检查脚本，请从完整工程导出。")
+    for suite in RELEASE_SUITES:
+        run_suite(exe, suite)
+
+
+def check_release_pack(exe, pack):
+    # 另开空工程。直接在工作树里挂载会从本地读到被排除的脚本。
+    with TemporaryDirectory(prefix="fog-pack-") as directory:
+        probe = Path(directory) / "probe"
+        probe.mkdir()
+        (probe / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        shutil.copyfile(ROOT / "tools/check_release.gd", probe / "check_release.gd")
+        output = headless(exe, "--script", "res://check_release.gd", "--", pack.resolve(),
+                          project=probe, env=isolated_env(directory))
+        if "FOG_RELEASE_CONTENT_OK" not in output.splitlines():
+            raise RuntimeError("未能确认成品中的游戏资源和测试目录。")
+
+
 def export_windows(exe):
+    check_player_copy(exe)
     check_template(WIN_TEMPLATE, WIN_DIGEST)
     DIST.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=DIST) as stage:
@@ -99,6 +145,7 @@ def export_windows(exe):
         headless(exe, "--export-release", "Windows Desktop", out)
         if not out.is_file() or out.stat().st_size <= WIN_TEMPLATE.stat().st_size or out.with_suffix(".pck").exists():
             raise RuntimeError("未生成内嵌游戏资源的 Windows 可执行文件")
+        check_release_pack(exe, out)
         with out.open("rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
         sums = out.with_name("SHA256SUMS.txt")
@@ -109,6 +156,7 @@ def export_windows(exe):
 
 
 def export_web(exe):
+    check_player_copy(exe)
     check_template()
     WEB.mkdir(parents=True, exist_ok=True)
     # Validate a fresh export before replacing files from the previous build.
@@ -119,6 +167,7 @@ def export_web(exe):
             file = out / f"index.{extension}"
             if not file.is_file() or not file.stat().st_size:
                 raise RuntimeError(f"导出文件缺失或为空，检查 {file.name}")
+        check_release_pack(exe, out / "index.pck")
         for file in out.iterdir():
             if file.is_file():
                 file.replace(WEB / file.name)
@@ -176,10 +225,7 @@ def main():
     elif args.action == "test":
         suites = SUITES if args.suite in (None, "all") else (args.suite,)
         for suite in suites:
-            if suite == "boot":
-                headless(exe, "--quit-after", "60", "--", "--test")
-            else:
-                headless(exe, "--script", f"res://tests/{suite}.gd")
+            run_suite(exe, suite)
     else:
         export_web(exe)
         if args.action == "web":

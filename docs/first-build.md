@@ -1,6 +1,10 @@
 # 雾港杂货铺 · 试玩指南
 
-## Windows 试玩版 0.7.0
+## Windows 试玩版 0.9.0
+
+解压后直接运行 `FogHarbor.exe`。程序内嵌资源。[校验值](../output/demo/SHA256SUMS.txt)对应解压出的 EXE。[本版演示记录](../output/demo/README.md)中分开列出当前操作与历史录像。进度目录为 `%APPDATA%\FogHarborPickup090`，详见[同版续玩](operations.md#存档与续玩)。
+
+## 历史试玩版 0.7.0
 
 下载 [FogHarbor.exe](https://github.com/yh4396777/Game/releases/download/v0.7.0-win64/FogHarbor.exe)，双击运行。Windows x64 单文件版已内嵌资源，未签名。可用 [SHA256SUMS.txt](https://github.com/yh4396777/Game/releases/download/v0.7.0-win64/SHA256SUMS.txt) 核对文件。
 

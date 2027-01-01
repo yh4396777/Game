@@ -122,6 +122,80 @@ func _shop(s)->void:
 	s.day.shop="open"
 	for page in ["local_stock","suppliers","shop_rank","management","build","desk","facilities"]: _blocked(page)
 
+func _directory()->void:
+	g.command("new")
+	g.panel.clear()
+	var s=g.s
+	var supply=preload("res://shop/supplies.gd")
+	s.flow.stage="trading"
+	s.flow.rank=2
+	s.flow.flags.mobile=true
+	s.inv.opening_kit=false
+	s.day.day=8
+	s.day.cash=600
+	s.day.hour=9
+	s.level=1
+	s.feet=Vector2(540,615)
+	g._sync(true)
+	g.show_page("mobile")
+	check(not Access.offered(g.panel,"phone"),"日历和店级不能代替联系方式")
+	_ignore("phone")
+	s.trade.clues.number=2
+	g.show_page("phone")
+	check(g.panel.page=="phone" and Access.offered(g.panel,"pad:6823017") and not Access.offered(g.panel,"pad:05"),"拿到名片不等于已经通话")
+	for code in ["02","03","04","05","06"]:
+		_blocked("phone",code)
+		_ignore("phone/"+code)
+	for k in [KEY_0,KEY_5,KEY_ENTER]: key(k)
+	check(g.panel.arg=="" and on_screen("查无此号"),"手输分机仍要有来处")
+	_blocked("market","freight")
+	_ignore("market/freight")
+	var bill:Dictionary=s.market.waybill(s,"lumber")
+	check(s.market.execute(s,"freight:lumber:"+str(bill.arrival))!="" and s.day.cash==600,"没接洽不能从结算直接托运")
+	await shot("contacts-before")
+	hit("pad:6823017")
+	hit("pad:#")
+	check(s.flow.flags.get("port",false) and on_screen("05"),"港口供货人口述南堤分机")
+	await shot("contacts-call")
+	hit("phone")
+	check(Access.offered(g.panel,"pad:05"),"通话后记下分机")
+	await shot("contacts-after")
+	g.command("new")
+	g.panel.clear()
+	s=g.s
+	s.flow.stage="trading"
+	s.flow.rank=2
+	s.flow.flags.mobile=true
+	s.inv.opening_kit=false
+	s.day.day=8
+	s.day.hour=9
+	s.day.cash=600
+	s.level=1
+	s.feet=Vector2(supply.DELIVERY_X,615)
+	g._sync(true)
+	check(supply.checkout(s,["water","bread"],0)=="" and not Phone.known(s,"05"),"只付钱没有拿到回单")
+	var when:int=s.flow.deliveries.front().eta
+	check(supply.collect(s,1)!="" and not Phone.took_delivery(s),"没到货不能收")
+	s.day.day=when
+	check(not Access.allows(s,"phone") and not Phone.known(s,"02"),"未动过的箱子不能认出分机")
+	s.feet.x-=250.
+	check(supply.collect(s,1)!="" and not Phone.took_delivery(s),"人不在箱前不能认出分机")
+	s.feet.x=supply.DELIVERY_X
+	check(supply.collect(s,1)=="" and Phone.took_delivery(s) and not s.flow.flags.has("port"),"领出首件，没冒充通话")
+	g.show_page("phone")
+	for code in ["01","02","03","04","05"]:
+		check(Access.offered(g.panel,"pad:"+code) and Phone.known(s,code),"回单与分机共用来源 "+code)
+	check(not Access.offered(g.panel,"pad:6823017") and not Access.offered(g.panel,"pad:06"),"不能补出未拿过的名片")
+	await shot("contacts-bill")
+	check(supply.collect(s,2)=="" and s.day.log.filter(func(line):return "金燕子送货单" in line).size()==1,"一箱只存一次联系人")
+	for k in [KEY_0,KEY_5,KEY_ENTER]: key(k)
+	check(g.panel.arg=="05" and Access.offered(g.panel,"market/freight"),"实际拨通南堤")
+	g._background(true)
+	_ignore("market/freight")
+	g._background(false)
+	hit("market/freight")
+	check(g.panel.page=="market" and g.panel.arg=="freight","恢复后重拨入船期")
+
 func _repair()->void:
 	g.command("new")
 	g.panel.clear()
@@ -169,6 +243,7 @@ func run()->void:
 	await process_frame
 	await _early(g.s)
 	await _shop(g.s)
+	await _directory()
 	_repair()
 	g.queue_free()
 	await process_frame

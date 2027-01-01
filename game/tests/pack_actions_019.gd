@@ -267,7 +267,7 @@ func _access() -> void:
 	_action("tag/food")
 	check(not s.market.tagged(inv.items[food],"food"),"removed order")
 	check("orders" not in _ops(juice) and "test" not in _ops(juice),"no matching tag, no testing juice")
-	check("test" in _ops(drink) and "measure" in _ops(drink),"water testing can report a flat battery")
+	check("test" in _ops(drink) and "drink" in _ops(drink) and "measure" not in _ops(drink),"water testing can report a flat battery alongside one drink option")
 	check("cell" not in _ops(probe),"no replacement without a cell")
 	var cell:String=inv.add("test_cell","bag",55,"电池")
 	inv.items[cell].charge=0

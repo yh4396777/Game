@@ -824,7 +824,6 @@ func _complete(s,o: Dictionary,success: bool,submitted:=[]) -> void:
 		if success:
 			basis+=int(i.get("cost",0))
 			_trace(i,o.name,d.day)
-			s.local_trade.notice(s,i)
 			s.inv.remove(i.id)
 		else: s.inv.items[i.id].erase("order")
 	if success:
@@ -961,14 +960,13 @@ func sold(s,items: Array,guest: Dictionary,price: int,delegated: bool) -> void:
 	var matches:=[]
 	for i in items:
 		_trace(i,guest.name,s.day.day)
-		s.local_trade.notice(s,i)
 		s.neighbours.casebook.sold(s,i,guest.name)
 		if i.id==s.neighbours.theatre.uid:
 			s.neighbours.theatre.buyer=guest.name
 			s.neighbours.theatre.background=false
 		if i.kind==guest.kind: supplied+=1
 		if i.kind in PARTNERS.get(guest.id,{}).get("goods",[]): matches.append(i.kind)
-	if not matches.is_empty() and not guest.has("intro_job"):
+	if not matches.is_empty() and not guest.has("intro_job") and not guest.has("neighbour"):
 		matches.sort()
 		introduce(s,guest.id,s.inv.info(matches[0]).name)
 	if not s.flow.modern and supplied<int(guest.get("qty",1)) and not guest.has("purpose"):
@@ -1103,6 +1101,7 @@ func waybill(s,id: String) -> Dictionary:
 	return {"id":id,"arrival":arrival,"q":grade,"prices":prices,"total":total}
 
 func _prepay(s,id: String,date: int,code:="") -> String:
+	if s.flow.modern and (s.coast.landing!="" or not preload("res://shop/supplies.gd").local_open(s) or not preload("res://shop/terminal.gd").known(s,"05")): return "还没和南堤谈妥。"
 	if s.day.day<3: return "首船靠港后可订货"
 	if s.day.shop=="open" or s.day.hour>=18: return "请在白天停业时订货"
 	if not inbound.is_empty(): return "已付清本船托运款"

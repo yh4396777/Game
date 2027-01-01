@@ -6,6 +6,7 @@ const Keys=preload("res://ui/keymap.gd")
 const Icons=preload("res://ui/icons.gd")
 const Stock=preload("res://shop/supplies.gd")
 const Plan=preload("res://shop/order_planning.gd")
+const Count=preload("res://ui/count_entry.gd")
 const Growth=preload("res://shop/growth.gd")
 const Phone=preload("res://shop/terminal.gd")
 const Access=preload("res://ui/business_access.gd")
@@ -28,7 +29,7 @@ const APPS=[
 # 同一张港景贯穿桌面与应用。读文字时压暗远景，保留机身的暖色背光。
 const LCD=T.INK
 const INK=T.PAPER
-const SEA=T.SOFT
+const SEA=T.MINT
 const SUN=T.GOLD
 const FADED=T.SOFT
 const ALERT=T.RUST
@@ -43,10 +44,9 @@ var screen:Control
 var digits:=""
 var number:Label
 # 同一台手机只在建屏时取一次字号。正文、应用名、金额和按键始终同级。
-const BODY_PX:=19
-const DETAIL_PX:=16
+const BODY_PX:=T.LINE_ITEM
+const DETAIL_PX:=T.CAPTION
 const CLOCK_PX:=72
-const HEADING_PX:=22
 const EDGE:=20
 const RIGHT:=467
 const WIDTH:=RIGHT-EDGE
@@ -61,6 +61,12 @@ var detail_px:int
 var bezel:Control
 var buttons:=[]
 var _call:Button
+var _entry:Count
+var _written_cart:Array=[]
+var _fees:Label
+var _charge:Button
+var _prices:={}
+var _products:={}
 var _journal_scroll:ScrollContainer
 var chat:Control
 var moving:=false
@@ -134,8 +140,8 @@ func _glass() -> void:
 	var crop:=Vector2(Coast.get_height()*screen.size.x/screen.size.y,Coast.get_height())
 	screen.draw_texture_rect_region(Coast,glass,Rect2(Vector2.ZERO,crop),Color("c6bfae"))
 	var home:bool=p.page=="mobile"
-	var upper:=Color(LCD,.87 if T.deep else (.48 if home else .83))
-	var lower:=Color(LCD,.94 if T.deep else (.28 if home else .74))
+	var upper:=Color(LCD,.89 if T.deep else (.60 if home else .84))
+	var lower:=Color(LCD,.95 if T.deep else (.48 if home else .78))
 	screen.draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(487,0),screen.size,Vector2(0,607)]),
 		PackedColorArray([upper,upper,lower,lower]))
 	for i in range(10):
@@ -160,8 +166,7 @@ func _rule(y:int)->void:
 	screen.draw_line(Vector2(EDGE,y),Vector2(RIGHT,y),HAIRLINE)
 
 func _headline(body:String,x:=EDGE,y:=TOOL_Y,w:=WIDTH)->void:
-	var label:=_text(body,x,y,w,TOOL_H,T.px(HEADING_PX))
-	label.add_theme_font_override("font",T.story())
+	var label:=_text(body,x,y,w,TOOL_H,body_px)
 	label.set_meta("handset_heading",true)
 
 func _balance()->void:
@@ -252,10 +257,11 @@ func _key_icon(b:Button,index:int) -> void:
 		var width:=maxf(b.size.x,T.FONT.get_string_size(hint,0,-1,size).x+20.)
 		var left:=(b.size.x-width)*.5
 		T.shade(b,Rect2(left-17,-40,width+34,46),Vector2(.5,.5),.98)
-		T.text(b,hint,left,-11,size,T.FOCUS,width,HORIZONTAL_ALIGNMENT_CENTER)
+		b.draw_string(T.FONT,Vector2(left,-11),hint,HORIZONTAL_ALIGNMENT_CENTER,width,size,T.FOCUS)
 
-func _button(title:String,cmd:String,rect:Rect2,accent:=false) -> Button:
+func _button(title:String,cmd:String,rect:Rect2,accent:=false,action:=Callable()) -> Button:
 	var fn:Callable=_press.bind(cmd.substr(4)) if cmd.begins_with("pad:") else p.command.emit.bind(cmd)
+	if action.is_valid(): fn=action
 	var b:=T.button(screen,title,rect,fn,accent,body_px)
 	_wire(b,cmd)
 	b.set_meta("custom_focus",true)
@@ -272,11 +278,16 @@ func _focus_band(b:Button,accent:bool)->void:
 	if b.disabled: return
 	if b.has_focus():
 		var area:=Rect2(Vector2.ZERO,b.size).grow(-2)
-		b.draw_rect(area,Color(T.MINT,.18 if b.button_pressed else .11))
+		b.draw_rect(area,Color(T.MINT,.19 if b.button_pressed else .095))
 		if b.has_meta("app_slot"):
 			var x:=area.get_center().x
 			b.draw_line(Vector2(x-24,area.end.y),Vector2(x+24,area.end.y),SUN,3)
-		else: b.draw_rect(area,T.GOLD if b.button_pressed else T.FOCUS,false,2.)
+		elif b.text!="" and (b.alignment==HORIZONTAL_ALIGNMENT_LEFT or T.FONT.get_multiline_string_size(b.text,0,-1,body_px).x>b.size.x-23):
+			var x:=area.get_center().x
+			b.draw_line(Vector2(x-24,area.end.y-1),Vector2(x+24,area.end.y-1),SUN if not T.deep else LIGHT,3.)
+		else:
+			var inset:=maxf(4.,area.size.y*.18)
+			b.draw_line(Vector2(3,inset),Vector2(3,b.size.y-inset),SUN if not T.deep else LIGHT,3.)
 	elif accent:
 		T.action_bar(b,Rect2(Vector2.ZERO,b.size),false)
 
@@ -333,8 +344,6 @@ func _home() -> void:
 		_button("托盘 · %d 批已变质"%spoiled,"shop/owned",notice,true)
 	elif finished>0:
 		_button("成品待取 · %d 批"%finished,"shop/owned",notice,true)
-	elif s.coast.available(s) and s.coast.receipt:
-		_text("船已靠岸 · 运单在理货台",EDGE,509,notice.size.x,62,body_px,SUN)
 
 func _notification_sms() -> void:
 	var fresh:bool=f.unread(s)
@@ -424,7 +433,6 @@ func _icon(b:Button,id:int) -> void:
 		T.text(b,str(f.unread_count(s)),95,17,detail_px,T.FOCUS,30,HORIZONTAL_ALIGNMENT_CENTER)
 	var title:String=APPS[id][0]
 	var px:=body_px
-	b.draw_string(T.FONT,Vector2(1,113+px*.36),title,HORIZONTAL_ALIGNMENT_CENTER,147,px,Color(LCD,.88))
 	b.draw_string(T.FONT,Vector2(0,111+px*.36),title,HORIZONTAL_ALIGNMENT_CENTER,147,px,T.FOCUS if hot else INK)
 	b.draw_set_transform(Vector2.ZERO)
 
@@ -492,14 +500,14 @@ func _journal() -> void:
 	elif s.day.demand!="": news="街坊在找%s。"%s.inv.info(s.day.demand).name
 	elif s.weather_name()=="晴天" and s.facilities.units.values().any(func(u):return u.level>0 and u.batch.get("left",0)>0 and u.batch.line in s.facilities.SUN_CROPS):
 		news="日照充足，地上的作物长势好。"
-	elif s.weather_name()=="浓雾": news="灯塔每隔一分钟响一次。堤上能见度很低。"
+	elif s.weather_name()=="浓雾": news="浓雾压到堤上，灯塔都看不清了。"
 	elif s.weather_name() in ["雨天","暴雨"]:
 		news="暴雨停渡。" if s.weather_name()=="暴雨" else ""
 		if _can_collect_rain(): news+="集雨槽可以接雨了。"
 	var events:Dictionary=s.market.events(s.day.day)
 	var active:Array=events.values().filter(func(e):return e.end>0 or e.start==s.day.day)
 	if events.has("strike"):
-		news="港口停工，新单预计%s到。"%Relative.when(Stock.arrival(s,["coffee"]),s.day.day) if f.rank>=2 else "港口停工。"
+		news="港口停工，港货新单预计%s到。"%Relative.when(Stock.arrival(s,["coffee"]),s.day.day) if f.rank>=2 else "港口停工。"
 		if events.has("water"):
 			news+="\n"+("食堂还差 %d 瓶水。"%(2-s.market.given) if s.market.given<2 else "食堂的水已收齐。")
 	elif active and not (s.day.day in [13,14,15] and f.rank>=2):
@@ -607,9 +615,6 @@ func _rank() -> void:
 		var catalog:=_button("设备与扩建" if Access.facility(s,"expand") else "设备图纸","shop/shop",Rect2(EDGE,452,215 if owned else WIDTH,67))
 		catalog.set_meta("entry",true)
 		if owned: _button("已有图纸","shop/unlocked",Rect2(251,452,216,67))
-	if s.coast.available(s):
-		var slip:="回程单" if s.coast.receipt else ("托运簿" if f.rank>=3 else "街坊的样单")
-		_text(slip+"在理货台上。",EDGE,529,WIDTH,59,detail_px,SEA,1)
 
 func _upgrade_line(y:int,kind:String,tier:int,title:String,benefit:String,price:int)->void:
 	var at:=Vector2(58,y+55)
@@ -654,11 +659,11 @@ func _local_stock() -> void:
 		var name:String=s.inv.info(kind).name
 		_item_icon(kind,EDGE,y+15,50)
 		var title:String="饮用水 500 mL" if kind=="water" else name
-		_text(title,COPY_X,y,211,45,body_px)
+		_text(title,COPY_X,y,236,45,body_px)
 		var availability:="寄卖余 %d 袋"%left if kind=="coffee" else "今日余 %d"%left
 		if kind=="water": availability+=" 水质≥60"
 		elif Stock.Goods.FOOD.has(kind): availability+=" 饱腹+%d"%Stock.Goods.FOOD[kind][0]
-		if left>0: _text(availability,COPY_X,y+43,211,34,detail_px,SEA)
+		if left>0: _text(availability,COPY_X,y+43,236,39,detail_px,SEA)
 		var shortfall:int=spec.cost-s.day.cash
 		var caption:="买入 "+T.money(-spec.cost)
 		var no_space:bool=left>0 and shortfall<=0 and Stock.stock_bin(s,kind)==""
@@ -672,7 +677,7 @@ func _local_stock() -> void:
 			if blocked=="": blocked=kind
 		else: purchasable=true
 		var cmd:="local_buy/%s:%d:%d"%[kind,s.day.day,left]
-		var button:=_button(caption,cmd,Rect2(290,y+1,182,81))
+		var button:=_button(caption,cmd,Rect2(317,y+1,155,81))
 		button.accessibility_name=title+"　"+availability+"　"+caption
 		button.disabled=reason!="" or left==0 or shortfall>0 or no_space
 		if not button.disabled and (kind==recent or recent=="" and p.has_meta("sourcing_order") and p.get_meta("sourcing_kind","")==kind): button.set_meta("entry",true)
@@ -817,7 +822,7 @@ func _shop() -> void:
 	else:
 		_balance()
 		if _has_order(): _button("已订购","page/supply_log",Rect2(EDGE,TOOL_Y,112,TOOL_H))
-		if basket: _button("清单 %d"%basket.size(),"page/cart",Rect2(140,TOOL_Y,115,TOOL_H),true)
+		if basket: _button("清单 %d"%basket.size(),"page/cart",Rect2(146,TOOL_Y,115,TOOL_H),true)
 	var visible_rows:=rows.slice(index*5,index*5+5)
 	var dates:={}
 	var limits:={}
@@ -825,7 +830,7 @@ func _shop() -> void:
 		dates[Stock.arrival(s,basket+[kind])]=true
 		limits[Stock.remaining(s,kind)-basket.count(kind)]=true
 	var shared_limit:bool=not full and not _has_order() and visible_rows.size()>1 and limits.size()==1 and limits.keys()[0]>0
-	if shared_limit: _text("每样余 %d"%limits.keys()[0],EDGE,TOOL_Y,112,TOOL_H,detail_px,SEA,0)
+	if shared_limit: _text("每样余 %d"%limits.keys()[0],EDGE,TOOL_Y,124,TOOL_H,detail_px,SEA,0)
 	var common:bool=not full and dates.size()==1
 	if common:
 		_text("预计%s到"%Relative.when(dates.keys()[0],s.day.day),121,533,245,54,body_px,SEA,1)
@@ -840,12 +845,18 @@ func _shop() -> void:
 		if not shared_limit: note+=(" · 余%d" if note else "今日余 %d")%left
 		if not full and left>0 and not common:
 			note+=(" · " if note else "")+"%s到"%Relative.when(Stock.arrival(s,basket+[kind]),s.day.day)
-		_product(kind,title,y,note!="")
-		if qty: _text("已选 %d"%qty,312,y+43,146,34,detail_px,SEA,2)
+		_products[kind]=_product(kind,title,y,note!="")
 		if T.FONT.get_string_size(note,0,-1,detail_px).x>225: note=note.replace("今日","").replace(" ","")
-		if note: _text(note,COPY_X,y+38,231,35,detail_px,SEA)
+		_prices[kind]=_text(note,COPY_X,y+38,231,35,detail_px,SEA)
 		if shared_limit: note+=" 今日余 %d"%left
-		var b:=_button(T.money(Stock.STOCK[kind])+"  ＋","add_cart/"+kind,Rect2(310,y if qty else y+6,159,48 if qty else 60))
+		if qty:
+			_text(T.money(Stock.STOCK[kind]),316,y,151,36,detail_px,SEA,1)
+			var units:=_qty_button(kind,qty,Rect2(314,y+33,153,46))
+			if not focus_item and p.get_meta("sourcing_kind","")==kind:
+				units.set_meta("entry",true)
+				focus_item=true
+			continue
+		var b:=_button(T.money(Stock.STOCK[kind])+"  ＋","add_cart/"+kind,Rect2(310,y+6,159,60))
 		var reason:=Stock.add_error(s,basket,kind)
 		if reason=="": reason=Plan.buy_error(p,kind,false)
 		if reason!="" and reason.length()<=6: b.text=reason
@@ -853,7 +864,6 @@ func _shop() -> void:
 		b.disabled=reason!=""
 		b.tooltip_text=reason if b.disabled else note+"　"+s.facilities.tracked_hint(s,kind)
 		b.accessibility_name=("加入清单 " if reason=="" else reason+" ")+title+" "+T.money(Stock.STOCK[kind])+"　"+note
-		if qty: b.accessibility_name+="　已选 %d 件"%qty
 		if common: b.accessibility_name+="　预计%s到"%Relative.when(dates.keys()[0],s.day.day)
 		var target:String=p.get_meta("sourcing_kind","") if p.has_meta("sourcing_order") else ""
 		if kind==target: b.add_theme_color_override("font_color",SUN)
@@ -869,9 +879,9 @@ func _item_icon(kind:String,x:int,y:int,side:int) -> void:
 	icon.mouse_filter=MOUSE_FILTER_IGNORE
 	icon.draw.connect(func(): Icons.draw_item(icon,kind,Rect2(0,0,side,side)))
 
-func _product(kind:String,title:String,y:int,detail:=true) -> void:
+func _product(kind:String,title:String,y:int,detail:=true) -> Label:
 	_item_icon(kind,EDGE,y+10,50)
-	_text(title,COPY_X,y,230,40 if detail else 72,body_px)
+	return _text(title,COPY_X,y,230,40 if detail else 72,body_px)
 
 func _manifest() -> void:
 	var units:Array=s.facilities.units.values()
@@ -934,6 +944,123 @@ func _supply_pages(index:int,page_count:int,has_eta:=false) -> void:
 	if index<page_count-1: _button("下一页","page/"+p.page+":"+str(index+1),Rect2(342,536,127,53))
 	if not has_eta: _text("%d / %d"%[index+1,page_count],146,530,194,62,detail_px,SEA,1)
 
+func writing_count()->bool:
+	return is_instance_valid(_entry) and _entry.active
+
+func apply_count()->bool:
+	if not _written_cart or writing_count() or not is_visible_in_tree(): return false
+	p.set_meta("cart",_written_cart)
+	_written_cart=[]
+	return true
+
+func _qty_button(kind:String,n:int,rect:Rect2)->Button:
+	var units:=_button("%d 件"%n,"cart_qty/"+kind,rect,false,_edit_units.bind(kind,rect))
+	units.accessibility_name="改"+Stock.title(s,kind)+"的件数，现有 %d 件"%n
+	units.draw.connect(func():
+		var y:=units.size.y-4
+		units.draw_line(Vector2(14,y),Vector2(units.size.x-14,y),SEA if units.has_focus() else HAIRLINE,2.))
+	return units
+
+func _draft(kind:String,n:int,base:Array)->Array:
+	var draft:=base.duplicate()
+	for i in maxi(0,base.count(kind)-n): draft.remove_at(draft.rfind(kind))
+	for i in maxi(0,n-base.count(kind)): draft.append(kind)
+	return draft
+
+# 这里改的是整行总数。把旧行暂时拿出来，按箱位、商号配额和委托缺口三者中较小的算。
+func _line_limit(kind:String,base:Array)->int:
+	var current:=base.count(kind)
+	var room:int=Stock.LIMIT-f.deliveries.size()-base.size()+current
+	var limit:=clampi(Stock.remaining(s,kind),0,maxi(0,room))
+	if p.get_meta("sourcing_order","")!="":
+		for n in range(current,limit):
+			if Plan.buy_error(p,kind,false,_draft(kind,n,base))!="": return n
+	return limit
+
+func _editing_line(kind:String,limit:int,priced:bool)->String:
+	var cost:="" if priced else T.money(Stock.STOCK[kind])+"  "
+	if not _charge and kind in Stock.Goods.WATER: return "未检  "+cost+"限%d件"%limit
+	return cost+"最多 %d 件"%limit
+
+func _unit_error(n:int,kind:String,base:Array,day:int,stamp:int)->String:
+	if not is_inside_tree() or p.s!=s or s.day.day!=day or f.supply_serial!=stamp or p.get_meta("cart",[])!=base:
+		return "清单有变，请重新核对。"
+	if not Stock.local_open(s) or f.rank<2 or not Stock.allowed(s,kind): return "现在不能订这件货。"
+	if n<0: return ""
+	if n==0: return "至少填 1 件。"
+	var available:=Stock.remaining(s,kind)
+	var room:int=Stock.LIMIT-f.deliveries.size()-base.size()+base.count(kind)
+	if n>room and room<available: return "箱位有限，这行最多 %d 件。"%maxi(0,room)
+	if n>available: return "这件货今天最多订 %d 件。"%available
+	if n>base.count(kind):
+		for i in range(base.count(kind),n):
+			var why:=Plan.buy_error(p,kind,false,_draft(kind,i,base))
+			if why!="": return why+"，最多 %d 件。"%i if i else why
+	return ""
+
+func _amount(kind:String,n:int)->String:
+	var each:=T.money(Stock.STOCK[kind])
+	return each if n==1 else each+"/件  "+T.money(n*Stock.STOCK[kind])
+
+func _edit_units(kind:String,rect:Rect2,first:=-1)->void:
+	if writing_count() or not is_visible_in_tree() or p.page not in ["cart","supply"]: return
+	var base:Array=p.get_meta("cart",[]).duplicate()
+	var current:=base.count(kind)
+	var row:Label=_prices[kind]
+	var previous_row:=row.text
+	var product:Label=_products.get(kind)
+	var title_height:=product.size.y if product else 0.
+	if product: product.size.y=40
+	var summary=_charge
+	var previous:=""
+	var blocked:=false
+	if _charge:
+		previous=_charge.text
+		blocked=_charge.disabled
+		_charge.disabled=true
+	else:
+		summary=_text("",EDGE,FOOT_Y,WIDTH,64,body_px,SUN,1)
+		summary.add_theme_stylebox_override("normal",T.box(LCD,LCD,0,0))
+	var edit:=Count.new()
+	_entry=edit
+	edit.digits=2
+	edit.validate=_unit_error.bind(kind,base,s.day.day,f.supply_serial)
+	edit.changed.connect(func(n:int,reason:String):
+		var valid:=n>0 and reason==""
+		var limit:=_line_limit(kind,base)
+		row.text=_editing_line(kind,limit,product!=null and current>0)
+		if reason=="": edit.accessibility_description="这一行最多 %d 件。"%limit+edit.accessibility_description
+		var draft:=_draft(kind,n,base) if valid else base
+		var subtotal:=Stock.cost(draft)
+		var total:=subtotal+Stock.FREIGHT
+		if _fees:
+			_fees.text="货款 %s　运费 %s"%[T.money(subtotal),T.money(Stock.FREIGHT)] if valid else "运费 "+T.money(Stock.FREIGHT)
+		var status:=reason
+		if reason=="" and valid:
+			status="合计 "+T.money(total) if _fees else "货款 %s　运费 %s"%[T.money(subtotal),T.money(Stock.FREIGHT)]
+			if total>s.day.cash: status="还差 %s　合计 %s"%[T.money(total-s.day.cash),T.money(total)]
+		summary.text=status
+		summary.add_theme_color_override("font_disabled_color" if _charge else "font_color",ALERT if reason!="" or total>s.day.cash else SUN))
+	edit.cancelled.connect(func():
+		row.text=previous_row
+		if product: product.size.y=title_height
+		if _charge:
+			_fees.text="货款 %s　运费 %s"%[T.money(Stock.cost(base)),T.money(Stock.FREIGHT)]
+			_charge.text=previous
+			_charge.disabled=blocked
+			_charge.add_theme_color_override("font_disabled_color",ALERT if blocked else T.DISABLED)
+		else:
+			summary.hide()
+			summary.queue_free())
+	edit.committed.connect(func(n:int):
+		if not _charge:
+			summary.hide()
+			summary.queue_free()
+		_written_cart=_draft(kind,n,base)
+		p.command.emit("write_cart")
+		_written_cart=[])
+	edit.begin(screen,rect,body_px,"件",Stock.title(s,kind),str(current) if current else "",first)
+
 func _cart() -> void:
 	var basket:Array=p.get_meta("cart",[])
 	var groups:={}
@@ -968,22 +1095,15 @@ func _cart() -> void:
 		var qty:int=groups[kind]
 		_item_icon(kind,EDGE,y+8,50)
 		_text(title,COPY_X,y,224,37,body_px)
-		var amount:=T.money(qty*Stock.STOCK[kind])
-		_text(amount,COPY_X,y+36,224,35,detail_px,SEA)
-		var minus:=_button("−" if qty>1 else "×","remove_cart/"+kind,Rect2(305,y,57,58))
-		minus.accessibility_name=("减少一件" if qty>1 else "移除")+title
-		minus.tooltip_text=minus.accessibility_name
-		minus.accessibility_description="%d 件，%s"%[qty,amount]
+		_prices[kind]=_text(_amount(kind,qty),COPY_X,y+36,226,35,detail_px,SEA)
+		var units:=_qty_button(kind,qty,Rect2(304,y+5,104,57))
+		var remove:=_button("×","remove_cart/"+kind,Rect2(412,y+5,55,57))
+		remove.accessibility_name="移除%d件%s"%[qty,title]
+		remove.tooltip_text=remove.accessibility_name
+		units.accessibility_description=_prices[kind].text
 		if qty>Stock.remaining(s,kind) or (not reduce and missing and not switch_local and basket.size()>1 and Stock.STOCK[kind]>=missing):
-			reduce=minus
-		_text(str(qty),362,y,49,58,body_px,INK,1)
-		var plus:=_button("＋","add_cart/"+kind,Rect2(410,y,60,58))
-		plus.accessibility_name="再加一件"+title
-		plus.accessibility_description=minus.accessibility_description
-		plus.tooltip_text=Stock.add_error(s,basket,kind)
-		if plus.tooltip_text=="": plus.tooltip_text=Plan.buy_error(p,kind,false)
-		plus.disabled=plus.tooltip_text!=""
-		if plus.disabled: plus.accessibility_name=title+" "+plus.tooltip_text
+			reduce=units
+		if n==0: units.set_meta("entry",true)
 	if reduce: reduce.set_meta("entry",true)
 	var eta:=Stock.arrival(s,basket)
 	var delayed:bool=basket.any(func(k):return k in Stock.PORT) and eta>Stock.arrival(s,basket.filter(func(k):return k not in Stock.PORT))
@@ -992,13 +1112,14 @@ func _cart() -> void:
 	if delayed:
 		_text(due,19,402,449,41,body_px,ALERT,1)
 		_text("一楼雨棚下 · 燕子铁箱",19,443,449,33,detail_px,SEA,1)
-		_text(fees,19,476,449,41,body_px,INK,1)
+		_fees=_text(fees,19,476,449,41,body_px,INK,1)
 	else:
 		_text(due+" · 一楼燕子铁箱",19,405,449,47,body_px,INK,1)
-		_text(fees,19,457,449,45,body_px,SEA,1)
+		_fees=_text(fees,19,457,449,45,body_px,SEA,1)
 	var title:="还差 %s    合计 %s"%[T.money(missing),T.money(total)] if missing else "确认订购    %d 件    %s"%[basket.size(),T.money(-total)]
 	if issue!="": title=issue
 	var pay:=_button(title,"checkout/"+str(f.supply_serial),Rect2(EDGE,FOOT_Y,WIDTH,64),not missing and issue=="")
+	_charge=pay
 	pay.disabled=missing>0 or issue!=""
 	if pay.disabled: pay.add_theme_color_override("font_disabled_color",ALERT)
 
@@ -1040,11 +1161,11 @@ func _dial() -> void:
 		if s.day.shop=="open":
 			_text("有客人在吧？打烊了再给我打过来。",21,204,438,166,body_px)
 		elif f.rank>=2 and f.supply_serial==0:
-			_text("头回拿货吧？几家的货凑一箱，运费收 %d G。货到一楼雨棚下，箱上有只金燕子。"%Stock.FREIGHT,21,184,438,189,body_px)
+			_text("几家的货能拼一箱，运费 %d G。分机发给你了。大件拨 05，得去南堤取。"%Stock.FREIGHT,21,184,438,189,body_px)
 		elif f.rank>=2:
-			_text("老雷？码头这边的货都挂在订购栏，缺什么就去挑。",21,204,438,166,body_px)
+			_text("老雷，缺什么直接打分机。南堤托运是 05，船到了得自己去取。",21,204,438,166,body_px)
 		else:
-			_text("走船光运费就得 %d G。先去旧街摊拿几件吧。等你扩成%s，我再给你发整箱。"%[Stock.FREIGHT,s.trade.LEVELS[2]],21,174,443,208,body_px)
+			_text("走船得 %d G。先去旧街摊拿几件。等你扩成%s，我给你发整箱。分机号我先抄给你。"%[Stock.FREIGHT,s.trade.LEVELS[2]],21,174,443,208,body_px)
 		if Stock.local_open(s):
 			if f.rank>=4: _button("查看供货","supplier/5",Rect2(18,404,450,70),true)
 			elif f.rank>=2: _button("查看供应商","page/suppliers",Rect2(18,404,450,70),true)
@@ -1054,23 +1175,22 @@ func _dial() -> void:
 		return
 	if Phone.contacts().has(digits) and Phone.known(s,digits):
 		var who:Dictionary=Phone.contacts()[digits]
-		var name:String=SOURCES.keys()[int(digits)-1] if digits in ["01","02","03","04"] else who.name
-		_caller("旧街摊" if f.rank==1 else name,digits)
+		var name:String=SOURCES.keys()[int(digits)-1] if digits in ["02","03","04"] else ("旧街摊" if digits=="01" else "南堤托运")
+		_caller(name,digits)
 		var line:String=who.line
-		if f.rank==1:
-			line="缺什么？挑好我就给你送到柜上。"
-		elif digits in ["01","02","03","04"]:
-			if digits=="02": line="螺丝和铁管都有。缺哪样，挑好了我给你装箱。"
-			if f.supply_serial==0: line="老雷，货单发你手机了。几家拼一箱，运费一共 %d G。"%Stock.FREIGHT
+		if digits=="01": line="缺什么？挑好我就给你送到柜上。"
+		elif digits=="02": line="螺丝和铁管都有。缺哪样，挑好了我给你装箱。"
+		elif digits=="03": line="拆机件慢一天。别的货跟它拼箱，也得一起等。"
+		elif digits=="04": line="今天的种子刚晒好。给你包一包？"
 		if s.day.shop=="open": line="先招呼客人吧，等你打烊再说。"
 		_text(line,21,175,438,177,body_px,INK)
 		if s.day.shop=="open":
 			_button("挂断","phone",Rect2(18,515,450,65))
 			return
-		if f.rank>=2 and digits in ["01","02","03","04"]:
+		if f.rank>=2 and digits in ["02","03","04"]:
 			_button("查看供货","supplier/"+str(int(digits)-1),Rect2(18,404,450,70),true)
 		elif digits=="05" and f.rank>=2:
-			_button("查看船期和托运柜","market/freight",Rect2(18,404,450,70),true)
+			_button("问船期","market/freight",Rect2(18,404,450,70),true)
 		elif digits=="01" and Stock.local_open(s):
 			_button("旧街补货","page/local_stock",Rect2(18,404,450,70),true)
 		elif f.rank==1 and Growth.allows(s,"upgrade"):
@@ -1082,20 +1202,23 @@ func _dial() -> void:
 		_button("港口供货人 682-3017","pad:"+PORT_NUMBER,Rect2(13,56,294,56))
 		number.position.x=312
 		number.size.x=167
-	for i in (5 if f.rank>=2 else 0):
-		var code:="0"+str(i+1)
-		if not Phone.known(s,code): continue
-		var b:=_button(SOURCES.keys()[i] if i<4 else str(Phone.contacts()[code].name),"pad:"+code,Rect2(15,127+i*70,263,62))
+	var contacts:Array=[]
+	if f.rank>=2:
+		for key in ["01","02","03","04","05"]:
+			if Phone.known(s,key): contacts.append(key)
+	var wide:=contacts.is_empty()
+	var short_names:={"01":"旧街摊","02":"七号码头","03":"电子市场","04":"温室","05":"南堤托运"}
+	for i in contacts.size():
+		var code:String=contacts[i]
+		var b:=_button(code+"  "+short_names[code],"pad:"+code,Rect2(15,127+i*70,263,62))
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		b.accessibility_name=b.text
 	for i in 12:
 		var key:String="123456789*0#"[i]
-		var wide:bool=f.rank<2
 		var b:=_button(key,"pad:"+key,Rect2((20 if wide else 286)+(152 if wide else 64)*(i%3),127+floori(i/3.)*(89 if s.pickup.news_on else 94),142 if wide else 59,83 if s.pickup.news_on else 86))
 		b.add_theme_stylebox_override("normal",T.box(Color(INK,.068)))
 	if s.pickup.news_on:
-		var rank_one:bool=f.rank<2
-		_button("探访船  "+s.pickup.NUMBER_PRINT,"pad:"+s.pickup.NUMBER,Rect2(17,480 if not rank_one else 491,266 if not rank_one else 450,43))
+		_button("探访船  "+s.pickup.NUMBER_PRINT,"pad:"+s.pickup.NUMBER,Rect2(17,491 if wide else 480,450 if wide else 266,43))
 	_call=_button("拨打","pad:#",Rect2(EDGE,530,215,60),true)
 	_button("清空","pad:clear",Rect2(249,530,218,60))
 
@@ -1201,6 +1324,13 @@ func _input(ev:InputEvent) -> void:
 	var viewport:=get_viewport()
 	var k:int=ev.keycode
 	var focus:=viewport.gui_get_focus_owner()
+	if p.page in ["supply","cart"] and focus is Button:
+		var intent:String=focus.get_meta("intent","")
+		var pressed:=Count.digit(ev)
+		if pressed>=0 and (intent.begins_with("cart_qty/") or intent.begins_with("add_cart/")):
+			viewport.set_input_as_handled()
+			_edit_units(intent.get_slice("/",1),focus.get_rect(),pressed)
+			return
 	if k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
 		if focus and not focus is Button: return
 		_navigate(k,focus)

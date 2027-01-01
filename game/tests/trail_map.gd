@@ -141,23 +141,37 @@ func check_tab_ink() -> void:
 	var clip:=button("clip_paper")
 	var label:=Index.clip_label(clip,g.panel.show_keys)
 	var text_end:=Index.CLIP_TEXT_X+T.story().get_string_size(label,0,-1,T.px(T.LINE_ITEM)).x
-	check(text_end<=clip.size.x,"整句纸夹动作在热区内 "+label)
+	check(text_end+clip.position.x<720. and clip.size.x<128.,"纸夹按实物命中，浮字不越过折痕 "+label)
 	for page in g.s.harbor.trail.stories.maps():
 		var name_tag:String=Index.NAMES[page.motif]
-		var width:=T.story().get_string_size(name_tag,0,-1,T.px(T.LINE_ITEM)).x
+		var width:=T.PENCIL.get_string_size(name_tag,0,-1,T.px(T.LINE_ITEM)).x
 		check(Index.TAB_TEXT_X+width<Index.TAB_WIRE_X-73*Index.TAB_WIRE_SCALE,"纸夹不压签名 "+name_tag)
 
 func _check_drawn_copy()->void:
 	var sheet:=preload("res://ui/trail_map.gd")
 	for page in g.s.harbor.trail.stories.maps():
-		check(T.display().get_string_size(page.title,0,-1,T.px(T.TITLE)).x<=335,"纸图标题完整 "+page.title)
+		for char_text in str(page.title)+str(page.note)+str(Index.NAMES[page.motif]):
+			check(T.PENCIL.has_char(char_text.unicode_at(0)),"纸图手迹齐全 "+char_text)
+		check(T.PENCIL.get_string_size(page.title,0,-1,T.px(sheet.HEADING)).x<=sheet.COPY_WIDTH,"纸图标题完整 "+page.title)
 		check(T.story().get_string_size(page.source,0,-1,T.px(T.LINE_ITEM)).x<=sheet.COPY_WIDTH,"来路完整 "+page.source)
 		for line in page.note.replace("，","，\n").split("\n",false):
-			check(T.story().get_string_size(line,0,-1,T.px(T.BODY)).x<=sheet.COPY_WIDTH,"手记未漏字 "+line)
+			check(T.PENCIL.get_string_size(line,0,-1,T.px(sheet.LONG_NOTE)).x<=sheet.COPY_WIDTH,"手记未漏字 "+line)
 		check(not Copy.editorial(page.note+page.title+page.source),"手记没有工程字眼 "+page.title)
 	for intent in ["back","previous_paper","next_paper"]:
-		var b:=button(intent)
-		if b: check(b.get_theme_font_size("font_size")==T.px(T.BODY),"翻页与收起同字号 "+intent)
+		check(not button(intent),"不再重复画纸底按钮 "+intent)
+
+func _pull_map(delta_x:float,lose_focus:=false)->void:
+	var origin:=Vector2(830,463)
+	_left_edge(origin,true)
+	var move:=InputEventMouseMotion.new()
+	move.position=origin+Vector2(delta_x,0)
+	move.relative=Vector2(delta_x,0)
+	move.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(move,true)
+	if lose_focus:
+		root.focus_exited.emit()
+		root.focus_entered.emit()
+	_left_edge(move.position,false)
 
 func _door_extremes()->void:
 	g.command("new")
@@ -199,8 +213,10 @@ func _door_extremes()->void:
 		check(not g.panel.visible and s.day.raid=="fresh" and s.harbor.rewards.size()==1 and g.world.goal=="","不操作也可原位收起 "+style)
 
 func shot(label: String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if button("clip_paper"): check_tab_ink()
-	check(Copy.leak(g.panel).is_empty(), label + " 不暴露内部编号")
+	var leak:=Copy.leak(g.overlay)
+	check(leak.is_empty(), label + " 核对含台面、提示与读屏在内的界面 "+leak)
 	if DisplayServer.get_name()=="headless" or "--shots" not in OS.get_cmdline_user_args(): return
 	var folder := OS.get_environment("FOG_TRAIL_SHOTS")
 	if folder=="": folder=ProjectSettings.globalize_path("res://../build/trail-map").simplify_path()
@@ -283,9 +299,9 @@ func review(large: bool) -> void:
 	pick("laundry","story_coat")
 	var snapshot: Dictionary = t.dump()
 	key(KEY_M)
-	check(g.panel.page=="night" and g.panel.arg=="papers" and button("back")!=null,"M 翻看捡到的旧纸图")
+	check(g.panel.page=="night" and g.panel.arg=="papers" and not button("back"),"M 翻看捡到的旧纸图")
 	if g.panel.page!="night": return
-	check(g.panel._choices.size()==1 and not g.panel.shortcuts.has(KEY_E),"仅一张时只可收起")
+	check(g.panel._choices.is_empty() and not g.panel.shortcuts.has(KEY_E),"仅一张时只可收起")
 	check(page_is("lanes"),"无其他地段进度与文字")
 	await shot("yard"+suffix)
 	click(Vector2(813,453))
@@ -294,7 +310,7 @@ func review(large: bool) -> void:
 	key(KEY_RIGHT)
 	check(page_is("lanes") and t.dump()==snapshot and s.harbor.marked=="","不能选点、翻出未收集的图或传送")
 	if large: key(KEY_M)
-	else: press("back")
+	else: click(Vector2(782,431),MOUSE_BUTTON_RIGHT)
 	check(not g.panel.visible and s.away(),"关闭地图仍在途中")
 	s.feet = Vector2(t.HOME_X,615)
 	s.level = 1
@@ -305,7 +321,7 @@ func review(large: bool) -> void:
 	var before_clip:Dictionary=s.dump().duplicate(true)
 	key(KEY_M)
 	check(page_is("harbor") and button("paper/lanes")!=null and button("paper/harbor")!=null,"第二张到手才露出两张纸签，另一个新局不沿用旧夹")
-	check(not button("paper/works") and not button("paper/signal") and g.panel._choices.size()==6,"未捡的图没有占位签和动作")
+	check(not button("paper/works") and not button("paper/signal") and g.panel._choices.size()==3,"未捡的图没有占位签和动作")
 	check(button("clip_paper")!=null,"拿到第二张以后才有纸夹")
 	if not button("clip_paper"): return
 	key(KEY_6)
@@ -313,7 +329,10 @@ func review(large: bool) -> void:
 	await shot("pair"+suffix)
 	var tab_button:=button("paper/lanes")
 	click(tab_button.get_global_transform()*Vector2(15,34),MOUSE_BUTTON_RIGHT)
-	check(page_is("harbor"),"按错鼠标键不跳页")
+	check(not g.panel.visible and g.world.goal=="","图签上右键只收图，不选签或移动")
+	key(KEY_M)
+	check(page_is("harbor"),"再次摊开仍是上次的图")
+	tab_button=button("paper/lanes")
 	tab_button.grab_focus()
 	key(KEY_DOWN)
 	key(KEY_ENTER)
@@ -379,7 +398,11 @@ func review(large: bool) -> void:
 	g.world.markers=shop_markers
 	key(KEY_M)
 	check(page_is("signal"),"取下后仍按原来顺序先翻最近一张")
-	press("previous_paper")
+	_pull_map(180.,true)
+	check(page_is("signal"),"按住图页时失焦，回到原页")
+	_pull_map(27.)
+	check(page_is("signal"),"短拖不换页")
+	_pull_map(141.)
 	check(page_is("heights"),"鼠标翻至前一张")
 	await shot("hill"+suffix)
 	key(KEY_LEFT)
@@ -393,8 +416,12 @@ func review(large: bool) -> void:
 	await shot("wharf"+suffix)
 	key(KEY_RIGHT)
 	check(page_is("works"),"右键翻页")
-	press("next_paper")
+	_pull_map(-157.)
 	check(page_is("market") and snapshot==t.dump(),"翻页不改存档")
+	click(Vector2(7,8),MOUSE_BUTTON_WHEEL_DOWN)
+	check(page_is("market"),"黑边上的滚轮不翻纸图")
+	_pull_map(-1990.)
+	check(page_is("market") and snapshot==t.dump(),"拖出游戏窗口松手不翻页")
 	click(Vector2(772,397),MOUSE_BUTTON_WHEEL_DOWN)
 	check(page_is("heights"),"滚轮向下翻一张")
 	click(Vector2(772,397),MOUSE_BUTTON_WHEEL_UP)
@@ -413,12 +440,13 @@ func review(large: bool) -> void:
 	key(KEY_M)
 	check(not g.panel.visible,"改键后原键不生效")
 	key(KEY_U)
-	check(button("back")!=null and button("back").text.begins_with("U"),"新地图键显示和操作一致")
+	check(page_is("signal") and not button("back"),"新地图键打开，纸面不排按键行")
 	key(KEY_U)
 	g.panel.show_keys=false
 	key(KEY_U)
-	check(button("back")!=null and button("back").text=="收起" and button("next_paper").text=="下一张","隐藏键位提示")
-	key(KEY_U)
+	check(page_is("signal") and not button("back") and not button("next_paper"),"隐藏键位提示")
+	click(Vector2(95,575))
+	check(not g.panel.visible and g.world.goal=="","图外按下松开收回纸张，不穿透场景")
 	g.panel.show_keys=true
 	check(Main.KeyMap.rebind(KEY_M,KEY_3)=="","把地图键换到数字键")
 	key(KEY_3)

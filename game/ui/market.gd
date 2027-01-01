@@ -42,7 +42,7 @@ static func _counter(p,key:String) -> void:
 	var d=s.day
 	var m=s.market
 	var large:bool=p.large_type
-	L.open(p,"柜台存根",978,686)
+	L.open(p,"柜台存根",978,686,1312,760,false)
 	L.button(p,"寄修","desk/mail",244,23,98,false,52,20)
 	L.button(p,"电话","phone",356,23,98,false,52,20)
 	if m.partners: L.button(p,"批购 %d"%m.partner_count(s),"market/buyers",471,23,145,false,52,20)
@@ -180,9 +180,8 @@ static func _buyers(p) -> void:
 static func contract(p,o:Dictionary,booking:=false) -> void:
 	var s=p.s
 	if o.is_empty():
-		L.open(p,"委托",704,342,920,390)
+		L.open(p,"委托",704,218,920,240)
 		L.label(p,"这份委托已处理。",44,123,601,59)
-		L.button(p,"返回","back",44,246,174)
 		return
 	var m=s.market
 	var modern:bool=s.flow.modern
@@ -208,7 +207,7 @@ static func contract(p,o:Dictionary,booking:=false) -> void:
 	var h:=302+body_h+57*lines.size()+45*hints+(0 if on_delivery else 104)
 	var x:=52 if modern else 224
 	var edge:=1020
-	L.open(p,o.name+("的预订" if booking or o.id=="tao" else "的委托"),1064,h,1392,h+10)
+	L.open(p,o.name+("的预订" if booking or o.id=="tao" else "的委托"),1064,h,1392,h+10,false)
 	if not modern:
 		p.paint(3,Rect2(0,99,238,316))
 		L.icon(p,o.kind,57,113+body_h,117 if p.large_type else 98)
@@ -268,39 +267,47 @@ static func _stock(p) -> void:
 static func _expand(p) -> void:
 	var d=p.s.day
 	var m=p.s.market
-	L.open(p,"临街门面",822,520,1192,590)
-	p.paint(6,Rect2(0,95,254,330))
-	L.label(p,T.money(d.cash),278,103,498,50)
 	var late:bool=d.hour==11 and d.shop=="fresh"
 	var blocked:bool=d.hour>=18 or d.shop=="open"
+	var payable:bool=not blocked and ((p.s.inv.shelves<6 and d.cash>=40) or (not m.facade and d.cash>=60))
+	L.open(p,"临街门面",822,520 if payable else 443,1192,558 if payable else 465,not payable)
+	p.paint(6,Rect2(0,95,254,330))
+	L.label(p,T.money(d.cash),278,103,498,50)
 	L.button(p,"添一架　多 6 格　−40 G" if p.s.inv.shelves<6 else "已备齐六架","deal/shelf",258,190,520).disabled=p.s.inv.shelves>=6 or blocked or d.cash<40
 	L.button(p,"修缮门面招徕客人　−60 G" if not m.facade else "门面已修好","deal/front",258,266,520).disabled=m.facade or blocked or d.cash<60
 	L.label(p,"白天歇业时可施工" if blocked else "耗时 1 小时"+("   将错过营业" if late else ""),278,337,498,53,22,T.RUST if late else T.SOFT)
-	L.button(p,"返回","back",44,418,166)
+	if payable: L.button(p,"返回","back",44,418,166).grab_focus()
+	else: L.focus_close(p,"返回")
 
 static func _canteen(p) -> void:
 	var s=p.s
 	var d=s.day
 	var m=s.market
-	var water:int=s.inv.count_kind("water")
+	var water:int=m.options(s,"water").size()
 	var line := "小满正擦着那把没收好的伞。"
 	if d.day==15: line="港口说要停运，食堂想多备两瓶水。"
-	elif d.day in [16,17]: line="食堂收到 %d / 2 瓶水。%s" % [m.given,"够开两口锅了。" if m.given==2 else "还差 %d 瓶。"%(2-m.given)]
+	elif d.day in [16,17]: line=["食堂开两口锅，还缺两瓶水。","第二口锅还缺一瓶水。","两口锅的水都齐了。"][m.given]
 	elif d.day>=18: line=["补给船来了。小满把剩下的干粮裹好。","那瓶水够一锅。今天又能两锅一起开了。","两口锅都冒着汽。小满指了指你送来的空瓶。"][m.given]
-	L.open(p,"轮渡食堂",836,687,1270,760)
+	var donate:bool=d.day in [16,17] and m.given<2 and water>0
+	var message:bool=s.harbor.driver_found and not m.flags.get("sent",false)
+	var reunion:bool=s.harbor.registered and m.flags.get("sent",false) and not m.flags.get("reunion",false)
+	var choice:bool=donate or message or (reunion and d.hour>=18)
+	var tail:bool=s.trade._cen_seen or m.flags.get("handoff",false) or s.note or s.harbor.ledger_read
+	var height:=(649 if tail else 479)+(86 if choice else 0)
+	L.open(p,"轮渡食堂",836,height,1270,height+20,not choice)
 	p.paint(8,Rect2(0,104,260,340))
 	L.paragraph(p,line,278,104,518,102,24)
 	var y:=221
-	if d.day in [16,17] and m.given<2 and water>0:
+	if donate:
 		L.entry(p,"给食堂一瓶水　%d → %d%s"%[water,water-1,"　最后一瓶" if water==1 else ""],"deal/donate",268,y,528,water>1)
 		y+=65
 	for kind in ["clue","ledger"]:
 		if not m.options(s,kind).is_empty():
 			L.button(p,"交给阿岑 · "+s.inv.info(kind).name,"market/pass:"+kind,268,y,528)
 			y+=65
-	if s.harbor.driver_found and not m.flags.get("sent",false):
+	if message:
 		L.button(p,"告诉食堂，老梁还平安","deal/message",268,y,528)
-	elif s.harbor.registered and m.flags.get("sent",false) and not m.flags.get("reunion",false):
+	elif reunion:
 		if d.hour>=18: L.button(p,"留下来，陪他们吃晚饭","deal/supper",268,y,528)
 		else: L.label(p,"小满给老梁留了晚饭。",278,y,518)
 	elif m.flags.get("reunion",false):
@@ -311,14 +318,15 @@ static func _canteen(p) -> void:
 		L.paragraph(p,"原件在阿岑那儿。等她来店里再问。",44,500,745,113)
 	elif not m.flags.get("handoff",false) and (s.note or s.harbor.ledger_read):
 		L.paragraph(p,"阿岑说，她得亲眼看看原件。没有原件，还能去南堤查旧磅房。",44,500,745,113)
-	L.button(p,"返回","back",42,int(p.card.size.y)-85,151)
+	if choice: L.button(p,"返回","back",42,int(p.card.size.y)-85,151).grab_focus()
+	elif p._choices.is_empty(): L.focus_close(p,"返回")
 
 static func _handoff(p,key:String) -> void:
 	if not key in ["clue","ledger"] or p.s.market.options(p.s,key).is_empty():
 		p.arg="canteen"
 		_canteen(p)
 		return
-	L.open(p,p.s.inv.info(key).name,792,520,1148,558)
+	L.open(p,p.s.inv.info(key).name,792,520,1148,558,false)
 	L.icon(p,key,55,112,175)
 	L.paragraph(p,"阿岑会收走原件，店里不再留存。",278,159,470,143,24,T.RUST)
 	L.button(p,"留着","back",44,416,154).grab_focus()
@@ -352,78 +360,95 @@ static func _ship(p) -> void:
 	p.paint(2 if landed else (1 if paid else 0),Rect2(-41,80,408,551))
 
 static func _freight(p,id:String) -> void:
+	const Book=preload("res://ui/charter.gd")
 	var s=p.s
 	var m=s.market
 	var d=s.day
 	var waiting:Array=s.inv.list_at("freight")
 	var paid:bool=not m.inbound.is_empty()
 	if id=="charter" and not paid and waiting.is_empty() and m.flags.get("landed",false):
-		preload("res://ui/charter.gd").new().setup(p)
+		Book.new().setup(p)
 		return
 	var bill:Dictionary=m.inbound if paid else m.waybill(s,id)
-	var next:int=d.day-d.day%3+3
 	var listing:bool=waiting.is_empty() and bill.is_empty()
-	var counter:bool=listing or paid or not waiting.is_empty()
-	L.open(p,"南堤补给船")
-	_ship(p)
-	if not paid and waiting.is_empty(): L.right(p,"%d G"%d.cash,720,26,256,52,24,T.GOLD)
-	var back:=L.button(p,"返回" if s.flow.modern or not counter else "柜台","back" if s.flow.modern else ("market/counter" if counter else "market/freight"),44,654,162)
-	if not listing: back.grab_focus()
+	var review:bool=not listing and not paid and waiting.is_empty()
+	var rows:=Book.book(p,"南堤补给船",not review)
+	var right:=Book.leaf_right(p.card)
+	var cash:="余额 "+T.money(d.cash)
+	if not paid and waiting.is_empty():
+		T.print_on(T.label(p.card,cash,Rect2(rows.end.x-292,681,280,49),T.px(T.TAB),T.PEN,HORIZONTAL_ALIGNMENT_RIGHT),T.Ink.ACTION)
+	var cancel:Button
+	if review:
+		cancel=p._btn("先不订","back" if s.flow.modern else "market/freight",right.position.x,653,193,false,66,T.px(T.BODY))
+		cancel.grab_focus()
+	elif not s.flow.modern:
+		var back:Button=p._btn("柜台","market/counter",right.position.x,653,133,false,65,T.px(T.BODY))
+		if not listing: back.grab_focus()
+	elif not listing or d.day<3:
+		L.focus_close(p,"返回通话")
+	if d.day<3 and listing:
+		p._label("首船预计%s到港"%Relative.when(3,d.day),right.position.x,55,right.size.x-74,65,T.px(T.BODY))
+		return
+	var cargo:Dictionary={}
+	var packing:Dictionary={}
 	if not waiting.is_empty():
-		L.label(p,"已到港　　夜探南堤取货",376,113,657,54,26)
-		var counts:Dictionary={}
-		for item in waiting: counts[item.kind]=int(counts.get(item.kind,0))+1
-		var y:=185
-		for kind in counts:
-			L.icon(p,kind,376,y,50)
-			L.label(p,"%s × %d"%[s.inv.info(kind).name,counts[kind]],455,y,567,52)
-			y+=62
-		return
-	if d.day<3:
-		L.label(p,"首船%s抵港，之后可订货"%Relative.when(3,d.day),376,113,660,56)
-		return
+		for item in waiting: cargo[item.kind]=int(cargo.get(item.kind,0))+1
+	elif not listing:
+		cargo=m.FREIGHT.get(bill.id,bill.get("cargo",{}))
+		if bill.id=="charter": packing=Book.C.unpack(s.inv,bill.code)
+	var samples:=Node2D.new()
+	p.card.add_child(samples)
+	samples.set_meta("cargo",cargo)
+	samples.draw.connect(Book.samples.bind(samples,p.card,s.inv,packing))
+	p.card.draw.connect(Book.binding.bind(p.card,right.position.x,630.,right.size.x))
+	var eta:="已到南堤托运柜"
+	if waiting.is_empty():
+		var date:int=d.day-d.day%3+3 if listing else bill.arrival
+		eta="预计%s到港"%Relative.when(date,d.day)
+	p._label(eta,right.position.x,53,right.size.x-80,64,T.px(T.ITEM))
+	var note:="每船一批　夜里到南堤自取" if listing else "夜里到南堤自取"
+	if not waiting.is_empty(): note="夜里去补给船旁取货"
+	elif review: note="夜里到南堤自取，预付后不能退单。"
+	p._label(note,right.position.x,573,right.size.x,54,T.px(T.TAB),T.SOFT)
 	if listing:
-		L.label(p,"预计%s到港　·　每船一批"%Relative.when(next,d.day),376,113,660,53)
-		if m.flags.get("landed",false):
-			L.button(p,"返航拼舱","market/freight:charter",788,654,248)
-		var y:=180
+		var top:=int(rows.position.y)+2
 		for key in m.FREIGHT:
 			var offer:Dictionary=m.waybill(s,key)
+			var goods:Dictionary=m.FREIGHT[key]
 			var names:=PackedStringArray()
-			for kind in m.FREIGHT[key]:
-				names.append("%s×%d"%[s.inv.info(kind).name,m.FREIGHT[key][kind]])
-			var line:="  ".join(names)
-			var row:=L.button(p,"","market/freight:"+key,356,y,680,false,69)
-			row.accessibility_name="%s  %d 分  %d G"%[line,offer.q,offer.total]
-			if y==180: row.set_meta("entry",true)
-			L.icon(p,m.FREIGHT[key].keys()[0],376,y+11)
-			L.label(p,line,437,y,375,69,22)
-			L.right(p,"%d 分"%offer.q,819,y,84,69,20,T.SOFT)
-			L.right(p,"%d G"%offer.total,912,y,121,69,24)
-			y+=73
+			for kind in goods: names.append("%s×%d"%[s.inv.info(kind).name,goods[kind]])
+			var rect:=Rect2(rows.position.x,top,rows.size.x,89)
+			var row:=Book.price_row(p,rect,key,"  ".join(names),T.money(offer.total),samples,goods)
+			if top==int(rows.position.y)+2:
+				row.set_meta("entry",true)
+				samples.set_meta("cargo",goods)
+			top+=89
+		if m.flags.get("landed",false):
+			p._btn("返航拼舱","market/freight:charter",right.end.x-246,650,246,true,68,T.px(T.ACTION))
 		return
-	L.label(p,"预计%s到港　·　%d 分"%[Relative.when(bill.arrival,d.day),bill.q],376,113,434,53)
-	var cargo:Dictionary=m.FREIGHT.get(bill.id,bill.get("cargo",{}))
-	if bill.id=="charter": L.right(p,"运费 %d G"%m.Charter.FEE,821,114,211,53,20,T.SOFT)
-	var y:=173
-	var pitch:=mini(75,378/cargo.size())
+	var y:=int(rows.position.y)+6
+	var pitch:=mini(111,floori(510./cargo.size()))
+	p.card.draw.connect(Book.lines.bind(p.card,rows,cargo.size(),pitch))
 	for kind in cargo:
 		var qty:int=cargo[kind]
-		L.icon(p,kind,376,y+(pitch-48)/2)
-		L.label(p,"%s × %d"%[s.inv.info(kind).name,qty],435,y,279,pitch)
-		L.right(p,"%d G / 件"%bill.prices[kind],721,y,151,pitch,20,T.SOFT)
-		L.right(p,"%d G"%(qty*bill.prices[kind]),885,y,150,pitch)
+		var item:="%s × %d"%[s.inv.info(kind).name,qty]
+		T.print_on(p._label(item,rows.position.x+13,y,rows.size.x-182,pitch,T.px(T.BODY)))
+		if waiting.is_empty():
+			var unit:="%d G / 件"%bill.prices[kind]
+			T.print_on(T.label(p.card,unit,Rect2(rows.end.x-179,y,168,pitch),T.px(T.TAB),T.PEN,HORIZONTAL_ALIGNMENT_RIGHT),T.Ink.INFO)
 		y+=pitch
-	p._line(558)
+	if not waiting.is_empty(): return
+	if bill.id=="charter": T.print_on(p._label("运费 "+T.money(Book.C.FEE),rows.position.x+13,669,rows.size.x-20,62,T.px(T.BODY)))
 	if paid:
-		L.label(p,"到港后夜探取货",376,573,343,62,22,T.SOFT)
-		L.right(p,"已付 %d G"%bill.total,725,573,311,62,26)
+		T.label(p.card,"已付 "+T.money(bill.total),Rect2(right.end.x-376,649,376,72),T.px(T.ACTION),T.GOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+		return
+	var gap:=int(bill.total-d.cash)
+	if gap>0 or d.hour>=18 or d.shop=="open":
+		var reason:="还差 "+T.money(gap) if gap>0 else "白天歇业时可订货"
+		T.label(p.card,reason,Rect2(right.end.x-392,654,392,64),T.px(T.BODY),T.RUST,HORIZONTAL_ALIGNMENT_RIGHT)
+		T.print_on(p._label("合计 "+T.money(bill.total),rows.position.x+11,681,222,49,T.px(T.BODY)))
 	else:
-		var remaining:=int(d.cash-bill.total)
-		if remaining<0 or d.hour>=18 or d.shop=="open": L.right(p,"合计 %d G"%bill.total,713,573,320,62,30)
-		L.label(p,"差 %d G"%-remaining if remaining<0 else "付款后余 %d G"%remaining,376,573 if remaining<0 or d.hour>=18 or d.shop=="open" else 651,329,62,22,T.RUST if remaining<0 else T.SOFT)
-		if d.hour>=18 or d.shop=="open": L.right(p,"白天停业时可订货",601,654,435,56,22,T.SOFT)
-		elif remaining>=0: L.button(p,"预付 %d G"%bill.total,"deal/freight:%s:%d"%[bill.id,bill.arrival],715,648,321,true,65,28)
+		Book.BatchOrder.new().setup(p,bill,Rect2(right.end.x-263,653,263,66),cancel)
 
 static func _detail(p,section:String,page:int,offset:int) -> void:
 	var s=p.s

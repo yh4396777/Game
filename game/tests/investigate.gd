@@ -18,7 +18,8 @@ func _run() -> void:
 		quit(1)
 		return
 	root.size = Vector2i(1280,720)
-	directory = ProjectSettings.globalize_path("res://../build/v4-story").simplify_path()
+	directory=OS.get_environment("FOG_TRAIL_SHOTS")
+	if not directory: directory=ProjectSettings.globalize_path("res://../build/v4-story").simplify_path()
 	if DirAccess.make_dir_recursive_absolute(directory)!=OK:
 		push_error("无法创建截图目录")
 		quit(1)
@@ -362,14 +363,23 @@ func _story() -> bool:
 	lunch._process(0.41)
 	if not _check(s.market.flags.get("lid",false),"翻看盒盖"): return false
 	await _frame("14-letter")
-	_click(lunch,lunch._options.zoom.get_center())
+	if not _check(lunch._options.is_empty() and not lunch._gloss.visible,"饭盒内只见原文"): return false
+	var wheel:=InputEventMouseButton.new()
+	wheel.button_index=MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed=true
+	wheel.position=lunch.get_global_transform_with_canvas()*lunch._sheet().get_center()
+	root.push_input(wheel,true)
+	if not _check(lunch._zoom and not lunch._gloss.visible,"滚轮放大"): return false
 	await _frame("14b-zoom")
-	_press(lunch,KEY_V)
-	if not _check(lunch._zoom and lunch._transcript,"放大与转录"): return false
+	_drag(lunch,lunch._pose2d()*lunch._ink.center(2))
+	if not _check(lunch._gloss.line=="靠窗那一份先别收。","只看这一行"): return false
 	await _frame("14c-text")
+	_drag(lunch,Vector2(210,305))
+	if not _check(not lunch._gloss.visible,"离开原文"): return false
 	_press(lunch,KEY_Z)
-	if not _check(not lunch._zoom and lunch._transcript,"保持转录切换字号"): return false
-	game.command("back")
+	_press(lunch,KEY_TAB)
+	if not _check(not lunch._zoom and "小满" in lunch._gloss.line,"键盘逐行读"): return false
+	_click(lunch,Vector2(19,510))
 	if not _check(game.panel.pack._selected==box,"关窗回到饭盒"): return false
 	_press(game.panel.pack,KEY_F)
 	game.command("back")
@@ -387,8 +397,12 @@ func _story() -> bool:
 	_press(game,KEY_B)
 	game.step(.05)
 	if not _check(is_equal_approx(progress+.05,s.run.exit_time),"撤离接续"): return false
-	game.step(.56,1)
-	if not _check(s.run.exit_time==0,"离开出口清零"): return false
+	# 首夜到这里还在潜行。先松开潜行，再走出撤离区，按实际位置核对。
+	if game.world.quiet: _press(game,KEY_CTRL)
+	for n in 18:
+		game.step(STEP,1)
+		if absf(game.world.player.position.x-s.run.exit_x)>=48.: break
+	if not _check(s.away() and absf(game.world.player.position.x-s.run.exit_x)>=48. and s.run.exit_time==0,"离开出口清零，脚下 %.1f，出口 %.1f，撤离 %.2f" % [game.world.player.position.x,s.run.exit_x,s.run.exit_time]): return false
 	if not _travel("exit",""): return false
 	game.step(s.run.HOLD-s.run.exit_time-.03)
 	if not _check(s.away(),"未满两秒不结算"): return false

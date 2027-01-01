@@ -2,6 +2,8 @@ extends RefCounted
 ## Atlas crops are the actual objects, shared between stock, receipts and the shop.
 const ATLAS := preload("res://art/fixtures.png")
 const ECHO := preload("res://art/echo.png")
+const JACKETS := preload("res://art/record_sleeves.png")
+const RECORDS := {"disc_night":Rect2(23,13,595,606),"disc_boat":Rect2(631,12,605,609),"disc_seat":Rect2(22,628,598,617)}
 const Grid := preload("res://pack/grid.gd")
 const Charcoal:=preload("res://ui/charcoal.gd")
 const GOODS=preload("res://art/pack_goods.png")
@@ -20,7 +22,11 @@ const ANTIQUES:={
 const UMBRELLA:=Rect2(21,7,253,1241)
 const CARRIED := {"beef":Rect2(5,99,622,424),"cigar":Rect2(666,30,570,586),"flashlight":Rect2(195,614,240,636),"watch":Rect2(702,619,472,630)}
 const PROVISIONS=preload("res://art/provisions.png")
+const HARVEST=preload("res://art/harvest.png")
+const CROPS_AND_SEEDS:=["grain","leaf","grape","grain_seed","leaf_seed","grape_seed"]
 const FOOD_ICONS:={
+	"grain":Rect2(30,93,487,306),"leaf":Rect2(534,59,457,369),"grape":Rect2(1015,96,488,300),
+	"grain_seed":Rect2(67,492,392,476),"leaf_seed":Rect2(565,491,396,474),"grape_seed":Rect2(1067,492,398,473),
 	"fish":Rect2(24,88,313,136),"meat":Rect2(341,54,267,210),
 	"soup":Rect2(624,46,285,238),"dinner":Rect2(929,59,301,210),
 	"bread":Rect2(26,353,294,212),"cracker":Rect2(339,329,269,251),
@@ -38,7 +44,7 @@ const SUNDRIES:={
 	"slug_pistol":Rect2(10,357,305,259),"pellet":Rect2(347,367,244,219),
 	"custom":Rect2(964,318,266,314),
 	"electronic":Rect2(2,648,301,264),"chem":Rect2(356,637,222,298),
-	"tester":Rect2(678,621,212,315),"grain_seed":Rect2(970,636,254,292),
+	"tester":Rect2(678,621,212,315),
 	"seal":Rect2(10,958,294,287),"tin":Rect2(318,993,306,210),
 	"card":Rect2(626,943,313,294),"document":Rect2(952,942,295,303),
 	"sailboat":Rect2(38,682,422,330)
@@ -108,11 +114,13 @@ static func stock(c:CanvasItem,kind:String,area:Rect2,tone:=Color.WHITE,mirror:=
 	_figure(c,key,area,tone,mirror,quarter)
 
 static func _figure(c:CanvasItem,key:String,area:Rect2,tone:Color,mirror:bool,quarter:int)->void:
-	if Parts.CUTS.has(key):
+	if Charcoal.Indigo.CUTS.has(key):
+		Charcoal.Indigo.draw(c,key,area,tone,mirror,quarter)
+	elif Parts.CUTS.has(key):
 		Parts.draw(c,key,area,tone,mirror,quarter)
 	elif RENDERS.has(key):
 		_render(c,key,area,tone,mirror,quarter)
-	elif CROPS.has(key) or CARRIED.has(key) or FOOD_ICONS.has(key) or SUNDRIES.has(key) or ANTIQUES.has(key) or key in ["old_print","open_plate","umbrella","field_dynamo","dynamo"]:
+	elif RECORDS.has(key) or CROPS.has(key) or CARRIED.has(key) or FOOD_ICONS.has(key) or SUNDRIES.has(key) or ANTIQUES.has(key) or key in ["old_print","open_plate","umbrella","field_dynamo","dynamo"]:
 		draw_item(c,key,area,tone,mirror,quarter)
 	else:
 		Charcoal.stock_sample(c,key,area,tone,mirror,quarter)
@@ -133,6 +141,9 @@ static func draw_jug(c:CanvasItem,area:Rect2,tone:Color,mirror:bool,quarter:int)
 static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color.WHITE, mirror:=false, quarter:=0, on_shelf:=false) -> void:
 	if not rect.has_area(): return
 	var key:=model_key(kind)
+	if Charcoal.Indigo.CUTS.has(key):
+		Charcoal.Indigo.draw(canvas,key,rect,tone,mirror,quarter,on_shelf)
+		return
 	if Parts.CUTS.has(key):
 		Parts.draw(canvas,key,rect,tone,mirror,quarter,on_shelf)
 		return
@@ -189,6 +200,7 @@ static func draw_item(canvas: CanvasItem, kind: String, rect: Rect2, tone:=Color
 		origin.y=rect.end.y-dims.y*(.5-pad)
 	canvas.draw_set_transform(origin,PI*0.5*(quarter+int(turn)),Vector2(-1 if mirror else 1,1))
 	var tex:Texture2D=PROVISIONS if provisions else POCKET if carried else ATLAS
+	if kind in CROPS_AND_SEEDS: tex=HARVEST
 	if sundry: tex=CARVING if kind=="sailboat" else COUNTER
 	canvas.draw_texture_rect_region(tex,Rect2(-dims*0.5,dims),source,tone)
 	canvas.draw_set_transform(Vector2.ZERO,0)
@@ -210,7 +222,7 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 	var nominal := Vector2(100,100)
 	if k=="umbrella": nominal=Vector2(100,20.4)
 	if tall: nominal = Vector2(66,100)
-	if k in ["shades","plank","open_plate","industrial_part","beef","craft","medicine","grain","grape","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
+	if k in ["shades","plank","open_plate","industrial_part","beef","craft","medicine","custom","satchel","glass_ship","oilskin","musicbox","kit"]: nominal = Vector2(100,60)
 	var scale := minf(size.x/nominal.x,size.y/nominal.y)
 	c.draw_set_transform(r.get_center(),PI*0.5*(quarter+int(turn)),Vector2(-scale if mirror else scale,scale))
 	match k:
@@ -350,17 +362,13 @@ static func _goods(c: CanvasItem, k: String, r: Rect2, tint: Color, mirror: bool
 			c.draw_rect(Rect2(9,-45,4,91),Color("7b3626")*tint)
 			if k=="ledger": c.draw_arc(Vector2(-1,14),11,0,TAU,18,GOLD*tint,2,true)
 			else: _mark(c,"relic" if k=="old_map" else "design",Vector2(-2,13),PAPER*tint)
-		"grain_seed","leaf_seed","grape_seed","tobacco":
-			var crop := "leaf" if k=="tobacco" else k.trim_suffix("_seed")
-			var ink: Color = {"grain":Color("734b26"),"leaf":Color("294934"),"grape":Color("58334f")}[crop]
-			_surface(c,Rect2(-33,-44,66,89),(Color("ab7750") if k=="tobacco" else Color("ffedcc"))*tint)
-			c.draw_rect(Rect2(-30,-41,60,10),ink*tint)
+		"tobacco":
+			_surface(c,Rect2(-33,-44,66,89),Color("ab7750")*tint)
+			c.draw_rect(Rect2(-30,-41,60,10),Color("294934")*tint)
 			c.draw_rect(Rect2(-26,-24,52,52),PAPER*tint)
-			_crop(c,crop,ink*tint,0.55)
-			for y in [32,38]: c.draw_line(Vector2(-31,y),Vector2(31,y),ink*tint,2)
-			if k=="tobacco": c.draw_rect(Rect2(-38,-21,76,8),GOLD*tint)
-		"grain","grape","leaf":
-			_crop(c,k,tint,1.0)
+			c.draw_texture_rect_region(HARVEST,Rect2(-24,-18,48,39),FOOD_ICONS.leaf,tint)
+			for y in [32,38]: c.draw_line(Vector2(-31,y),Vector2(31,y),Color("294934")*tint,2)
+			c.draw_rect(Rect2(-38,-21,76,8),GOLD*tint)
 		"chem","relic","design":
 			var ink: Color = {"chem":Color("8d4336"),"relic":Color("946126"),"design":Color("255469")}[k]
 			_surface(c,Rect2(-42,-29,85,68),ink*tint)
@@ -425,40 +433,6 @@ static func _mark(c: CanvasItem,k: String,p: Vector2,col: Color) -> void:
 			c.draw_colored_polygon(PackedVector2Array([p+Vector2(-7,11),p+Vector2(-3,-6),p+Vector2(3,-6),p+Vector2(7,11)]),col)
 			c.draw_circle(p+Vector2(0,-11),3,col)
 			c.draw_line(p+Vector2(-11,-6),p+Vector2(11,-6),col,2)
-
-static func _crop(c: CanvasItem,k: String,tint: Color,scale: float) -> void:
-	if k=="grape":
-		var col := Color("856887")*tint if scale==1 else tint
-		c.draw_line(Vector2(-27,-12)*scale,Vector2(25,-26)*scale,Color("9a9f6d")*tint,4*scale,true)
-		for j in 3:
-			for n in 4-j:
-				var p := Vector2(-26+16*n+j*10,-12+j*15)*scale
-				c.draw_circle(p,10*scale,col.darkened(0.54),true,-1,true)
-				for layer in 4:
-					c.draw_circle(p-Vector2(0.85,1.0)*scale*layer,(9-layer*1.45)*scale,col.darkened(0.4-0.18*layer),true,-1,true)
-				c.draw_arc(p-Vector2(2,2)*scale,4*scale,3.7,4.8,6,col.lightened(0.5),1.5*scale,true)
-	elif k=="grain":
-		var col := GOLD*tint if scale==1 else tint
-		for j in 3:
-			var root := Vector2(-33,13+5*j)*scale
-			var tip := Vector2(21+9*j,-21+11*j)*scale
-			c.draw_line(root,tip,col.darkened(0.2),1.6*scale,true)
-			for n in 5:
-				var p := root.lerp(tip,0.4+n*0.12)
-				for side in [-1,1]:
-					var grain := p+Vector2(4+side*3,side*6-2)*scale
-					c.draw_line(p,grain,col.darkened(0.4),4.6*scale,true)
-					c.draw_line(p,grain,col,2.7*scale,true)
-					c.draw_line(grain,grain+Vector2(5,side*4)*scale,col.lightened(0.18),0.95*scale,true)
-	else:
-		var col := Color("8f9c60")*tint if scale==1 else tint
-		for n in 3:
-			var root := Vector2(-17,33)*scale
-			var tip := Vector2(-27+n*29,-30+(n-1)*9)*scale
-			var mid := root.lerp(tip,0.58)
-			var side := Vector2(10,4)*scale
-			c.draw_colored_polygon(PackedVector2Array([root,mid-side,tip,mid+side]),col.lightened(n*0.1))
-			c.draw_line(root,tip,col.darkened(0.38),2*scale,true)
 
 static func _bottle(c: CanvasItem,k: String,tint: Color) -> void:
 	var glass: Color = {"beer":Color("83502d"),"spirits":Color("799383"),"wine":Color("45432b")}[k]
@@ -638,12 +612,7 @@ static func _bench(c: CanvasItem,k: String,t: Color) -> void:
 			_disk(c,Vector2(0,5),13,red,dark)
 			for x in [-5,0,5]: c.draw_line(Vector2(x,-2),Vector2(x,12),dark,2)
 		"disc_night","disc_boat","disc_seat":
-			var label:Color={"disc_night":sea,"disc_boat":red,"disc_seat":brass}[k]
-			_surface(c,Rect2(-45,-42,83,86),label.darkened(.26))
-			_disk(c,Vector2(8,0),39,dark,ivory)
-			for rad in [20,24,29,34]: c.draw_arc(Vector2(8,0),rad,2.3,5.4,33,tin.darkened(.45),1.4,true)
-			_disk(c,Vector2(8,0),14,label,ivory)
-			c.draw_circle(Vector2(8,0),3,dark)
+			c.draw_texture_rect_region(JACKETS,Rect2(-50,-50,100,100),RECORDS[k],t)
 		"cap":
 			_poly(c,[-33,12,-32,-12,-19,-29,0,-34,22,-30,34,-13,37,9,8,14],sea)
 			_poly(c,[-33,10,24,8,17,19,-24,29,-46,23],sea.lightened(.15))

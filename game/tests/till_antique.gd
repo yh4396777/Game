@@ -61,7 +61,14 @@ func _stock()->void:
 		row=Antique.offer(s)
 		check(row.raised,"读档保留改价")
 		var refuse=_copy(s)
-		var cut:int=Antique.bids(row).back()
+		var cut:int=row.minimum-1
+		for amount in [0,-5,row.ask+1]:
+			check(Antique.settle(s,row,amount)!="bought" and s.day.cash==cash and Antique.offer(s)==row,"不能用无效金额交货")
+		var hand=_copy(s)
+		check(Antique.settle(hand,row,row.ask-2)=="bought" and hand.day.cash==cash-row.ask+2,"按手写价收下，不限定旧档位")
+		check(hand.trade.dismiss(hand.day)=="","手写价成交，送走货主")
+		var resumed=_copy(hand)
+		check(resumed!=hand and resumed.day.cash==hand.day.cash,"写入非预设价格后可读档")
 		if cut<row.minimum:
 			check(Antique.settle(refuse,row,cut)=="refused" and refuse.day.cash==cash,"压价过狠没有扣费")
 		check(Antique.settle(s,row,row.ask)=="bought" and s.day.cash==cash-row.ask,"按价收下")
@@ -143,6 +150,15 @@ func _ui()->void:
 	var view=g.panel.antique
 	await _capture("antique-02-receiver")
 	var cash:int=s.day.cash
+	var base:float=view.eye.size
+	var dial:float=view.tuning
+	click(view.CENTER,MOUSE_BUTTON_WHEEL_UP)
+	check(view.eye.size<base and not view.power and view.tuning==dial,"滚轮拉近不拨开关、不动调频")
+	key(KEY_MINUS)
+	check(is_equal_approx(view.eye.size,base),"按键退回原距离")
+	click(view._position("dial"),MOUSE_BUTTON_WHEEL_UP)
+	check(view.tuning>dial and is_equal_approx(view.eye.size,base),"对准旋钮才调频")
+	click(view._position("dial"),MOUSE_BUTTON_WHEEL_DOWN)
 	click(view._position("power"))
 	check(view.power,"拨开关")
 	key(KEY_Q)
@@ -153,10 +169,18 @@ func _ui()->void:
 	check(view.row.raised and view.row.ask==89,"货主听见声音改价")
 	key(KEY_E)
 	click(view._buttons().quote.get_center())
-	check(view.stage=="bid","还价")
+	check(view.tag.writing and view.tag.value==89,"展开货签，不预报货主底价")
+	check(not view._buttons().has("spin") and not view._buttons().has("bid1"),"没有转面动作条和零件价按钮")
+	key(KEY_9)
+	key(KEY_8)
+	check(view.tag.value==98 and view.tag._error()!="" and s.day.cash==cash,"写得高过开价不付钱")
+	click(view.tag.CASH.get_center())
+	check(s.day.cash==cash and not s.bench.rack and view.tag.writing and view.tag.value==98,"错价触碰钞票不成交，也不丢草稿")
+	click(view.tag.PAGE.get_center(),MOUSE_BUTTON_WHEEL_DOWN)
+	check(view.tag.writing and view.tag.value==88 and s.day.cash==cash,"滚轮调价不交钱")
 	await _capture("antique-04-bids")
 	key(KEY_ESCAPE)
-	check(view.stage=="" and cash==s.day.cash,"撤销")
+	check(not view.tag.writing and view.stage=="" and cash==s.day.cash,"撤销")
 	key(KEY_ESCAPE)
 	check(g.panel.page=="dialog" and s.day.cash==cash,"放回柜台")
 	if not _standing("porter"): return
@@ -167,11 +191,18 @@ func _ui()->void:
 		return
 	check(view.row.ask==89,"再进保留货主的新价")
 	click(view._buttons().quote.get_center())
-	if view.stage!="bid": return
-	click(view._buttons().bid1.get_center())
+	check(view.tag.writing,"点击价签")
+	if not view.tag.writing: return
+	key(KEY_7)
+	key(KEY_6)
+	check(view.tag.value==76 and s.day.cash==cash,"直接输入 76，不能试探成交结果")
 	await _capture("antique-05-pay")
-	if view.stage!="offer": return
-	var button:Vector2=view._buttons().pay.get_center()
+	var button:Vector2=view.tag.CASH.get_center()
+	_pointer(button,true)
+	s.day.cash=cash+1
+	_pointer(button,false)
+	check(s.day.cash==cash+1 and s.bench.rack.is_empty(),"写下后现金变化，旧手势作废")
+	s.day.cash=cash
 	_pointer(button,true)
 	view.interrupt()
 	_pointer(button,false)
@@ -208,6 +239,9 @@ func _show_others(i:int)->void:
 			check(false,"触摸箱锁")
 			return
 		await _capture("antique-14-lock")
+		key(KEY_TAB)
+		key(KEY_PLUS)
+		check(not view.row.open and is_equal_approx(view.zoom,1.) and not view.tag.visible,"试锁时不挪到报价，不转机身")
 		_pointer(view.CENTER,true)
 		view._process(.3)
 		view.interrupt()
@@ -239,8 +273,10 @@ func _show_others(i:int)->void:
 		var before:int=s.day.cash
 		click(view._buttons().quote.get_center())
 		await _capture("antique-12-ask-large")
-		click(view._buttons().bid0.get_center())
-		click(view._buttons().pay.get_center())
+		check(view.tag.writing and view.tag.value==view.row.ask,"照货主开价")
+		key(KEY_ENTER)
+		check(s.day.cash==before and view.tag.writing,"先核对金额")
+		key(KEY_ENTER)
 		_frames(12)
 		if not s.bench.antique.goods:
 			check(false,"柜台收进老相机")

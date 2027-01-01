@@ -1,11 +1,11 @@
 extends RefCounted
-## 同一个街坊在现场认人、在柜台收样。见面不会代替交易，也不会刷熟客进度。
+## 同一个街坊在街头认人、在柜台看货。见面不会代替交易，也不会刷熟客进度。
 const Cast=preload("res://core/cast.gd")
 const SPOTS:={"R":815,"L":1040,"T":1040}
 const FIRST:={
-	"R":"我是雨巷邮局的。外堤新开了条邮路，路上没处歇脚。我们收点吃的和补袋子的料，给你留个地址？",
-	"L":"听，里面还有杂音。旧港广播室正收修机子的零碎。你店里要是有，送个样来，我照价收。",
-	"T":"昨夜又有人扛着湿被子来敲门。我得给旅店多添两张床。你铺子里若有合用的，我想买点。"
+	"R":"我送外堤的信。你那儿顺路吗？想捎点货。",
+	"L":"退了休，广播室还找我修机器。店在哪儿？",
+	"T":"夜船一到，旅店就住满了。你铺子远吗？"
 }
 
 static func active(s) -> bool:
@@ -36,17 +36,17 @@ static func line(s,key:String) -> String:
 	for kind in trade.BONDS[key].needs[stage]: request.append(s.inv.info(kind).name)
 	var opening:String=FIRST[key]
 	if knows_address(s,key):
-		if trade.dates.get(key,0)==s.day.day: return "今天那份我看过了。明天再谈吧，先把自家的货留够。"
+		if trade.dates.get(key,0)==s.day.day: return "今天买的还没拆呢。下回到你店里再挑。"
 		if s.harbor.trail.doors.get("laundry")=="smash": opening="巷东头那扇门碎了。隔着几排屋都听得见，你回来时留神些。"
 		elif key=="R" and s.harbor.tide(s.day.day)=="east": opening="水都顶到井盖了。别从排水渠过去，轻装走高处。"
 		elif key=="L" and s.harbor.trail.seen.has("pump"): opening="泵房那根管子上有新擦痕。往上爬的人多了，管箍可经不起重压。"
-		else: opening="你来得正好，今天还缺几样东西。"
-	if stage==3: return opening+"\n这回得要带你手艺的"+request[0]+"。"
+		else: opening="下回经过西巷，我进店看看。"
+	if stage==3: return opening+"\n"+{"L":"收音机得听得清港务台。","R":"要件不漏雨的，品质得有七十五。","T":"台扇拧到高档也得安静。"}[key]
 	return opening+"\n"+"、".join(request)+"，有一样就好。"
 
 static func accept(s,key:String) -> bool:
 	if not near(s,key): return false
 	if not knows_address(s,key):
 		s.flow.flags["street_"+key]=true
-		s.day.record("留下了"+s.local_trade.BONDS[key].name+"的送样地址。")
+		s.day.record("我把西巷九号的门牌告诉了"+Cast.name_for(s.local_trade.BONDS[key].partner)+"。")
 	return true

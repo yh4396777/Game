@@ -19,8 +19,11 @@ func check(ok:bool,msg:String)->void:
 		errors+=1
 
 func shot(name:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,name,check)
 	var leak:=preload("res://tests/visible_copy.gd").leak(g.panel)
 	check(leak.is_empty(),name+" 暴露内部编号 "+leak)
+	if g.panel.page=="quay":
+		check(g.panel._choices.is_empty() and g.panel.card.find_children("*","Button",true,false).is_empty(),name+" 栈桥不叠操作表")
 	if not live: return
 	for i in 6: await process_frame
 	await RenderingServer.frame_post_draw
@@ -77,305 +80,191 @@ func advance()->void:
 	s.body.consume(100,1500)
 	check(s.close_day()=="","真实跨日")
 
+const Trip=preload("res://tests/pilot_approach.gd")
+const Shore=preload("res://world/quay.gd")
+const Coast=preload("res://shop/coastal.gd")
+
+func start_sea(date:=8,rank:=7,large:=false,deep:=false)->void:
+	g.command("new")
+	s=g.s
+	g._apply_access({"show_keys":false,"quiet_motion":true,"large":large,"ink":deep})
+	g.world.markers=false
+	g.panel.instant=true
+	s.flow.stage="trading"
+	s.flow.rank=rank
+	s.flow.flags.sale_days=1
+	s.market.flags.shop_rank=rank
+	s.inv.opening_kit=false
+	s.day.cash=4000
+	s.level=1
+	s.feet=Vector2(524,615)
+	fresh(date)
+	g._sync(true)
+
+func _farewell(label:String)->void:
+	print(label," ",checks," checks, ",errors," failed")
+	g.queue_free()
+	await process_frame
+	await create_timer(.4).timeout
+	quit(int(errors>0))
+
+func _visit(port:String)->bool:
+	var cash:int=s.day.cash
+	var stock:Dictionary=s.inv.items.duplicate(true)
+	var arrived:=Trip.visit(g,port)
+	check(arrived,"掌舵并系缆到 "+port+"，停在 "+g.panel.page+" / "+s.coast.landing)
+	check(stock==s.inv.items and (port=="" or cash==s.day.cash),"靠岸不收走货或预扣运费")
+	if arrived and port!="": g.panel.card.set_process(false)
+	return arrived
+
+func _altered(field:String,value:Variant)->void:
+	var data:Dictionary=s.dump()
+	data.coast[field]=value
+	check(not Session.new().restore(data),"拒读不符的 "+field+" "+str(value).left(35))
+
 func run()->void:
 	live=DisplayServer.get_name()!="headless"
 	g=Game.new()
 	g.sandbox=true
 	root.add_child(g)
 	g.set_process(false)
-	g.command("new")
-	s=g.s
-	g.panel.quiet_motion=true
-	g.panel.instant=true
-	s.flow.stage="trading"
-	s.flow.rank=1
-	s.flow.flags.sale_days=1
-	s.market.flags.shop_rank=1
-	s.day.cash=100
-	s.level=1
-	s.feet=Vector2(624,615)
-	fresh(2)
-	var cup:String=s.inv.add("cup","shelf",50,"开店")
-	var cloth:String=s.inv.add("cloth","bag",62,"夜探")
-	g._sync(true)
+	start_sea(2,1)
 	await process_frame
 	for section in ["coast","local_trade"]:
-		var incomplete:Dictionary=s.dump()
-		incomplete.erase(section)
-		check(not Session.new().restore(incomplete),"不能补造缺失的账册 "+section)
+		var broken:Dictionary=s.dump()
+		broken.erase(section)
+		check(not Session.new().restore(broken),"不能补造缺失的账册 "+section)
+	check(not g.world.places.has("pilot"),"没有修船前不显示舷梯")
 	key(KEY_P)
 	hit("page/shop_rank")
-	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="coast"),"店铺页只说运单在哪里")
 	g.command("coast")
-	check(g.panel.page=="shop_rank" and g.world.goal=="","旧手机直达无效")
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"从柜台翻开样单")
-	check(g.panel.page=="coast" and g.panel.arg=="local","Lv1 entry")
-	check(not g.panel._choices.any(func(b):return b.get_meta("intent","") in ["voyage/sea","voyage/flags"]),"一级店只展示街坊")
-	await shot("local")
-	hit("voyage/sample:L")
-	await shot("sample-list")
-	hit("voyage/send:L:"+cup)
-	await shot("send-cup")
-	key(KEY_ESCAPE)
-	check(s.inv.items.has(cup) and g.panel.arg=="sample:L:0","撤销送样")
-	hit("voyage/send:L:"+cup)
-	s.inv.items[cup].personal=true
-	hit("voyage/deal:L")
-	check(s.inv.items.has(cup) and s.local_trade.remaining(s)==1,"确认后新增自留，不交货也不扣送样次数")
-	s.inv.items[cup].order_tags=["sample"]
-	hit("voyage/sample:L")
-	hit("voyage/send:L:"+cup)
-	check(shown("清除订单标记") and not shown("还差") and shown("自留") and root.gui_get_focus_owner().get_meta("intent","")=="back","送样取消标记但无实际缺口")
-	await shot("sample-warning")
-	hit("voyage/deal:L")
-	var money:int=s.day.cash
-	g.command("voyage/deal:L")
-	check(money>100 and s.day.cash==money and not s.inv.items.has(cup),"送样只一次")
-	hit("voyage/gift:L")
-	g.command("voyage/gift:L")
-	check(s.inv.count_kind("scrap_radio")==1,"试样只领一次")
-	check(s.local_trade.handover(s,"R",cloth,2,1)!="" and s.inv.items.has(cloth),"每日上限")
-	snapshot("1")
-	var diner=Session.new()
-	check(diner.restore(s.dump()),"打烊转入食堂")
-	diner.day.shop="closed"
-	diner.flow.acknowledged=2
-	check(diner.local_trade.supper(diner,false)==38,"缺餐缺水真实报价")
-	var cash:int=diner.day.cash
-	check(diner.close_day(false,10)!="" and diner.day.cash==cash and diner.day.day==2,"过期餐费拒收")
-	check(diner.close_day(false,38)!="" and diner.day.day==2 and diner.day.cash==cash,"不再自动购买晚餐")
-	check(diner.close_day()=="" and diner.close_day()!="" and diner.day.cash==cash,"拒绝重复夜结")
-	key(KEY_ESCAPE)
-	check(g.panel.page=="counter_stock" and g.world.nearby()=="till","放下运单回到理货台")
+	check(g.panel.page=="shop_rank" and not g.world.goal,"手机不传送")
+	g.command("back")
 	g.panel.clear()
-	s.body.thirst=4500
-	s.day.shop="closed"
-	s.flow.acknowledged=s.day.day
-	var before_night:Dictionary=s.dump()
-	g.show_page("sleep")
-	check(root.gui_get_focus_owner().get_meta("intent","")=="back","入睡离港默认取消")
-	await shot("sleep-risk")
-	key(KEY_ESCAPE)
-	check(s.body.thirst==4500 and s.day.day==2 and s.day.cash==money,"睡前预览不结算")
-	var preview=Session.new()
-	check(preview.restore(before_night) and preview.close_day()=="" and preview.ending.causes==["长期缺水"],"离港预警吻合结算")
-	s.body.consume(100,1500)
-	advance()
-	s.day.cash=999
-	s.market.misses.push_front({"id":"2:7","day":2,"name":"柯太","kind":"cloth","qty":1,"q":50,"need":1,"declined":0,"reason":"缺货"})
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
-	check(not g.panel._choices.any(func(b):return b.get_meta("intent","")=="voyage/sample:M"),"旧缺货单不能变成补送入口")
-	g.command("voyage/sample:M")
-	check(g.panel.arg=="local" and s.local_trade.stock(s,"M").is_empty(),"旧缺货信息不可交易")
-	hit("voyage/sample:R")
-	hit("voyage/send:R:"+cloth)
-	var offer:int=s.local_trade.quote(s,"R",s.inv.items[cloth])
-	hit("voyage/deal:R")
-	check(not s.inv.items.has(cloth) and s.day.cash==999+offer and not s.local_trade.missed(s),"普通街坊交易扣货并仅结算一次")
-	snapshot("local")
-	g.panel.clear()
-	s.flow.rank=2
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
-	hit("voyage/sample:L")
-	hit("voyage/shop:L")
-	check(g.panel.page=="cart" and g.panel.get_meta("cart")==["bulb"],"按缺料生成草稿")
-	hit("add_cart/bulb")
-	await shot("sourcing")
-	hit("remove_cart/bulb")
-	check(g.panel.get_meta("cart")==["bulb"] and s.day.cash==999+offer,"可调数量不扣款")
-	hit("remove_cart/bulb")
-	check(g.panel.get_meta("cart").is_empty(),"最后一件移除")
-	g.panel.clear()
-	s.flow.rank=7
-	s.market.flags.shop_rank=7
-	s.day.cash=4000
+	start_sea()
 	var c=s.coast
-	var ids:={}
-	var goods:={"L":"lantern","T":"glass_ship","R":"wine"}
-	for k in goods: ids[k]=s.inv.add(goods[k],"shelf",86,"自制")
-	for k in ids: s.inv.items[ids[k]].cost=25
-	s.inv.items[ids.T].material="glass"
-	check(s.trade.hold(s.inv,ids.R,"bar")=="","备一份熟客留货")
-	s.inv.items[ids.R].personal=true
-	s.inv.items[ids.R].order_tags=["shipment"]
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
-	await shot("empty-ship")
-	var code:String=c.tide(s,s.day.day)
-	for k in code:
-		hit("voyage/load:"+k+":0")
-		hit("voyage/pick:"+k+":"+ids[k])
-	await shot("route")
-	hit("voyage/drop:"+code[2])
-	check(g.panel.get_meta("voyage_draft").size()==2 and s.inv.items.has(ids[code[2]]),"卸货不丢货")
-	hit("voyage/load:"+code[2]+":0")
-	hit("voyage/pick:"+code[2]+":"+ids[code[2]])
-	g.panel.large_type=true
-	preload("res://ui/theme.gd").large=true
-	g.show_page("coast","sea")
-	await shot("route-large")
-	s.facilities.expansions.roof=true
-	g.show_page("coast","sea")
-	hit("voyage/tide:1")
-	await shot("tide-large")
-	hit("voyage/tide:0")
-	s.facilities.expansions.erase("roof")
-	hit("voyage/cargo")
-	check(shown("葡萄酒　取消给酒吧老板的留货") and shown("清除订单标记") and not shown("订单需另备货") and shown("和自留") and shown("扣运费后"),"大字运单列出留货和实际回款")
-	check(shown("预计 3 天送完") and shown("签收") and not shown("日到") and not shown("已收款"),"按潮序只估一趟航时，不预报每一次靠港")
-	hit("voyage/account")
-	check(shown("货品成本 75 G"),"工坊货显示成本")
-	await shot("account-large")
-	key(KEY_ESCAPE)
-	check(g.panel.card.get_meta("own_surface",false) and not shown("货品成本") and not shown("运费 45"),"单据收起明细后价格和运费不重复")
-	for k in code:
-		check(shown(c.PORTS[k].name) and shown(s.inv.info(s.inv.items[ids[k]].kind).name),"货名对应目的港 "+k)
-	check(root.gui_get_focus_owner().get_meta("intent","")=="back","核价返回默认仍停在重选")
-	await shot("manifest-large")
-	s.trade.hold(s.inv,ids.R,"")
-	hit("voyage/sign")
-	check(s.inv.items.has(ids.R) and not c.voyage and s.day.cash==4000,"报价后熟客留货变化，重新核对才可发船")
-	check(g.panel.arg=="load:R:0" and shown("葡萄酒") and shown("其余 2 件") and not g.notice.visible,"过期运单保留有效两件，定位到苇湾")
-	await shot("repick-large")
-	s.inv.items[ids.R].erase("personal")
-	s.inv.items[ids.R].erase("order_tags")
-	s.inv.items[ids.T].erase("material")
-	hit("voyage/pick:R:"+ids.R)
-	check(c.route(g.panel.get_meta("voyage_draft"))==code,"补上后保留原航序")
-	g.panel.large_type=false
-	preload("res://ui/theme.gd").large=false
-	g.show_page("coast","sea")
-	for button in g.panel._choices:
-		if button.get_meta("intent","")=="voyage/cargo": button.grab_focus()
-	key(KEY_ENTER)
-	check(g.panel.arg=="cargo","键盘核对")
-	hit("voyage/account")
-	check(shown("进价 75 G") and shown("扣运费后"),"采购进价与回款区分")
-	key(KEY_ESCAPE)
-	await shot("manifest")
-	var b:=root.gui_get_focus_owner()
-	check(b!=null and b.get_meta("intent","")=="back","不可撤回的运单默认聚焦改配")
-	key(KEY_ESCAPE)
-	check(s.inv.items.has(ids.L) and not c.voyage,"撤回运单")
-	hit("voyage/cargo")
-	s.day.cash=10
-	hit("voyage/sign")
-	check(c.voyage.is_empty() and s.inv.items.has(ids.L),"钱不够")
-	s.day.cash=money+2600
-	s.market.morning(s)
-	var initial:int=s.day.cash
-	hit("voyage/cargo")
-	hit("voyage/sign")
-	g.command("voyage/sign")
-	check(c.voyage.size()>0 and s.day.cash==initial-45,"运费扣一次")
-	if c.voyage.is_empty():
-		quit(1)
-		return
-	var expected:int=c.net(s,c.voyage.rows,7)
-	check(shown("船家预计明天到") and shown("还剩 3 件") and not shown(c.PORTS[code[1]].name) and not shown(c.PORTS[code[2]].name),"首次在途只看首港，不列未走航段")
-	check(not shown("已收货款") and not c.voyage.rows[0].has("received"),"首港未到时没有到账记录")
-	await shot("first-leg")
-	var invalid:Dictionary=s.dump()
-	invalid.coast.voyage.rows[1].uid=ids[code[0]]
-	check(not Session.new().restore(invalid),"重复货号")
-	for field in ["signed","cost","purchased"]:
-		var incomplete:Dictionary=s.dump()
-		incomplete.coast.voyage.rows[0].erase(field)
-		check(not Session.new().restore(incomplete),"在途运单缺项 "+field)
-	var early:Dictionary=s.dump()
-	early.coast.voyage.rows[0].received=early.coast.voyage.rows[0].signed
-	check(not Session.new().restore(early),"未签收的货款不能提前入账")
-	var unpriced:Dictionary=s.dump()
-	unpriced.coast.voyage.rows[0].erase("cost")
-	unpriced.coast.voyage.rows[0].erase("purchased")
-	var pending=Session.new()
-	check(pending.restore(unpriced) and pending.coast.costs(pending.coast.voyage.rows).is_empty(),"未记录进价的货物不推算整单利润")
-	snapshot("depart")
-	g.panel.clear()
-	for i in 3:
-		advance()
-		var received:int=s.day.cash
-		c.morning(s)
-		check(s.day.cash==received,"早晨防重")
-		if i==0:
-			var signed:Dictionary=c.voyage.rows[0]
-			var posted:Array=s.day.receipts.filter(func(line):return line.kind==signed.kind and line.category=="尾款")
-			check(posted.size()==1 and signed.received==posted[0].amount and signed.received==signed.signed,"首港实收按入账凭据落档")
-			g.show_page("coast","sea")
-			check(shown("还剩 2 件") and shown("已签收") and not shown(c.PORTS[code[2]].name) and not shown("日到") and not shown("待收"),"签收后只列当前航段与实收")
-			check(shown("已签收") and not shown("已收货款") and shown(preload("res://ui/theme.gd").money(signed.received,true)),"签收后按凭据展示实际金额")
-			for field in ["signed","received"]:
-				var incomplete:Dictionary=s.dump()
-				incomplete.coast.voyage.rows[0].erase(field)
-				check(not Session.new().restore(incomplete),"已签收运单缺项 "+field)
-			var mismatch:Dictionary=s.dump()
-			mismatch.coast.voyage.rows[0].received+=1
-			check(not Session.new().restore(mismatch),"签收实收金额须吻合")
-			await shot("sailing")
-			g.panel.large_type=true
-			preload("res://ui/theme.gd").large=true
-			g.show_page("coast","sea")
-			await shot("sailing-large")
-			g.panel.large_type=false
-			preload("res://ui/theme.gd").large=false
-			g.panel.clear()
-		snapshot("arrival"+str(i))
-	check(c.trips==1 and c.best==expected and c.pennants==[code] and c.receipt.won,"得旗")
-	check(c.receipt.cost==75 and c.receipt.value==expected and c.receipt.purchased,"返港成本延续，实际款不重复扣费")
-	for field in ["cost","purchased"]:
-		var incomplete:Dictionary=s.dump()
-		incomplete.coast.receipt.erase(field)
-		check(not Session.new().restore(incomplete),"返港收据成本与采购标记成对保存 "+field)
-	check("小满" not in c.letter(s) and "录音" not in c.letter(s),"未相识不能假定录音")
-	s.trade.clues["met:foley"]=s.day.day
-	check("小满" in c.letter(s) and "录音" not in c.letter(s),"见过小满但没录过音")
-	s.foley.delivered=s.day.day
-	check("录音" in c.letter(s),"交过母带后提及录音")
-	s.foley.delivered=0
-	s.trade.clues.erase("met:foley")
-	check(s.trade.queue.any(func(v): return v.id.begins_with("coast_")) and s.trade.total<=10,"来客名额")
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻开实际柜面运单")
-	await shot("return")
-	hit("voyage/claim:L")
-	check(s.inv.count_kind("electronic")==1,"回程礼物")
-	hit("voyage/charter:mail")
-	check(not shown("老梁"),"签船籍不预设团聚")
-	key(KEY_ESCAPE)
-	check(c.mode=="","撤销定籍")
-	hit("voyage/charter:fair")
-	hit("voyage/choose:fair")
-	check(c.mode=="fair" and c.charter(s,"mail")!="","船籍")
-	snapshot("fair")
 	for rank in 8: check(c.capacity(rank)==[0,0,0,1,2,2,3,3][rank],"分级")
-	hit("voyage/flags")
-	g.panel.large_type=true
-	preload("res://ui/theme.gd").large=true
-	hit("voyage/flags:work")
-	await shot("large")
-	g.panel.clear()
-	g.panel.large_type=false
-	preload("res://ui/theme.gd").large=false
-	for pass_no in 6:
-		while c.tide(s,s.day.day) in c.pennants and c.pennants.size()<6: advance()
-		var route:String=c.tide(s,s.day.day)
-		var draft:=[]
-		for k in route: draft.append({"port":k,"uid":s.inv.add(goods[k],"shelf",81,"自制")})
-		var rows:Array=c.quote(s,draft)
-		check(c.sail(s,draft,rows,s.day.day)=="","再次联运")
-		for i in 3: advance()
-		if c.receipt.won and c.pennants.size()==6:
-			check("老梁" not in c.letter(s),"未团聚的六旗")
-			s.market.flags.reunion=true
-			check("老梁" in c.letter(s),"团聚后老梁送船模")
-			s.market.flags.erase("reunion")
-		check(c.collect(s,"R",c.trips)=="","取回程货")
-		check(c.collect(s,"R",c.trips)!="","防重")
-	check(c.pennants.size()==6 and c.trips==7,"集齐六旗和继续经营")
-	snapshot("full")
-	g.show_page("coast","flags")
-	await shot("six")
-	g.panel.clear()
-	print("Coastal ",checks," checks, ",errors," failed")
-	g.queue_free()
-	await process_frame
-	await create_timer(.4).timeout
-	quit(int(errors>0))
+	var code:String=Coast.tide(s,s.day.day)
+	var kinds:={"L":"lantern","R":"wine","T":"watch"}
+	var ids:={}
+	for k in kinds:
+		var uid:String=s.inv.add(kinds[k],"bag",80,"本店手作")
+		check(uid!="","货带在身上 "+k)
+		if not uid:
+			await _farewell("Coastal")
+			return
+		s.inv.items[uid].cost=25
+		ids[k]=uid
+	var spare:String=s.inv.add(kinds[code[0]],"shelf",80,"留在店里")
+	check(c.offer(s,ids.L).is_empty() and not c.land(s,"","L"),"柜台位置不登艇、不报价")
+	check(g.world.places.has("pilot") and c.dock_open(s) and not c.launch_ready(s),"从远处看见船，需要走过去")
+	for obsolete in ["coast","coast/sea","voyage/local","voyage/sign","voyage/deal:L","pilot/land","pilot/hoist","quay/board"]:
+		g.command(obsolete)
+		check(not g.panel.visible and c.landing=="" and not c.voyage and s.day.cash==4000,"无远程入口 "+obsolete)
+	g.show_page("coast","sea")
+	g.show_page("pilot")
+	g.show_page("quay")
+	check(not g.panel.visible,"外部入口不穿墙")
+	var baseline:=4000
+	var expected:=0
+	if not _visit(code[0]):
+		await _farewell("Coastal")
+		return
+	snapshot("空手刚靠岸")
+	_altered("landing","home")
+	_altered("foot",0)
+	_altered("foot",1.5e5)
+	var arrival:Dictionary=s.dump()
+	arrival.world.x=500
+	check(not Session.new().restore(arrival),"外港和柜台不能同时占用")
+	for i in 3:
+		var port:String=code[i]
+		if i and not _visit(port):
+			await _farewell("Coastal")
+			return
+		var uid:String=ids[port]
+		check(c.offer(s,uid).is_empty() and not c.by_customer(s),"舷梯上不成交")
+		await shot("shore-"+port)
+		g.command("shop/shop")
+		g.command("night")
+		g.command("bag")
+		g.command("pause")
+		check(g.panel.page=="pause","外港可从系统暂停")
+		g.command("back")
+		check(g.panel.page=="quay" and c.landing==port and c.foot==Coast.BOARD,"暂停恢复仍站在原地")
+		if not Trip.meet(g):
+			check(false,"走到眼前的买家 "+port)
+			await _farewell("Coastal")
+			return
+		var table=g.panel.card.trade
+		check(not c.offer(s,spare) and spare not in table.items,"只能交易带来的货")
+		await shot("meet-"+port)
+		if i==0:
+			check(Trip.offer(g,uid),"当面报价")
+			var stale:Dictionary=table.quote.duplicate(true)
+			s.inv.items[uid].q-=1
+			check(c.sell(s,stale)!="" and s.day.cash==baseline and s.inv.items.has(uid),"同一件品相发生变化，旧报价失效")
+			g.panel.card.advance(.01)
+			check(not table.quote,"去掉作废报价")
+			s.inv.items[uid].q+=1
+			check(Trip.offer(g,uid),"重新询价")
+			g._background(true)
+			key(KEY_E)
+			g._background(false)
+			check(not table.quote and s.inv.items.has(uid) and s.day.cash==baseline,"失焦收回原件")
+			check(Trip.offer(g,uid),"可再次议价")
+			key(KEY_ESCAPE)
+			check(table.visible and not table.quote and s.inv.items.has(uid) and not c.voyage,"反悔不成交")
+		if not Trip.offer(g,uid):
+			check(false,"实物谈价 "+port)
+			await _farewell("Coastal")
+			return
+		var shown_row:Dictionary=table.quote.duplicate(true)
+		check(shown_row.row.current and shown_row.fare==15,"顺潮与泊位费")
+		await shot("price-"+port)
+		snapshot("未接受的报价不保存")
+		key(KEY_E)
+		expected+=shown_row.net
+		check(c.voyage and c.visited()==code.left(i+1) and s.day.cash==baseline+expected and not s.inv.items.has(uid),"收钱当场交原件 "+port)
+		if not c.voyage:
+			await _farewell("Coastal")
+			return
+		check(c.sell(s,shown_row)!="" and s.day.cash==baseline+expected and c.offer(s,spare).is_empty(),"撤掉重复收钱机会")
+		for n in 26: g.panel.card.advance(.04)
+		if i==0:
+			await shot("gift-"+port)
+			var kind:String=Coast.PORTS[port]["return"]
+			key(KEY_E)
+			check(c.voyage.gift.get("kind")==kind and c.take_gift(s,kind)!="","收下一件回礼后不能再取")
+		else: check(c.gifts(s).is_empty(),"一趟只有一份回礼")
+		key(KEY_ESCAPE)
+		snapshot("已付现 "+port)
+		for field in ["received","fare","uid","special","current","craft","kind","source"]:
+			var missing:Dictionary=s.dump()
+			missing.coast.voyage.rows[i].erase(field)
+			check(not Session.new().restore(missing),"拒绝残缺交割 "+field)
+		var early:Dictionary=s.dump()
+		early.coast.voyage.rows[i].received+=1
+		check(not Session.new().restore(early),"伪造款额")
+		early=s.dump()
+		early.coast.voyage.gift.uid=spare
+		check(not Session.new().restore(early),"伪造回礼")
+		if i:
+			var repeat:Dictionary=s.dump()
+			repeat.coast.voyage.rows[i].uid=repeat.coast.voyage.rows[0].uid
+			check(not Session.new().restore(repeat),"重复货号")
+	var bonus:int=c.bonus(c.voyage.rows,7)
+	if not _visit(""):
+		await _farewell("Coastal")
+		return
+	check(not c.voyage and c.receipt.route==code and c.receipt.cost==75 and c.receipt.won,"只记发生过的航线、成本与航旗")
+	check(c.pennants==[code] and c.trips==1 and c.earned==expected+bonus and s.day.cash==baseline+c.earned,"实收、泊位费与联运奖各一次")
+	check("小满" not in c.letter(s),"陌生时不替小满说话")
+	s.trade.clues["met:foley"]=true
+	check("小满" in c.letter(s) and "录音" not in c.letter(s),"见过但未录音")
+	s.trade.clues.erase("met:foley")
+	snapshot("亲自返港")
+	var prior:int=s.day.cash
+	c.morning(s)
+	check(s.day.cash==prior and s.inv.items.has(spare),"次日不再代收钱或交货")
+	await _farewell("Coastal")

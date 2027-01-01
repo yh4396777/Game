@@ -493,4 +493,7 @@ func run() -> void:
 			if line not in ["coat","bag"]: check(seen.has(line),"line "+line)
 	print("Workshop matrix 019 · ",poses," moves, ",pads," sites, ",rejected," rejected, ",demolished," demolitions, ",cycles," batches, ",variants," UI cases, ",checks," checks, ",errors," failures")
 	var full:=not OS.get_cmdline_user_args().has("--controls")
+	g.queue_free()
+	await process_frame
+	await process_frame
 	quit(int(errors>0 or full and (cycles<118 or variants<848 or demolished<78)))

@@ -28,13 +28,12 @@ static func render(p,arg:String) -> void:
 			words="谷物收了，明晚来拿两只面包。\n来晚了，我照样认账。"
 	else:
 		if arg=="ask": prior="老雷　"+intro
-		words="我出面粉，你出一份谷物。\n"
-		words+="今晚交给我，明晚来拿两只脆皮面包。"
+		words="面粉我出。你给一份谷物，明晚来拿两只脆皮面包。"
 		if offer:
-			words+="\n谷物我当场碾碎，给了可就退不了。"
-			replies=[["back","这回先不烤。"],["baker/give","就用这份谷物。　%d 分"%offer.grain.q]]
+			words+="我这就碾，交了可退不了。"
+			replies=[["back","这回先不烤。"],["baker/give","这份给你。　谷物 · %d 分"%offer.grain.q]]
 		elif s.inv.list_at("bag").any(func(it): return it.kind=="grain"):
-			words+="\n只要闲粮，留着有用的可别给我。"
+			words+="带铺里的闲粮来，留着用的你收好。"
 			replies=[["back","这份还用得上。"]]
 		else:
 			replies=[["back","我回铺里看看。"]]

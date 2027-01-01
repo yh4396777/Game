@@ -151,6 +151,9 @@ func printed_material(mode:String) -> void:
 	check(f.available(s,{"oilskin":1}).is_empty() and f.Production._protected(s,print_cloth),"配齐一批和自动补货都不取蓝印油布")
 	check(f.check(s,{"oilskin":1},[special])=="" and s.inv.sellable(print_cloth),"手动投料和销售仍可选原件")
 	s.local_trade.progress.R=3
+	s.market.introduce(s,"clerk","油布")
+	s.local_trade.dates.R=s.day.day-1
+	s.flow.flags.street_R=true
 	check(s.local_trade.tailoring(s).need==["oilskin"] and s.local_trade.shopping(s,"R",[])==["oilskin"],"裁缝代做要另备普通油布")
 	var blocked:=Mods.offer(s,axe,"wrap")
 	check(blocked.lack=="普通油布" and Mods.fit(s,blocked)!="" and s.inv.items.has_all([cloth,special]),"斧头软包缺普通油布，蓝印油布不动")
@@ -171,6 +174,7 @@ func printed_material(mode:String) -> void:
 	check(f.available(s,{"oilskin":1})==[plain] and s.stitch.available(s,"oilskin")[0].id==plain,"普通油布可自动选取")
 	var bill:Dictionary=s.local_trade.tailoring(s)
 	check(bill.need.is_empty() and plain in bill.ids and cord in bill.ids and special not in bill.ids,"代做只取普通油布")
+	check(s.local_trade.sew_at_counter(s,bill)!="" and s.inv.items.has_all([special,plain,cord]),"邮差不在场，报价不等于换衣")
 	check(Mods.fit(s,Mods.offer(s,axe,"wrap"))=="" and s.inv.items.has(special) and not s.inv.items.has(plain),"软包只消耗普通油布")
 
 func run() -> void:

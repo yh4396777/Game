@@ -62,16 +62,16 @@ static func fit(m,id:String,shape:Array=[]) -> void:
 		if id=="vic":
 			preload("res://world/keeper_collar.gd").cut(st,paint)
 		else:
+			var shell:Array=m.spine.get_node("Coat").mesh.get_meta("front")
 			_collar(st,style,paint,cut[2],ease)
 			if style in ["leather","coat","suit","high"]:
-				_lapels(st,style,paint,ease,cut[2],cut[3]=="stud")
-			_closure(st,cut[3],cut[4],ease)
+				_lapels(st,style,paint,shell,cut[2],cut[3]=="stud")
+			_closure(st,cut[3],cut[4],shell)
 		st.index()
 		garments[id]=st.commit()
 	piece.mesh=garments[id]
 
-# Each pair runs from the inside seam to the outer edge. Slight roll at
-# the free edge gives the seam its own light as the actor changes angle.
+# 老雷的腰带仍逐片折出硬边。
 static func _strip(st:SurfaceTool,pairs:Array,tint:Color,metal:=false) -> void:
 	for i in range(1,pairs.size()):
 		var prev:Array=pairs[i-1]
@@ -87,86 +87,131 @@ static func _strip(st:SurfaceTool,pairs:Array,tint:Color,metal:=false) -> void:
 			st.set_color(c)
 			st.add_vertex(p)
 
-static func _collar(st:SurfaceTool,style:String,tint:Color,rise:float,ease:float) -> void:
+const Seams=preload("res://world/keeper_seams.gd")
+
+# 同一条衣边共用顶点和法线。衣领、扣子和缝线分件，不把领角磨到一起。
+static func _cloth(p:Vector3,dye:Color)->Array:
+	dye.a=0.
+	# 从这位客人自己的料子裁翻领。取远离原画扣眼、拉链和下摆的素面。
+	var uv:=Vector2(.72+.0041*p.z,.16+.0032*(129.-p.y)+.002*p.x)
+	return [p,dye,Vector2(4.,0.),uv]
+
+static func _collar(st:SurfaceTool,style:String,tint:Color,rise:float,ease:float)->void:
 	var wrapped:=style in ["rib","wrap","scarf"]
-	var gap:=0. if wrapped else .30
+	var gap:=0. if wrapped else .43
 	var size:=2. if style in ["scarf","wrap"] else 0.
-	var bands:=[[9.,-17.],[10.,-9.],[5.,-4.],[3.,rise],[1.,rise+1.],[-7.,rise-6.]]
-	for j in range(1,bands.size()):
-		var pairs:=[]
-		for i in 33:
-			var a:=gap+(TAU-2.*gap)*i/32.
+	var rows:=[]
+	# 下口埋进肩线，领顶回折，内衬压暗。围巾的起伏连续跨过折口。
+	for band in [[31.,106.,.57],[28.,114.,.83],[24.6,118.+rise,.95],
+			[23.8,123.+rise,1.11],[22.7,124.5+rise,1.23],[20.,124.6+rise,.79],[15.2,118.+rise,.39]]:
+		var row:=[]
+		for i in (20 if wrapped else 21):
+			var a:=gap+(TAU-2.*gap)*i/20.
 			var fall:=cos(a)*4.1
-			if wrapped: fall+=3.8*sin(a+.3*j)+1.4*sin(2.*a+.5*j)
-			var pair:=[]
-			for k in [j-1,j]:
-				var r:float=bands[k][0]+size+.45*ease
-				if style=="rib": r+=.64*(i%2)
-				pair.append(Vector3(1.-(20.+r)*cos(a),124.+bands[k][1]-fall,(20.+r)*sin(a)))
-			pairs.append(pair)
-		_strip(st,pairs,tint*(.58 if j==5 else 1. if j!=4 else 1.36))
+			if wrapped: fall+=3.8*sin(a+.3)+1.4*sin(2.*a+.5)
+			var r:float=band[0]+size+.36*ease+.45*sin(3.*a+.8)
+			if style=="rib": r+=.58*(i%2)
+			var p:=Vector3(1.-r*cos(a),band[1]-fall,r*sin(a))
+			row.append(_cloth(p,(Color.WHITE.lerp(tint,.34) if not wrapped else tint)*band[2]))
+		rows.append(row)
+	Seams.sew(st,rows,1.,wrapped)
 
-static func _lapels(st:SurfaceTool,style:String,tint:Color,ease:float,rise:float,stud:bool) -> void:
+# 以客人实际的肩宽和腰省为准。先沿同一圈插到横向缝位，再沿衣长插至所求高度。
+static func _crossing(ring:PackedVector3Array,z:float)->Vector3:
+	if z>=ring[0].z: return ring[0]
+	for i in range(1,ring.size()):
+		var a:=ring[i-1]
+		var b:=ring[i]
+		if z>=b.z: return a.lerp(b,inverse_lerp(a.z,b.z,z))
+	return ring[-1]
+
+static func _front(shell:Array,y:float,z:float)->float:
+	var above:=_crossing(shell[0],z)
+	if y>=above.y: return above.x
+	for i in range(1,shell.size()):
+		var ring:PackedVector3Array=shell[i]
+		if ring[0].y>y+4.: continue
+		var below:=_crossing(ring,z)
+		if y>=below.y:
+			above=_crossing(shell[i-1],z)
+			return lerpf(above.x,below.x,inverse_lerp(above.y,below.y,y))
+	return _crossing(shell.back(),z).x
+
+# 每条翻领的里缝、折脊、走线槽、滚边。扣脚沿裁片取点，随肩部转向。
+const EDGE:=[[0.,-.25,.52],[.07,.48,1.12],[.22,.82,.87],[.60,1.13,1.],
+	[.87,.47,.70],[.98,.73,1.19],[1.,-.43,.49]]
+static func _lapels(st:SurfaceTool,style:String,tint:Color,shell:Array,rise:float,stud:bool)->void:
 	var slim:=style=="suit"
-	for side in [-1.,1.]:
-		var seam:=[]
-		var edge:=[]
-		var flap:=[]
-		var trim:=[]
-		# The crease overlaps the coat front at shoulder and sternum.
-		for row in [[120.+rise,-17,15,24],[109,-34,16,34],[98,-41,17,41],[89,-46,15,24]]:
-			var w:float=row[3]-(4. if slim else 0.)
-			var x:float=row[1]-ease-2.
-			var outer:=Vector3(x+w*w*.007, row[0],w*side)
-			var inner:=Vector3(x-1.,row[0]-1.,row[2]*side)
-			flap.append([inner,outer])
-			trim.append([outer.lerp(inner,.095)+Vector3.LEFT*.6,outer])
-		_strip(st,flap,tint*1.28)
-		_strip(st,trim,tint*1.7)
-		var opened:=style=="leather"
-		for row in [[97,-42,18,30],[89,-46,15,39],[78,-48,13,34],[54,-48,6,17],[42,-47,2,6]]:
-			var u:float=row[2]+(maxf(0.,97.-row[0])*.35 if opened else 0.)
-			var w:float=maxf(u+3.,row[3]-(4. if slim else 0.))
-			var x:float=row[1]-ease-2.
-			var a:=Vector3(x+u*u*.007,row[0],side*u)
-			var b:=Vector3(x+w*w*.007,row[0],side*w)
-			seam.append([a,b])
-			edge.append([a,a.lerp(b,.085)+Vector3.LEFT*.42])
-		_strip(st,seam,tint*.88)
-		_strip(st,edge,tint*1.50)
-		if stud: _button(st,Vector3(-41.-ease,98.,31.*side),2.45,Color(.39,.28,.18))
+	var spread:=style=="leather"
+	var top:=[[120.+rise,10.,19.],[116.,11.,24.],[110.,13.,30.],[102.,15.,36.],
+		[97.,15.,39.],[94.,15.,38.],[89.,14.,22.]]
+	var lower:=[[95.,17.,25.],[89.,15.,37.],[84.,14.,37.],[78.,13.,34.],
+		[68.,10.,28.],[54.,6.,17.],[42.,2.,6.]]
+	for side:float in [-1.,1.]:
+		for upper:bool in [false,true]:
+			var rows:=[]
+			for band in (top if upper else lower):
+				var row:=[]
+				var y:float=band[0]
+				var opened:=maxf(0.,95.-y)*.35 if spread and not upper else 0.
+				var inside:float=band[1]+opened
+				var outside:=maxf(inside+3.,band[2]-(4. if slim else 0.)+opened*.84)
+				for edge in EDGE:
+					var z:=lerpf(inside,outside,edge[0])
+					var x:=_front(shell,y,z)
+					var lift:=.76+(.55 if upper else 0.)+float(edge[1])
+					var p:=Vector3(x-lift,y,side*z)
+					var dye:Color=Color.WHITE.lerp(tint,.32)*edge[2]*(1.04 if upper else .82)
+					row.append(_cloth(p,dye))
+				rows.append(row)
+			var normals:=Seams.sew(st,rows,-side)
+			if upper and stud:
+				_button(st,rows[4][3][0],normals[4*EDGE.size()+3],2.35,Color(.39,.28,.18))
 
-static func _button(st:SurfaceTool,p:Vector3,r:float,paint:Color) -> void:
-	var ring:=[]
-	for i in 13:
-		var a:=TAU*i/12.
-		var d:=Vector3(.36*signf(p.z)*cos(a),sin(a),cos(a))*r
-		ring.append([p+d,p+Vector3.LEFT*1.1+d*.19])
-	_strip(st,ring,paint,true)
+static func _button(st:SurfaceTool,p:Vector3,out:Vector3,r:float,paint:Color)->void:
+	var u:=out.cross(Vector3.UP if absf(out.y)<.9 else Vector3.RIGHT).normalized()
+	var v:=out.cross(u)
+	var rows:=[]
+	paint.a=0.
+	for ring in [[1.,-.28,.48],[.99,.11,1.17],[.70,.29,.84],[.14,.35,.76]]:
+		var row:=[]
+		for i in 9:
+			var a:=TAU*i/9.
+			var tip:Vector3=p+r*(out*ring[1]+(u*cos(a)+v*sin(a))*ring[0])
+			row.append([tip,paint*ring[2],Vector2(5.,.41),Vector2(-1.,0.)])
+		rows.append(row)
+	Seams.sew(st,rows,1.,true)
 
-static func _closure(st:SurfaceTool,kind:String,paint:Color,ease:float) -> void:
+static func _closure(st:SurfaceTool,kind:String,paint:Color,shell:Array)->void:
 	match kind:
 		"tie","knot":
-			var band:=[]
+			var rows:=[]
 			var tie:=kind=="tie"
-			for row in [[114,-30,8],[105,-38,5],[97,-43,3],[74,-47,6],[57,-47,7],[51,-47,1]]:
-				var p:=Vector3(row[1]-ease,row[0],0)
-				if not tie: p+=Vector3(-3.,4.,(82.-row[0])*.28-12.)
-				var d:Vector3=Vector3.BACK*row[2]*(1. if tie else 1.55)
-				band.append([p-d,p+d])
-			_strip(st,band,paint*1.42)
+			for band in [[119.,7.],[114.,8.],[105.,5.],[97.,3.],[74.,6.],[57.,7.],[51.,1.]]:
+				var row:=[]
+				var y:float=band[0]+(0. if tie else 4.)
+				for edge in EDGE:
+					var z:float=(2.*edge[0]-1.)*band[1]*(1. if tie else 1.55)
+					if not tie: z+=(82.-y)*.28-12.
+					var x:float=_front(shell,y,absf(z))-2.-edge[1]
+					row.append(_cloth(Vector3(x,y,z),paint*edge[2]*1.34))
+				rows.append(row)
+			Seams.sew(st,rows,-1.)
 		"tab","apron":
-			for side in [-1.,1.]:
-				var band:=[]
-				for row in [[112,-6,40],[108,-23,39],[102,-34,35],[92,-42,32],[80,-44,29]]:
-					var p:=Vector3(row[1]-ease-3.,row[0],row[2]*side)
-					var d:=Vector3(1.8,0,5.*side)
-					band.append([p-d,p+d])
-					if kind=="tab" and row[0]==102: break
-				_strip(st,band,paint*1.35)
-				var end:Vector3=band.back()[0].lerp(band.back()[1],.50)
-				_button(st,end+Vector3.LEFT*.65,2.45,paint)
+			for side:float in [-1.,1.]:
+				var rows:=[]
+				for band in [[112.,37.],[108.,37.],[102.,34.],[92.,32.],[80.,29.]]:
+					var row:=[]
+					for edge in [[-5.,0.],[-4.,.55],[0.,.73],[4.,.55],[5.,0.]]:
+						var z:float=band[1]+edge[0]
+						var x:float=_front(shell,band[0],z)-2.9-edge[1]
+						row.append(_cloth(Vector3(x,band[0],side*z),paint*(.84+.72*edge[1])))
+					rows.append(row)
+					if kind=="tab" and band[0]==102.: break
+				var normals:=Seams.sew(st,rows,-side)
+				_button(st,rows[-1][2][0],normals[-3],2.45,paint)
 		"pin":
-			var p:=Vector3(-42.-ease,86,-34)
-			_button(st,p,4.,paint)
-			_button(st,p+Vector3.LEFT,2.,paint*.45)
+			var p:=Vector3(_front(shell,86.,34.)-1.8,86.,-34.)
+			var out:=Vector3(-.8,.2,-.46).normalized()
+			_button(st,p,out,4.,paint)
+			_button(st,p+out*1.1,out,2.,paint*.45)

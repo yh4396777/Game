@@ -111,6 +111,11 @@ static func interact(g,id:String) -> bool:
 				elif f.stage=="intro": g.command("depart/street")
 		"shutter_pull":
 			g.grip.attend(g,id)
+		"old_barrow","eaves_jug":
+			if g.paused or g.focus_lost or g.panel.visible or g.world.stair or g.world.nearby()!=id: return true
+			if not (s.neighbours.at_cart(s) if id=="old_barrow" else s.neighbours.at_jug(s)): return true
+			g.world.facing=-1 if id=="old_barrow" else 1
+			g.show_page("neighbours",id)
 		"sign":
 			if f.stage=="setup": done(g,f.do_step(s,"sign"))
 			elif f.stage!="trading": g.toast(_objective(g))
@@ -136,6 +141,9 @@ static func interact(g,id:String) -> bool:
 		"board": g.show_page("market","counter")
 		"counter_phone":
 			if Growth.allows(s,"phone"): g.show_page("phone")
+		"pilot":
+			if g.world.nearby()!=id or g.panel.visible: return true
+			if s.coast.launch_ready(s): g.show_page("pilot")
 		"delivery": g.show_page("delivery")
 		"records": g.command("records")
 		"handbench":
@@ -154,6 +162,16 @@ static func interact(g,id:String) -> bool:
 
 static func back(g) -> bool:
 	var page:String=g.panel.page
+	if page=="quay":
+		g.panel.card.back()
+		return true
+	if page=="pilot":
+		if not g.panel.card.handing_off:
+			if g.s.coast.landing!="": g.show_page("quay")
+			else:
+				g.panel.clear()
+				g._sync()
+		return true
 	if page=="journal" and g.panel.has_meta("journal_source"):
 		var from_page:String=g.panel.get_meta("journal_source")
 		g.panel.remove_meta("journal_source")
@@ -180,8 +198,6 @@ static func back(g) -> bool:
 		g.show_page("mobile")
 		return true
 	if page=="report": return true
-	if page=="coast": return preload("res://ui/coastal.gd").back(g)
-	if preload("res://ui/coastal.gd").resume(g): return true
 	if preload("res://ui/neighbourhood.gd").back(g): return true
 	if page=="desk" and preload("res://ui/radio_deal.gd").back(g): return true
 	if page=="desk" and preload("res://ui/handcraft.gd").close_book(g): return true
@@ -202,7 +218,12 @@ static func back(g) -> bool:
 	if page=="pack" and g.panel.get_meta("counter_return","")!="":
 		var return_to:String=g.panel.get_meta("counter_return")
 		g.panel.set_meta("counter_return","")
+		var place:Dictionary=g.panel.get_meta("counter_speech",{})
+		if g.panel.has_meta("counter_speech"): g.panel.remove_meta("counter_speech")
 		if g.s.trade.serving and return_to==g.s.trade.visit_key():
+			if not place.is_empty():
+				g.panel.reopen_speech(place,g.show_page)
+				return true
 			g.panel._returning=g.panel.get_meta("counter_answered",false)
 			g.show_page(g.panel.get_meta("counter_page","retail"),g.panel.get_meta("counter_arg",""))
 			return true
@@ -286,13 +307,38 @@ static func command(g,op:String,param:String) -> bool:
 	var page:String=p.page
 	var error:=""
 	var to:=page
+	if op in ["coast","voyage"]: return true
+	if page=="quay" or op=="quay":
+		if page!="quay" or not p.visible or g.focus_lost or g.paused: return true
+		if op=="back": return back(g)
+		if op in ["pause","markers"]: return false
+		if op=="quay" and param=="board" and p.card.at_boat(): g.show_page("pilot")
+		elif op=="quay" and param=="changed": g.checkpoint()
+		return true
+	if page=="pilot" or op=="pilot":
+		if page!="pilot" or not p.visible or g.focus_lost or g.paused: return true
+		if op=="back": return back(g)
+		if op!="pilot": return true
+		var boat:Control=p.card
+		if boat.origin!=s.coast.landing or not s.coast.launch_ready(s): return true
+		if boat.origin=="" and g.world.nearby()!="pilot": return true
+		if param=="hoist" and boat.can_hand_off():
+			boat.transferred()
+		elif param=="land" and boat.can_land() and s.coast.land(s,boat.origin,boat.destination()):
+			if s.coast.landing!="": g.show_page("quay")
+			else:
+				p.clear()
+				g.world.facing=-1
+				g._sync(true)
+			g.checkpoint()
+		return true
 	if page=="report" and op!="ack": return true
 	if not preload("res://ui/business_access.gd").command(g,op,param): return true
-	if op=="coast" or page=="coast" and op=="voyage": return preload("res://ui/coastal.gd").act(g,param)
 	if preload("res://ui/neighbourhood.gd").act(g,op,param): return true
 	match op:
 		"filter_offer","filter_depart":
-			if page!="night" or g.paused or g.focus_lost or not p.visible or not s.Air.offered(s): return true
+			if page!="night" or not p.visible or not s.Air.offered(s) or not preload("res://ui/business_access.gd").at_threshold(g): return true
+			if not p.card or not p.card.has_method("ready_for") or not p.card.ready_for(op+"/"+param): return true
 			if not preload("res://ui/business_access.gd").offered(p,op+"/"+param) or param!=str(d.day): return true
 			if op=="filter_offer" and arg!="filter":
 				g.show_page("night","filter")
@@ -339,13 +385,14 @@ static func command(g,op:String,param:String) -> bool:
 			if counter and s.trade.serving:
 				p.set_meta("counter_arg",arg)
 				p.set_meta("counter_page",page)
+				p.set_meta("counter_speech",p.speech_position() if page in ["dialog","more","talk"] else {})
 				p.set_meta("counter_answered",p._responses)
 				if p._flow: p._preferred[page]=p._flow.focus
 				p.set_meta("counter_return",s.trade.visit_key())
 				g.show_page("pack","bag")
 			return true
 		"sell_group":
-			if page!="retail" or not s.trade.serving: return true
+			if g.paused or g.focus_lost or not p.visible or page!="retail" or not s.trade.serving: return true
 			var buyer:Dictionary=s.trade.current()
 			var first_bell:bool=buyer.get("id","")=="first" and not s.harbor.lines.bells.has("apartment")
 			var versions:Dictionary=p.get_meta("sale_versions",{})
@@ -372,6 +419,7 @@ static func command(g,op:String,param:String) -> bool:
 					quote=preload("res://shop/visitor_dialogue.gd").thanks(buyer)
 				done(g,quote,false,buyer.name)
 				return true
+		"neighbour_gift","neighbour_sew","neighbour_leave": return preload("res://ui/neighbour_sale.gd").action(g,op)
 		"goods","offer_water":
 			if not s.trade.serving or s.trade.current().get("seller",false): return false
 			p.sale_ids.clear()
@@ -501,7 +549,7 @@ static func command(g,op:String,param:String) -> bool:
 		"records":
 			if page in Handset.PAGES or g.world.nearby()!="records": return true
 			if d.shop=="open": g.toast("打烊再听。")
-			elif s.away() and not s.records.near(s,s.harbor.area): g.toast("靠近唱片匣。")
+			elif s.away() and not s.records.near(s,s.harbor.area): g.toast("再走近些。")
 			else:
 				p.clear()
 				g.record_desk.open()
@@ -518,7 +566,7 @@ static func command(g,op:String,param:String) -> bool:
 				if thought!="": d.record(thought)
 				done(g,thought)
 			return true
-		"close_early": g.show_page("shutter"); return true
+		"close_early": return true
 		"shut":
 			if page!="shutter": return true
 			error=s.trade.early_close(d)
@@ -600,23 +648,7 @@ static func command(g,op:String,param:String) -> bool:
 		"handover":
 			g.beat_hud.confirm(param)
 			return true
-		"chain_cross":
-			if page=="chain_grip" and arg=="trail_chain" and not g.world.stair and g.world.nearby()==arg:
-				var t=s.harbor.trail
-				var gate:Dictionary=t.gates().get(arg,{})
-				g.panel.clear()
-				if gate and gate.latch=="anchor" and t.Routes.available(s,gate): g._crossing(arg,"grip")
-			return true
-		"sewer_cross":
-			if g.paused or g.focus_lost or not p.visible or page!="sewer_wade" or arg!=s.harbor.trail.Routes.DRAIN: return true
-			var action:String=p.card.get_meta("wade","")
-			p.clear()
-			if g.world.stair or g.world.nearby()!=arg: return true
-			if action=="" or action!=s.harbor.trail.Routes.wade_offer(s).get("action",""):
-				g.toast("潮水或装备变了，再看一眼管口。")
-				return true
-			g._crossing(arg,action)
-			return true
+		"chain_cross","sewer_cross": return true
 		"ride_crates":
 			if not p.visible or page!="retreat" or arg!="crates" or param!="" or g.world.stair or g.paused or g.focus_lost: return true
 			if not preload("res://ui/business_access.gd").offered(p,op): return true
@@ -697,17 +729,23 @@ static func command(g,op:String,param:String) -> bool:
 			if error=="":
 				p.set_meta("local_item",kind)
 				p.set_meta("local_uid",receipt.uid)
+		"write_cart":
+			if page not in ["supply","cart"] or g.paused or g.focus_lost or not Access.allows(s,page): return true
+			if p.get_child_count()>0 and p.get_child(0) is Handset and p.get_child(0).apply_count():
+				g.show_page(page,arg)
+			return true
 		"add_cart","remove_cart":
-			if not Stock.STOCK.has(param): return true
+			if g.paused or g.focus_lost or not Stock.STOCK.has(param) or not Access.offered(p,op+"/"+param): return true
+			if p.get_child_count()>0 and p.get_child(0) is Handset and p.get_child(0).writing_count(): return true
 			var basket:Array=p.get_meta("cart",[])
-			if op=="add_cart" and f.rank>=2 and (page=="supply" or page=="cart" and param in basket):
+			if op=="add_cart" and f.rank>=2 and page=="supply" and param not in basket:
 				var why:String=Stock.add_error(s,basket,param)
 				if why=="": why=Plan.buy_error(p,param,false)
 				if why!="":
 					g.toast(why)
 					return true
 				basket.append(param)
-			elif op=="remove_cart" and page=="cart" and param in basket: basket.remove_at(basket.rfind(param))
+			elif op=="remove_cart" and page=="cart" and param in basket: basket=basket.filter(func(k):return k!=param)
 			else: return true
 			p.set_meta("cart",basket)
 			if page=="cart":
@@ -717,7 +755,8 @@ static func command(g,op:String,param:String) -> bool:
 			g.show_page(page,arg)
 			return true
 		"checkout":
-			if page!="cart": return true
+			if page!="cart" or g.paused or g.focus_lost or not Access.offered(p,"checkout/"+param): return true
+			if p.get_child_count()>0 and p.get_child(0) is Handset and p.get_child(0).writing_count(): return true
 			error=Stock.checkout(s,p.get_meta("cart",[]),int(param))
 			if error=="":
 				p.set_meta("cart",[])
@@ -754,7 +793,7 @@ static func command(g,op:String,param:String) -> bool:
 		g.show_page(to,arg)
 		if op=="upgrade_shop":
 			if f.rank==2: g.toast("批发商送整箱，货放在一楼雨棚下。")
-			elif f.rank==3: g.toast("船行的运单搁在理货台上。")
+			elif f.rank==3: g.toast("后栈桥的船修好了。")
 		g.audio.cue("paper" if op in ["ask_print","sms","ask_port","register_port"] else "coin")
 		g.checkpoint()
 	return true

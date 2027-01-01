@@ -30,6 +30,8 @@ var _tension := 0.
 var _stride_ratio := 1.
 var _toe_drag := 0.
 var _feet: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
+var heading:=Vector2.ZERO
+var _at_stop:=Vector2.ZERO
 var _target: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var _from: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var _swing := Vector2.ONE
@@ -69,6 +71,12 @@ func transition(m,phase:String,t:float,dt:float) -> void:
 	elif changed or starting or (stop and m.last_phase=="walk") or (guard!=held and stop):
 		_swing=Vector2.ONE
 		_target.assign(_feet)
+		_at_stop=heading
+		if m.role!="" and stop and m.last_phase=="walk" and is_finite(world_x) and is_finite(_last_x):
+			# 靠柜第一拍可能刚好跨完最后一点距离。急停时脚下仍留在上一块地板。
+			var delta:float=(world_x-_last_x)/(m.global_basis.y.length()*m.root.basis.x.length())
+			if absf(delta)<span*.5:
+				for i in 2: _target[i].x-=delta
 		pivot=0 if _feet[0].y<_feet[1].y else 1
 		# 从站姿蹬地时先压住运动方向前方的脚。第一步还没有完整的动捕支撑期。
 		if starting and absf(_feet[0].y-_feet[1].y)<1.:
@@ -113,6 +121,14 @@ func transition(m,phase:String,t:float,dt:float) -> void:
 		pivot=walk.pinned()
 		_swing=Vector2.ONE
 
+func _settle(i:int) -> float:
+	return clampf((_age-(.15 if pivot==i else 0.))/.15,0.,1.)
+
+func _rest_heading(m,i:int) -> float:
+	var target:float=m.root.rotation.y+.14*(i*2-1)*(1.-m.pace)
+	if m.role=="" or not _stop or pivot<0: return target
+	return lerp_angle(_at_stop[i],target,smoothstep(0.,1.,_settle(i)))
+
 func _pin(m,i:int,hip_yaw:float) -> Vector3:
 	var sign_id:=i*2-1
 	var yaw:float=m.root.rotation.y
@@ -121,13 +137,18 @@ func _pin(m,i:int,hip_yaw:float) -> Vector3:
 	var aim:=_target[i]
 	var rotation:=Basis(Vector3.UP,yaw+.14*sign_id*(1.-m.pace))
 	# 在跑步腾空段刹停时，先让离地较低的脚在原横坐标落地。
-	if pivot==i: aim.y*=1.-smoothstep(0.,.058,_age)
+	if pivot==i:
+		# 靴跟或前掌已接地，停步时鞋心回落到同一平面。
+		aim.y=0. if m.role!="" else aim.y*(1.-smoothstep(0.,.058,_age))
 	if _stop:
-		var f:=clampf((_age-(.15 if pivot==i else 0.))/.15,0.,1.)
+		var f:=_settle(i)
 		var spread:=49. if _guard else 24.
 		var settle:=Vector3(-spread*sign_id*m.direction,ANKLE,29.*sign_id)
 		var goal:=Basis(Vector3.UP,yaw)*settle+rotation*SOLE
 		var travel:=aim.distance_to(goal)
+		if m.role!="":
+			travel=maxf(travel,absf(angle_difference(_at_stop[i],yaw))*20.)
+			rotation=Basis(Vector3.UP,_rest_heading(m,i))
 		aim=aim.lerp(goal,smoothstep(0.,1.,f))
 		aim.y+=sin(f*PI)*minf(11.,travel*.20)
 	elif i!=pivot:
@@ -244,8 +265,14 @@ func place(m,phase: String,t: float,pace: float,height: float,weight: float) -> 
 		thigh.rotation=Vector3(side[i],0.,angle)
 		shin.rotation.z=2.*flex
 		boot.rotation=Vector3(-side[i],.14*(i*2-1)*(1.-pace)-hip_yaw,-angle-2.*flex+lift[i]*(.11+.13*m.gait.run))
-		if pins[i].is_finite():
-			boot.basis=(thigh.basis*shin.basis).inverse()*Basis(Vector3.UP,.14*(i*2-1)*(1.-pace)-hip_yaw)
+		if pins[i].is_finite() or (m.role!="" and phase in ["idle","reach"]):
+			# 站稳后仍要抵消整条腿的旋转。分别相减欧拉角会让一侧鞋跟斜埋进地面。
+			var angle_y:=.14*(i*2-1)*(1.-pace)-hip_yaw
+			if m.role!="" and _stop and pivot>=0: angle_y=_rest_heading(m,i)-m.root.rotation.y-hip_yaw
+			boot.basis=(thigh.basis*shin.basis).inverse()*Basis(Vector3.UP,angle_y)
 			if walk.active and phase=="walk":
 				boot.basis=(thigh.basis*shin.basis).transposed()*walk.shoe[i]
 		_feet[i]=m.root.basis.orthonormalized()*(m.hips.transform*thigh.transform*shin.transform*boot.transform*SOLE)
+		if m.role!="":
+			var axis:Vector3=m.root.basis.orthonormalized()*(m.hips.basis*thigh.basis*shin.basis*boot.basis).z
+			heading[i]=atan2(axis.x,axis.z)

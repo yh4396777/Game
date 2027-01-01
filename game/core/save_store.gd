@@ -2,10 +2,10 @@ extends RefCounted
 ## Files use a checksummed envelope. A file can be readable JSON with a valid
 ## checksum and still describe an impossible transaction or a broken grid.
 const Session = preload("res://core/session.gd")
-const SCHEMA := 23
-const CONTENT := 29
-const RULES := 25
-const DESIGN := "0.31.0"
+const SCHEMA := 28
+const CONTENT := 32
+const RULES := 30
+const DESIGN := "0.35.0"
 const FORMAT := {"schema":SCHEMA,"content":CONTENT,"rules":RULES,"design":DESIGN}
 const WRONG_VERSION := "存档版本不兼容"
 const RETRY := "进度尚未保存 · 重试"
@@ -17,6 +17,10 @@ var _blocked := ""
 var _loaded := false
 var _branch := ""
 var _issue := ""
+var _detail:=""
+# 每份文件各记一条，读取下一份完好存档时仍可追查前一份的原始诊断。
+var diagnostics:Dictionary={}
+var _reasons:=PackedStringArray()
 var _damaged:={}
 var incompatible:=false
 
@@ -110,7 +114,8 @@ func _valid(state: Dictionary) -> bool:
 			if not offer is Dictionary or not _integer(offer.get("price")) or not _integer(offer.get("q"),1,100): return false
 			if not offer.get("kind") is String or trial.inv.info(offer.kind).is_empty(): return false
 	if not trial.restore(state):
-		if trial.restore_issue!="": _issue=trial.restore_issue
+		if trial.restore_issue!="":
+			_problem(trial.restore_issue,trial.restore_detail)
 		else: _diagnose(state)
 		return false
 	if d.raid!="away" and not state.inventory.returns.is_empty(): return false
@@ -129,11 +134,15 @@ func _valid(state: Dictionary) -> bool:
 		issued[id] = true
 	return true
 
+func _problem(message:String,detail:String)->void:
+	_issue=message.trim_suffix("。")
+	_detail=detail
+
 func _diagnose(state:Dictionary)->void:
 	var items:Dictionary=state.inventory.items
 	var held=state.inventory.get("held","")
 	if held!="" and (not items.has(held) or items[held].get("loc")!="bag"):
-		_issue="手持物 %s 未在背包中"%str(held).left(16)
+		_problem("手里拿着的东西不在背包里","手持物 %s 未在背包中"%str(held).left(16))
 		return
 	var orders=state.market.get("orders",{})
 	if orders is Dictionary:
@@ -142,21 +151,21 @@ func _diagnose(state:Dictionary)->void:
 			if not tags is Array: continue
 			for id in tags:
 				if not orders.has(id):
-					_issue="物品 %s 标记的订单「%s」不存在"%[uid.left(16),str(id).left(24)]
+					_problem("有件货标记的订单找不到了","物品 %s 标记的订单「%s」不存在"%[uid.left(16),str(id).left(24)])
 					return
 	var workshop=state.get("facilities",{})
 	if workshop is Dictionary and workshop.get("known") is Dictionary and workshop.get("units") is Dictionary:
 		for code in workshop.known:
 			if not preload("res://shop/facilities.gd").PLANS.has(code):
-				_issue="无法识别蓝图「%s」"%str(code).left(24)
+				_problem("有一张蓝图无法辨认","无法识别蓝图「%s」"%str(code).left(24))
 				return
 		if workshop.get("tracked","")!="" and not workshop.known.has(workshop.tracked):
-			_issue="缺少追踪中的蓝图「%s」"%str(workshop.tracked).left(24)
+			_problem("找不到正要用的那张蓝图","缺少追踪中的蓝图「%s」"%str(workshop.tracked).left(24))
 			return
 		for uid in workshop.units:
 			var unit=workshop.units[uid]
 			if uid!="intake" and unit is Dictionary and not unit.has("purchase") and not workshop.known.has(unit.get("plan")):
-				_issue="设施 %s 缺少蓝图「%s」"%[str(uid).left(16),str(unit.get("plan","")).left(24)]
+				_problem("已安装的机器缺少对应的蓝图","设施 %s 缺少蓝图「%s」"%[str(uid).left(16),str(unit.get("plan","")).left(24)])
 				return
 	var field=state.inventory.get("field")
 	if not field is Dictionary or not field.get("originals") is Dictionary:
@@ -166,7 +175,7 @@ func _diagnose(state:Dictionary)->void:
 	for item in items.values():
 		var code:=preload("res://raid/field_stock.gd").original(str(item.get("kind","")))
 		if code!="" and not field.originals.has(code):
-			_issue="原件「%s」缺少登记"%code
+			_problem("库存里的原件没有登记","原件「%s」缺少登记"%code)
 			return
 	for code in field.originals:
 		var entry=field.originals[code]
@@ -175,7 +184,7 @@ func _diagnose(state:Dictionary)->void:
 			if not used.has(entry.id) and ((entry.get("state")=="world" and item is Dictionary and preload("res://raid/field_stock.gd").original(str(item.get("kind","")))==code) or (entry.get("state")!="world" and item==null)):
 				used[entry.id]=true
 				continue
-		_issue="无法确认原件「%s」的归属"%str(code).left(24)
+		_problem("原件的去向和登记对不上","无法确认原件「%s」的归属"%str(code).left(24))
 		return
 
 func _matches(data:Dictionary)->bool:
@@ -184,6 +193,8 @@ func _matches(data:Dictionary)->bool:
 	return true
 
 func _read(path: String) -> Dictionary:
+	_detail=""
+	diagnostics.erase(path)
 	_issue = "存档损坏或内容不完整"
 	if not FileAccess.file_exists(path): return {}
 	var json := JSON.new()
@@ -203,7 +214,9 @@ func _read(path: String) -> Dictionary:
 	var seed = state.world.get("seed")
 	if not seed is String or not seed.is_valid_int() or str(int(seed))!=seed: return {}
 	state.world.seed = int(seed)
-	if not _valid(state): return {}
+	if not _valid(state):
+		diagnostics[path]=_detail if _detail!="" else _issue
+		return {}
 	return data
 
 func _caption(state: Dictionary) -> String:
@@ -271,6 +284,11 @@ func seal(result:Dictionary) -> bool:
 	DirAccess.rename_absolute(temp,prefix+".ending")
 	return true
 
+func restart_notice()->String:
+	if _reasons.is_empty(): return "新局会替换当前进度，无法回到本局。"
+	var files:="无法读取的原档" if can_repair() else "原档"
+	return "。".join(_reasons)+"。\n开始新局时，%s会改名留在原文件夹。\n之后不能再继续先前的进度。"%files
+
 func load_latest() -> Dictionary:
 	# Compare both slots from scratch even on the same reader.
 	sequence = 0
@@ -278,6 +296,8 @@ func load_latest() -> Dictionary:
 	warning = ""
 	_blocked = ""
 	_damaged.clear()
+	diagnostics.clear()
+	_reasons.clear()
 	incompatible=false
 	var best := {}
 	terminal={}
@@ -289,7 +309,8 @@ func load_latest() -> Dictionary:
 		if end.is_empty():
 			_damaged[path]=FileAccess.get_sha256(path)
 			incompatible=_issue==WRONG_VERSION
-			_blocked=_issue+"，已禁止回退"
+			_reasons.append(_issue+"，不能回到终局之前")
+			_blocked=_reasons[0]+"。原档已保留。"
 			warning=_blocked
 			return {}
 		if end.sequence>sequence:
@@ -303,13 +324,13 @@ func load_latest() -> Dictionary:
 		if data.is_empty():
 			incompatible=incompatible or _issue==WRONG_VERSION
 			_damaged[path]=FileAccess.get_sha256(path)
-			_blocked = _issue+"，原档已保留"
+			if _issue not in _reasons: _reasons.append(_issue)
 		elif int(data.sequence)>sequence:
 			best = data
 			sequence = int(data.sequence)
-	if not _blocked.is_empty():
-		_blocked += " · 已停用自动保存"
-		if not best.is_empty(): _blocked += " · 可用进度 " + _caption(best.state)
+	if not _reasons.is_empty():
+		_blocked="。".join(_reasons)+"。\n原档已保留，自动保存已暂停。"
+		if not best.is_empty(): _blocked+="\n"+_caption(best.state)
 		warning = _blocked
 	if not terminal.is_empty():
 		if best.is_empty() or best.state.get("run_id","")==terminal.run_id:
@@ -430,7 +451,7 @@ func _publish(path: String, state: Dictionary, revision: int, manual: bool, old:
 	var code := file.get_error()
 	file.close()
 	if code!=OK or int(_read(temp).get("sequence",0))!=revision:
-		if code==OK and _issue!="存档损坏或内容不完整": warning=_issue+"，未覆盖最近完整进度"
+		if code==OK: warning=_issue+"。原存档未改动。"
 		DirAccess.remove_absolute(temp)
 		return false
 	if manual and not old.is_empty():

@@ -2,11 +2,12 @@ extends RefCounted
 ## Only the wet street goes through glass. Door hardware and the warning
 ## in the listener's own room must remain intelligible with the door closed.
 const PATHS := {
-	"HarborBasin":0,"HarborFerry":0,
+	"HarborBasin":0,"HarborFerry":0,"HarborHoist":0,"HarborSignal":1,
 	"HarborRain":0, "HarborPlant":0, "HarborDoor":1, "HarborThreat":1, "HarborStrike":4, "HarborFar":0
 }
 const SOURCES := {
 	"basin":&"HarborBasin",
+	"shift_gong":&"HarborSignal","stand_mic":&"HarborSignal","service_gong":&"HarborSignal",
 	"rain":&"HarborRain","drip":&"HarborPlant","ratchet":&"HarborPlant",
 	"shutter":&"HarborDoor","bell":&"HarborDoor","knock":&"HarborDoor",
 	"wire":&"HarborFar","rope":&"HarborFar","pipe":&"HarborFar","plate":&"HarborFar",

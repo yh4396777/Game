@@ -41,7 +41,7 @@ static func pull(style:String,start:Vector2,delta:Vector2) -> float:
 		"catch_basket": return delta.y*1.42
 	return delta.x*(2.4 if start.x>=.5 else -2.4)
 
-static func draw(c:CanvasItem,style:String,r:Rect2,full:bool,tint:Color) -> void:
+static func draw(c:CanvasItem,style:String,r:Rect2,full:bool,tint:Color,searched:=false) -> void:
 	# 空柜留下层板；空网收在挂钩上。实际物资和余量只由库存判定。
 	var wooden:=style in CABINETS
 	var hanging:=style=="hanging_net"
@@ -53,7 +53,7 @@ static func draw(c:CanvasItem,style:String,r:Rect2,full:bool,tint:Color) -> void
 				var at:=r.position+Vector2(2,r.size.y*f)
 				c.draw_line(at,at+Vector2(r.size.x-4,0),Color("778181")*tint,1.3)
 	if full:
-		cover(c,style,r,0.,tint,true)
+		cover(c,style,r,.42 if searched else 0.,tint,true)
 	elif hanging:
 		cover(c,style,r,.71,tint.darkened(.12),true,false)
 	else:

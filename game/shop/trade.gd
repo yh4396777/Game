@@ -9,6 +9,7 @@ const Dialogue=preload("res://shop/visitor_dialogue.gd")
 const DayFlow=preload("res://core/day_flow.gd")
 const Growth=preload("res://shop/growth.gd")
 const Prices=preload("res://shop/street_prices.gd")
+const Local=preload("res://shop/street_trade.gd")
 var memories:={}
 var clues:={}
 var callbacks:={}
@@ -681,6 +682,7 @@ func greet(s) -> void:
 	var g:Dictionary=queue.front()
 	if g.get("greeted",false): return
 	g.greeted=true
+	if g.has("neighbour") and s.local_trade.here(s,g.neighbour): clues["neighbour:"+g.neighbour]=s.day.day
 	Prices.observe(s,g)
 	preload("res://story/chronicle.gd").greet(g, s)
 	if not g.get("regular",false): return
@@ -796,6 +798,7 @@ static func purchase_price(kind: String,q: int) -> int:
 	return roundi(_catalog()[kind].price*_rate(q)*0.8)
 
 func accepts(guest: Dictionary,kind: String) -> bool:
+	if guest.has("neighbour"): return kind in Local.BONDS[guest.neighbour].needs[mini(3,guest.neighbour_round)]
 	if guest.id.begins_with("coast_"):
 		var ports:Dictionary=preload("res://shop/coastal.gd").PORTS
 		return kind in ports.get(guest.id.trim_prefix("coast_"),{}).get("needs",[])
@@ -850,6 +853,7 @@ func quote(inv, id: String, free_only := false) -> int:
 	if bundle.is_empty(): return 0
 	var guest := current()
 	var item: Dictionary = bundle[0]
+	if guest.has("neighbour"): return 0 if free_only else unit_offer(inv,id)
 	if guest.id in ["first","tao","dockworker"] and item.kind==guest.kind: return guest.budget
 	if not accepts(guest,item.kind): return 0
 	if guest.has("rate"):
@@ -902,6 +906,9 @@ func price_for(inv,id:String,g:Dictionary,with_display:=true) -> float:
 	if not inv.items.has(id) or _holds.get(id,g.id)!=g.id: return 0.
 	var item:Dictionary=inv.items[id]
 	if g.seller or g.has("pickup") or g.get("important",false) or not inv.sellable(item): return 0.
+	if g.has("neighbour"):
+		if _holds.has(id) or id==inv.held: return 0.
+		return Local.visit_offer(g,item,suggested(inv,item))
 	if g.has("shift_limit") and (_holds.has(id) or not Prices.batch_piece(inv,item)): return 0.
 	var liquid:String=inv.liquid(item)
 	var key:String=liquid if liquid!="" else item.kind
@@ -959,12 +966,21 @@ func visit_key() -> String:
 
 func snapshot(inv,id:String) -> Array:
 	if not inv.items.has(id) or queue.is_empty(): return []
-	return [visit_key(),queue[0].budget,Lines.stamp(inv.items[id]),offer_amount(inv,id),queue[0].get("shift_limit",0),queue[0].get("lot",0)]
+	var view:=[visit_key(),queue[0].budget,Lines.stamp(inv.items[id]),offer_amount(inv,id),queue[0].get("shift_limit",0),queue[0].get("lot",0)]
+	if queue[0].has("neighbour"): view.append_array([queue[0].neighbour,queue[0].neighbour_round,inv.items[id].duplicate(true)])
+	return view
 
 func selection(inv,ids:Array,versions:Dictionary={},shop=null) -> Dictionary:
 	var result:={"price":0,"error":"","items":[],"stale":[]}
 	var guest:=current()
 	if not serving or guest.is_empty() or guest.seller: result.error="请先接待顾客。"; return result
+	if guest.has("neighbour"):
+		if shop==null or not shop.local_trade.here(shop,guest.neighbour):
+			result.error="得当面把货给这位街坊。"
+			return result
+		if ids.size()>1:
+			result.error="这趟只带一件，换着挑吧。"
+			return result
 	var seen:={}
 	var fluids:=0.
 	var water:=false
@@ -975,6 +991,10 @@ func selection(inv,ids:Array,versions:Dictionary={},shop=null) -> Dictionary:
 		if seen.has(id): continue
 		seen[id]=true
 		var value:=offer_amount(inv,id)
+		if guest.has("neighbour") and value>0:
+			if not shop.local_trade.saleable(shop,guest.neighbour,inv.items[id]) or shop.local_trade.quote(shop,guest.neighbour,inv.items[id])!=int(value):
+				result.stale.append(id)
+				continue
 		if value<=0 or (batch and not free.has(id)) or (not versions.is_empty() and versions.get(id)!=snapshot(inv,id)):
 			result.stale.append(id)
 			continue
@@ -1011,6 +1031,7 @@ func selection(inv,ids:Array,versions:Dictionary={},shop=null) -> Dictionary:
 func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 	if s.day.shop!="open" or not serving: return "柜台前没人等着买货。"
 	var g:=current()
+	if g.has("neighbour") and versions.is_empty(): return "先看过这件货的价钱。"
 	var deal:=selection(s.inv,ids,versions,s)
 	if deal.error!="": return deal.error
 	# 提交前完成整单验证。即使折叠多个来源，同一实物只入账一次。
@@ -1023,7 +1044,7 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 		_holds.erase(item.id)
 		s.inv.remove(item.id)
 		if item.has("device"):
-			item.device.holder=g.name
+			item.device.holder=Local.BONDS[g.neighbour].name if g.has("neighbour") else g.name
 			s.bench.outside[item.id]=item.device
 	var kind:String=deal.items[0].kind
 	last_cart={}
@@ -1033,6 +1054,9 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 	s.day.post(deal.price,"零售",g.name,kind,deal.items.size(),basis,deal.price)
 	if s.flow.modern:
 		s.flow.counter_book.credit(s.day.day,display,deal.get("lot_pay",0))
+		if g.has("shift_limit") and kind=="kit" and deal.items.size()>=2:
+			s.flow.counter_book.crew_kits=deal.items.size()
+			s.day.record("%s把两包料分开扎好。「一头一包。今晚上天车道试车，老远就能听见。」"%g.name)
 		s.flow.counter_book.premiums.merge(deal.get("premiums",{}))
 		s.flow.counter_book.night_sales+=deal.get("night_sales",0)
 	if deal.has("lot_pay"):
@@ -1045,6 +1069,10 @@ func sell_group(s,ids:Array,versions:Dictionary={}) -> String:
 	if g.id=="coffee_rush": s.market.flags.coffee_sold=true
 	queue[0].outcome="sold"
 	if g.get("sale_visit")=="meal": s.pickup.fed=true
+	if g.has("neighbour"):
+		g.kind=kind
+		queue[0].kind=kind
+		s.local_trade.paid(s,g,deal.items[0])
 	s.market.sold(s,deal.items,g,deal.price,false)
 	s.bench.concert_sale(s,g,deal.items)
 	s.changed()
@@ -1056,7 +1084,7 @@ func worker_helped(d) -> void:
 
 func sell(d,inv,id: String,free_only := false) -> String:
 	if event_driven: return "从柜上挑出要卖的货。"
-	if not serving or d.shop!="open": return "等客人到柜台再卖。"
+	if not serving or d.shop!="open" or current().has("neighbour"): return "等客人到柜台再卖。"
 	var price := quote(inv,id,free_only)
 	if price<=0: return "客人没买，货还在柜上。"
 	var guest := current()
@@ -1298,7 +1326,7 @@ func restore(data: Dictionary) -> bool:
 	var shift_seen:=false
 	for guest in data.queue:
 		if not guest is Dictionary: return false
-		if not Prices.valid_quote(guest,_catalog()): return false
+		if not Local.valid_guest(guest) or not Prices.valid_quote(guest,_catalog()): return false
 		if guest.has("shift_limit"):
 			if shift_seen: return false
 			shift_seen=true
@@ -1337,7 +1365,7 @@ func restore(data: Dictionary) -> bool:
 	queue = data.queue.duplicate(true)
 	for guest in queue:
 		guest.budget = int(guest.budget)
-		for field in ["qty","min_q","priority","rate","water_min","lot","shift_limit"]:
+		for field in ["qty","min_q","priority","rate","water_min","lot","shift_limit","neighbour_round"]:
 			if guest.has(field): guest[field]=int(guest[field])
 		for offer in guest.offers:
 			offer.price = int(offer.price)

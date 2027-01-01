@@ -25,7 +25,7 @@ func _frames(count:int)->void:
 	for i in count: g.step(1./60.)
 
 func _capture(label:String)->void:
-	var leak:=preload("res://tests/visible_copy.gd").leak(g.panel)
+	var leak:=preload("res://tests/visible_copy.gd").leak(g.overlay)
 	check(leak.is_empty(),label+" 显示内部信息 "+leak)
 	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
 	for i in 6: await process_frame

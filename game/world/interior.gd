@@ -6,6 +6,12 @@ const RAID := preload("res://art/rain.png")
 const PORT := preload("res://art/port.png")
 const PIER := preload("res://art/pier.png")
 const SHORE := preload("res://art/foreshore.png")
+const PILOT := preload("res://art/pilot_launch.png")
+const IRON := preload("res://art/gangway.png")
+const KEEL := Rect2(1398,446,324,164)
+# 原图灯芯在 (753, 41)，随船起伏，光心不要偏到灯罩外面。
+const BEACON := Vector2(1592.5,456.5)
+const HATCH := Vector2(1562,562)
 const METAL := preload("res://art/inside.png")
 const X := 220.0
 const SCALE_X := 1090.0 / 1672.0
@@ -42,6 +48,8 @@ var _raid := false
 var _night := false
 var _age := 0.0
 var _glass: Node2D
+var _mooring:=Node2D.new()
+var _launch:=false
 var _home:Home
 var _trough_removed:=false
 var _outlook := preload("res://world/outlook.gd").new()
@@ -91,6 +99,9 @@ func setup(is_raid: bool, night: bool, s, air: Weather, performance=null) -> voi
 	_bare_counter=fitting_out and not s.flow.flags.has("till")
 	_bare_wall=fitting_out and not s.flow.flags.has("shelf")
 	_trough_removed=Landmarks.replaces_trough(s)
+	_launch=not _raid and s.coast.dock_open(s)
+	# 船修好以后，开店时仍拴在栈桥边。能否放梯与地图使用同一条件。
+	_mooring.visible=not _raid and s.coast.landing=="" and s.flow.rank>=3 and s.coast.unlocked(s)
 	_gate = Vector2(s.run.exit_x,765-150*s.run.exit_level-129)
 	_rain = air.intensity
 	_dusk=smoothstep(13.,19.,air.hour)
@@ -100,6 +111,9 @@ func setup(is_raid: bool, night: bool, s, air: Weather, performance=null) -> voi
 	if _area=="ferry": _tint = Color("b5d3d3")
 	if _area=="depot": _tint = Color("c6bdbe")
 	if not _glass:
+		_mooring.show_behind_parent=true
+		add_child(_mooring)
+		_mooring.draw.connect(_launch_hull)
 		_lighting.width = 192
 		_lighting.height = 192
 		_lighting.fill = GradientTexture2D.FILL_RADIAL
@@ -146,6 +160,7 @@ func setup(is_raid: bool, night: bool, s, air: Weather, performance=null) -> voi
 			if (_area=="apartment" and level==2 and window.position.x<540) or (_area!="apartment" and level in changed_levels):
 				_panes.erase(window)
 	_outlook.change(_area,_panes)
+	_mooring.queue_redraw()
 	_glass.queue_redraw()
 	queue_redraw()
 
@@ -196,6 +211,11 @@ func _draw() -> void:
 		for y in [165,315,465,615,765]:
 			draw_rect(Rect2(x-6,y,12,7),Color("161a1e"))
 			_line(x-6,y,x+5,y,Color("363c40"))
+	if _mooring.visible:
+		# 挂在门框朝街的一面，不能让楼板和门框把救生圈剖掉一半。
+		var wear:=Color("b3ad9f") if _night else Color("f6e8d1")
+		draw_texture_rect_region(SHORE,Rect2(1301,447,40,72),Rect2(690,444,315,569),Color("0b0f12bc"))
+		draw_texture_rect_region(SHORE,Rect2(1299,445,40,72),Rect2(690,444,315,569),wear)
 
 
 func _unfinished_shop() -> void:
@@ -564,6 +584,8 @@ func _car(c: CanvasItem, opened: bool) -> void:
 func _process(delta: float) -> void:
 	_age += delta
 	if _glass and is_visible_in_tree():
+		if _mooring.visible:
+			_mooring.position.y=0. if T.reduced else .85*sin(_age*1.33)+.33*sin(_age*2.16)
 		_rain = _air.intensity
 		_dusk = smoothstep(13.,19.,_air.hour)
 		if _home.visible: _home.advance(delta,_rain)
@@ -688,6 +710,10 @@ func _quay() -> void:
 			Color("10171d19"),Color("10171d19"),Color("10171d"),Color("10171d")]))
 	_line(-1500,629,3100,629,INK,4)
 	for x in [-824,-581,-338,-95,1315,1558,1801,2044]:
+		if _mooring.visible and x in [1315,1558]:
+			# 保留门边系缆桩，链条到船尾为止。不能把第二根桩画进驾驶室。
+			if x==1315: draw_texture_rect_region(SHORE,Rect2(x,549,103,68),Rect2(0,0,650,427),stone.darkened(.27))
+			continue
 		draw_texture_rect_region(SHORE,Rect2(x,549,244,68),Rect2(0,0,1536,427),stone.darkened(.27))
 
 
@@ -831,9 +857,22 @@ func _roof() -> void:
 			draw_rect(Rect2(x-5,y,11,6),INK)
 
 
+func _launch_hull()->void:
+	var hue:=Color("a7b3bd") if _night else Color("ddd7c8")
+	if not _launch: hue=hue.darkened(.43)
+	_mooring.draw_texture_rect_region(PILOT,KEEL,Rect2(0,0,1254,634),hue)
+	if not _launch:
+		_mooring.draw_texture_rect_region(IRON,Rect2(1542,535,42,14),Rect2(733,169,295,68),Color(1.8,1.55,1.3))
+		return
+	_mooring.draw_texture_rect(_lighting,Rect2(HATCH-Vector2(47,77),Vector2(94,89)),false,Color("fab65e61"))
+	_mooring.draw_texture_rect(_lighting,Rect2(BEACON-Vector2.ONE*22,Vector2.ONE*44),false,Color("ffbb6ab5"))
+	_mooring.draw_circle(BEACON,1.9,Color("ffeaca"),true,-1.,true)
+
 func _yard() -> void:
 	if _raid:
 		return
+	# 给舱门和舷梯让出一个柱距。栽过东西的土槽和供水位留在原处。
+	var extension:=79 if _mooring.visible else 0
 	var edge := Color("534e44") if _night else Color("766b59")
 	var plank := Color("242525") if _night else Color("3b3733")
 	var timber := Color("aeb4bb").lerp(Color("53697f"),_dusk)
@@ -845,14 +884,14 @@ func _yard() -> void:
 	var shape:=PackedVector2Array()
 	for vertex in cap:
 		uv.append(vertex/PIER.get_size())
-		shape.append(Vector2(1305,365)+(vertex-Vector2(430,303))*.385)
+		shape.append(Vector2(1305,365)+(vertex-Vector2(430,303))*Vector2(.385+extension/682.,.385))
 	draw_polygon(shape,PackedColorArray([timber]),uv,PIER)
-	draw_texture_rect_region(PIER,Rect2(1541,406,14,210),Rect2(706,411,17,272),timber)
+	draw_texture_rect_region(PIER,Rect2(1541+extension,406,14,210),Rect2(706,411,17,272),timber)
 	for side in [-1,1]:
-		var at:=1548 if side==-1 else 1314
+		var at:=1548+extension if side==-1 else 1314
 		_line(at,445,at+33*side,406,INK,6)
 		_line(at,445,at+33*side,406,Color("444842"),2.4)
-	_line(1310,404,1560,404,INK,3)
+	_line(1310,404,1560+extension,404,INK,3)
 	_line(1432,405,1432,419,INK,2.)
 	var lamp_tint:=timber.lerp(Color("fff0d7"),.2+.77*_dusk)
 	var shade:=PackedVector2Array([Vector2(519,387),Vector2(531,387),Vector2(532,413),
@@ -863,16 +902,22 @@ func _yard() -> void:
 		uv.append(vertex/PIER.get_size())
 		shape.append(Vector2(1432,413)+(vertex-Vector2(525,387))*.56)
 	draw_polygon(shape,PackedColorArray([lamp_tint]),uv,PIER)
+	if _mooring.visible:
+		# 码头背沿压在船壳下缘前，潮水托起船身时也不露出后面的天光。
+		draw_texture_rect_region(PIER,Rect2(1313,600,369,13),Rect2(1266,688,365,24),timber.darkened(.24))
+		draw_texture_rect_region(PIER,Rect2(1682,600,132,13),Rect2(1283,688,132,24),timber.darkened(.24))
 	draw_texture_rect_region(PIER,Rect2(1313,611,288,39),Rect2(283,683,486,76),timber)
 	for n in 3:
 		draw_texture_rect_region(PIER,Rect2(1601+n*289,611,289,39),Rect2(780,683,413,76),timber)
 	_line(1313,647,2468,647,INK,3.)
 	if _irrigated:
-		_line(1319,519,1545,519,INK,3.)
-		_line(1319,518,1545,518,Color("887462"),.7)
+		# 供水管贴在土槽后面。人站在舷梯口，不让一条横杠从脸边接到驾驶室。
+		var tarnish:=Color("a59883") if _night else Color("c3b599")
+		draw_texture_rect_region(IRON,Rect2(1316,549,187,6),Rect2(114,105,862,28),tarnish)
+		draw_texture_rect_region(IRON,Rect2(1503,549,16,12),Rect2(1423,105,86,67),tarnish)
 		for tip in [1340,1516]:
-			_line(tip,519,tip,534,Color("362e26"),3)
-			_line(tip,533,tip+4,533,Color("866f57"),2.)
+			if tip==1340 and _trough_removed: continue
+			draw_texture_rect_region(IRON,Rect2(tip-3,555,6,15),Rect2(72,140,41,84),tarnish)
 	if _covers:
 		for x in [1322,1466]:
 			draw_texture_rect_region(PIER,Rect2(x,422,70,50),Rect2(768,484,184,113),Color("c6d5d580"))
@@ -898,6 +943,9 @@ func _eaves() -> void:
 	_lamp(Vector2(1432,440),Vector2(57,41),Color("ffc178",.43*light))
 	_lamp(Vector2(1432,533),Vector2(108,139),Color("f2bb7d",.103*light))
 	_lamp(Vector2(1432,619),Vector2(81,17),Color("ffc988",.21*light))
+	if _launch:
+		_lamp(HATCH+_mooring.position-Vector2(5,29),Vector2(44,57),Color("ffbe78",.16+.1*light))
+		_lamp(Vector2(1521,616),Vector2(64,12),Color("eeba77",.24+.16*light))
 	for i in 21:
 		var x:=1432+sin(i*7.612+_age*.45)*19.
 		var y:=615+fposmod(i*13.17,25.)
@@ -906,7 +954,7 @@ func _eaves() -> void:
 	# outside the planters never counts as allocated irrigation water.
 	for i in roundi(14*_rain+4*_air.wetness):
 		var u:=fposmod(_age*(1.13+i*.017)+i*.383,1.)
-		var x:=1562.+i%3+_air.wind*47.*u
+		var x:=(1641. if _mooring.visible else 1562.)+i%3+_air.wind*47.*u
 		if u<.92:
 			_glass.draw_line(Vector2(x,404+u*234),Vector2(x,408+u*235),Color("a6c9d787"),.58,true)
 		else:

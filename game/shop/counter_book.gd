@@ -15,6 +15,7 @@ var customers:={}
 var credited_day:=0
 var display_pay:=0
 var lot_pay:=0
+var crew_kits:=0
 
 # 只归因已经收进柜台的货款。预览、撤回选货和送样均不计入。
 func credit(day:int,display:int,lot:int)->void:
@@ -22,6 +23,7 @@ func credit(day:int,display:int,lot:int)->void:
 		credited_day=day
 		display_pay=0
 		lot_pay=0
+		crew_kits=0
 	display_pay+=display
 	lot_pay+=lot
 
@@ -72,7 +74,7 @@ func home_note(s)->String:
 	for id in sources:
 		var item:Dictionary=s.inv.items.get(id,{})
 		if item and premium(item,night+1)>0:
-			return "%s带回来了。明早摆主柜，卖给散客多收 %d G。"%[Goods.title(item,s.inv.info(item.kind).name),RAW_PAY]
+			return "%s带回来了。"%Goods.title(item,s.inv.info(item.kind).name)
 	var meals:=0
 	var water:=0
 	for id in arrivals:
@@ -120,18 +122,20 @@ func summary(s)->String:
 func dump()->Dictionary:
 	return {"night":night,"arrivals":arrivals.duplicate(),"sold_ids":sold_ids.duplicate(),"customers":customers.duplicate(true),
 		"sources":sources.duplicate(),"premiums":premiums.duplicate(),"night_sales":night_sales,
-		"credited_day":credited_day,"display_pay":display_pay,"lot_pay":lot_pay}
+		"credited_day":credited_day,"display_pay":display_pay,"lot_pay":lot_pay,"crew_kits":crew_kits}
 
 func restore(data:Variant,s)->bool:
 	if not data is Dictionary or not data.has_all(dump().keys()): return false
 	if not s.flow.whole(data.night) or data.night<0 or data.night>s.day.day: return false
 	for field in ["arrivals","sold_ids","customers","sources","premiums"]:
 		if not data[field] is Dictionary: return false
-	for field in ["credited_day","display_pay","lot_pay","night_sales"]:
+	for field in ["credited_day","display_pay","lot_pay","night_sales","crew_kits"]:
 		if not s.flow.whole(data[field]) or data[field]<0: return false
 	# 十个来客中仅一人能为整班代买，其余按普通复购上限。
 	if data.credited_day>s.day.day or data.lot_pay>9*28+Prices.batch_pay(Prices.SHIFT_MAX) or int(data.lot_pay)%4!=0: return false
 	if data.credited_day==0 and (data.lot_pay!=0 or data.display_pay!=0): return false
+	if data.crew_kits!=0:
+		if data.crew_kits<2 or data.crew_kits>Prices.SHIFT_MAX or data.lot_pay<Prices.batch_pay(int(data.crew_kits)): return false
 	if data.night==0 and not data.arrivals.is_empty(): return false
 	for id in data.arrivals:
 		if not id is String or not s.inv.issued(id) or not data.arrivals[id] is String or s.inv.info(data.arrivals[id]).is_empty(): return false
@@ -165,6 +169,7 @@ func restore(data:Variant,s)->bool:
 	credited_day=int(data.credited_day)
 	display_pay=int(data.display_pay)
 	lot_pay=int(data.lot_pay)
+	crew_kits=int(data.crew_kits)
 	night=int(data.night)
 	arrivals=data.arrivals.duplicate()
 	sources=data.sources.duplicate()

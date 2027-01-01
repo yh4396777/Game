@@ -4,6 +4,8 @@ const Growth=preload("res://shop/growth.gd")
 const WalkIns=preload("res://shop/walk_ins.gd")
 const STOCK:={"tin":6,"bottle":9,"crate":12,"watch":21,"bird_neon":26,"cup":4,
 	"umbrella":5,"desk_fan":16,"lamp":28,"bulb":12,"cell":7,"receiver":38,"grain":5,"scrap_radio":11}
+const CART_X:=271
+const JUG_X:=389
 const PROJECTS:={
 	"rain":["檐下的雨桶","铁皮盒放在空瓶上方，接住雨水。","街坊用旧瓶接雨，空容器卖得快。",{"bottle":42,"tin":28}],
 	"night":["夜校的灯","灯芯靠近电池，放在玻璃瓶旁。","夜校学会了做灯。灯芯缺货，成灯没人问。",{"lamp":-48,"bulb":35,"cell":24}],
@@ -23,7 +25,7 @@ const JOBS:={
 		"offer":"我拿给您。路上用的搁上头。",
 		"line":"上回来买东西，我看你这柜子收得真齐整。儿子要登船了，我一瞧见全家福，手就往回缩。",
 		"ask":"怕他舍不得走？",
-		"more":"是我舍不得。饭盒、回程票、照片我都带来了。能帮我按这个顺序让他拆开吗？封口前能试拆，签收给你 45 G。"},
+		"more":"是我舍不得。饭盒搁袋口，回程票压在底下。全家福嘛，等他吃饱了再看。帮我寄一趟？他签收了我给你 45 G。"},
 	"vitrine":{"id":"announcer","name":"电车售票员","title":"鲸与船",
 		"hello":"我在高架电车上卖票。儿子在你这窗下等我，盯着货架的影子不肯走。劳驾，有%s吗？",
 		"question":"影子有什么好瞧的？","answer":"他说像头鲸。我从车上往下看，明明是条船。下了班还得跟他争一回。",
@@ -119,19 +121,47 @@ func restore(data:Dictionary,s)->bool:
 	flags=data.flags.duplicate()
 	return theatre.restore(data.theatre,s) and casebook.restore(data.casebook,s)
 
-func buy(s,kind:String)->String:
-	if not STOCK.has(kind) or stock_day.get(kind,0)==s.day.day: return "今天那件已经卖了。"
-	var cost:int=STOCK[kind]
-	if s.day.cash<cost: return "还差 %d G。"%(cost-s.day.cash)
-	var id:=""
+func closed_shop(s)->bool:
+	return s.neighbours==self and s.flow.modern and s.flow.stage=="trading" and s.day.shop!="open" and not s.away() and s.coast.landing=="" and not s.flow.report and not s.ending
+
+func barrow(s)->bool:
+	return closed_shop(s) and (not stock_day.is_empty() or has_invitation(s) or Growth.allows(s,"coast"))
+
+func at_cart(s)->bool:
+	return barrow(s) and s.level==1 and absf(s.feet.x-CART_X)<=40.
+
+func at_jug(s)->bool:
+	return catch_day>0 and closed_shop(s) and s.level==1 and absf(s.feet.x-JUG_X)<=40.
+
+func lift_jug(s,date:int)->String:
+	if not at_jug(s) or catch_day!=date: return "这壶水已经收走了。"
+	if s.inv.add("raw","bag",54,"檐下 · 第 %d 日"%date)=="": return "背包放不下，水还留在檐下。"
+	catch_day=0
+	return ""
+
+# 铁皮盒和灯泡是老纪推来的孤件。先找货放哪儿，交钱时仍要认同一件、同一处空位。
+func ask(s,kind:String)->Dictionary:
+	if not at_cart(s): return {}
+	if kind=="turntable": return theatre.offer(s)
+	if not STOCK.has(kind) or stock_day.get(kind,0)==s.day.day: return {}
+	var dest:=""
 	for loc in ["bag","shelf","kitchen"]:
-		id=s.inv.add(kind,loc,50+posmod(hash([s.draw_seed,s.day.day,kind]),31),"旧街摊 · 第 %d 日"%s.day.day)
-		if id!="": break
-	if id=="": return "背包和货柜放不下。"
-	s.inv.items[id].cost=cost
-	s.day.post(-cost,"采购","旧街摊",kind,1)
-	stock_day[kind]=s.day.day
-	return "%s   −%d G"%[s.inv.info(kind).name,cost]
+		if s.inv.room_for(kind,loc)=="": dest=loc; break
+	var cost:int=STOCK[kind]
+	var q:=50+posmod(hash([s.draw_seed,s.day.day,kind]),31)
+	var why:="还差 %d G。"%(cost-s.day.cash) if s.day.cash<cost else ("背包和货柜放不下。" if dest=="" else "")
+	return {"kind":kind,"day":s.day.day,"amount":-cost,"q":q,"dest":dest,"why":why}
+
+func exchange(s,quote:Dictionary,trial=null)->String:
+	if not quote or quote!=ask(s,quote.get("kind","")): return "货动过了，再看一眼。"
+	if quote.why!="": return quote.why
+	if quote.kind=="turntable": return theatre.exchange(s,quote,trial)
+	var id:String=s.inv.add(quote.kind,quote.dest,quote.q,"老纪旧货 · 第 %d 日"%s.day.day)
+	if id=="": return "先腾出个空位。"
+	s.inv.items[id].cost=-quote.amount
+	s.day.post(quote.amount,"采购","老纪旧货",quote.kind,1)
+	stock_day[quote.kind]=s.day.day
+	return ""
 
 static func near(a:Dictionary,b:Dictionary,radius:=27.)->bool:
 	return Vector3(a.x,a.y,a.z*.6).distance_to(Vector3(b.x,b.y,b.z*.6))<=radius
@@ -183,19 +213,18 @@ func is_taken(s,job:String)->bool:
 	return false
 
 func has_invitation(s)->bool:
-	return not visible_jobs(s,false).is_empty()
+	return not visible_jobs(s).is_empty()
 
 # 只按已读的邀约和已接的委托开放页面。
-func visible_jobs(s,include_stock:=true)->Array:
+func visible_jobs(s)->Array:
 	var tabs:=[]
 	for job in JOBS:
 		if job=="foley" and not tried(s): continue
 		if not unread(s,job) and (is_taken(s,job) or s.trade.clues.has("asked:"+job)):
 			tabs.append(job)
 	if theatre.uid!="" or s.foley.delivered: tabs.append("theatre")
-	if "vitrine" in tabs and can_use(s,"vitrine"): tabs.append("street")
-	if casebook.plate and not unread(s,"case") and (is_taken(s,"case") or s.trade.clues.has("asked:case")): tabs.append("case")
-	if include_stock and (tabs or stock_day or Growth.allows(s,"coast")): tabs.append("stock")
+	if "vitrine" in tabs and can_use(s,"vitrine") and (spread or flags or catch_day or projects(s)): tabs.append("street")
+	if casebook.plate and not unread(s,"case") and (is_taken(s,"case") or s.trade.clues.get("asked:case",0)>=casebook.plate.date): tabs.append("case")
 	return tabs
 
 func can_use(s,job:String)->bool:

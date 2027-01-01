@@ -58,7 +58,9 @@ static func _advice(s,row:Dictionary) -> String:
 	var dial:int=t.settings.get(row.key,Yards.Puzzles.CONFIG.get(row.key,{}).get("initial",0))
 	match row.key:
 		"print":
-			if row.done: return "袖口的名字保住了。布轴边能上楼。三号索运的蓝印油布，够裁件长雨衣。"
+			if row.done:
+				if t.breaches.has("print"): return "轴销断了。检修阶倒是下来了，布得从货栈那头拿。"
+				return "袖口的名字保住了。布轴旁边那根三号索，运的是蓝印油布。"
 			return "工装卷进布轴了。"+_turn(t)+"看蓝布底下。"
 		"sluice":
 			if row.done: return "水退了，明早还有面包出炉。排水轮旁的管子能走。"

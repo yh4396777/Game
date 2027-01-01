@@ -48,7 +48,7 @@ func _examine(key_id:String)->void:
 	g.command("archive_seen/story_"+key_id)
 	check(not stories.read.has(key_id),"不能跳过实物 "+key_id)
 	match key_id:
-		"bucket_tag","pump_copy": press("turn")
+		"bucket_tag","pump_copy": key(KEY_R)
 		"jetty_scale":
 			press("east")
 			view._process(7.)
@@ -182,6 +182,7 @@ func _walk(large:bool)->void:
 	check(not w.sent_on and s.inv.items.has(uid),"临走改主意")
 	key(KEY_E)
 	press("post/ask")
+	check(not g.panel._flow.reading and button("post/pick").is_visible_in_tree(),"邮差说明来意后才有当面回答")
 	press("post/pick")
 	await shot(variant+"-pick")
 	press("post/house:0")
@@ -197,6 +198,7 @@ func _walk(large:bool)->void:
 	if not other.water_book.met_on: return
 	check(other.water_book.deliver(other,"keep",{},false) and other.inv.items.has(uid),"不捎水不扣货")
 	_roundtrip(other,"没有捎水")
+	check(not g.panel._flow.reading and button("post/pick").is_visible_in_tree(),"邮差说明来意后才有当面回答")
 	press("post/pick")
 	var who:="bunk" if large else "house"
 	press("post/"+who+":0")

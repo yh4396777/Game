@@ -102,6 +102,32 @@ static func batch_stock(s)->Dictionary:
 			for id in row.ids: stock.erase(id)
 	return stock
 
+# 先认有价牌的货。没挂牌就照主柜上从上到下、从左到右的实际摆法。
+# 取走、移格、履约与留用都能改变次序，不用建档编号或英文品名破同数平局。
+static func displays(s,day:int)->Dictionary:
+	var stock:=batch_stock(s).values()
+	if stock.size()<2: return {}
+	var ad:=active(s,day)
+	var groups:={}
+	stock.sort_custom(func(a,b): return a.y<b.y if a.y!=b.y else a.x<b.x)
+	for item in stock: groups.get_or_add(item.kind,[]).append(item)
+	var visible:={}
+	var tagged:String=ad.get("kind","")
+	if groups.get(tagged,[]).size()>=2: visible[tagged]=groups[tagged]
+	for kind in groups:
+		if groups[kind].size()>=2 and kind!=tagged: visible[kind]=groups[kind]
+	return visible
+
+static func display_note(s,item:Dictionary)->String:
+	if not batch_piece(s.inv,item): return ""
+	var day:=next_day(s)
+	var groups:=displays(s,day)
+	if groups.size()<2 or not groups.has(item.kind): return ""
+	if not groups[item.kind].any(func(piece):return piece.id==item.id): return ""
+	var front:String=groups.keys()[0]
+	var source:="挂了牌" if active(s,day).get("kind")==front else "柜头"
+	return "%s的%s"%[source,s.inv.info(front).name]
+
 static func batch_pay(count:int)->int:
 	var pay:=0
 	for step in SHIFT_PAY:
@@ -132,33 +158,23 @@ static func sold(s,goods:Array)->void:
 
 static func gate_note(s)->String:
 	if s.day.shop!="fresh": return ""
-	var book=s.flow.counter_book
-	for loc in ["shelf","bag"]:
-		for item in s.inv.list_at(loc):
-			var pay:int=book.premium(item,s.day.day)
-			if not pay or not _eligible(s,item): continue
-			var title:String=s.inv.info(item.kind).name
-			if loc=="bag": return "包里的%s摆主柜，今天散客多付 %d G。"%[title,pay]
-			return "主柜的%s，今天卖给散客多收 %d G。"%[title,pay]
 	if not pricing(s): return ""
 	var ad:=active(s,s.day.day)
 	if ad:
 		var mode:String={"sale":"九折","select":"精选加价 15%","feature":"新货原价"}[ad.mode]
 		return "主柜挂了%s牌 · %s"%[mode,s.inv.info(ad.kind).name]
-	var batches:={}
-	for item in batch_stock(s).values():
-		batches[item.kind]=int(batches.get(item.kind,0))+1
-	if batches:
-		var count:int=batches.values().max()
-		var kind:String=batches.find_key(count)
-		if count>=2: return "主柜有 %d %s%s，够凑一批了。"%[count,SHIFT_GOODS[kind],s.inv.info(kind).name]
+	var batches:=displays(s,s.day.day)
+	if not batches.is_empty():
+		var kind:String=batches.keys()[0]
+		var count:int=batches[kind].size()
+		return "柜头摆着 %d %s%s。"%[count,SHIFT_GOODS[kind],s.inv.info(kind).name]
 	if s.flow.flags.has("tried_feature"): return ""
 	for item in s.inv.list_at("shelf"):
 		if feature(s,item,s.day.day):
-			return "主柜的%s是昨夜新货，右键能挂牌。"%s.inv.info(kind_of(s.inv,item)).name
+			return "主柜的%s是昨夜新货。"%s.inv.info(kind_of(s.inv,item)).name
 	for item in s.inv.list_at("bag"):
 		if s.flow.counter_book.new_stock(item,s.day.day) and _eligible(s,item):
-			return "昨夜的%s还在包里，摆上主柜能挂新货牌。"%s.inv.info(kind_of(s.inv,item)).name
+			return "昨夜的%s还在包里。"%s.inv.info(kind_of(s.inv,item)).name
 	return ""
 
 static func closing_note(s,date:int)->String:
@@ -167,8 +183,11 @@ static func closing_note(s,date:int)->String:
 		match Growth.sale_days(s):
 			1:
 				var gifts:bool=s.local_trade.progress.keys().any(func(k):return not s.local_trade.claimed.has(k))
-				news="街坊给店里留了回礼。" if gifts else "街坊在收样，送到就结钱。"
+				news="还有份回礼，下次见面再拿。" if gifts else ""
 			2: news="主柜能挂九折牌，品相好的货能挂精选牌。"
+	var book=s.flow.counter_book
+	if date==s.day.day and date==book.credited_day and book.crew_kits>=2:
+		news+=("\n" if news!="" else "")+"检修班捎走了修理包。今晚天车道试车。"
 	var rows:Array=s.flow.flags.get("turnover",[])
 	if not rows or rows[0].date!=date: return news
 	var missing:Dictionary=rows[0].miss

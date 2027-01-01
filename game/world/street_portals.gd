@@ -3,6 +3,7 @@ extends RefCounted
 const Faces=preload("res://art/thresholds.png")
 const Signs=preload("res://world/passage_signs.gd")
 const Mark=preload("res://world/waymarks.gd")
+const Depth=preload("res://world/harbor_depth.gd")
 const Exterior=preload("res://art/opening.png")
 const Harbor=preload("res://art/port.png")
 const Hull=preload("res://art/below_deck.png")
@@ -36,11 +37,15 @@ static func site(c:CanvasItem,at:Vector2,id:String,opened:bool,inside:bool) -> v
 			var metal:=Rect2(928,810,239,440)
 			c.draw_texture_rect_region(Wood,Rect2(-24,-102,50,102),metal,Color("b7b8aa"))
 	else:
-		# 渡口能看到候船踏板和缆桩。
-		c.draw_texture_rect_region(Harbor,Rect2(-44,-107,88,108),Rect2(621,352,464,406),Color("a2cfda"))
-		for side in [-41,41]: Mark._bar(c,Vector2(side,0),Vector2(side,-129),8.)
-		Mark._bar(c,Vector2(-48,-130),Vector2(48,-130),9.,COPPER)
-		c.draw_texture_rect_region(Mark.Quay,Rect2(-68,-97,53,98),Rect2(691,444,311,578))
+		# 停渡也能透过灯架看见原来的对岸，海面与拖轮不随木柱一起运动。
+		var tar:=Color("b0a79a") if opened else Color("8a939b")
+		Mark._glow(c,Vector2(1,2),Vector2(174,21),Color("060b0ff2"))
+		Depth.joist(c,-52,-4,104,16,tar.darkened(.28))
+		c.draw_texture_rect_region(Depth.Frame,Rect2(-56,-129,112,130),Depth.FERRY,tar)
+		c.draw_texture_rect_region(Mark.Quay,Rect2(-69,-93,47,89),Rect2(691,444,311,578),tar)
+		if opened:
+			Mark._glow(c,Vector2(-40,-114),Vector2(66,64),Color("edb3579f"))
+			Mark._glow(c,Vector2(-40,-114),Vector2(16,24),Color("fff3bfcd"))
 	if opened:
 		if inside:
 			c.draw_texture_rect_region(Harbor,Rect2(-12,-97,30,95),Rect2(617,360,132,361),Color("8ec2d4"))
@@ -51,11 +56,12 @@ static func site(c:CanvasItem,at:Vector2,id:String,opened:bool,inside:bool) -> v
 		_spill(c,SKY if inside else Color("ffc780"))
 	else:
 		# 停航或夜间封门时，只在门前挂一条带锁的链。
-		for j in 17:
-			var u:=j/16.
-			c.draw_arc(Vector2(width*(u-.5),-65+13*sin(PI*u)),3.,0,TAU,9,IRON,2.5,true)
-			c.draw_arc(Vector2(width*(u-.5),-65+13*sin(PI*u)),3.,.1,PI,8,COPPER,1.,true)
-		c.draw_rect(Rect2(-6,-53,12,13),Color("aa583a"))
+		for side in [-width*.5,width*.5]:
+			c.draw_arc(Vector2(side,-65),3.4,0,TAU,10,COPPER,1.4,true)
+		c.draw_texture_rect_region(Mark.Quay,Rect2(-width*.5,-67,width,20),Rect2(373,168,813,242),Color("d6c298"))
+		c.draw_arc(Vector2(2,-48),3.5,PI,TAU,12,COPPER,1.8,true)
+		c.draw_texture_rect_region(Hull,Rect2(-4,-49,12,11),Rect2(1077,275,59,54),Color("dfa578"))
+		c.draw_circle(Vector2(2,-45),1.45,IRON,true,-1,true)
 	if Signs.PLAQUES.has(id):
 		var plaque:Rect2=Signs.PLAQUES[id]
 		var w:=minf(91.,42.*plaque.size.x/plaque.size.y)
@@ -73,10 +79,6 @@ static func outside(a:Dictionary,b:Dictionary) -> bool:
 static func shortcut(c:CanvasItem,at:Vector2,latch:String) -> void:
 	c.draw_set_transform(at)
 	match latch:
-		"anchor":
-			c.draw_texture_rect_region(Mark.Salvage,Rect2(-55,-139,111,32),Rect2(1046,361,483,119))
-			for x in [-48,31]:
-				c.draw_texture_rect_region(Mark.Salvage,Rect2(x,-114,17,69),Rect2(1241,388,26,103))
 		"tram":
 			for x in [-52,31]:
 				c.draw_rect(Rect2(x-2,-116,25,116),IRON)
@@ -84,8 +86,7 @@ static func shortcut(c:CanvasItem,at:Vector2,latch:String) -> void:
 				c.draw_rect(Rect2(x,-56,21,7),Color("963e2a"))
 			Mark._panel(c,Hull,Mark.OXIDE,[-50,-137,49,-137,61,-114,-62,-114],Color("8395a3"))
 		"hoist":
-			c.draw_texture_rect_region(Mark.Salvage,Rect2(-83,-144,163,44),Rect2(1042,345,485,133))
-			c.draw_texture_rect_region(Mark.Salvage,Rect2(29,-129,32,78),Rect2(1225,389,121,302))
+			Mark.Hoist.service(c)
 		"beacon":
 			for y in [-144,-140]: c.draw_line(Vector2(-116,y),Vector2(116,y),IRON,2.)
 			for x in [-25,25]:

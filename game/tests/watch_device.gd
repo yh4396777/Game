@@ -50,7 +50,8 @@ func _initialize() -> void:
 		check(warned and dev.alarm>0. and hp==s.run.health,"先预警再报警且无伤")
 		check(s.run.patrols[0].get("sense",{}).get("point")==Device.X,"传到巡逻者")
 		s.feet.x=805
-		check(not dev.use(s).is_empty() and dev.disabled==8.,"就近引铃")
+		var ringing:=dev.use(s)
+		check(ringing.begins_with("右边") and "暂时灭了" in ringing and "秒" not in ringing and dev.disabled==8.,"右侧铃响，文字不预报断电时长")
 		check(dev.illumination(Vector2(dev.scan,dev.position.y))==0.,"断电即熄")
 		check(dev.use(s)=="" and s.run.patrols[0].sense.point==Device.EAST,"引向另一端")
 		dev.frame(.1,s.feet,false)
@@ -58,7 +59,9 @@ func _initialize() -> void:
 		check(dev.disabled>7.8 and dev.disabled<8.,"同段刷新保留时间")
 		dev.frame(8.,s.feet,false)
 		s.feet.x=833
-		check(not dev.use(s).is_empty() and s.run.patrols[0].sense.point==Device.WEST,"反向引铃")
+		check(dev.disabled==0. and dev.illumination(Vector2(dev.scan,dev.position.y))>0.,"断电结束后探照灯恢复")
+		ringing=dev.use(s)
+		check(ringing.begins_with("左边") and "秒" not in ringing and s.run.patrols[0].sense.point==Device.WEST,"反向引铃")
 		dev.bind(leave_block(s))
 		check(not dev.visible and dev.use(s)=="","离开后取消")
 	dev.free()

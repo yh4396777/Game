@@ -98,12 +98,17 @@ func _stories(s, entries: Array[Dictionary]) -> void:
 	if record_note!="":
 		var place:String=s.records.journal_place(s)
 		var r=s.records
-		if r.route!="" and place=="depot" and r.booked_for!="bar" and not r.flags.has("rack"):
-			if not s.market.flags.get("canteen",false):
-				record_note+="\n\n食堂想来取餐。"+CANTEEN
-				if not r.flags.has("license"): place="ferry"
-			else:
-				record_note+="\n\n下回去旧磅房，包里带上两份品质至少 60 的餐食，交给食堂。"
+		# 证词只说明谁能放唱片。食堂的来意、收餐条件和约好的档期分别记。
+		if r.route!="" and place=="depot" and r.booked_for!="bar":
+			var helped:bool=s.market.flags.get("canteen",false)
+			var first_offer:bool=not r.flags.has("rack")
+			if r.booked_for=="rack" or (first_offer and helped and r.flags.has("meal_terms")):
+				record_note+="\n\n食堂在旧磅房收两份品质至少 60 的餐食。"
+			elif first_offer and r.flags.has("canteen_call"):
+				record_note+="\n\n轮渡食堂想在旧磅房摆张饭桌。"
+				if not helped:
+					record_note+=CANTEEN
+					if not r.flags.has("license"): place="ferry"
 		_add("唱片匣",record_note,place,"","","支线")
 	if s.flow.stage!="trading":
 		_add("开张之前",s.flow.objective(s),"","","","主线")

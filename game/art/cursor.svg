@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="192" viewBox="0 0 384 64">
+  <defs>
+    <linearGradient id="bone" x1="5%" x2="86%" y1="7%" y2="89%">
+      <stop stop-color="#fffce4"/><stop offset=".42" stop-color="#eee2bb"/><stop offset=".61" stop-color="#ccae76"/><stop offset=".81" stop-color="#fcdfa0"/><stop offset="1" stop-color="#ad8047"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="100%" y2="70%">
+      <stop stop-color="#996237"/><stop offset=".26" stop-color="#e9b868"/><stop offset=".46" stop-color="#fff1b5"/><stop offset=".57" stop-color="#b98040"/><stop offset=".83" stop-color="#6d4228"/><stop offset="1" stop-color="#e6b56c"/>
+    </linearGradient>
+    <linearGradient id="hide" x1="8%" y1="20%" x2="85%" y2="80%">
+      <stop stop-color="#e2b17e"/><stop offset=".24" stop-color="#ba8357"/><stop offset=".53" stop-color="#935939"/><stop offset=".83" stop-color="#6d3924"/><stop offset="1" stop-color="#38211c"/>
+    </linearGradient>
+    <linearGradient id="cuff" x1="8%" y1="10%" x2="81%" y2="82%">
+      <stop stop-color="#99674a"/><stop offset=".4" stop-color="#593126"/><stop offset=".68" stop-color="#321e1d"/><stop offset="1" stop-color="#18191c"/>
+    </linearGradient>
+    <linearGradient id="ebony" x1="0" x2="100%" y1="10%" y2="82%">
+      <stop stop-color="#101b25"/><stop offset=".28" stop-color="#3f5359"/><stop offset=".4" stop-color="#8d9690"/><stop offset=".58" stop-color="#273740"/><stop offset=".8" stop-color="#10141b"/><stop offset="1" stop-color="#535954"/>
+    </linearGradient>
+    <radialGradient id="rivet" cx="32%" cy="24%" r="74%">
+      <stop stop-color="#fffad5"/><stop offset=".48" stop-color="#f6b85c"/><stop offset="1" stop-color="#794121"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- Bone inlay, central bevel, split brass tail -->
+    <g transform="translate(2,2)">
+      <path d="M5 6 50 34 34 36 45 54 34 57 23 39 12 53Z" fill="#080e12" opacity=".44"/>
+      <path d="M3 3Q25 14 47 30L30 32 42 52 34 51 32 58 20 36 10 49Q8 28 3 3Z" fill="url(#bone)" stroke="#121619" stroke-width="4.2"/>
+      <path d="M4 5Q25 15 45 30L29 31 5 5Z" fill="#d99e53"/>
+      <path d="M4 5 25 29 11 46Z" fill="#fff7d5"/>
+      <path d="M14 38 13 22 19 28Z" fill="#ddc790"/>
+      <path d="M5 5 28 30 41 51 34 49 31 54 21 34 12 45 24 30Z" fill="#80512f"/>
+      <path d="M5 5 25 28 39 29M10 43 5 7M21 35 32 55" fill="none" stroke="#fff9de" stroke-width="1.9"/>
+      <path d="M19 34 25 28 29 30 40 51 34 50 31 55Z" fill="url(#brass)" stroke="#352c25" stroke-width="1.6"/>
+      <path d="M22 36 30 32M26 42 33 38" fill="none" stroke="#503125" stroke-width="1.7"/>
+      <circle cx="25.4" cy="30.7" r="5.1" fill="url(#rivet)" stroke="#292528" stroke-width="2"/>
+      <path d="m24 32 3-3" stroke="#664225" stroke-width="1.8"/>
+    </g>
+    <!-- Pointing with the left seam of the index finger -->
+    <g transform="translate(64,0)">
+      <path d="M13 6Q8 12 20 36L15 34Q4 32 12 43L28 53 32 62 57 54 53 42Q58 26 49 23L40 21 32 18 28 20 21 8Z" fill="#0a1014" opacity=".5"/>
+      <path d="M21 33 10 12Q7 4 13 3Q18 2 21 9L28 20Q33 14 39 20Q46 18 48 24Q55 24 55 32L52 45 55 53Q47 60 31 61L27 53Q22 51 17 45L9 39Q5 35 8 32Q11 28 21 33Z" fill="url(#hide)" stroke="#121618" stroke-width="4.5"/>
+      <path d="M27 51Q22 49 17 43L9 37Q5 31 13 31L23 35 11 11Q9 4 15 4Q18 4 21 11L28 22Q33 15 39 21Q46 19 47 25Q54 24 54 33" fill="none" stroke="#ffebc1" stroke-width="2.5"/>
+      <path d="M12 7Q15 5 17 8L22 19 17 21Z" fill="#ffe0ae"/>
+      <path d="M15 21 22 19M19 25 24 22M27 21 32 34M39 21 42 34M47 25 49 35M22 35Q29 36 32 45" fill="none" stroke="#46291f" stroke-width="2.5"/>
+      <path d="M28 24Q31 18 35 21L38 29 32 31ZM40 23 44 23 46 30 43 31ZM49 27Q53 26 53 31L50 32Z" fill="#dda670"/>
+      <path d="M24 32 30 31 37 37 47 35 50 41 30 47Z" fill="#693b2b"/>
+      <path d="M26 39 35 41M33 35 39 37M12 33 18 36" fill="none" stroke="#dfaa76" stroke-width="1.7"/>
+      <path d="M26 50 51 42 55 53Q45 61 31 61Z" fill="url(#cuff)" stroke="#16191a" stroke-width="3"/>
+      <path d="M28 51 50 44M32 59Q43 58 53 53" fill="none" stroke="#e7c794" stroke-width="1.9"/>
+      <circle cx="44.5" cy="51" r="3.8" fill="url(#rivet)" stroke="#211f1e" stroke-width="1.6"/>
+    </g>
+    <!-- Four separated fingers and opposing thumb -->
+    <g transform="translate(128,0)">
+      <path d="M12 14Q16 5 23 13L27 20 31 6 41 9 40 19 49 12 53 28 60 24 54 45 48 52 49 61 24 63 20 52 5 34Z" fill="#090e12" opacity=".48"/>
+      <path d="M18 33 11 16Q9 10 13 8Q17 6 21 12L26 24 25 8Q25 3 30 3Q35 3 35 9L36 23 40 12Q42 7 46 9Q51 10 49 17L46 28 51 21Q54 17 58 20Q61 22 58 28L53 42Q51 46 46 50L47 58Q36 63 24 60L22 51Q16 48 11 42L5 32Q2 26 7 25Q11 23 18 33Z" fill="url(#hide)" stroke="#11161a" stroke-width="4.6"/>
+      <path d="M24 49Q15 45 6 31Q4 26 9 26L18 35 20 34 12 14Q11 10 15 9Q19 10 25 26M27 21 26 9Q26 3 32 5L34 9M38 21 42 12Q47 7 48 15M49 27 55 21Q60 20 57 25" fill="none" stroke="#ffebc2" stroke-width="2.7"/>
+      <path d="M14 12 18 12 22 20 17 22ZM28 7 32 8 33 16 28 17ZM42 13 46 13 44 21 40 20ZM54 23 57 24 53 30 50 29Z" fill="#eac08c"/>
+      <path d="M17 23 22 21M28 18 33 18M41 22 45 23M49 30 53 32M25 26 28 33M36 23 36 32M46 28 43 34M19 34Q25 34 28 40" stroke="#4f2e22" stroke-width="2.2" fill="none"/>
+      <path d="M21 35Q33 29 48 35L44 41 36 45 28 43Z" fill="#73422e"/>
+      <path d="M24 35 33 33 43 35M10 31 14 36M19 41 24 45" stroke="#d49c6c" stroke-width="1.9" fill="none"/>
+      <path d="M22 48 46 46 48 58Q39 62 24 60Z" fill="url(#cuff)" stroke="#14191b" stroke-width="3"/>
+      <path d="M24 50 45 48M25 58 45 57" stroke="#e6c599" stroke-width="1.9"/>
+      <circle cx="39" cy="53" r="3.6" fill="url(#rivet)" stroke="#251815" stroke-width="1.5"/>
+    </g>
+    <!-- Tucked thumb, compressed knuckles -->
+    <g transform="translate(192,0)">
+      <path d="M12 18 38 13 54 19 58 36 49 48 49 59 24 62 17 50 9 39Z" fill="#090f14" opacity=".55"/>
+      <path d="M12 26Q8 16 14 12Q19 9 24 12Q30 5 37 11Q46 8 49 16Q56 15 56 25L55 35Q54 41 47 47L48 56Q37 61 23 59L21 49Q12 44 9 35Q6 29 12 26Z" fill="url(#hide)" stroke="#10161b" stroke-width="4.8"/>
+      <path d="M12 36Q7 30 14 27Q10 15 16 13Q21 11 24 14Q31 7 37 13Q45 10 48 18Q55 16 55 25" fill="none" stroke="#ffe8ba" stroke-width="2.8"/>
+      <path d="M14 17Q16 12 22 15L24 23 16 25ZM26 15Q29 11 34 13L36 22 27 23ZM39 15Q43 12 46 17L47 25 40 24ZM49 19 53 20 53 27 50 27Z" fill="#dba270"/>
+      <path d="M24 14 26 30M37 13 39 31M48 18 49 31M16 25 22 24M29 23 34 23M41 25 45 26M15 30Q34 38 50 31" fill="none" stroke="#47281f" stroke-width="2.5"/>
+      <path d="M14 38Q8 31 13 27Q16 24 21 25L32 29Q37 33 33 38Q30 41 25 38L21 37 27 44Z" fill="url(#hide)" stroke="#382720" stroke-width="2.3"/>
+      <path d="M13 32Q12 25 20 26L31 30" fill="none" stroke="#ffddb1" stroke-width="2.4"/>
+      <path d="M21 46 46 43 49 56Q38 61 23 59Z" fill="url(#cuff)" stroke="#12171b" stroke-width="3"/>
+      <path d="M23 48 45 45M25 57 46 55" stroke="#e9c291" stroke-width="1.9"/>
+      <circle cx="40" cy="51" r="3.6" fill="url(#rivet)" stroke="#241f1c" stroke-width="1.6"/>
+    </g>
+    <!-- Fountain pen, the tip rests on the writing line -->
+    <g transform="translate(256,0)">
+      <path d="M6 61 18 33 56 5 62 12 35 48Z" fill="#0a1014" opacity=".5"/>
+      <path d="M4 59Q11 47 12 35L23 30Q39 10 50 5Q56 2 60 9Q61 13 57 17L33 41 28 52Q16 53 4 59Z" fill="url(#ebony)" stroke="#11171c" stroke-width="4.5"/>
+      <path d="M6 57Q12 46 13 35L23 31 32 40 27 51Q17 51 6 57Z" fill="url(#bone)" stroke="#ffe9b6" stroke-width="2"/>
+      <path d="M6 57 27 36 32 41 27 50Z" fill="url(#brass)"/>
+      <path d="M7 56 20 43" stroke="#311f1c" stroke-width="2.3"/>
+      <circle cx="20.5" cy="42.5" r="3.4" fill="#2a2420"/>
+      <path d="M16 36 21 34M26 48 29 43M27 28Q45 9 52 6M36 36 57 15" fill="none" stroke="#fff0c8" stroke-width="2.1"/>
+      <path d="M20 30 27 23 40 36 33 43Z" fill="url(#brass)" stroke="#16191b" stroke-width="2.3"/>
+      <path d="M22 30 27 25M29 18 45 7 51 8" stroke="#f4d38f" stroke-width="2.7" fill="none"/>
+      <path d="M33 39 38 35" stroke="#734628" stroke-width="2.5"/>
+    </g>
+    <g transform="translate(320,0)">
+      <path d="M32 3 47 21 36 19 36 45 47 43 32 61 17 43 28 45 28 19 17 21Z" fill="url(#bone)" stroke="#11171c" stroke-width="4.2"/>
+      <path d="M32 5 44 19 32 15ZM32 59 20 45 32 49Z" fill="#ab6c34"/>
+      <circle cx="32" cy="32" r="8" fill="url(#rivet)" stroke="#241e1a" stroke-width="3"/>
+      <path d="M29 35 35 29" stroke="#734628" stroke-width="2.7"/>
+    </g>
+  </g>
+</svg>

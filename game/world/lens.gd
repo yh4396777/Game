@@ -9,6 +9,7 @@ var _night:=preload("res://world/night_framing.gd").new()
 var _heading:=0.
 var _travelling:=false
 var _in_flight:=false
+var _landing_x:=INF
 var _street_mix := -1.
 var _hall_mix := -1.
 var _velocity := Vector2.ZERO
@@ -35,6 +36,7 @@ func reset() -> void:
 	_heading=0.
 	_travelling=false
 	_in_flight=false
+	_landing_x=INF
 	_conversation=0.
 	_wake=0.
 
@@ -96,6 +98,9 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 		_night.sample(m,feet)
 		# 落脚的最后一小段位移仍属楼梯。停在出口时不应先收回视线又探下去。
 		if _in_flight and not m.stair: walking=false
+		if m.stair and not _in_flight and m.vertical_kind in Routes.SPAN:
+			_landing_x=_night.landing_x(m,m.vertical_x-m.stair*Routes.SPAN[m.vertical_kind])
+		elif not m.stair and (walking or not m.follow or not m.auto_zoom): _landing_x=INF
 		_in_flight=m.stair!=0
 		if walking and not m.stair: _travelling=true
 		elif _still>.38 or m.stair: _travelling=false
@@ -109,15 +114,20 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 		lead = _focus_x-feet.x
 	elif on_path:
 		lead=_landing(m,feet)
+		if night and not is_inf(_landing_x):
+			var crossing:float=m.vertical_progress if m.stair>0 else 1.-m.vertical_progress
+			lead=lerpf(lead,_landing_x-feet.x,smoothstep(.28,.96,crossing))
 	elif m.stair:
 		lead = -m.stair*25.
 	elif walking:
 		lead = _forward(m,speed,speed*delta) if night else clampf(speed*.30,-101.,101.)
+	elif night and not is_inf(_landing_x):
+		lead=_landing_x-feet.x
 	elif _still>.53 and accepts:
 		lead = m.facing*19.
 	if reset:
 		_aim = lead if together else 0.
-		if night and not together: _aim=m.facing*(62. if _night.outside else 30.)
+		if night and not together: _aim=m.facing*(20. if m.T.reduced else (62. if _night.outside else 30.))
 		_velocity = Vector2.ZERO
 	else:
 		var ease := 6.2 if walking or m.stair or together else 2.9
@@ -128,13 +138,13 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	elif together: headroom=68.
 	# 在旋梯中段抵消围绕立柱的摆动，避免横向速度被当成连续折返。
 	var cx:=feet.x+_aim
-	if on_path and m.vertical_kind=="spiral":
-		cx=lerpf(cx,feet.x+lead,sin(m.vertical_progress*PI))
+	if on_path and (m.vertical_kind=="spiral" or m.T.reduced):
+		cx=m.vertical_x if m.T.reduced else feet.x+lead
 	var target := Vector2(clampf(cx,398.,1340.),feet.y-headroom)
 	if night:
 		var z:float=m.zoom*m.FOLLOW_SCALE if reset or not m.follow else m.stage.scale.x
 		target.x=_night.limit_x(cx,z)
-		target.y=_night.elevation(m,feet,_establish(m),_travelling,headroom)
+		target.y=_night.elevation(m,feet,_establish(m),headroom)
 	# 开张前，尽量让人物和能亲手操作的物件同框。楼梯移动沿用跟拍。
 	var frame:bool=m.follow and not m.stair and m.destination<0 and m.opening_target in ["door","bed","sign"]
 	if frame:
@@ -160,7 +170,7 @@ func _track_feet(m, delta: float, accepts: bool) -> void:
 	_velocity = (_velocity-change*rate)*decay
 
 func _street_shot(m, delta:float, feet:Vector2) -> float:
-	if not m.auto_zoom or not m.follow or not m.s.harbor.roaming or m.s.harbor.area!="street":
+	if not m.auto_zoom or m.T.reduced or not m.follow or not m.s.harbor.roaming or m.s.harbor.area!="street":
 		_street_mix=-1.
 		return m.FOLLOW_SCALE
 	var distance:float=_night.travel_scale(m,_travelling)
@@ -177,7 +187,8 @@ func _street_shot(m, delta:float, feet:Vector2) -> float:
 
 # 进门先看剖面，留出第一眼辨认来路的时间。手动取景和减弱动态不做这次推镜。
 func _establish(m) -> float:
-	if not m.auto_zoom or not m.follow or m.T.reduced or not m.s.harbor.roaming or m.passage.continuous: return 0.
+	# 走过同层内门也延续原景别。只有真正换层、钻过旁门才停一拍看新房间。
+	if not m.auto_zoom or not m.follow or m.T.reduced or not m.s.harbor.roaming or m.passage.through or m.passage.continuous: return 0.
 	return 1.-smoothstep(.42,1.95,m.bearings.age)
 
 func _hall_shot(m,delta:float) -> float:

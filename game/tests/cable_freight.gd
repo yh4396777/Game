@@ -106,9 +106,12 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 	settle(64)
 	check(air==s.run.remaining and s.inv.items.size()==items and t.due(loc,s.day.day),"看单不扣滤罐，不填货")
 	check(button("haul").has_focus() and not button("salvage_take"),"只有拉近，未提供隔空拆取")
-	var words:=""
-	for node in g.panel.card.find_children("*","Label",true,false): words+=node.text
-	check(R.label(loc) in words and (("1 秒" in words) if n==34 else ("4 秒" in words)),"货签列出正确箱体和操作代价")
+	var control:=button("haul")
+	var words:=control.accessibility_name
+	check(control.text=="" and control.get_global_rect().has_point(Vector2(667,481)),"拉索只从绞盘握把开始")
+	check(R.label(loc) in words and (("通电" in control.accessibility_description)==connection.powered),"读屏能辨别箱体与供电")
+	for node in g.panel.card.find_children("*","Label",true,false):
+		check(not node.visible or node.text=="","现场不再铺一张报货单")
 	for kind in expected:
 		var red:=preload("res://raid/find_grade.gd").is_red(kind)
 		check((s.inv.info(kind).name in words)!=red,"货签只报普通物资")
@@ -189,7 +192,8 @@ func hauling(line:int,station:int,n:int,pointer:bool) -> void:
 func expire() -> void:
 	var loc:=prepare(0,1,2,false)
 	var s=g.s
-	g._apply_access({"large":true,"ink":true,"quiet_motion":true})
+	g._apply_access({"large":true,"ink":true,"quiet_motion":true,"show_keys":false})
+	g.world.markers=false
 	s.run.remaining=4.
 	key(KEY_E)
 	if not manifest(loc):
@@ -197,7 +201,7 @@ func expire() -> void:
 		return
 	use_key(true,KEY_ENTER)
 	settle(239)
-	check(manifest(loc) and g.panel.salvage._air.visible and "撤回" in g.panel.salvage._air.text,"滤罐最后一帧给出风险")
+	check(manifest(loc) and not g.panel.salvage._air.visible and g.panel.salvage._dial.low and "撤回" in g.panel.salvage._dial.accessibility_description,"危急时表上有警示，读屏能获知后果")
 	await shot("cable-expire-large")
 	settle(1)
 	use_key(false,KEY_ENTER)

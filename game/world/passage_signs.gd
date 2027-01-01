@@ -1,17 +1,20 @@
 extends RefCounted
 
 const DOORS=preload("res://art/harbor_props.png")
-const SIGNS=preload("res://art/harbor_signs.png")
+const SIGNS=preload("res://art/west_lane/trade_signs.png")
+const OLD=preload("res://art/harbor_signs.png")
 const FITTINGS=preload("res://art/harbor_fittings.png")
-# 店招保留原画中的字、支架、灯管和电线。厂区和拆解场只有旧铭牌。
+# 店堂口、柜台对街广告和室内门楣都从同一块原画取商号。入口的中文地名由现场交互提供。
 const PLAQUES:={
-	"apartment":Rect2(5,10,500,324),"ferry":Rect2(511,86,506,250),"depot":Rect2(1037,65,498,250),
-	"factory":Rect2(6,761,497,236),"office":Rect2(513,356,527,302),"subway":Rect2(1050,374,486,283),
-	"scrapyard":Rect2(514,754,507,241),"fringe":Rect2(510,682,515,326),"club":Rect2(1035,705,500,297)
+	"apartment":Rect2(5,10,500,324),"ferry":Rect2(27,13,712,317),"depot":Rect2(780,43,744,256),
+	"factory":Rect2(6,761,497,236),"office":Rect2(18,337,741,315),"subway":Rect2(12,675,744,342),
+	"scrapyard":Rect2(778,658,745,357),"fringe":Rect2(782,325,744,327),"club":Rect2(1035,705,500,297)
 }
 
 static func fixture(c:CanvasItem,site:String,center:Vector2,width:float,light:float) -> void:
-	var art:=FITTINGS if site in ["factory","scrapyard"] else SIGNS
+	var art:=SIGNS
+	if site in ["apartment","club"]: art=OLD
+	elif site=="factory": art=FITTINGS
 	var uv:Rect2=PLAQUES[site]
 	var size:=Vector2(width,width*uv.size.y/uv.size.x)
 	var r:=Rect2(center-size*.5,size)

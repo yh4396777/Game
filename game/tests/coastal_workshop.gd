@@ -53,13 +53,62 @@ func sleep(s)->void:
 	s.body.consume(100,1500)
 	done(s.close_day(),"跨天")
 
-func ship_local(s,k:String,id:String)->void:
-	var trade=s.local_trade
-	var amount:int=trade.quote(s,k,s.inv.items[id])
-	var cash:int=s.day.cash
-	check(trade.handover(s,k,id,s.day.day,amount+1)!="" and s.inv.items.has(id),"失效报价不得扣货")
-	if not done(trade.handover(s,k,id,s.day.day,amount),"送样 "+k): return
-	check(trade.handover(s,k,id,s.day.day,amount)!="" and s.day.cash==cash+amount and not s.inv.items.has(id),"送样仅结算一次")
+# 工坊用例固定来客日期，去掉无关预约。来客身份、看货、报价与收据走营业的正式逻辑。
+func counter_sales(s,goods_by_buyer:Dictionary)->bool:
+	var t=s.trade
+	var local=s.local_trade
+	for key in goods_by_buyer: s.flow.flags["street_"+key]=true
+	t.queue.clear()
+	t.vendor=false
+	t.total=0
+	preload("res://shop/walk_ins.gd")._neighbours(s)
+	t.queue=t.queue.filter(func(g):return goods_by_buyer.has(g.neighbour))
+	t.total=t.queue.size()
+	t.buyers=t.total
+	if not check(t.total==goods_by_buyer.size(),"有约的街坊本人来店"): return false
+	if not done(t.open(s.day,s.market.orders),"柜台开门"): return false
+	s.market.opened(s)
+	s.level=1
+	s.feet=Vector2(524,615)
+	for i in t.total:
+		var k:String=t.current().neighbour
+		var id:String=goods_by_buyer[k]
+		if not done(t.start_service(),"接待 "+k): return false
+		t.greet(s)
+		var amount:int=local.quote(s,k,s.inv.items[id])
+		var cash:int=s.day.cash
+		var snap:={id:t.snapshot(s.inv,id)}
+		var bad:Dictionary=snap.duplicate(true)
+		bad[id][3]+=1
+		check(t.sell_group(s,[id],bad)!="" and s.inv.items.has(id) and s.day.cash==cash,"失效报价不得扣货")
+		if not done(t.sell_group(s,[id],snap),"当面售货 "+k): return false
+		check(t.sell_group(s,[id],snap)!="" and s.day.cash==cash+amount and not s.inv.items.has(id),"原件仅结算一次")
+	return true
+
+func sail_to(s,k:String)->bool:
+	var c=s.coast
+	if c.landing=="":
+		s.level=1
+		s.feet=Vector2(1497,615)
+	else:
+		c.foot=c.BOARD
+	return check(c.land(s,c.landing,k),"登岸 "+k)
+
+func offshore(s,k:String,uid:String)->Dictionary:
+	var c=s.coast
+	if s.inv.items[uid].loc!="bag" and not done(s.inv.move(uid,"bag"),"随身带货"): return {}
+	if not sail_to(s,k): return {}
+	check(not c.offer(s,uid),"刚登岸不能隔空成交")
+	c.foot=c.MEET
+	var original:Dictionary=c.offer(s,uid)
+	if not check(not original.is_empty(),"走到"+c.PORTS[k].buyer+"面前看货"): return {}
+	var stale:Dictionary=original.duplicate(true)
+	stale.gross+=1
+	var before:int=s.day.cash
+	check(c.sell(s,stale)!="" and s.day.cash==before and s.inv.items.has(uid),"旧价不扣钱货")
+	if not done(c.sell(s,original),"外港本人签收"): return {}
+	check(c.sell(s,original)!="" and not s.inv.items.has(uid) and s.day.cash==before+original.net,"港口现款、泊位费只记一次")
+	return original
 
 func till(group:bool)->void:
 	var s=fresh()
@@ -82,7 +131,7 @@ func till(group:bool)->void:
 				check(s.sell(uid)!="" and s.inv.items.has(uid),"不能绕过售货栏直接成交")
 			var error:String=s.trade.sell_group(s,[uid])
 			done(error,"柜台成交 "+str(group))
-			check(s.local_trade.stage("L")==1 and not s.inv.items.has(uid),"正式销售推动广播室")
+			check(s.local_trade.stage("L")==0 and not s.inv.items.has(uid),"散客买杯不替工程师记账")
 			return
 		else: s.trade.dismiss(s.day)
 	check(false,"未找到散客")
@@ -156,22 +205,18 @@ func provisions(s,need:Dictionary)->Array:
 func street()->void:
 	var s=fresh()
 	var f=s.facilities
-	check(s.local_trade.remaining(s)==1,"初始跑腿")
 	done(f.buy(s,"ground",true),"扩建")
-	check(s.local_trade.remaining(s)==2,"加派跑腿")
 	done(f.buy(s,"bench"),"电子装配台蓝图")
 	var parts:=provisions(s,Catalog.PLANS.bench[3])
 	if not done(f.place(s,"bench",parts,1164,1,1,false),"建台"): return
 	s.level=1
 	s.feet=Vector2(1164,615)
 	done(f.start(s,"unit_1","lamp",provisions(s,Catalog.LINES.lamp[0])),"开工")
-	ship_local(s,"L",goods(s,"cup"))
-	ship_local(s,"R",goods(s,"grain"))
-	check(s.local_trade.remaining(s)==0,"扩建后限两次")
-	done(s.local_trade.gift(s,"L"),"取样")
-	check(s.local_trade.gift(s,"L")!="","拒绝重复取样")
+	if not counter_sales(s,{"L":goods(s,"cup"),"R":goods(s,"grain")}): return
+	check(s.local_trade.claimed.has_all(["L","R"]) and s.inv.count_kind("scrap_radio")==1,"当面收下回礼")
+	check(s.local_trade.collect_at_counter(s)!="","拒绝重复取回礼")
 	sleep(s)
-	ship_local(s,"L",goods(s,"coil"))
+	if not counter_sales(s,{"L":goods(s,"coil")}): return
 	check(s.market.partners.has("engineer"),"引见工程师")
 	sleep(s)
 	s.level=1
@@ -181,34 +226,35 @@ func street()->void:
 	for item in s.inv.owned():
 		if item.kind=="lamp":
 			var alternate=reload_shop(s,"成品改送白塔礁")
-			var draft:=[{"uid":item.id,"port":"L"}]
-			var rows:Array=alternate.coast.quote(alternate,draft)
-			done(alternate.coast.sail(alternate,draft,rows,alternate.day.day),"装配台灯具出海")
-			check(alternate.coast.voyage.rows[0].kind=="lamp" and not alternate.inv.items.has(item.id),"出海灯具不能再送样")
-			sleep(alternate)
+			var quote:=offshore(alternate,"L",item.id)
+			if not check(not quote.is_empty() and not quote.row.special and quote.fare==alternate.coast.FARE,"普通台灯照付泊位费"): return
+			if not sail_to(alternate,""): return
 			check(alternate.coast.trips==1 and alternate.coast.seals.is_empty(),"常规出货不冒充工艺样品")
-			ship_local(s,"L",item.id)
+			if not counter_sales(s,{"L":item.id}): return
 		if item.kind=="scrap_radio": uid=item.id
 	check(s.local_trade.stage("L")==3,"成品开样品委托")
 	sleep(s)
 	s=reload_shop(s,"待修样品")
 	radio(s,uid)
-	ship_local(s,"L",uid)
+	if not counter_sales(s,{"L":uid}): return
 	s=reload_shop(s,"街坊担保")
 	check(s.bench.outside.has(uid) and s.local_trade.progress.get("L")==4 and s.coast.referral(s,"L")=="旧港广播室","签收和介绍信")
 
+	var port:=offshore(s,"L",goods(s,"cell"))
+	if not port.is_empty():
+		check(port.row.source=="旧港广播室" and s.coast.referral_pay(s,port.row,s.flow.rank)>0,"带介绍信到白塔礁，当面兑现加价")
+		sail_to(s,"")
+
 func neighbours()->void:
 	var s=fresh()
-	done(s.facilities.buy(s,"ground",true),"扩建加派跑腿")
+	done(s.facilities.buy(s,"ground",true),"扩建营业面积")
 	for pair in [["cloth","tin"],["cord","spring"],["satchel","sailboat"]]:
-		ship_local(s,"R",goods(s,pair[0]))
-		ship_local(s,"T",goods(s,pair[1]))
+		if not counter_sales(s,{"R":goods(s,pair[0]),"T":goods(s,pair[1])}): return
 		sleep(s)
-	check(not s.local_trade.eligible("R",{"kind":"raincoat"}),"最后一单不收成衣")
+	check(not s.local_trade.eligible("R",{"kind":"raincoat","q":74}),"低品相成衣不能换介绍信")
 	var jacket:=sew(s)
 	var motor:=fan(s)
-	ship_local(s,"R",jacket)
-	ship_local(s,"T",motor)
+	if not counter_sales(s,{"R":jacket,"T":motor}): return
 	s=reload_shop(s,"样衣与静音扇送达")
 	check(s.coast.referral(s,"R")=="雨巷邮局" and s.coast.referral(s,"T")=="临街旅店","样品换取两封介绍信")
 	check(s.bench.outside[motor].holder=="临街旅店" and not s.inv.items.has(jacket),"工坊货号落在收货人名下")
@@ -219,42 +265,37 @@ func voyage()->void:
 	radio(s,uid)
 	var ids:={"L":uid,"R":sew(s),"T":fan(s)}
 	s=reload_shop(s,"三件样品装箱")
-	var draft:=[]
-	for k in s.coast.tide(s,s.day.day+1): draft.append({"port":k,"uid":ids[k]})
-	check(s.coast.quote(s,draft,1).is_empty(),"无屋顶不能择潮")
+	var route:String=s.coast.tide(s,s.day.day)
 	for key in ["yard","roof","base"]: done(s.facilities.buy(s,key,true),"扩建 "+key)
-	var rows:Array=s.coast.quote(s,draft,1)
-	if not check(rows.size()==3 and rows.all(func(r):return r.special and r.current),"三港认样和潮序"): return
-	var net:int=s.coast.net(s,rows,s.flow.rank)
 	var cash:int=s.day.cash
-	check(s.coast.sail(s,draft,[],s.day.day,1)!="" and s.day.cash==cash,"过期清单")
-	done(s.coast.sail(s,draft,rows,s.day.day,1),"装船")
-	check(s.coast.sail(s,draft,rows,s.day.day,1)!="" and s.day.cash==cash-45,"一次性接驳")
-	for id in ids.values(): check(not s.inv.items.has(id),"离店 "+id)
-	s=reload_shop(s,"装船")
-	sleep(s)
-	check(s.coast.stamps.is_empty(),"择潮迟一天")
-	sleep(s)
-	check(s.coast.stamps.size()==2,"后院并行卸货")
-	s=reload_shop(s,"航行中")
+	var net:=0
+	for k in route:
+		var offer:=offshore(s,k,ids[k])
+		if not check(not offer.is_empty() and offer.row.special and offer.row.current and offer.fare==0,"三港顺潮认样，后院免泊位费"): return
+		net+=offer.net
+		if k=="L":
+			for kind in ["kit","electronic"]:
+				var branch=reload_shop(s,"守灯人当面递回礼")
+				done(branch.coast.take_gift(branch,kind),"回礼 "+kind)
+				check(branch.coast.take_gift(branch,kind)!="","不得重复取货")
+				check(branch.inv.owned().any(func(i):return i.kind==kind and i.q==77),"地下室提高回程货品质")
+				reload_shop(branch,"回礼已领取")
+			done(s.coast.take_gift(s,"kit"),"只拿一件再离港")
+		s=reload_shop(s,"沿途 "+k)
+		check(s.day.cash==cash+net and s.coast.trips==0,"只收当前港的实款，未进联运奖")
 	var forged:Dictionary=s.dump()
 	forged.coast.voyage.rows[1].uid=forged.coast.voyage.rows[0].uid
 	check(not Session.new().restore(forged),"拒绝同一货号在两港复用")
-	sleep(s)
-	if not check(s.coast.trips==1 and s.coast.earned==net and s.coast.seals.size()==3 and s.coast.pennants.size()==1,"返港全额与首旗"): return
+	var bonus:int=s.coast.bonus(s.coast.voyage.rows,s.flow.rank)
+	if not sail_to(s,""): return
+	check(s.coast.trips==1 and s.coast.earned==net+bonus and s.day.cash==cash+net+bonus and s.coast.seals.size()==3 and s.coast.pennants==[route],"返港只补联运奖并挂首旗")
 	s=reload_shop(s,"返港")
-	for kit in [true,false]:
-		var branch=reload_shop(s,"回程货选择")
-		var kind:="kit" if kit else "electronic"
-		done(branch.coast.collect(branch,"L",1,kit),"回程货 "+kind)
-		check(branch.coast.collect(branch,"L",1,kit)!="","不得重复取货")
-		check(branch.inv.owned().any(func(i):return i.kind==kind and i.q==77),"地下室提高回程货品质")
-		reload_shop(branch,"已领取")
+	check(s.coast.take_gift(s,"kit")!="" and s.coast.voyage.is_empty(),"离港不能再领")
 
 func returning_buyer()->void:
 	var s=fresh()
-	var draft:=[{"port":"L","uid":goods(s,"lamp")}]
-	done(s.coast.sail(s,draft,s.coast.quote(s,draft),s.day.day),"单港试航")
+	if offshore(s,"L",goods(s,"lamp")).is_empty(): return
+	if not sail_to(s,""): return
 	sleep(s)
 	s=reload_shop(s,"驻店买手")
 	done(s.trade.open(s.day,s.market.orders),"复航营业")
@@ -265,7 +306,7 @@ func returning_buyer()->void:
 		if g.id=="coast_L":
 			var cell:=goods(s,"cell")
 			done(s.trade.sell_group(s,[cell]),"守灯人采购电池")
-			check(s.local_trade.stage("L")==1 and not s.inv.items.has(cell),"外港回头客反哺广播室")
+			check(s.local_trade.stage("L")==0 and not s.inv.items.has(cell),"守灯人不能替广播室签收")
 			return
 		if g.get("important",false): s.trade.conclude(s.day)
 		else: s.trade.dismiss(s.day)

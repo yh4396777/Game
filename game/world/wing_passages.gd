@@ -21,6 +21,15 @@ static func draw(t) -> void:
 		var foot:=Vector2(gate.x,765.-150.*t.Layout.floor_at(trail.at,gate))
 		var ready:bool=gate.usable or trail.Routes.available(s,gate)
 		var light=t.light_at(foot)
+		if gate.latch=="sewer_inside":
+			light.shade(c,foot,99,101,"metal")
+			preload("res://world/working_passage.gd").pipe(c,foot,s.harbor.tide(s.day.day),t.crossing_pull if t.crossing_at==trail.Routes.DRAIN else 0.,gate.open)
+			if gate.usable:
+				var pivot:=foot+Vector2(-37,-49)
+				_rod(c,pivot,pivot+(Vector2(12,-32) if gate.open else Vector2(74,0)),Brass,5.)
+				c.draw_circle(pivot,3.4,Ivory,true,-1.,true)
+			light.paint(c,foot,99,101,"metal")
+			continue
 		light.shade(c,foot,68,122,"metal")
 		c.draw_set_transform(foot)
 		c.draw_rect(Rect2(-35,-112,70,112),Dark)
@@ -30,9 +39,8 @@ static func draw(t) -> void:
 		_rod(c,Vector2(-37,-112),Vector2(37,-112),Steel,6.)
 		var active:=Mint if gate.open else (Ivory if ready else Color("b84b2b"))
 		match gate.latch:
-			"sewer_inside": _culvert(c,s.harbor.tide(s.day.day),gate.open)
 			"mill_inside": _cart(c,foot,ready,gate.open)
-			"dorm_inside": _chute(c,gate.open)
+			"dorm_inside": _chute(c,gate.open,t.crossing_pull if t.crossing_at==trail.Routes.CHUTE else 0.,s.feet.x-foot.x)
 			"villa_inside": _basket(c,foot,gate.open)
 			"salon_inside": _service(c,ready,gate.open)
 			"tower_inside": _lift(c,active,gate.open)
@@ -95,18 +103,25 @@ static func _basket(c:Node2D,foot:Vector2,opened:bool) -> void:
 		c.draw_rect(Rect2(-17,-29,34,32),Brass,false,2.)
 		c.draw_set_transform(foot)
 
-static func _chute(c:Node2D,opened:bool) -> void:
+static func _chute(c:Node2D,opened:bool,pull:float,offset:float) -> void:
+	var grip:=preload("res://world/working_passage.gd").grasp("trail_dorm_clinic",offset,pull)
 	for x in [-21.,21.]:
-		_rod(c,Vector2(x,-112),Vector2(x,-15),Color("a77b46"),4.)
+		var pivot:=Vector2(x,grip.y)
+		if x*grip.x>=0.: pivot.x=lerpf(x,grip.x,smoothstep(0.,.19,pull))
+		var top:=Vector2(x,-112)
+		var end:=Vector2(x,-15)
+		_rod(c,top,pivot,Color("a77b46"),4.)
+		_rod(c,pivot,end,Color("a77b46"),4.)
 		for n in 21:
 			var y:=-109.+n*4.6
-			c.draw_line(Vector2(x-1.7,y+2),Vector2(x+1.7,y),Color("c9b392"),1.,true)
+			var at:=top.lerp(pivot,(y+112.)/(pivot.y+112.)) if y<=pivot.y else pivot.lerp(end,(y-pivot.y)/(-15.-pivot.y))
+			c.draw_line(at+Vector2(-1.7,2.),at+Vector2(1.7,0),Color("c9b392"),1.,true)
 	# 磨破的粗绳和手边毛刺。
 	for i in 10:
 		var p:=Vector2(-21,-59.+i*3.)
 		c.draw_line(p,p+Vector2(-7.+sin(i)*3.,4.+cos(i)*3.),Color("b09b77"),.9,true)
 	for n in 7:
-		var center:=Vector2(0.,-25.-n*3.)
+		var center:=Vector2(0.,-25.-n*3.+pull*9.)
 		c.draw_arc(center,21.,0.,PI,24,Color("463f34").lerp(Color("817158"),n/7.),3.1,true)
 		c.draw_arc(center,21.,.25,2.76,21,Color("a69172"),.75,true)
 	if opened: return
@@ -135,24 +150,6 @@ static func _cart(c:Node2D,foot:Vector2,ready:bool,opened:bool) -> void:
 	if ready:
 		c.draw_texture_rect_region(Slat,Rect2(-15,-43,8,24),Rect2(886,512,358,455),Ivory)
 	c.draw_set_transform(foot)
-
-static func _culvert(c:Node2D,tide:String,opened:bool) -> void:
-	var center:=Vector2(0,-36)
-	for i in 9:
-		var a:=PI+i*PI/9.
-		c.draw_arc(center,30.,a,a+.337,9,Color("5c7573").darkened(.18*(i%3)),7.,true)
-	c.draw_arc(center,26.,PI,TAU,31,Color("8c9e8a"),1.,true)
-	if not opened:
-		for n in range(-2,3):
-			var x:=n*10.
-			_rod(c,Vector2(x,-36.-sqrt(676.-x*x)),Vector2(x,-3),Steel,3.5)
-	var h:float={"low":7.,"west":23.,"east":52.}[tide]
-	c.draw_texture_rect_region(Harbor,Rect2(-31,-h,62,h),Rect2(238,689,462,105),Color("5a9fa8ca"))
-	for i in 8:
-		var p:=Vector2(-29.+i*7.,-h+i%2)
-		c.draw_line(p,p+Vector2(8,0),Color("9cd0cf"),1.25)
-	for i in 6:
-		c.draw_rect(Rect2(-36,-5-i*9,5 if i%2 else 8,2),Ivory)
 
 static func _service(c:Node2D,ready:bool,opened:bool) -> void:
 	var bottom:=-64. if opened else -9.

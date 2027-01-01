@@ -6,6 +6,7 @@ const T=preload("res://ui/theme.gd")
 var back:=false
 var near:=false
 var held:=false
+var tap_to_turn:=false
 var angle:=0.
 var pivot:=Vector2.ZERO
 var dimensions:=Vector2.ZERO
@@ -90,9 +91,10 @@ func _moving()->bool:
 
 func _finish(target:float)->void:
 	_anim=null
-	_pose(target)
+	var changed:=back!=(cos(target)<0.)
 	back=cos(target)<0.
-	settled.emit(back)
+	_pose(PI if back else 0.)
+	if changed: settled.emit(back)
 
 func _turn(target:float)->void:
 	if _stilled or is_equal_approx(angle,target):
@@ -119,10 +121,19 @@ func cancel()->void:
 		_anim.kill()
 		_pose(PI if back else 0.)
 
+# 从当前 Sprite3D 取纸面两轴。背面绕 Y 翻转后，斜角与正面相反。
+# 翻动时先收起译文。平放时整张纸到相机等距，投影为仿射变换。
+func sheet_frame()->Transform2D:
+	var face:=_faces[1 if back else 0]
+	var pose:=_mount.transform*face.transform
+	var k:=16./(16.-pose.origin.z)
+	var x:=Vector2(pose.basis.x.x,-pose.basis.x.y)*k
+	var y:=Vector2(-pose.basis.y.x,pose.basis.y.y)*k
+	var center:=pivot
+	return Transform2D(x,y,center-(x*dimensions.x+y*dimensions.y)*.5)
+
 func _on_sheet(at:Vector2)->bool:
-	var p:=(at-pivot).rotated(-_tilt).abs()
-	var half:=dimensions*(.615 if near else .50)
-	return p.x<=half.x and p.y<=half.y
+	return Rect2(Vector2.ZERO,dimensions).has_point(sheet_frame().affine_inverse()*at)
 
 func _input(ev:InputEvent)->void:
 	if not is_visible_in_tree() or not ev is InputEventMouse: return
@@ -133,15 +144,15 @@ func _input(ev:InputEvent)->void:
 		if ev is InputEventMouseMotion:
 			_pose(_base+clampf(delta.x*PI/(dimensions.x*.47),-PI,PI),clampf(delta.y*.003,-.33,.33))
 		elif ev.button_index==MOUSE_BUTTON_LEFT and not ev.pressed:
-			if not Rect2(60,18,1480,746).has_point(at):
+			if not get_viewport_rect().has_point(ev.position):
 				cancel()
 			else:
 				held=false
-				if distance<7.: _turn(_base+(PI if not back else -PI))
+				if distance<7. and tap_to_turn: _turn(_base+(PI if not back else -PI))
+				elif distance<7.: _pose(_base)
 				else: _turn(snappedf(angle,PI))
 		elif ev.button_index==MOUSE_BUTTON_RIGHT:
 			cancel()
-			return
 	elif ev is InputEventMouseButton and ev.pressed and _on_sheet(at):
 		if _moving(): return
 		if ev.button_index==MOUSE_BUTTON_LEFT:

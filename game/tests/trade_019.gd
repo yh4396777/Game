@@ -150,7 +150,9 @@ func evidence() -> void:
 	check(Food.pour(s.inv,a.duplicate(true),target.duplicate(true),500)=="","T52 first transfer")
 	check(Food.pour(s.inv,b.duplicate(true),target.duplicate(true),500)=="" and Lines.stock(s.inv,o)==0,"T52 mixed needs proof")
 	s.power.energy=1
-	check(Food.test_batch(s.inv,[target.duplicate(true)],s.power)=="" and Lines.stock(s.inv,o)==1000,"T52 real blend reaches 85")
+	check(Food.test_batch(s.inv,[target.duplicate(true)],s.power)!="" and s.power.energy==1,"T52 water in a cabinet is out of reach")
+	check(s.inv.move(jug,"bag")=="" and s.inv.items[jug].ml==1000,"T52 bring the original jug to the station")
+	check(Food.test_batch(s.inv,[s.inv.items[jug].duplicate(true)],s.power)=="" and Lines.stock(s.inv,o)==1000,"T52 real blend reaches 85")
 	var two:={"lines":[{"kind":"water","qty":1,"min_q":60},{"kind":"water","qty":1,"min_q":60}]}
 	var full:=water(s,89,3)
 	var draft:={}
@@ -299,19 +301,23 @@ func off_hours() -> void:
 	beer=s.inv.items[uid]
 	check(not beer.has("order") and s.market.tagged(beer,o.id),"a soft tag survives reload")
 	beer.personal=true
-	var draft:=[{"port":"R","uid":uid}]
-	var quote:Array=s.coast.quote(s,draft)
-	check(quote.size()==1,"tagged, personally kept item may still be offered")
+	s.feet=Vector2(1497,615)
+	s.level=1
+	check(s.coast.land(s,"","R"),"reach Reed Bay")
+	s.coast.foot=s.coast.MEET
+	var quote:Dictionary=s.coast.offer(s,uid)
+	check(quote and "自留" in quote.row.warning,"tagged, personally kept item may still be offered")
 	var cash:int=s.day.cash
 	check(Food.drink(s.inv,s.body,beer.duplicate(true),1)=="","sample bottle partly consumed")
-	check(s.coast.sail(s,draft,quote,8)!="" and s.day.cash==cash and s.inv.items.has(uid),"incomplete package invalidates a prior manifest")
+	check(s.coast.sell(s,quote)!="" and s.day.cash==cash and s.inv.items.has(uid),"incomplete package invalidates the buyer quote")
 	check(not s.market.pickup_ready(s,o) and s.market.tagged(beer,o.id),"no partial bottles in contract stock")
 	var bread:String=s.inv.add("bread","bag",71,"旧港")
 	s.inv.items[bread].age=Food.LIFE
 	check(not s.coast.free_stock(s,s.inv.items[bread]),"spoiled goods excluded from off-hours handover")
 	var cup:String=s.inv.add("cup","shelf",50,"旧港")
-	var sample:int=s.local_trade.quote(s,"L",s.inv.items[cup])
-	check(s.local_trade.handover(s,"L",cup,8,sample)=="" and s.day.cash==cash+sample,"sample posts when delivered")
+	check(s.coast.offer(s,cup).is_empty() and s.day.cash==cash,"goods left at home unavailable in port")
+	s.coast.foot=s.coast.BOARD
+	check(s.coast.land(s,"R","") and not s.coast.voyage and s.inv.items.has(cup),"walk away without remote sale")
 	customer(s)
 	s=reload_game(s)
 	check(s.trade.report(s).net==0 and s.trade.report(s).count==0,"pre-opening samples and deposits excluded from trading session")

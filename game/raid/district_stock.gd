@@ -32,11 +32,8 @@ const CONTENTS:={
 
 static func district(loc:String) -> String:
 	if Field.ROOMS.has(loc): return AREAS[Field.ROOMS[loc]]
-	if Trail.Roads.BINS.has(loc):
-		var line:int=Trail.Roads.BINS[loc]
-		var side:=int(loc.get_slice("_",2).to_int()>=Trail.Roads.COUNT/2)
-		return Trail.SEGMENTS[Trail.Roads.LINKS[line][side]].zone
-	if Trail.BINS.has(loc): return Trail.SEGMENTS[Trail.BINS[loc]].zone
+	var segment:=Trail.stock_segment(loc)
+	if segment!="": return Trail.SEGMENTS[segment].zone
 	return ""
 
 static func rate(loc:String) -> int:

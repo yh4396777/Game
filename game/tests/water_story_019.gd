@@ -267,8 +267,12 @@ func _accessories() -> void:
 	await process_frame
 
 func _station_drag(game,first:int,last:int,cancel:=false) -> void:
-	var at:Vector2=game.panel.card.position+Vector2(68,170+65*first)
-	var to:Vector2=game.panel.card.position+Vector2(712,201+65*last)
+	var table=game.panel.card.get_meta("water_table")
+	var at:Vector2=table.global_position+Vector2(table.shelf.position.x+3,table.shelf.position.y+2)
+	var to:Vector2=table.global_position+Vector2(table.shelf.end.x-1,table.shelf.end.y-8)
+	var ids:Array=table.samples.keys()
+	if first>0: at.x=table.seats[ids[first]].get_global_rect().position.x-3
+	if last<ids.size(): to.x=table.seats[ids[last]].get_global_rect().get_center().x
 	var e:=InputEventMouseButton.new()
 	e.button_index=MOUSE_BUTTON_LEFT
 	e.position=at
@@ -308,13 +312,13 @@ func _station() -> void:
 	game.show_page("facilities","use:unit_1")
 	game.command("facility/samples:unit_1:0")
 	check(game.panel.arg=="samples:unit_1:0","open test list")
-	check(game.panel._choices.any(func(b):return b.get_meta("intent","").ends_with(":"+empty) and b.disabled and "空瓶" in b.text and "不计费" in b.text),"empty shown as uncharged")
+	check(not game.panel.card.get_meta("water_table").samples.has(empty),"empty bottles stay in the bag")
 	_station_drag(game,0,4,true)
 	check(game.panel.arg=="samples:unit_1:0" and game.panel.get_meta("test_selection").is_empty(),"escape cancels rectangle")
 	_station_drag(game,0,2)
 	check(game.panel.get_meta("test_selection").keys()==ids.slice(1,3),"drag to add exactly two bottles")
 	check(game.panel.find_children("*","Label",true,false).any(func(l):return "检测后剩 0 点" in l.text),"preview energy remaining")
-	_station_drag(game,2,4)
+	_station_drag(game,0,4)
 	check(game.panel.get_meta("test_selection").keys()==ids.slice(1,4) and state.power.energy==2 and "不重复计费" not in game.notice.text,"overlapping flags do not double charge")
 	check(game.panel.find_children("*","Label",true,false).any(func(l):return "还差 1 点" in l.text),"show missing energy")
 	game.command("facility/sample_page:unit_1")

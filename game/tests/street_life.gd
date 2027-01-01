@@ -120,6 +120,7 @@ func _ring() -> void:
 	check(cat._known and cat._bell==0 and cat.mood not in ["offer","carry","home"],"读档无铃声残留")
 
 func shot(label: String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or "--shots" not in OS.get_cmdline_user_args(): return
 	var folder := ProjectSettings.globalize_path("res://../build/trail-map").simplify_path()
 	DirAccess.make_dir_recursive_absolute(folder)

@@ -38,7 +38,7 @@ func farewell(who:String,body:String,names:bool)->void:
 	var px:=T.px(T.SPEECH)
 	add_theme_font_size_override("font_size",px)
 	Read.typeset(self,px,Band.line())
-	var rows:=Read.rows(body,Band.WIDTH,px)
+	var rows:=Read.speech(body,px)
 	text="\n".join(rows)
 	var y:=Band.top(rows.size())
 	position=Band.words_rect(y,rows.size()).position

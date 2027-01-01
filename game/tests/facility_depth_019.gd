@@ -44,6 +44,7 @@ func _read():
 	return copy
 
 func _picture(label:String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
 	for frame in 3: await process_frame
 	await RenderingServer.frame_post_draw
@@ -230,6 +231,7 @@ func _rain() -> bool:
 
 func _fixed() -> bool:
 	var s=g.s
+	s.trade.clues.number=2
 	var f=s.facilities
 	_at(524)
 	var counter=g.world.closeup
@@ -364,15 +366,15 @@ func _samples() -> bool:
 	s.power.energy=4
 	s.inv.items[bottles[0]].proof=3
 	g.show_page("facilities","use:"+id)
-	hit("facility/samples:"+id)
-	hit("facility/sample_page:"+id)
+	check(g.panel.card.has_meta("water_table"),"open directly on the tray")
+	g.command("facility/sample_page:"+id)
 	var selected:Dictionary=g.panel.get_meta("test_selection",{})
 	check(selected.size()==4 and not selected.has(bottles[0]) and selected.has(bottles[4]),"precise samples skip capacity")
 	await _picture("tests")
 	s.inv.items[bottles[2]].ml-=1
 	hit("facility/verify:"+id)
 	check(g.panel.get_meta("test_selection",{}).is_empty() and s.power.energy==4,"stale draft refunded")
-	hit("facility/sample_page:"+id)
+	g.command("facility/sample_page:"+id)
 	hit("facility/verify:"+id)
 	check(s.power.energy==0 and s.inv.items[bottles[4]].proof==3 and s.inv.items[bottles[5]].proof==0,"one charge per actual reading")
 	return true
@@ -464,7 +466,6 @@ func _energy() -> bool:
 	check(s.power.energy==0 and s.inv.count_kind("energy")==2,"energy voucher not automatically spent")
 	_at(1164)
 	g.show_page("facilities","use:"+station)
-	hit("facility/samples:"+station)
 	check(g.panel._choices.all(func(b):return b.get_meta("intent","")!="facility/verify:"+station),"no payment before a bottle is chosen")
 	hit("facility/sample:"+station+":"+water[0])
 	await _picture("energy-deficit")

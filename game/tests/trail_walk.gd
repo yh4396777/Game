@@ -6,6 +6,21 @@ const Sections = preload("res://raid/trail_layout.gd")
 func settle(frames:=48) -> void:
 	for i in frames: g.step(1./60.)
 
+func gate_key(down:bool,code:=KEY_E,echo:=false)->void:
+	var ev:=InputEventKey.new()
+	ev.keycode=code
+	ev.physical_keycode=code
+	ev.pressed=down
+	ev.echo=echo
+	root.push_input(ev,true)
+
+func pull_bolt()->void:
+	check(g.panel.page=="barrier" and not g.panel.card.route.front,"闩在手边，走到门前不会自动开门")
+	if g.panel.page!="barrier": return
+	gate_key(true)
+	settle(45)
+	gate_key(false)
+
 func approach(id:String) -> void:
 	check(g.world.places.has(id),"缺少现场目标 "+id)
 	if not g.world.places.has(id): return
@@ -81,7 +96,7 @@ func run() -> void:
 	settle(36)
 	await shot("street-meeting")
 	key(KEY_ESCAPE)
-	check(not s.flow.flags.has("street_R"),"先走没答应收地址")
+	check(not s.flow.flags.has("street_R"),"先走没告诉邮差门牌")
 	g._apply_access({"large":true,"ink":true,"quiet_motion":true})
 	key(KEY_E)
 	settle(36)
@@ -89,7 +104,7 @@ func run() -> void:
 	g._apply_access({"large":false,"ink":false,"quiet_motion":true})
 	press("street_accept")
 	check(s.flow.flags.get("street_R",false) and not g.panel.visible,"认识街坊")
-	check(s.coast.unlocked(s) and not s.coast.available(s) and s.local_trade.progress.is_empty(),"夜里只收地址，回店再交易")
+	check(s.coast.unlocked(s) and not s.coast.available(s) and s.local_trade.progress.is_empty(),"夜里只告诉邮差门牌，回店再交易")
 	cross_edge(1,"laundry")
 	check(not g.world.places.has("exit") and g.world.places.has("path_site"),"离店没有快捷返回")
 	var bin_id:String=t.current().bin
@@ -140,6 +155,7 @@ func run() -> void:
 	if s.run.patrols:
 		s.run.patrols[0].gone=true
 	approach("trail_laundry")
+	pull_bolt()
 	check(t.at=="laundry" and t.doors.get("laundry")=="bolt","从泵房里面抽闩")
 	check(s.inv.list_at(bin_id).size()==left,"折返不刷箱")
 	cross_edge(1,"pump")
@@ -152,13 +168,9 @@ func run() -> void:
 	var cloth:String=s.inv.add("cloth","shelf",68,"旧街")
 	var cash:int=s.day.cash
 	var quote:int=s.local_trade.quote(s,"R",s.inv.items[cloth])
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻阅理货台上的运单")
-	press("voyage/sample:R")
-	press("voyage/send:R:"+cloth)
-	press("voyage/deal:R")
-	check(quote>0 and s.day.cash==cash+quote and not s.inv.items.has(cloth),"回店交给邮局实扣货物并收钱")
-	g.command("voyage/deal:R")
-	check(s.day.cash==cash+quote,"重复确认不重复收款")
+	for action in ["voyage/sample:R","voyage/send:R:"+cloth,"voyage/deal:R","voyage/gift:R","voyage/tailor"]:
+		g.command(action)
+	check(quote>0 and s.day.cash==cash and s.inv.items.has(cloth) and s.local_trade.progress.is_empty(),"回店不能隔空卖布、领回礼或叫裁缝")
 	g.panel.clear()
 	s.flow.rank=2
 	check(s.enter("trail")!="","当天不能重开")

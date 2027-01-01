@@ -5,6 +5,8 @@ const Fixture=preload("res://tests/trading_fixture.gd")
 const Book=preload("res://ui/journal.gd")
 const Keys=preload("res://ui/keymap.gd")
 const Copy=preload("res://tests/visible_copy.gd")
+const District=preload("res://ui/block_map.gd")
+const Type=preload("res://ui/theme.gd")
 var g
 var checks:=0
 var failed:=0
@@ -246,7 +248,8 @@ func trail_loop()->void:
 	held(KEY_LEFT,false)
 	check(closed() and g.s.feet==feet and g.world.facing==face and g.world.goal=="","按住翻页键合上纸与机身不走动")
 	key(KEY_U)
-	tap("back")
+	check(not button("back"),"不在摊开的图上额外印收起字样")
+	click(Vector2(770,465),MOUSE_BUTTON_RIGHT)
 	check(closed() and g.s.feet==feet,"直接开图从纸上收起回现场")
 	Keys.restore(_bindings)
 
@@ -321,6 +324,25 @@ func paid_retreat()->void:
 	check(not s.away() and s.inv.items.has(cell.id) and s.inv.items[cell.id].cost==price and s.day.cash==5000-price,"手机撤回留住原件和付款记录，无退款")
 	check(s.enter("trail")!="","撤回后同晚不能再出门")
 
+func _district_names()->void:
+	var h=g.s.harbor
+	var taken:Array[Rect2]=[]
+	for b in g.panel._choices:
+		var op:String=b.get_meta("intent","")
+		if not op.begins_with("routes/"): continue
+		var site:=op.get_slice("/",1)
+		var name:String=h.ROUTES[site].name
+		var risk:String=h.ROUTES[site].risk
+		var size:=Type.print_face().get_string_size(name,0,-1,Type.px(Type.LINE_ITEM))
+		var chip:=Rect2(District.PINS[site]+Vector2(-size.x*.5,4),size)
+		check(District.AREA.encloses(chip) and b.get_rect().encloses(chip),name+" 纸上字号与实际热区")
+		check(name in b.accessibility_name and risk in b.accessibility_name,name+" 地名和风险一起读")
+		check(Type.print_face().get_string_size(name,0,-1,Type.px(Type.ITEM)).x<=256 and Type.print_face().get_string_size(risk,0,-1,Type.px(Type.LINE_ITEM)).x<=116,name+" 与右边风险各有一列")
+		for other in taken: check(not chip.grow(4).intersects(other),name+" 不压邻近地点")
+		taken.append(chip)
+	var closes:Array=g.panel.card.find_children("*","Button",false,false).filter(func(b):return b.accessibility_name=="收起" and b.is_visible_in_tree() and not b.disabled)
+	check(button("bag")!=null and closes.size()==1,"背包和合图仍在")
+
 func district_loop()->void:
 	await fresh()
 	enter("walk_factory")
@@ -338,6 +360,18 @@ func district_loop()->void:
 		g.command(cmd)
 		check(at("night") and g.panel.arg==marked and g.s.harbor.marked==marked and g.world.goal=="" and g.s.feet==feet,"街区图不能接受无效动作 "+cmd)
 	await shot("07-block")
+	for style in ["normal","large","deep"]:
+		g._apply_access({"large":style!="normal","ink":style=="deep","show_keys":false,"quiet_motion":true})
+		tap("routes/depot")
+		_district_names()
+		check(g.panel.arg=="depot" and g.s.harbor.marked==marked and feet==g.s.feet,style+" 仓库预览不动原标记")
+		await shot("08-depot-"+style)
+		tap("routes/street")
+		_district_names()
+		check(button("mark/exit")!=null and button("mark/street")==null and g.s.harbor.marked==marked,"查看街门不擦掉机厂的标记")
+		await shot("09-street-"+style)
+		tap("routes/subway")
+		await shot("10-subway-"+style)
 	tap("routes/apartment")
 	check(at("routes") and g.panel.arg=="apartment" and g.s.harbor.marked==marked and g.s.feet==feet and g.world.goal=="","点楼只看图，不代走也不标记")
 	tap("bag")
@@ -361,6 +395,13 @@ func district_loop()->void:
 	check(closed() and g.s.harbor.marked=="apartment" and g.world.goal=="" and g.s.feet==feet,"只有明确标记才改地标，人物不走")
 	g.command("mark/factory")
 	check(closed() and g.s.harbor.marked=="apartment" and g.world.goal=="","收图后迟来的标记无效")
+	key(KEY_M)
+	tap("routes/street")
+	tap("mark/exit")
+	check(closed() and g.s.harbor.marked=="exit" and g.s.away() and g.s.feet==feet,"明确指路回店不代走、不结算")
+	key(KEY_M)
+	tap("mark/street")
+	check(closed() and not g.s.harbor.marked and g.s.away() and g.s.feet==feet,"在街门取消刚画的回店路线")
 
 func stale_commands()->void:
 	for op in ["depart/trail","aid","claim","routes/factory"]:

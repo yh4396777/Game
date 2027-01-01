@@ -1,27 +1,36 @@
 extends RefCounted
 const FONT = preload("res://fonts/HarborSC.ttf")
+# 原件上的署名和短句。只给下笔的那一小段，不给菜单、正文或未校过的动态文案做回退。
+const PENCIL=preload("res://fonts/QuayPencil.ttf")
+const LEI=preload("res://fonts/LeiMarks.ttf")
+const MILO=preload("res://fonts/MiloMarks.ttf")
+const ALBUM=preload("res://fonts/AlbumMarks.ttf")
 const INK := Color("0e1114")
 const DEEP := Color("07090c")
 const RULE := Color("b3bdb32e")
 const PAPER := Color("e4e0d7")
 const FOCUS := Color("f3efe5")
-const SOFT := Color("b9b9b2")
-const DISABLED := Color("828683")
+const SOFT := Color("c0c1b9")
+const DISABLED := Color("929894")
 const MINT := Color("b8c8c2")
 const GOLD := Color("d5bf99")
 const RUST := Color("dba69a")
 const RED := Color("a24539")
 const SHEET := Color("c6bfb0")
 const PEN := Color("272926")
+# 浅纸印字。正文用油墨黑，蓝黑是能改写的数与签收，红褐只给明确损失、短缺与拒收。
+enum Ink {TEXT, INFO, ACTION, WARNING, DISABLED}
+const PRINT_NORMAL:=[Color("202521"),Color("323632"),Color("102e39"),Color("581c14"),Color("41443f")]
+const PRINT_DEEP:=[Color("111514"),Color("1f2422"),Color("0c2731"),Color("531a14"),Color("3a3f3b")]
 const SAFE := Rect2(56,44,1488,812)
 # 同类字始终按用途定号。选择只变墨色与纸上的短线。
-const TITLE := 30
-const ITEM := 26
+const TITLE := 26
+const ITEM := 24
 const TAB := 20
 const LINE_ITEM := 20
-const SPEECH := 28
+const SPEECH := 24
 const READING := 24
-const REPLY := 25
+const REPLY := 22
 const BODY := 22
 const ACTION := 24
 const CAPTION := 18
@@ -29,6 +38,14 @@ static var large := false
 static var deep := false
 static var hints := true
 static var reduced := false
+
+static func print_ink(role:Ink=Ink.TEXT)->Color:
+	return PRINT_DEEP[role] if deep else PRINT_NORMAL[role]
+
+static func shadow(tint:Color)->Color:
+	# 暗字落在浅纸上，第二道黑边会堵住宋体的小笔画。
+	if tint.get_luminance()<.5: return Color.TRANSPARENT
+	return Color("0507099b") if deep else Color("05070979")
 
 static func money(value:int,sign:=false)->String:
 	var n:=str(absi(value))
@@ -78,6 +95,23 @@ static var _vignettes := {}
 static var _rubbing: Texture2D
 static var _story: Font
 static var _display: Font
+static var _print_face:Font
+
+# 与正文同一套字模。印单的数字列需要齐位，去掉故事行的额外字距。
+static func print_face()->Font:
+	if not _print_face:
+		var face:=FontVariation.new()
+		face.base_font=preload("res://fonts/HarborSerifSC.ttf")
+		face.fallbacks=[FONT]
+		face.variation_embolden=.018
+		_print_face=face
+	return _print_face
+
+static func print_on(l:Label,role:Ink=Ink.TEXT)->Label:
+	l.add_theme_font_override("font",print_face())
+	l.add_theme_color_override("font_color",print_ink(role))
+	l.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
+	return l
 
 static func display() -> Font:
 	if not _display:
@@ -223,7 +257,7 @@ static func label(parent: Node, value: String, rect: Rect2, sz := 0, tint := PAP
 	l.add_theme_font_override("font",FONT)
 	l.add_theme_font_size_override("font_size",sz)
 	l.add_theme_color_override("font_color",tint)
-	l.add_theme_color_override("font_shadow_color", Color("030506dc"))
+	l.add_theme_color_override("font_shadow_color",shadow(tint))
 	l.add_theme_constant_override("shadow_offset_y",1)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -273,7 +307,8 @@ static func button(parent: Node, title: String, rect: Rect2, call: Callable, acc
 	return b
 
 static func text(c: CanvasItem, value: String, x: float, y: float, sz: int, tint := PAPER, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	c.draw_string(FONT,Vector2(x+1,y+2),value,align,width,sz,Color("030405cc"))
+	var shade_color:=shadow(tint)
+	if shade_color.a>0: c.draw_string(FONT,Vector2(x,y+1),value,align,width,sz,shade_color)
 	c.draw_string(FONT,Vector2(x,y),value,align,width,sz,tint)
 
 ## Draw a physical control at its hit rectangle. Keep the verb and shortcut

@@ -1,4 +1,6 @@
 extends Control
+const Ink=preload("res://ui/field_ink.gd")
+const Gloss=preload("res://ui/print_gloss.gd")
 const ItemText=preload("res://ui/item_text.gd")
 const ItemView=preload("res://ui/item_view.gd")
 ## Close-up controls use the same 1600 x 900 frame as the lens.
@@ -20,8 +22,18 @@ const TAIL_TURN := 0.52
 const FOLD := 0.5
 const KEY_SLOT := Rect2(1098,158,190,80)
 const PICK_SLOT := Rect2(1294,158,206,80)
-const PAPER_LINES := ["星期五　小满","星期四　梁","","靠窗那一份先别收。","桥通了，哪怕半夜，","我也会回来。"]
-const LOG_LINES := ["轮渡食堂　值班簿","","周五　送饭　小满","周四　代班　梁","","铅笔压痕还在。","改班那辆车去了南堤。"]
+const EDGE:=Rect2(38,33,1524,834)
+const PAPER_LINES := [
+	["Friday     Xiaoman","星期五　小满"],
+	["Thursday    Liang","星期四　梁"],
+	["Save the plate by the window.","靠窗那一份先别收。"],
+	["Once the bridge opens,","桥通了，"],
+	["I'll be back. Even at midnight.","哪怕半夜，我也会回来。"]]
+const LOG_LINES := [
+	["FERRY MESS   /   DUTY LOG","轮渡食堂　值班簿"],
+	["Fri     Delivery     Xiaoman","周五　送饭　小满"],
+	["Thu    Relief        Liang","周四　代班　梁"],
+	["Relief van    /    South Bank","代班车去了南堤。"]]
 const GRIPS := [KEY_E,KEY_SPACE,KEY_ENTER,KEY_KP_ENTER]
 const DIRECTIONS := {KEY_LEFT:KEY_LEFT,KEY_A:KEY_LEFT,KEY_RIGHT:KEY_RIGHT,KEY_D:KEY_RIGHT,
 	KEY_UP:KEY_UP,KEY_W:KEY_UP,KEY_DOWN:KEY_DOWN,KEY_S:KEY_DOWN}
@@ -51,12 +63,20 @@ var _miss := 0.0
 var _reason := ""
 var _return_arc := false
 var _zoom := false
-var _transcript := false
+var _ink:=Ink.new()
+var _gloss:=Gloss.new()
+var _line:=-1
+var _roll:=0.
+var _turning:=false
+var _start:=Vector2.ZERO
+var _initial:=0.
+var _suspended:=false
 var _options := {}
 var _show_keys := true
 var _detail_offset:=0
 var _detail_limit:=0
 var _model_view:ItemView
+var _figure:Node2D
 const LockTension=preload("res://ui/lock_tension.gd")
 var tension:LockTension
 var _practice:=false
@@ -67,8 +87,14 @@ func setup(p) -> void:
 	kind = p.page
 	_show_keys = p.show_keys
 	size = Vector2(1600,900)
+	get_window().focus_exited.connect(suspend.bind(true))
+	get_window().focus_entered.connect(suspend.bind(false))
+	get_window().mouse_exited.connect(_off_surface)
 	if kind=="radio":
 		host.sound.tune(host.s.tuning)
+		_ink.at(Vector2(312,288),-.16)
+		_ink.write(Vector2(-78,-10),"PORT RADIO","港务台",24,Color("27170b"))
+		_ink.write(Vector2(-53,42),"93.6 FM","调频九三点六",24,Color("27170b"))
 		_tone = host.s.tuning
 	if kind=="lock":
 		_practice=p.arg=="practice"
@@ -85,13 +111,49 @@ func setup(p) -> void:
 		if kind not in ["clue","ledger"] and ItemView.supports(item):
 			_model_view=ItemView.new()
 			add_child(_model_view)
-			_model_view.setup(item,Rect2(32,46,720 if host.large_type else 768,660),host.s.tuning)
+			_model_view.setup(item,Rect2(32,68,720 if host.large_type else 768,660),host.s.tuning)
+		if _reading(): _print_note()
+		elif _flat_item():
+			# 图标自带阴影和画笔变换，拿起整件货时连同这些笔迹一起移动。
+			_figure=Node2D.new()
+			_figure.transform=_pose2d()
+			_figure.draw.connect(_stock.bind(preload("res://ui/charcoal.gd").study(item)))
+			add_child(_figure)
+	add_child(_gloss)
 	queue_redraw()
+
+func _stock(figure:String) -> void:
+	preload("res://ui/icons.gd").stock(_figure,figure,Rect2(Vector2.ZERO,_sheet().size))
+
+func _off_surface() -> void:
+	_clear_line()
+	if drag or _turning or (_model_view and _model_view.dragging) or (tension and tension.mouse):
+		_cancel()
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		if _model_view: _model_view.dragging=false
-		release_lock()
+		_cancel()
+
+func suspend(lost:bool) -> void:
+	_suspended=lost
+	if lost: _cancel()
+
+func _cancel() -> void:
+	_clear_line()
+	if _turning:
+		_roll=_initial
+		_turning=false
+	if _model_view and _model_view.dragging:
+		_model_view.angle=_model_view._initial
+		_model_view.dragging=false
+		_model_view._pose()
+	release_lock()
+
+func _close() -> void:
+	if _finished: return
+	_cancel()
+	_finished=true
+	host.command.emit("back")
 
 func release_lock() -> void:
 	if tension:
@@ -262,7 +324,7 @@ func _wheel(p: Vector2, radius: float, a: float, b: float, fraction: float) -> v
 	draw_circle(p+Vector2.RIGHT.rotated(lerpf(a,b,fraction))*radius,4.1,T.PAPER)
 
 func _hint(mouse: String, chord: String) -> void:
-	if kind=="lock" and not _show_keys: return
+	if not _show_keys and mouse not in ["卡住了，先松手","撬锁中断","偏离刻印","已中断"]: return
 	var at := KNOB+Vector2(0,215)
 	if kind=="lock":
 		at = LOCK_PLATE+Vector2(-108,300) if stage==0 else LEVER+Vector2(235,312)
@@ -298,13 +360,8 @@ func _choose(id: String) -> void:
 			_return_arc=false
 			_miss=0.0
 			_clear_grip()
-		"zoom","sheet": _zoom=not _zoom
-		"text": _transcript=not _transcript
 		"hold": host.command.emit("hold")
-		"reset": _model_view.reset()
-		"next": _model_view._step(1)
 		"use": _use()
-		"back": host.command.emit("back")
 	host.sound.cue("dial")
 	queue_redraw()
 
@@ -318,10 +375,7 @@ func _radio() -> void:
 	var f: int = host.s.tuning
 	draw_texture_rect(RADIO,Rect2(0,0,1600,900),false,Color("b7bbbc"))
 	var dark := Color("27170b")
-	draw_set_transform(Vector2(312,288),-0.16)
-	_text("港务台",-105,-10,210,32,dark)
-	_text("九三 · 六",-105,42,210,32,dark)
-	draw_set_transform(Vector2.ZERO)
+	_ink.draw(self)
 	for tick in range(880,1081,2):
 		var x := 634+(tick-880)*3.88
 		var mark := tick%20==0
@@ -549,42 +603,102 @@ func _letter() -> void:
 	if kind=="clue":
 		var box := Rect2(171,184,783,601) if not _zoom else Rect2(90,198,676,518)
 		draw_texture_rect_region(LUNCH,box,Rect2(0,437,765,587),Color("9da1a1") if not _zoom else Color("545756"))
-	var sheet := Rect2(824,112,464,650) if kind=="clue" else Rect2(568,112,464,650)
-	if host.large_type:
-		sheet=Rect2(790 if kind=="clue" else 526,92,548,680)
-	if _zoom: sheet=Rect2(438,89,724,687)
-	var lines := PAPER_LINES if kind=="clue" else LOG_LINES
-	draw_rect(Rect2(sheet.position+Vector2(8,10),sheet.size),Color(T.DEEP,.45))
-	if _transcript:
-		T.carbon(self,sheet.grow(19),0.99)
-	elif _zoom:
-		draw_texture_rect_region(LUNCH,sheet,Rect2(797,123,665,681),Color("dee0da"))
-	else:
-		draw_texture_rect_region(LUNCH,sheet,Rect2(797,42,665,942),Color("d1d1c9"))
-	var height := 68 if _zoom else 62
-	var font_px := T.px(32) if _zoom else T.px(24)
-	var origin := sheet.position+Vector2(72 if _zoom else 47,118 if _zoom else 123)
-	for i in lines.size():
-		if lines[i]=="": continue
-		var handwriting := not _transcript and kind=="clue"
-		var pencil := handwriting and i==0
-		var face := T.FONT if _transcript or pencil else T.story()
-		var ink := T.PAPER if _transcript else (Color("3c4c58") if pencil else Color("32261e"))
-		var pt := origin+Vector2(0,i*height)
-		if handwriting and i==1: pt.x+=21
-		var skew := (-0.033 if pencil else 0.012) if handwriting else 0.0
-		draw_set_transform(pt,skew)
-		var px := font_px if not pencil else font_px-3
-		draw_string(face,Vector2.ZERO,lines[i],0,-1,px,ink)
-		if handwriting and i==1:
-			draw_line(Vector2(-6,13),Vector2(px*3.2,8),Color(ink,.49),1.4,true)
-		draw_set_transform(Vector2.ZERO)
-	var cx := sheet.get_center().x
-	T.shade(self,Rect2(cx-415,752,830,145),Vector2(.5,.55))
-	_option(Rect2(cx-306,790,192,64),"zoom",("Z　" if _show_keys else "")+("缩小" if _zoom else "放大"))
-	_option(Rect2(cx-95,790,190,64),"text",("V　" if _show_keys else "")+("笔迹" if _transcript else "转录"))
-	_option(Rect2(cx+106,790,205,64),"back",("Esc　" if _show_keys else "")+"放回")
-	_options.sheet=sheet
+	var frame:=_pose2d()
+	draw_set_transform_matrix(frame)
+	var sheet:=_sheet()
+	draw_texture_rect_region(LUNCH,Rect2(7,11,sheet.size.x,sheet.size.y),Rect2(797,42,665,942),Color("09070499"))
+	draw_texture_rect_region(LUNCH,Rect2(Vector2.ZERO,sheet.size),Rect2(797,42,665,942),Color("dee0da"))
+	if kind=="clue":
+		draw_line(Vector2(56,191),Vector2(249,187),Color("695b4666"),1.45,true)
+	_ink.draw(self,frame)
+
+func _print_note() -> void:
+	_ink.clear()
+	var data:=PAPER_LINES if kind=="clue" else LOG_LINES
+	var height:=[111.,176.,284.,351.,418.] if kind=="clue" else [105.,226.,298.,436.]
+	for n in data.size():
+		var pencil:=kind=="clue" and n==0 or kind=="ledger" and n==3
+		var ink:=Color("475762") if pencil else Color("32261e")
+		var x:=59. if n==1 and kind=="clue" else 39.
+		_ink.at(Vector2(x,height[n]),(-.033 if pencil else .012) if kind=="clue" else 0.)
+		_ink.write(Vector2.ZERO,data[n][0],data[n][1],24,ink)
+
+func _sheet() -> Rect2:
+	if _reading():
+		return Rect2(824 if kind=="clue" else 558,122,484,656)
+	return Rect2(84,94,616 if host.large_type else 662,574)
+
+func _pose2d() -> Transform2D:
+	var sheet:=_sheet()
+	var center:=sheet.get_center()
+	var scale:=1.
+	if _reading():
+		if _zoom or host.large_type: center=Vector2(850 if kind=="clue" else 800,450)
+		scale=1.18 if _zoom else (1.08 if host.large_type else 1.)
+	elif _zoom: scale=1.14
+	var pose:=Transform2D(_roll,Vector2.ONE*scale,0.,center)
+	return pose.translated_local(-sheet.size*.5)
+
+func _flat_item() -> bool:
+	return host.page=="inspect" and not _model_view and not _actionable()
+
+func _in_sheet(point:Vector2) -> bool:
+	return _flat_item() and Rect2(Vector2.ZERO,_sheet().size).has_point(_pose2d().affine_inverse()*point)
+
+func _clear_line() -> void:
+	_line=-1
+	_gloss.clear()
+
+func _focus(index:int) -> void:
+	_line=index
+	if index<0:
+		_gloss.clear()
+		return
+	var point:=_ink.center(index)
+	if _reading(): point=_pose2d()*point
+	_gloss.show_line(_ink.lines[index].zh,point)
+	if _reading():
+		var sheet:=_sheet()
+		var frame:=_pose2d()
+		var right:=(frame*Vector2(sheet.size.x,_ink.center(index).y)).x+24.
+		var left:=(frame*Vector2(0,_ink.center(index).y)).x-24.-_gloss.size.x
+		var x:=right if right+_gloss.size.x<1562. else left
+		if x>38.: _gloss.position=Vector2(x,point.y-_gloss.size.y*.5).round()
+
+func _turn(delta:Vector2) -> void:
+	var limit:=.13 if _reading() else .31
+	_roll=clampf(_initial+delta.x*.0013,-limit,limit)
+	queue_redraw()
+
+func _point_flat(ev:InputEventMouse) -> bool:
+	if _turning:
+		if ev is InputEventMouseMotion: _turn(_mouse-_start)
+		elif ev.button_index==MOUSE_BUTTON_LEFT and not ev.pressed:
+			if not EDGE.has_point(_mouse): _roll=_initial
+			_turning=false
+		return true
+	if ev is InputEventMouseMotion and not _ink.lines.is_empty():
+		var point:=_pose2d().affine_inverse()*_mouse if _reading() else _mouse
+		_focus(-1 if drag or held else _ink.hit(point))
+	if not _in_sheet(_mouse): return false
+	if ev is InputEventMouseButton and ev.pressed:
+		_clear_line()
+		if ev.button_index==MOUSE_BUTTON_LEFT:
+			_turning=true
+			_initial=_roll
+			_start=_mouse
+		elif ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom=ev.button_index==MOUSE_BUTTON_WHEEL_UP
+	return true
+
+func handle_cursor(point:Vector2) -> int:
+	if _turning or drag or (_model_view and _model_view.dragging): return CURSOR_DRAG
+	if not held:
+		for rect:Rect2 in _options.values():
+			if rect.has_point(point): return CURSOR_POINTING_HAND
+	if _in_sheet(point) or (_model_view and _model_view.get_rect().has_point(point)): return CURSOR_MOVE
+	if _hit(point) or not EDGE.has_point(point): return CURSOR_POINTING_HAND
+	return CURSOR_ARROW
 
 func _can_hold() -> bool:
 	if host.page!="inspect" or host.s.away(): return false
@@ -603,9 +717,7 @@ func _view_actions() -> void:
 	var view:=_model_view
 	var span:=view.size.x-24.
 	var x:=view.position.x+12
-	var key_mode:=view.keyboard and _show_keys
 	var title:=view.selected
-	var guide:="WASD 旋转　± 缩放" if key_mode else "拖动旋转　滚轮缩放"
 	var px:=T.px(18)
 	if title!="":
 		var note:String=view.notes.get(title,"")
@@ -614,12 +726,6 @@ func _view_actions() -> void:
 		for n in lines.size():
 			T.text(self,lines[n],x,748+(n-(lines.size()-1)*.5)*(px+8),px,T.GOLD,span,HORIZONTAL_ALIGNMENT_CENTER)
 		accessibility_description=title+"　"+note.trim_suffix("。")+"。"+accessibility_description
-	T.shade(self,Rect2(x-44,743,span+88,150),Vector2(.5,.5),.96)
-	var button_w:=186.
-	var next_x:=x+span-2*button_w
-	T.text(self,guide,x+14,819+px*.35,px,T.SOFT,next_x-x-22)
-	_option(Rect2(next_x,789,button_w,60),"next",("Tab " if key_mode else "")+("切换" if title else "看部件"))
-	_option(Rect2(next_x+button_w,789,button_w,60),"reset",("Home " if key_mode else "")+"复位")
 
 func _details() -> void:
 	var item: Dictionary = host.s.inv.items[host.arg]
@@ -640,10 +746,8 @@ func _details() -> void:
 		var silhouette:=_model_view.scene.get_texture()
 		for height in [25.,19.,14.,10.,6.]:
 			draw_texture_rect(silhouette,Rect2(pose.position+Vector2(.63,1.)*height,pose.size),false,Color(.008,.015,.025,.26))
-	else:
-		var plate:=Rect2(84,94,area.position.x-154,574)
-		var figure:=preload("res://ui/charcoal.gd").study(item)
-		preload("res://ui/icons.gd").stock(self,figure,plate)
+	elif _figure:
+		_figure.transform=_pose2d()
 	var inv=host.s.inv
 	var facts:=ItemText.facts(inv,item)
 	facts.push_front(ItemText.weight(inv.grams_of(item)))
@@ -657,9 +761,10 @@ func _details() -> void:
 	if host.s.trade.serving:
 		var amount:float=host.s.trade.offer_amount(inv,item.id)
 		if amount>0: prices.push_front("出价 "+ItemText.price(amount))
+	var title:=preload("res://shop/landed_goods.gd").title(item,info.name)
 	var source:=ItemText.source(item.get("origin",""))
 	var context:=[]
-	if source!="" and source!=info.name and source not in facts: context.append(source)
+	if source!="" and source!=title and source not in facts: context.append(source)
 	var description:=ItemText.detail(info,item)
 	if description=="水质以检测结果为准。": description=""
 	if kind=="receiver": description="%.1f MHz"%(host.s.tuning*.1)
@@ -670,19 +775,21 @@ func _details() -> void:
 		for line in ItemText.wrap_fields(group[0],T.FONT,px,width):
 			rows.append(line)
 			tones.append(group[1])
-	accessibility_name=info.name
+	accessibility_name=title
 	accessibility_description="，".join(rows)
 	if _model_view: _view_actions()
-	# Keep every short row above the fixed actions. Only overflow from
-	# genuinely long descriptions or outstanding orders needs a scroll bar.
-	var inset:=maxf(0.,floorf((area.size.y-214-leading*rows.size())*.5))
+	var action:String={"receiver":"调频","echo":"检视"}.get(kind,"")
+	if kind in ["flashlight","lamp_oil"]: action="关灯" if host.s.lit() and host.s.torch==host.arg else "开灯"
+	var can_hold:=_can_hold()
+	var room:=103. if action!="" or can_hold else 23.
+	var inset:=maxf(0.,floorf((area.size.y-111-room-leading*rows.size())*.5))
 	area=area.grow_individual(0,-inset,0,-inset)
 	y=area.position.y+62
 	T.carbon(self,area,.94 if host.deep_ink else .74)
-	draw_string(T.story(),Vector2(x,y),info.name,0,width,T.px(ItemText.NAME_PX),T.PAPER)
+	draw_string(T.story(),Vector2(x,y),title,0,width,T.px(ItemText.NAME_PX),T.PAPER)
 	preload("res://ui/charcoal.gd").line(self,Vector2(x,y+16),Vector2(x+width,y+16),Color(T.SOFT,.34),1.3)
 	y+=leading+12
-	var footer:=area.end.y-103
+	var footer:=area.end.y-room
 	var count:=1+floori((footer-24-y)/leading)
 	_detail_limit=maxi(0,rows.size()-count)
 	_detail_offset=mini(_detail_limit,_detail_offset)
@@ -694,16 +801,13 @@ func _details() -> void:
 	for n in range(_detail_offset,mini(rows.size(),_detail_offset+count)):
 		T.text(self,rows[n],x,y,px,tones[n],width)
 		y+=leading
-	var action:String={"receiver":"调频","echo":"检视"}.get(kind,"")
-	if kind in ["flashlight","lamp_oil"]: action="关灯" if host.s.lit() and host.s.torch==host.arg else "开灯"
 	if action!="":
 		var reason:=_carry_reason(item)
 		if reason.is_empty(): _option(Rect2(x,footer,187,68),"use",("E　" if _show_keys else "")+action)
 		else: T.text(self,reason,x,footer+45,T.px(20),T.SOFT,194)
-	if _can_hold():
+	if can_hold:
 		var hold:="改留货" if host.s.trade.held_for(item.id)!="" else "留货"
 		_option(Rect2(x+201 if action!="" else x,footer,196,68),"hold",("R　" if _show_keys else "")+hold)
-	_option(Rect2(area.end.x-256,footer,218,68),"back",("Esc　" if _show_keys else "")+"放回")
 
 func _tune(value: int) -> void:
 	var f := clampi(value,880,1080)
@@ -783,6 +887,7 @@ func _release() -> void:
 func _use() -> void:
 	if kind=="clue" and not turned:
 		turned = true
+		_print_note()
 		host.sound.cue("unlock")
 		host.command.emit("read/"+host.arg)
 		queue_redraw()
@@ -793,7 +898,51 @@ func _use() -> void:
 	else: host.command.emit("back")
 
 func _input(ev: InputEvent) -> void:
-	if not is_visible_in_tree() or not ev is InputEventKey: return
+	if not is_visible_in_tree() or _suspended or _finished: return
+	if ev is InputEventJoypadButton:
+		var mapped:int={JOY_BUTTON_A:KEY_ENTER,JOY_BUTTON_B:KEY_ESCAPE,JOY_BUTTON_X:KEY_R,
+			JOY_BUTTON_Y:KEY_TAB,JOY_BUTTON_LEFT_SHOULDER:KEY_MINUS,JOY_BUTTON_RIGHT_SHOULDER:KEY_PLUS,
+			JOY_BUTTON_DPAD_LEFT:KEY_LEFT,JOY_BUTTON_DPAD_RIGHT:KEY_RIGHT,
+			JOY_BUTTON_DPAD_UP:KEY_UP,JOY_BUTTON_DPAD_DOWN:KEY_DOWN}.get(ev.button_index,0)
+		if _model_view:
+			mapped={KEY_LEFT:KEY_A,KEY_RIGHT:KEY_D,KEY_UP:KEY_W,KEY_DOWN:KEY_S}.get(mapped,mapped)
+		elif _either() and mapped==KEY_R: mapped=KEY_2 if keyed else KEY_1
+		if not mapped: return
+		var synthetic:=InputEventKey.new()
+		synthetic.keycode=mapped
+		synthetic.pressed=ev.pressed
+		ev=synthetic
+	if not ev is InputEventKey: return
+	if ev.pressed and not ev.echo and ev.keycode==KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		_close()
+		return
+	if _turning or (_model_view and _model_view.dragging):
+		if ev.pressed: get_viewport().set_input_as_handled()
+		return
+	if ev.pressed and ev.keycode in [KEY_TAB,KEY_T] and not _ink.lines.is_empty():
+		get_viewport().set_input_as_handled()
+		if not ev.echo and not held and not drag: _focus(_ink.step(_line,-1 if ev.shift_pressed else 1))
+		return
+	if _flat_item() and ev.pressed:
+		var handled:=true
+		match ev.keycode:
+			KEY_Z:
+				if not ev.echo: _zoom=not _zoom
+			KEY_PLUS,KEY_EQUAL,KEY_KP_ADD: _zoom=true
+			KEY_MINUS,KEY_KP_SUBTRACT: _zoom=false
+			KEY_A,KEY_D,KEY_LEFT,KEY_RIGHT:
+				_initial=_roll
+				_turn(Vector2(-47 if ev.keycode in [KEY_LEFT,KEY_A] else 47,0))
+			KEY_HOME:
+				_roll=0.
+				_zoom=false
+			_: handled=false
+		if handled:
+			_clear_line()
+			get_viewport().set_input_as_handled()
+			queue_redraw()
+			return
 	if _model_view and _model_view.key(ev):
 		get_viewport().set_input_as_handled()
 		queue_redraw()
@@ -808,10 +957,6 @@ func _input(ev: InputEvent) -> void:
 		if key==KEY_R and _can_hold():
 			get_viewport().set_input_as_handled()
 			_choose("hold")
-			return
-		if _reading() and key in [KEY_Z,KEY_V]:
-			get_viewport().set_input_as_handled()
-			_choose("text" if key==KEY_V else "zoom")
 			return
 		if kind=="lock" and stage==0 and key in [KEY_1,KEY_2] and not held and not _snap and _either():
 			get_viewport().set_input_as_handled()
@@ -864,8 +1009,25 @@ func _input(ev: InputEvent) -> void:
 	queue_redraw()
 
 func _gui_input(ev: InputEvent) -> void:
-	if not ev is InputEventMouse or _finished: return
+	if not ev is InputEventMouse or _finished or _suspended: return
 	_mouse = ev.position
+	if ev is InputEventMouseButton and ev.pressed:
+		if ev.button_index==MOUSE_BUTTON_RIGHT:
+			accept_event()
+			_close()
+			return
+		if ev.button_index==MOUSE_BUTTON_LEFT and not EDGE.has_point(_mouse) and not held and not _snap and not _turning and not (_model_view and _model_view.dragging):
+			accept_event()
+			_close()
+			return
+		if _model_view and _model_view.dragging:
+			accept_event()
+			return
+	if _point_flat(ev):
+		mouse_default_cursor_shape=handle_cursor(_mouse)
+		queue_redraw()
+		accept_event()
+		return
 	if _model_view and _model_view.pointer(ev):
 		mouse_default_cursor_shape=CURSOR_DRAG if _model_view.dragging else CURSOR_MOVE
 		accept_event()
@@ -879,7 +1041,7 @@ func _gui_input(ev: InputEvent) -> void:
 				option=id
 				_hot=true
 				break
-	mouse_default_cursor_shape = CURSOR_DRAG if drag else (CURSOR_POINTING_HAND if _hot else CURSOR_ARROW)
+	mouse_default_cursor_shape=handle_cursor(_mouse)
 	queue_redraw()
 	if tension and _picking() and _allowed() and (option=="" or tension.mouse):
 		if ev is InputEventMouseMotion and (_mouse-LOCK_PLATE).length()<=280.:
@@ -898,20 +1060,12 @@ func _gui_input(ev: InputEvent) -> void:
 			_detail_offset=clampi(_detail_offset+(-1 if ev.button_index==MOUSE_BUTTON_WHEEL_UP else 1),0,_detail_limit)
 			accept_event()
 			return
-		if ev.pressed and _reading() and ev.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			_zoom=ev.button_index==MOUSE_BUTTON_WHEEL_UP
-			return
-		if ev.button_index==MOUSE_BUTTON_RIGHT and ev.pressed:
-			_clear_grip()
-			host.command.emit("back")
-		elif ev.button_index==MOUSE_BUTTON_LEFT and not _snap:
+		if ev.button_index==MOUSE_BUTTON_LEFT and not _snap:
 			if not ev.pressed:
 				if drag: _release()
 			elif option!="": _choose(option)
-			elif not _actionable():
-				if _reading(): _choose("back")
-				elif not _model_view and kind not in ["flashlight","lamp_oil","echo","receiver"]: _use()
 			elif _hot and not held:
+				_clear_line()
 				_miss=0.0
 				drag = true
 				held = true

@@ -19,6 +19,7 @@ func expect(ok: bool,what: String) -> void:
 		errors+=1
 
 func shot(id: String) -> void:
+	preload("res://tests/visible_copy.gd").review(root,id,expect)
 	if not rendered:return
 	for i in 5: await process_frame
 	await RenderingServer.frame_post_draw

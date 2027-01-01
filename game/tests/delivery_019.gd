@@ -4,6 +4,7 @@ const Main=preload("res://main.gd")
 const Session=preload("res://core/session.gd")
 const Supply=preload("res://shop/supplies.gd")
 const Cabinet=preload("res://ui/delivery.gd")
+const Gesture=preload("res://tests/shop_gesture.gd")
 var g
 var checks:=0
 var failed:=0
@@ -54,6 +55,7 @@ func hit(box,key:String) -> void:
 	tap(b.get_global_rect().get_center())
 
 func shot(label:String,hover_box:Cabinet=null) -> void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or not OS.get_cmdline_user_args().has("--shots"): return
 	await process_frame
 	if hover_box:
@@ -72,6 +74,10 @@ func _menu_reset(box:Cabinet,pos:Vector2)->void:
 	tap(pos,MOUSE_BUTTON_RIGHT)
 	var top:=box.menu.position+Vector2(42,23)
 	var bottom:=top+Vector2(0,52)
+	var first:Dictionary=box.rows[box.cursor]
+	var origin:=box.clip.position+box._origin(first)-Vector2(0,box.top)
+	for cell in box._cells(first):
+		check(not box.menu.intersects(Rect2(origin+Vector2(cell)*box.step,Vector2.ONE*box.step)),"去向菜单避开面包的每个占格")
 	press(top,true)
 	key(KEY_ENTER)
 	check(box.menu.has_area() and rows==g.s.flow.deliveries,"按住未放，回车也不代收")
@@ -82,8 +88,9 @@ func _menu_reset(box:Cabinet,pos:Vector2)->void:
 	drag(top,Vector2(25,80))
 	check(not box.menu.has_area() and rows==g.s.flow.deliveries,"拖出后松手取消")
 	tap(pos,MOUSE_BUTTON_RIGHT)
-	hit(box,"bag")
-	check(not box.menu.has_area() and rows==g.s.flow.deliveries,"菜单外点一次不穿到箱底按钮")
+	check(not box.buttons.bag.visible and not box.buttons.stock.visible and "放随身包" in box.accessibility_description,"菜单接管去向和朗读，只留一套按钮")
+	tap(box.buttons.bag.get_global_rect().get_center())
+	check(not box.menu.has_area() and rows==g.s.flow.deliveries and box.buttons.bag.visible and box.buttons.stock.visible,"菜单外点一次不穿到箱底，原操作恢复")
 	for lost in [Node.NOTIFICATION_APPLICATION_FOCUS_OUT,Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		tap(pos,MOUSE_BUTTON_RIGHT)
 		press(top,true)
@@ -94,6 +101,85 @@ func _menu_reset(box:Cabinet,pos:Vector2)->void:
 	key(KEY_DOWN)
 	key(KEY_ESCAPE)
 	check(not box.menu.has_area() and rows==g.s.flow.deliveries and inventory==g.s.inv.dump(),"大字菜单取消仍在原格")
+
+func _grip()->void:
+	var s=g.s
+	g._apply_access({"large":true,"ink":true,"show_keys":false,"quiet_motion":true})
+	g.world.markers=false
+	g.panel.instant=true
+	s.day.shop="closed"
+	var initial:int=s.day.cash
+	var serial:int=s.flow.supply_serial
+	check(Supply.checkout(s,["raw","wood"],serial)=="","下单带缺角的水壶和长木板")
+	if s.flow.deliveries.is_empty(): return
+	var paid:=initial-Supply.FREIGHT-int(Supply.STOCK.raw)-int(Supply.STOCK.wood)
+	check(s.day.cash==paid,"只在下单时付钱")
+	s.day.day=s.flow.deliveries.front().eta
+	s.flow.acknowledged=s.day.day
+	s.level=1
+	s.feet=Vector2(1113,615)
+	g._sync(true)
+	for i in 64: g.step(1./60.)
+	check(Gesture.walk(g,"delivery"),"关提示后从一楼走到配送箱")
+	Gesture.tap(g,KEY_E)
+	await process_frame
+	var box:Cabinet=g.panel.get_node_or_null("DeliveryBox")
+	check(box!=null,"靠近箱子按 E")
+	if not box: return
+	var id:=serial+1
+	var rows:Array=s.flow.deliveries.duplicate(true)
+	var water:Dictionary=box.rows[id]
+	var inv:Dictionary=s.inv.dump().duplicate(true)
+	var corner:=point(box,id)+Vector2(1,1)*box.step
+	var target:=box.bag_grid.position+Vector2(2.5,2.5)*box.bag_step
+	var edge:=box.bag_grid.position+Vector2.ONE*box.bag_step*.5
+	check(box._cells(water).has(Vector2i.ONE),"水壶有右下握点")
+	press(corner,true)
+	move(corner+Vector2(47,0))
+	check(box.drag=="carry" and box.grip==Vector2i.ONE and box.carry==id and not box.buttons.bag.visible,"抓到水壶，没出箱也跟手")
+	await shot("lift")
+	move(edge)
+	check(not Supply.can_place(s,water,box._bag_cell(),box.rotation_id).is_empty(),"右下角对准包口时左上格越界")
+	await shot("blocked")
+	press(edge,false)
+	check(rows==s.flow.deliveries and s.inv.dump()==inv and s.day.cash==paid,"越界不改成自动塞包")
+	press(corner,true)
+	move(target)
+	key(KEY_R)
+	check(box.grip==Vector2i(0,1) and box.rotation_id==1,"转动仍握着同一个角")
+	key(KEY_F)
+	check(box.grip==Vector2i.ONE and box.rotation_id==7 and box._bag_cell()==Vector2i(1,1),"镜像沿当前屏幕横向翻")
+	key(KEY_ESCAPE)
+	press(target,false)
+	check(rows==s.flow.deliveries and s.inv.dump()==inv and box.buttons.bag.visible,"松手前取消保留原样")
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and s.day.cash==paid,"退出不领货")
+	Gesture.tap(g,KEY_E)
+	await process_frame
+	box=g.panel.get_node_or_null("DeliveryBox")
+	if not box:
+		check(false,"重访配送箱")
+		return
+	check(box.rows[id]==water and box.rows.size()==2,"重访水壶在原格")
+	press(corner,true)
+	move(target)
+	key(KEY_R)
+	key(KEY_F)
+	check(Supply.can_place(s,water,box._bag_cell(),box.rotation_id)=="","这一格转过来后确实放得下")
+	await shot("direct")
+	press(target,false)
+	var items:Array=s.inv.list_at("bag").filter(func(item):return item.kind=="raw")
+	check(items.size()==1 and box.rows.keys()==[id+1] and s.day.cash==paid,"松手只取水壶一次，无二次确认")
+	if items:
+		var item:Dictionary=items.front()
+		check(Vector2i(item.x,item.y)==Vector2i(1,1) and Cabinet.Grid.orientation(item)==7 and item.cost==Supply.STOCK.raw,"原水壶的朝向、格位和进价都保留")
+	press(target,false)
+	g.command("receive/"+str(id))
+	check(s.flow.deliveries.size()==1 and s.day.cash==paid,"重复松手与过期指令无效")
+	await shot("landed")
+	key(KEY_MENU)
+	key(KEY_ENTER)
+	check(not g.panel.visible and s.inv.count_kind("wood")==1 and s.day.cash==paid,"最后一件用菜单键直接收进包，未重复付运费")
 
 func _quote() -> void:
 	var s:=Session.new()
@@ -169,7 +255,7 @@ func run() -> void:
 	key(KEY_MENU)
 	check(box.menu.has_area(),"keyboard menu on water")
 	key(KEY_DOWN)
-	check(box.point.y-box.menu.position.y>=52,"keyboard menu stock focus")
+	check(box.point.y-box.menu.position.y>=52 and "放售货柜" in box.accessibility_description,"keyboard menu stock focus")
 	key(KEY_ESCAPE)
 	check(not box.menu.has_area() and g.panel.visible,"escape closes menu first")
 	key(KEY_PAGEDOWN)
@@ -307,6 +393,7 @@ func run() -> void:
 	check(s.inv.dump()==before and box.rows.keys()==[10],"occupied cell refuses manual drop")
 	drag(point(box,10),cell+Vector2(0,box.bag_step))
 	check(not g.panel.visible and s.inv.count_kind("packaging")==2,"last hand-carried item closes box")
+	await _grip()
 	g.queue_free()
 	await process_frame
 	print("Delivery 019 ",checks," checks, ",failed," failed")

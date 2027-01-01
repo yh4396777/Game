@@ -530,11 +530,11 @@ func next_day(s,weather:String="") -> void:
 			s.day.record("%s · %s待领"%[unit.name,Catalog.list_text(s.inv,output(id).out)])
 	if s.flow.modern: production.morning(s)
 
-func auto_info(s,id:String,line:="",bin_id:="kitchen",limit:=1,refuel:=false)->Dictionary:
-	return production.info(s,id,line,bin_id,limit,refuel)
+func auto_info(s,id:String,line:="",bin_id:="kitchen",target:=0,refuel:=false)->Dictionary:
+	return production.info(s,id,line,bin_id,target,refuel)
 
-func auto_set(s,id:String,line:String,limit:int,bin_id:="kitchen",refuel:=false)->String:
-	return production.enable(s,id,line,limit,bin_id,refuel)
+func auto_set(s,id:String,line:String,target:int,bin_id:="kitchen",refuel:=false)->String:
+	return production.enable(s,id,line,target,bin_id,refuel)
 
 func auto_stop(s,id:String)->String:
 	return production.disable(s,id)

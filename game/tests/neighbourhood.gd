@@ -32,6 +32,7 @@ func check_no_serial(label:String)->void:
 	check(true,label+" clean copy")
 
 func shot(name:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,name,check)
 	if not live: return
 	for i in 6: await process_frame
 	await RenderingServer.frame_post_draw
@@ -383,6 +384,31 @@ func witness_letter()->void:
 	check(Gesture.open_book(g,KEY_N),"回柜台取出照片")
 	hit("keep/case")
 
+func mouse_at(at:Vector2,down:bool,button:=MOUSE_BUTTON_LEFT)->void:
+	var e:=InputEventMouseButton.new()
+	e.button_index=button
+	e.position=at
+	e.global_position=at
+	e.pressed=down
+	root.push_input(e,true)
+
+func move_at(at:Vector2)->void:
+	var e:=InputEventMouseMotion.new()
+	e.button_mask=MOUSE_BUTTON_MASK_LEFT
+	e.position=at
+	e.global_position=at
+	root.push_input(e,true)
+
+func touch(at:Vector2,code:=MOUSE_BUTTON_LEFT)->void:
+	mouse_at(at,true,code)
+	mouse_at(at,false,code)
+
+func slide(a:Vector2,b:Vector2)->void:
+	mouse_at(a,true)
+	move_at(b)
+	mouse_at(b,false)
+
+
 func at_table(who:String,words:String,options:Array)->void:
 	var p=g.panel
 	g.step(.016)
@@ -406,6 +432,101 @@ func at_table(who:String,words:String,options:Array)->void:
 		check(r.position.x==Band.LEFT and r.position.y>=bottom-1 and r.end.y<=Band.EDGE+1,"姓名、台词、回答不相压 "+action)
 		check(b.get_child(0).get_theme_font_size("font_size")==T.px(T.REPLY),"轮渡餐厅回应字号 "+action)
 		bottom=r.end.y
+
+func press_at(point:Vector2)->void:
+	Gesture.mouse(g,point,true)
+	Gesture.mouse(g,point,false)
+
+func pad_press(button:int)->void:
+	for state in [true,false]:
+		var event:=InputEventJoypadButton.new()
+		event.button_index=button
+		event.pressed=state
+		root.push_input(event,true)
+
+func errand(location:String):
+	g.panel.clear()
+	g._sync()
+	check(Gesture.walk(g,location),"步行到 "+location)
+	for i in 82: g.step(1./60.)
+	var counter=g.world.closeup
+	check(counter.visible and counter._pins.has(location) and counter.target(counter._pins[location])==location,"当前相机实物热区 "+location)
+	for id in ["door","sign","till","board","shutter_pull"]:
+		if counter._pins.has(id): check(counter.target(counter._pins[id])==id,"保留投影触点 "+id)
+	check(g.world.nearby()==location,"门、翻牌与摊位分开 "+location)
+	Gesture.tap(g,KEY_E)
+	check(g.panel.page=="neighbours" and g.panel.arg==location,"实物交互 "+location)
+	return g.panel.card.get_meta("old_stall")
+
+func street_purchase()->void:
+	var n=s.neighbours
+	var cash:int=s.day.cash
+	g.command("keep/stock")
+	g.command("stall/watch")
+	check(s.day.cash==cash and not s.inv.count_kind("watch") and not n.ask(s,"watch"),"不能从柜台买走旧货")
+	g.world.markers=false
+	g.panel.show_keys=false
+	var cart=errand("old_barrow")
+	var point:Vector2=cart.slots.watch.get_center()
+	var before:String=cart.focused
+	pad_press(JOY_BUTTON_DPAD_RIGHT)
+	check(cart.focused!=before and cart.targets[cart.focused].has_focus(),"手柄选下一件")
+	pad_press(JOY_BUTTON_A)
+	check(cart.selected and not cart.targets.cash.disabled and s.day.cash==cash,"手柄拿起先看")
+	pad_press(JOY_BUTTON_B)
+	check(not cart.selected and s.day.cash==cash,"手柄撤回不花钱")
+	press_at(point)
+	check(cart.selected.amount==-21 and s.day.cash==cash,"先看货，摸表不花钱")
+	var offer:Dictionary=cart.selected
+	Gesture.mouse(g,cart.CASH.get_center(),true)
+	Gesture.mouse(g,Vector2(102,98),false)
+	check(s.day.cash==cash,"撤回付钱")
+	s.level=2
+	press_at(cart.CASH.get_center())
+	check(s.day.cash==cash and n.exchange(s,offer)!="","跨层不能交钱")
+	s.level=1
+	cart.interrupt()
+	check(not cart.selected and s.day.cash==cash,"失焦放回")
+	var different_day:Dictionary=offer.duplicate(true)
+	different_day.day-=1
+	check(n.exchange(s,different_day)!="" and s.day.cash==cash,"不认昨日的价签")
+	s.day.cash=1
+	press_at(point)
+	check(not cart.targets.has("cash") and "还差" in cart.accessibility_description,"现金不够，原货和差价可见")
+	key(KEY_ESCAPE)
+	s.day.cash=cash
+	press_at(point)
+	press_at(cart.CASH.get_center())
+	check(s.day.cash==cash-21 and s.inv.count_kind("watch")==1 and not cart.slots.has("watch"),"付钱后原货离摊")
+	check(n.exchange(s,offer)!="" and s.day.cash==cash-21,"同一件不能重复扣费")
+	key(KEY_ESCAPE)
+	check(Gesture.open_book(g,KEY_N),"回柜台看委托")
+	g.world.markers=true
+	g.panel.show_keys=true
+
+func water_at_eaves()->void:
+	var n=s.neighbours
+	var count:int=s.inv.count_kind("raw")
+	if not n.catch_day: n.catch_day=s.day.day
+	var date:int=n.catch_day
+	g.command("take_rain")
+	check(n.catch_day==date and s.inv.count_kind("raw")==count,"纸上收不走檐下的雨")
+	var jug=errand("eaves_jug")
+	await shot("jug-close")
+	var point:Vector2=jug.JUG.get_center()
+	check(n.lift_jug(s,date+1)!="" and n.catch_day==date,"换壶不沿用旧收取动作")
+	s.level=2
+	check(n.lift_jug(s,date)!="" and n.catch_day==date,"楼上取不走门边的水")
+	s.level=1
+	Gesture.mouse(g,point,true)
+	Gesture.move(g,point+Vector2.UP*45.)
+	Gesture.mouse(g,point+Vector2.UP*45.,false)
+	check(n.catch_day==date and s.inv.count_kind("raw")==count,"没提起时放回")
+	Gesture.mouse(g,point,true)
+	Gesture.move(g,point+Vector2.UP*103.)
+	Gesture.mouse(g,point+Vector2.UP*103.,false)
+	check(not n.catch_day and not g.panel.visible and s.inv.count_kind("raw")==count+1,"檐下的水进包")
+	check(n.lift_jug(s,date)!="" and not g.world.places.has("eaves_jug"),"壶已提走")
 
 func run()->void:
 	visits()
@@ -438,15 +559,11 @@ func run()->void:
 	await first_letter()
 	await shot("book")
 	await book_large("vitrine")
-	hit("keep/stock")
-	hit("stall/watch")
-	var cash:int=s.day.cash
-	g.command("stall/watch")
-	check(s.day.cash==cash and s.inv.count_kind("watch")==1,"stock once")
+	street_purchase()
 	g.command("keep/foley")
 	g.command("agree/foley")
 	g.command("studio/foley")
-	check(g.panel.arg=="stock" and not s.foley.accepted,"blocked hidden tab and device")
+	check(g.panel.arg=="vitrine" and not s.foley.accepted,"blocked hidden tab and device")
 	hit("keep/vitrine")
 	g.command("studio/vitrine")
 	check(g.panel.page=="neighbours" and not s.display.accepted,"read before accepting")
@@ -506,15 +623,35 @@ func run()->void:
 	check(g.panel.page=="neighbours","back from studio")
 	check("theatre" not in n.visible_jobs(s),"finish recording before the theatre follows")
 	for i in 4: s.foley.draft.append(s.foley.hit(s,i,1600*i,71))
-	check(s.foley.deliver(s)=="" and s.foley.deliver(s)!="","delivery only once")
+	check(preload("res://tests/foley_visit.gd").deliver(s)=="" and s.foley.deliver(s)!="","delivery only once")
 	g.show_page("neighbours","foley")
 	hit("keep/theatre")
-	hit("theatre/buy")
+	var cash:int=s.day.cash
+	g.command("theatre/buy")
 	var t=n.theatre
+	check(t.uid=="" and s.day.cash==cash and not choice("theatre/buy"),"节目单不卖货")
+	g.world.markers=false
+	g.panel.show_keys=false
+	var cart=errand("old_barrow")
+	check(cart.focused=="turntable","小满介绍的海燕在老纪车上")
+	Gesture.tap(g,KEY_ENTER)
+	await shot("theatre-quote")
+	check(cart.selected.amount==-33 and cart.targets.has("cash"),"海燕摊前交钱")
+	Gesture.tap(g,KEY_RIGHT)
+	Gesture.tap(g,KEY_ENTER)
 	var id:String=t.uid
-	check(s.bench.rack.has(id),"unique turntable")
+	check(s.inv.items.has(id) and s.inv.items[id].loc=="bag" and not s.bench.rack.has(id) and s.day.cash==cash-33,"收机进包，二楼不自动收货")
+	check(not cart.slots.has("turntable") and not n.ask(s,"turntable"),"没有第二台海燕")
+	check(t.record(s)!="" and t.study(s)!="" and t.align_cue(s)!="" and not t.studied and not t.aligned,"摊前碰不到工位的节目单和换幕销")
+	key(KEY_ESCAPE)
+	snapshot("packed before first test")
+	check(Gesture.walk(g,"handbench"),"背着海燕上楼")
+	Gesture.tap(g,KEY_E)
+	if not choice("desk_do/receive:"+id): hit("desk/rack:0:"+id)
+	hit("desk_do/receive:"+id)
+	check(s.bench.rack.has(id) and not s.inv.items.has(id),"放上实际工位")
 	check_no_serial("theatre")
-	hit("theatre/inspect")
+	hit("hands/"+id)
 	check(g.panel.page=="hands","enter 3D")
 	var hands=g.panel.get_child(0)
 	key(KEY_SPACE)
@@ -529,28 +666,93 @@ func run()->void:
 	key(KEY_H)
 	check(s.foley.archive_click,"archive the cue")
 	key(KEY_ESCAPE)
-	check(g.panel.page=="neighbours","return from 3D")
+	check(g.panel.page=="desk" and t.background,"播放中离开，回到二楼桌边")
 	await shot("theatre")
 	snapshot("heard")
 	check(s.bench.turn(s,id,Device.TURNS)=="" and s.bench.detach(s,id,"screw")=="" and s.bench.detach(s,id,"cover")=="","real open machine")
-	hit("keep/theatre")
-	hit("theatre/study")
+	hit("hands/"+id)
+	hands=g.panel.get_child(0)
+	key(KEY_F)
+	key(KEY_H)
 	check(t.studied,"theatre history")
-	var intact:Dictionary=s.dump()
-	hit("keep/confirm")
-	hit("theatre/align")
+	var intact:Dictionary=s.dump().duplicate(true)
+	check(hands._pin_available(),"背盖里露出换幕销")
+	var start:Vector2=hands.curtain.spot(hands.stage,0.)
+	var end:Vector2=hands.curtain.spot(hands.stage,1.)
+	Gesture.mouse(g,start,true)
+	Gesture.move(g,start.lerp(end,.52))
+	await shot("theatre-pin")
+	check(hands.drag=="pin" and hands.curtain.amount>.4 and "没法再录" in hands.accessibility_description,"换幕销跟手，触碰先说风险")
+	Gesture.mouse(g,start.lerp(end,.52),false)
+	check(not t.aligned and hands.curtain.amount==0.,"未推到底先松手")
+	Gesture.mouse(g,start,true)
+	Gesture.move(g,end)
+	hands.interrupt()
+	Gesture.mouse(g,end,false)
+	check(not t.aligned and hands.curtain.amount==0.,"失焦撤销")
+	key(KEY_TAB)
+	check(hands.focus=="pin" and "没法再录" in hands.accessibility_description,"键盘也能选到换幕销")
+	Gesture.mouse(g,start,true)
+	Gesture.move(g,end)
+	Gesture.mouse(g,end,false)
 	check(t.aligned and t.record(s)!="","noise cannot be re-recorded")
+	key(KEY_ESCAPE)
 	check(reassemble(s,id),"reassembly")
-	Device.listen(s.bench.rack[id],0)
-	hit("keep/theatre")
-	hit("theatre/music")
+	hit("hands/"+id)
+	key(KEY_SPACE)
+	key(KEY_ESCAPE)
 	g.step(.1)
 	check(t.background and g.keepsake_audio.key=="waltz","shop music")
-	hit("theatre/dance")
-	check(s.bench.outside.has(id) and t.sell(s,false)!="","repaired sale once")
+	hit("desk_do/pack:"+id)
+	check(s.inv.items[id].loc=="bag" and t.visitor(s)=="steward" and not t.background,"唱机收回背包")
+	g.panel.clear()
+	check(Gesture.walk(g,"old_barrow"),"背着修好的唱机走下楼")
+	for i in 90: g.step(1./60.)
+	await shot("steward-front")
+	cart=errand("old_barrow")
+	await shot("steward-goods")
+	press_at(cart.slots.turntable.get_center())
+	check(not cart.targets.has("cash") and t.buyer=="","尚未听机不收钱")
+	check(n.exchange(s,cart.selected)!="" and t.buyer=="","摊前报价不能替代听机")
+	press_at(cart.MACHINE.get_center())
+	for i in 19: cart._process(.1)
+	check(cart.playing and not cart.witnessed and not cart.targets.has("cash"),"没听完不交机")
+	var rejected=cart.trial
+	key(KEY_ESCAPE)
+	check(not cart.selected and s.inv.items.has(id),"中途撤下唱机")
+	check(not t.heard_four(s,rejected,5.),"放回后旧进度作废")
+	press_at(cart.slots.turntable.get_center())
+	press_at(cart.MACHINE.get_center())
+	for i in 84: cart._process(.1)
+	var sale:Dictionary=cart.selected
+	check(cart.witnessed and cart.targets.has("cash") and t.buyer=="" and s.inv.items.has(id),"听完才摆钱")
+	var resaved=snapshot("before payment")
+	check(resaved.neighbours.exchange(resaved,sale,cart.trial)!="" and resaved.inv.items.has(id),"新读档不接续旧试听")
+	await shot("steward-money")
+	press_at(cart.CASH.get_center())
+	check(s.bench.outside.has(id) and not s.inv.items.has(id) and t.buyer=="桥南舞厅" and n.exchange(s,sale)!="","修复的原机只交一次")
 	var second=Session.new()
 	check(second.restore(intact) and reassemble(second,id),"load before repair")
-	second.neighbours.theatre.sell(second,true)
+	check(second.bench.pack(second,id)=="","背好未改的海燕")
+	if second.inv.items[id].loc!="bag": check(second.inv.move(id,"bag")=="","原机随身")
+	second.level=1
+	second.feet=Vector2(n.CART_X,615)
+	var physical:Dictionary=second.inv.items[id]
+	check(second.inv.move(id,"shelf")=="","原机先留在柜上")
+	var duplicate:String=second.inv.add("turntable","bag",67,"另一台海燕")
+	check(duplicate!="" and not second.neighbours.ask(second,"turntable"),"外观相同，背包里的另一台海燕不能顶替")
+	second.inv.remove(duplicate)
+	check(second.inv.move(id,"bag")=="","原机回包")
+	var blocked:Dictionary=second.neighbours.ask(second,"turntable")
+	var trial=second.neighbours.theatre.audition(second,blocked)
+	second.inv.items[id]=physical.duplicate(true)
+	check(not second.neighbours.theatre.heard_four(second,trial,4.) and second.neighbours.exchange(second,blocked,trial)!="","听到一半换件，原价撤回")
+	second.inv.items[id]=physical
+	var other:Dictionary=second.neighbours.ask(second,"turntable")
+	var guest=second.neighbours.theatre.audition(second,other)
+	check(not second.neighbours.theatre.heard_four(second,guest,3.99) and second.neighbours.exchange(second,other,guest)!="","没听够四圈不成交")
+	check(second.neighbours.theatre.heard_four(second,guest,4.),"听见原声")
+	check(other.get("guest","")=="engineer" and second.neighbours.exchange(second,other,guest)=="","未改换幕销，原机交给杜师傅")
 	check(second.neighbours.theatre.buyer=="退休放映员杜师傅" and second.day.cash==s.day.cash+72,"original worth more")
 	key(KEY_ESCAPE)
 	g.panel.clear()
@@ -559,7 +761,13 @@ func run()->void:
 	snapshot("linked")
 	check(Gesture.open_book(g,KEY_N),"从理货台翻看街坊的新点子")
 	hit("keep/street")
+	check(not choice("studio/vitrine") and not choice("take_rain"),"街坊见闻只记见过的事")
+	for line in g.panel.card.find_children("*","Label",true,false):
+		check(not ("流行" in line.text and "天" in line.text),"不预报行情天数")
 	await shot("street")
+	await water_at_eaves()
+	g.world.markers=true
+	g.panel.show_keys=true
 	g.panel.clear()
 	# A second, similar watch never satisfies this witness.
 	var same:String=s.inv.add("watch","bag",70,"第二只")
@@ -584,21 +792,31 @@ func run()->void:
 	g.command("ack")
 	for i in 120: g.step(1./60.)
 	await witness_letter()
-	for i in 3:
-		hit("clue/"+str(i))
-		check_no_serial("case clue "+str(i))
+	var tray=g.panel.card.get_meta("trace_desk")
+	if not tray:
+		check(false,"柜台照片")
+		return
+	touch(tray.LETTER.get_center())
+	check(n.casebook.evidence==1,"读信后才知道客人记得什么")
+	slide(tray.PHOTO,tray.PHOTO+Vector2(234,0))
+	check(n.casebook.evidence==3 and tray.paper.back,"翻稳后才能看照片上的记号")
+	touch(tray.RECEIPT.get_center())
+	check(n.casebook.evidence==7,"取出销货存根")
+	check_no_serial("case clue")
 	var marks:=[]
-	for button in g.panel._choices:
-		var intent:String=button.get_meta("intent","")
-		if not intent.begins_with("solve/"): continue
-		check(button.text==n.casebook.mark(intent.get_slice("/",1)) and button.text not in marks,"identifiable trace")
-		marks.append(button.text)
+	for uid in tray.options:
+		var mark:String=n.casebook.mark(uid)
+		check(mark not in marks,"identifiable trace")
+		marks.append(mark)
 	check(marks.size()>1 and n.casebook.mark(watch) in marks,"original trace amongst alternatives")
 	await shot("case")
 	var before:int=s.day.cash
-	check(n.casebook.resolve(s,same)!="" and not n.casebook.finished and s.day.cash==before,"wrong original")
+	slide(tray.slot(tray.options.find(same)).get_center(),tray.PHOTO)
+	check(not n.casebook.finished and tray._quote=={} and s.day.cash==before,"wrong original")
 	snapshot("case")
-	hit("solve/"+watch)
+	slide(tray.slot(tray.options.find(watch)).get_center(),tray.PHOTO)
+	check(not n.casebook.finished and s.day.cash==before and tray._quote.get("cost",-1)==21,"比对不自动赎回")
+	touch(tray.ACTION.get_center())
 	check(s.inv.items.has(watch) and s.inv.items.has(same) and s.day.cash==before+99,"buyback restores original UID")
 	n.casebook.resolve(s,watch)
 	check(s.day.cash==before+99,"no repeat payment")

@@ -50,6 +50,9 @@ func enter(m,reset:bool) -> void:
 			continuous=through and not room.has("wing")
 			if through:
 				m.facing=axis
+			elif _road and t.road and _road.line==t.road.line and s.harbor.TrailRun.Passage.mate(t.road.line,_road.index)==t.road.index:
+				# 从站内背道出来，面向原先所选的方向，不因出口在画面的另一侧而转身。
+				m.facing=signi(t.road.index-_road.index)
 			elif street:
 				m.facing=1 if s.feet.x<(room.left+room.right)*.5 else -1
 			if not through:

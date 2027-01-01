@@ -6,6 +6,7 @@ const Advice=preload("res://shop/transfer_advice.gd")
 const Relative=preload("res://core/relative_time.gd")
 ## 旧货商只看拿到现场的物件。交割后离开人物库存，赎回时沿用原编号。
 const STOCK:=["disc_night","disc_boat","flashlight","lamp","clock","scrap_radio"]
+const RECORD_PRICE:={"turntable":56,"disc_night":85,"disc_boat":95,"flashlight":18}
 const TAKES:=["disc_night","disc_boat","flashlight","lamp","clock","scrap_radio","cup","cloth","umbrella","tin","desk_fan","port_tone","cell","wine","glass_ship","spring","coil","flask","coffee"]
 const ROUTE:="废线商街的检票亭旁，下站台西阶。过了换轨岔口，往右到夜市站台，进废线夜市。"
 const SPAN:=3
@@ -20,15 +21,31 @@ const COFFEE_PRICE:=100
 func dump() -> Dictionary:
 	return {"lots":lots.duplicate(true),"sold_on":sold_on,"coffee_bought":coffee_bought,"sold_today":sold_today.duplicate(),"visited":visited}
 
+func _valid_sale(id:Variant,s)->bool:
+	if not id is String or not id.begins_with("stock-"): return false
+	var stamp:String=id.get_slice("-",1)
+	if not stamp.is_valid_int() or stamp.to_int()<=0 or str(stamp.to_int())!=stamp: return false
+	if s and s.day.day!=stamp.to_int(): return false
+	var tail:String=id.trim_prefix("stock-"+stamp+"-")
+	if tail.begins_with("record-"): return RECORD_PRICE.has(tail.trim_prefix("record-"))
+	# 只有当天实际摆出的格位才可以售罄。手电即使轮到装备架，也只认原来的寄售号。
+	if tail.length()!=1 or not tail.is_valid_int() or tail.to_int()>=9: return false
+	if not s: return true
+	if not s.flow.modern: return false
+	var goods:=_daily_goods(s,RandomNumberGenerator.new())
+	return tail.to_int()<goods.size() and goods[tail.to_int()] not in RECORD_PRICE
+
 func restore(data:Dictionary,s=null) -> bool:
 	if not data.get("visited") is bool: return false
 	var stamp=data.get("sold_on")
 	var bought=data.get("coffee_bought")
 	if not data.get("sold_today") is Dictionary: return false
 	for key in data.sold_today:
-		if not key is String or not key.begins_with("stock-") or data.sold_today[key]!=true: return false
+		if not _valid_sale(key,s) or not data.sold_today[key] is bool or not data.sold_today[key]: return false
 	if not (bought is int or bought is float) or bought!=int(bought) or bought<0 or bought>COFFEE_LIMIT: return false
 	if not data.get("lots") is Dictionary or not (stamp is float or stamp is int) or stamp!=int(stamp): return false
+	if stamp< -1 or (s and stamp>cycle(s)): return false
+	if not data.visited and (stamp>=0 or bought>0 or data.sold_today or data.lots): return false
 	for id in data.lots:
 		var lot=data.lots[id]
 		if not lot is Dictionary or not lot.get("unit") is Dictionary: return false
@@ -48,7 +65,7 @@ func restore(data:Dictionary,s=null) -> bool:
 	return true
 
 func near(s) -> bool:
-	return s.harbor.area=="subway" and s.harbor._close(s,760,0) and s.harbor.trail.People.can_talk(s)
+	return s.away() and s.harbor.area=="subway" and s.harbor._close(s,760,0) and s.harbor.trail.People.can_talk(s)
 
 func shades_clue(s) -> String:
 	var f:Dictionary=s.flow.flags
@@ -70,17 +87,19 @@ func shades_offer(s) -> String:
 func shades_receipt(s) -> String:
 	return "墨镜戴回来了。世界总算暗回了原来的样子。　−3,000 G" if s.wearing_glasses() else "墨镜已收进背包。　−3,000 G"
 
-func scene(c:CanvasItem,shades:bool) -> void:
+func scene(c:CanvasItem,shades:bool,s) -> void:
 	const Hall=preload("res://world/hall_props.gd")
 	const Icons=preload("res://ui/icons.gd")
+	const Tag=preload("res://art/pickup/slips.png")
 	# 木箱上留着原件和回条。买回墨镜后失物摊还在，货架上不再能取到第二副。
 	c.draw_texture_rect_region(Hall.ATLAS,Rect2(627,574,52,42),Hall.CRATE,Color("d2bab0"))
 	if shades: Icons.draw_item(c,"shades",Rect2(630,553,46,26))
 	c.draw_texture_rect_region(Hall.ATLAS,Rect2(734,724,52,42),Hall.CRATE,Color("c2b3a0"))
-	Icons.draw_item(c,"disc_night",Rect2(739,693,37,37),Color("d7bda9"))
-	c.draw_rect(Rect2(766,724,12,17),Color("c6ad82"))
-	for y in [728,731,734]: c.draw_line(Vector2(768,y),Vector2(776,y),Color("7c4f3b"),1.)
-	c.draw_circle(Vector2(774,737),2,Color("a04837"))
+	# 摊面随那一件铜印旧货离架。收来的原件只留纸签，不能当成在售的第二件。
+	if sold_on!=cycle(s): Icons.draw_item(c,offer(s),Rect2(739,688,37,37),Color("efdfc8"),false,0,true)
+	if lots:
+		c.draw_texture_rect(Tag,Rect2(768,724,14,21),false,Color("0808089f"))
+		c.draw_texture_rect(Tag,Rect2(766,722,14,21),false,Color("cfb78d"))
 
 func cycle(s) -> int:
 	return floori((s.day.day-1)/float(SPAN))
@@ -110,8 +129,10 @@ func _takes(unit:Dictionary) -> bool:
 	if not unit.get("kind") is String or unit.get("device",{}) or unit.has("find_grade") or unit.has("find_source"): return false
 	return unit.kind in TAKES or unit.get("liquid")=="water" or FindGrade.is_red(unit.kind)
 
-func _daily_rows(s) -> Array:
-	var rng:=RandomNumberGenerator.new()
+func _record_row(s,kind:String)->Dictionary:
+	return {"id":"stock-%d-record-%s"%[s.day.day,kind],"kind":kind,"q":72,"origin":"废线夜市 · 旧货商","amount":-RECORD_PRICE[kind]}
+
+func _daily_goods(s,rng:RandomNumberGenerator)->Array:
 	rng.seed=hash("废线/%d/%d"%[s.draw_seed,s.day.day])
 	var offers:=[
 		"test_cell","pellet","pellet","pellet",["tester_basic","tester"][rng.randi_range(0,1)]
@@ -122,11 +143,21 @@ func _daily_rows(s) -> Array:
 	for shift in [0,4]:
 		var gear:String=Equipment.STOCK[(s.day.day-1+shift)%Equipment.STOCK.size()]
 		if gear not in offers: offers.append(gear)
+	return offers
+
+func _daily_rows(s) -> Array:
+	var rng:=RandomNumberGenerator.new()
+	var offers:=_daily_goods(s,rng)
 	var rows:=[]
 	for index in offers.size():
 		var id:="stock-%d-%d"%[s.day.day,index]
-		if sold_today.has(id): continue
 		var kind:String=offers[index]
+		# 手电轮到装备架时只移动原灯，保留邻柜的格号和当天的图样抽签。
+		if kind in RECORD_PRICE:
+			var stock:=_record_row(s,kind)
+			if not sold_today.has(stock.id): rows.append(stock)
+			continue
+		if sold_today.has(id): continue
 		rows.append({"id":id,"kind":kind,"q":70,"origin":Equipment.EFFECT.get(kind,"废线夜市 · 今日现货"),
 			"amount":-int(s.inv.info(kind).price)})
 	if rng.randf()<.35:
@@ -147,6 +178,7 @@ func buyback(s,unit:Dictionary) -> int:
 func description(s,unit:Dictionary) -> String:
 	if unit.has("plan"): return unit.name
 	if unit.get("liquid","")=="water": return "水 %d mL"%unit.ml
+	if unit.id=="buy": return "铜印 · "+s.inv.info(unit.kind).name
 	return s.inv.info(unit.kind).name
 
 func reserved(unit:Dictionary) -> bool:
@@ -186,6 +218,11 @@ func quotes(s) -> Array:
 		unit.warning=Advice.warning(s,unit)
 		if unit.amount>0: rows.append(unit)
 	if s.flow.modern: rows.append_array(_daily_rows(s))
+	# 和铜印轮换件分开，按每件实物现货结算。先摆原先的批次，旧回条仍可直接拿来对。
+	for kind:String in RECORD_PRICE:
+		var stock:=_record_row(s,kind)
+		if sold_today.has(stock.id) or rows.any(func(r):return r.id==stock.id): continue
+		rows.append(stock)
 	return rows
 
 func _pay(s,it:Dictionary) -> int:
@@ -215,7 +252,9 @@ func deal(s,id:String,amount:int,revision:=-1,shown:Dictionary={}) -> String:
 			var reason:String=s.inv.room_for(key,"bag")
 			if reason!="": return reason
 			var emergency:=id.begins_with("coffee-")
-			var new_id:String=s.inv.add(key,"bag",int(match_row.q),"废线夜市 · 烘焙铺补货" if emergency else "废线夜市 · 铜印")
+			var source:="废线夜市 · 烘焙铺补货" if emergency else "废线夜市 · 铜印"
+			if "-record-" in id: source=match_row.origin
+			var new_id:String=s.inv.add(key,"bag",int(match_row.q),source)
 			if new_id=="": return "背包里放不下。"
 			s.inv.items[new_id].cost=-amount
 			if emergency: coffee_bought+=1

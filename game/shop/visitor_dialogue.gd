@@ -112,11 +112,20 @@ static func question(g:Dictionary) -> String:
 		"bar": return "夜班客多吗？"
 	return ""
 
+const CREW_OPEN:={
+	"porter":"天车班要修理包。能匀两包吗？凑齐多给 %d G。一包也成。",
+	"keeper":"住我那儿的检修工托我买修理包。两包，多给 %d G。只剩一包我也拿。"
+}
+const CREW_REPLY:="桥架两头各缺一包。凑齐了，今晚天车道就能试车。马达一响，隔半条街说话都得喊。"
+
 static func shift(g:Dictionary,label:String,unit:String,pair_pay:int)->void:
-	var kit:bool=g.kind=="kit"
-	var reason:="工棚有几辆推车坏了" if g.id=="porter" else "客房的窗扣都锈了"
-	if not kit:
-		reason={"porter":"夜班赶不上饭点","keeper":"有几位住客要赶早船","clerk":"邮局今天都得跑外堤"}[g.id]
+	if g.kind=="kit":
+		g.line=CREW_OPEN[g.id]%pair_pay
+		g.ask_label="两包都用得上？"
+		g.more=CREW_REPLY
+		g.offer_label="我看看能匀多少。"
+		return
+	var reason:String={"porter":"夜班赶不上饭点","keeper":"有几位住客要赶早船","clerk":"邮局今天都得跑外堤"}[g.id]
 	g.line="%s。我想捎点柜上这批%s。两%s多给 %d G，一%s也行。"%[reason,label,unit,pair_pay,unit]
 	g.ask_label="一趟能带多少？"
 	g.more="最多 %d %s。能在你这儿凑齐，就不用再雇人跑一趟。省下的脚钱归你。"%[g.shift_limit,unit]
@@ -140,7 +149,51 @@ static func rain_statement(cup:Dictionary)->Dictionary:
 		"more":"那晚师父家孩子烧得直抽。他抱着往医院跑，我替他守门，没办换班。\n厂里咬定你翻墙进去偷货。可车是我放进去的，派车单也是我验的。\n师父一家四口靠他。我妈做透析，靠我。可那声「贼」，怎么能让你认？",
 		"priority":3,"story":true,"seller":false,"offers":[]}
 
+# 已约好上门的人按上一笔成交换需求。问过的来由留在追问里，不替老雷作答。
+const NEIGHBOUR_VISITS:={
+	"L":[
+		["我替旧港广播室修机器，拆下来的螺丝又滚了一地。","不是停播了？","停的是发射台。每天的潮报，得靠那两台老机子抄下来。"],
+		["昨晚把机壳拆开了，还缺点料。","机子怎么了？","灯丝烧了，线圈也焦了半边。如今得从三台里拼出一台来。"],
+		["广播室没顶灯，入夜得摸着黑换台。","值夜的还在？","我值。海难频道一有人喊，港务台得听得到。"],
+		["守灯人要听潮报。收音机得听得清港务台。","替哪座灯塔收的？","白塔礁。上回潮水进了屋，机子搁在地上，没救回来。"]],
+	"R":[
+		["雨巷邮局开了条外堤线。我在你这儿备点东西。","路上没处买？","堤上就一个卖报纸的。包带子又快断了，得垫一块布。"],
+		["外堤一路淋到邮局。明天得把袋口补上。","裁缝那件雨衣呢？","我给你带来了。"],
+		["又添了个跑外堤的，给他置点行头。","裁缝那件雨衣呢？","我给你带来了。"],
+		["苇湾的船来取信袋。船长托我挑件结实的雨衣。","裁缝那件雨衣呢？","我给你带来了。"]],
+	"T":[
+		["我从临街旅店过来。新腾出两间房，还有几样没置齐。","先修哪间？","临街那间。前台的钥匙也没处搁，夜里总听见人翻抽屉。"],
+		["旅店前台那只报时钟又罢工了。","差了几分？","整整一班船。客人从梦里赶到码头，船都靠对岸了。"],
+		["夜船来得晚，旅客都坐在前台等。我想添点东西。","还是赶早船的？","这回是剧团，连人带箱子，把过道都占上了。"],
+		["剧团想带台扇回去。拧到高档也得安静。","怕吵着客人？","怕抢了台上人的声音。领班说，合适就给剧场也订几台。"]]
+}
+
+static func neighbour(s,g:Dictionary)->void:
+	var k:String=g.neighbour
+	var step:int=g.neighbour_round
+	var words:Array=NEIGHBOUR_VISITS[k][mini(3,step)]
+	if step==4:
+		words={
+			"L":["灯塔那台收得清。值班室还缺一台，也得能听港务台。","还是阿源要的？","这一台给我自己。风一大，两边要对着抄，少听错几个数。"],
+			"R":["上次的雨衣没漏。外堤那头也想带一件。","裁缝那件雨衣呢？","我给你带来了。"],
+			"T":["剧场那台扇子好用。给旅店走廊也挑一台，高档别吵着人。","放哪头？","楼梯口。那儿对着天井，正好把凉风往里送。"]
+		}[k]
+	g.line=words[0]
+	if step<3:
+		var goods:=[]
+		for kind in s.local_trade.BONDS[k].needs[step]: goods.append(s.inv.info(kind).name)
+		var endings:Dictionary={
+			"L":["%s，匀我一样就行。","%s，今儿先买一样。","%s，哪样有现货？"],
+			"R":["%s，车筐里还装得下一样。","%s，有一样我就能补。","%s，我先捎一样。"],
+			"T":["%s，先给我挑一样。","%s，我来碰个运气。","%s，你说摆哪样好？"]
+		}
+		g.line+="\n"+endings[k][step]%"、".join(goods)
+	g.ask_label=words[1]
+	g.more=words[2]
+	g.offer_label="我拿给你瞧瞧。"
+
 static func sale_line(g:Dictionary) -> String:
+	if g.get("neighbour")=="R" and g.neighbour_round>=3: return "雨衣　成衣品质 75 以上，手缝的要有兜、针脚严实。"
 	match g.get("id",""):
 		"rain_return": return RAIN_PRICE if g.kind=="cell" else "我想买个搪瓷杯。"
 		"first": return "兜里就 %d G。来点现成的，吃完我好回去补个觉。"%g.budget
@@ -151,6 +204,13 @@ static func sale_line(g:Dictionary) -> String:
 	return request.get_slice("\n",request.count("\n"))
 
 static func thanks(g:Dictionary) -> String:
+	if g.has("neighbour"):
+		var replies:Dictionary={
+			"L":["成，广播室那台旧机子留给你拆零件。","我把广播室的收货地址写给你。","等我找着能收港务台的机子，就给灯塔送去。","这封信捎去白塔礁，阿源认得我的字。","这台我带去值班室。"],
+			"R":["这把旧伞给你。下回我能捎件裁缝铺的雨衣来换。","邮局那边补货，往后也找你。","苇湾还想要件结实的雨衣。","拿这封信去苇湾，秋婶见过我的邮戳。","我给跑外堤的捎回去。"],
+			"T":["这块布是旅店换下来的，给你留着。","旅店要补的货多，我把地址留下。","剧团还想找台开高档也安静的扇子。","这封信给潮声剧场的孟叔，他认我这家旅店。","这台放走廊，凉风能送到楼梯口。"]
+		}
+		return replies[g.neighbour][int(g.neighbour_round)]
 	var line:=""
 	if g.get("lead_return",false) or g.get("lead",false):
 		line={"cloth":"正好，赶得上把袖子缝回去。","apple":"我闺女惦记这口苹果派好久了。",

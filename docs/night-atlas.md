@@ -4,22 +4,54 @@
 
 ## 从铺门走到灯塔
 
-沿[主街](../game/data/trail.json)的 18 个地段和五段直街展开，名义宽 41,621 px。五段直街各宽 4,160 px，首尾留出落脚距离，正常速度每段实测约 12.6 秒。站内第 27 至 30 块兼作直街，侧门才接入可选的旧街。五条旧线共 80 站，包含十处专门编排的机关，仍有大量组合街景。不能把旧线全长当作必经时长。
+沿[主街](../game/data/trail.json)的 18 个地段和五段直街展开，名义宽 41,621 px。首次走直街经过同站第 27 至 30 块，单段 4,160 px，按夜探快步 118 px/s 约 35.25 秒，按跑步 332 px/s 约 12.53 秒。这里只换算未负重时的移动距离。五条旧线共 80 站，十处有专门编排的机关，支巷保留在站内侧门后面。
 
 [室内剖面](../tools/night_atlas.mjs)用房间的 `floor` 排层，`0` 代表 B1，`-1` 代表 B2，楼上从 1F 起。用 `right - left` 算可走宽度，单间有 642、750、930 和 1,160 px 四种。房间内的梯脚和夹层仍按[局部剖面](../game/raid/trail_layout.gd)绘制。同一条走廊跨房后会重置局部坐标。
 
 | 建筑 | 实际楼层 | 房数 | 最长连续平走 | 房宽合计 | 岔口 / 楼内独立回路 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 温家别墅 | B1 至 3F | 12 | 4,640 px | 11,870 px | 5 / 3 |
-| 南堤工人宿舍 | B1 至 4F | 13 | 3,070 px | 11,390 px | 8 / 4 |
-| 停产机厂东车间 | 1F 至 2F | 15 | 9,620 px | 15,760 px | 8 / 3 |
-| 旧城下水道 | B2 至 1F | 13 | 6,550 px | 12,620 px | 7 / 3 |
-| 云庭私人会所 | B1 至 3F | 13 | 4,230 px | 12,620 px | 7 / 4 |
-| 雾角灯塔内塔 | B1 至 8F | 13 | 1,284 px | 8,634 px | 5 / 1 |
+| 温家别墅 | B1 至 3F | 12 | 4,640 px | 11,870 px | 7 / 4 |
+| 南堤工人宿舍 | B1 至 4F | 13 | 3,070 px | 11,390 px | 8 / 5 |
+| 停产机厂东车间 | 1F 至 2F | 15 | 9,620 px | 15,760 px | 12 / 6 |
+| 旧城下水道 | B2 至 1F | 13 | 6,550 px | 12,620 px | 9 / 5 |
+| 云庭私人会所 | B1 至 3F | 13 | 4,230 px | 12,620 px | 7 / 5 |
+| 雾角灯塔内塔 | B1 至 8F | 13 | 1,284 px | 8,634 px | 5 / 2 |
 
 79 间可走宽度相加为 72,894 px。最长连续平走只计算同层能直接走通的房间。下水道 B1 各间相加是 7,300 px，末端的溢流盲井要另开暗门，平走长度只算到废线侧井。实际行程取决于选路、重访与撤离位置。
 
-把街面地段、楼内房间、原有建筑入口的目的地各算一个节点。按三条及以上相邻通路计一处岔口，门闩和密室均关闭时有 44 处，两者全开后有 66 处。全开图含 125 个节点、158 条边和 34 条独立回路。原有十个场地按建筑连接计入，个别场地当晚可能关闭。旧街内的岔口、同房楼梯、临时借道和船班另计。
+把街面地段、楼内房间、原有建筑入口的目的地各算一个节点。按三条及以上相邻通路计一处岔口，门闩和密室均关闭时有 56 处，两者全开后有 74 处。全开图含 125 个节点、167 条边和 43 条独立回路。原有十个场地按建筑连接计入，个别场地当晚可能关闭。旧街内的岔口、同房楼梯、临时借道和船班另计。
+
+## 在街边发现第二条路
+
+- 直街西端先遇货位，岔口后有候车棚，东端有配电闸。只经过不会取货、上车或合闸。两边城区都到过又给本站送电，原来挂着链条的卷门可以穿过。复访按卸盐路、铁驳道、旧货线、上城坡、海岬堤顺序，经装卸廊走余下的 974、974、974、1,647、301 px，略过站台和侧巷，关闸后仍有旧路。
+- 每站另有六组背廊，合计 480 对。五组断电仍能通行，中央卷门要给本站送电。门槛漏光指出开口，印布轴、船台吊钩、信号臂、戏幕后帘和铜喇叭在廊口两端成对出现。人从门边落脚，给工件留出一侧。入廊不会代开中途的箱或跳过值守点，外层交班道保留原本绕行巡逻的作用。
+- 160 段交班道的首尾有 320 个固定上下口。另有 235 座中途支梯，按工场、护栏、货位、岗哨和过街净空取位。要在路上取货时可先下到街面。原有供电货梯和十处工场的手动机关仍按各自条件开放。
+- 六栋楼各有局部上下通路。上梯前可同时看清两层的承重点，出梯保留新门，转折处不把镜头抛向同层经过的楼梯。九对新增过门和沿街折返见[路口与镜头实走](#路口与镜头实走)。
+
+## 借巡守的铃放一架梯
+
+印花作坊里，老雷站在街下，守卫在街上。拉左边的铃能把听见的巡守引向左边。旁通阀开着时，左侧配重还会被提起，放下右边的检修梯。扫灯照旧转，老雷可以等灯过去，改拉另一头，或沿夹层离开。手轮、铜表、钢索和配重一起交代这条路怎么走。
+
+| 同一地点的实机画面 | 观察与操作 |
+| --- | --- |
+| [关阀](../output/night-camera-review/print-shut.png) → [开阀](../output/night-camera-review/print-valve.png) | 手轮拨过一截，表针转入旧漆标出的区间。顺铜管方向走到相邻一段，铃架旁有同样的表 |
+| [牵索未动](../output/night-camera-review/print-before.png) → [拉下铜环](../output/night-camera-review/print-lifting.png) → [东梯落地](../output/night-camera-review/print-open.png) | 站在铜环边朝西拉。左铃摆动，右侧导轮收紧钢索。只开阀不放梯，只拉铃不供汽也能引人 |
+| [上到一半](../output/night-camera-review/print-mid.png) → [街面站稳](../output/night-camera-review/print-landed.png) | 走到梯脚之前可以掉头。承重时不能收梯或反向，落地后梯子自动收起。不会替玩家开箱、送电或完成工序 |
+| [切到全景](../output/night-camera-review/print-wide.png) → [回到近景转身换边](../output/night-camera-review/print-west.png) → [离开后回来](../output/night-camera-review/print-return.png) | 在原地朝同一侧再拉会收梯，改向时先收原梯再放另一侧。离段归位，当次夜探未关的阀仍有汽 |
+
+印花作坊、干船台、双水塔、旧站台、旧影院、天线群和雾笛台由下往上走。[红砖渠](../output/night-camera-review/sluice-mid.png)、信号所和戏园后门由上往下走。十座工场各取一个岗，其他岗仍按原来的牵索铃处理。位置和条件见[工场](../game/raid/yards.gd)与[检修梯](../game/raid/chain_ladder.gd)。
+
+失焦时人停在原来的踏棍上，滤罐也暂停消耗。回到游戏，解除暂停可接着走。另开会话读同版存档，过梯中途回到入口，落地后回到出口。临时汽压和梯位都不写进存档。用印花作坊和红砖渠两个方向分别在半途、落地后核对了脚点、库存、滤罐实数、工序与供电。
+
+## 路口与镜头实走
+
+[夜路测试](../game/tests/night_routes.gd)关掉场景标记与按键提示。首夜从铺门沿街往东走，在[钉板门](../output/night-camera-review/first-planks.png)前停下。查看后取消，回到[晾衣巷的纸箱](../output/night-camera-review/first-box.png)，可以继续回店。经过纸箱不会代拿。后期反向走海岬堤，从里侧开防浪栅后仍需亲自换到上层。
+
+- 背廊逐站核对 960 个门面和 235 座支梯。五条街各实走一对门，印花作坊的[去程](../output/night-camera-review/lane-0.png)和[另一端](../output/night-camera-review/mate-0.png)都有印布轴。穿门后脚点离开把手，连续按键不会立刻退回。伞骨街的[断电卷门](../output/night-camera-review/shutter-down.png)与[复电卷门](../output/night-camera-review/shutter-up.png)取自同一机位，重新断电后旧入口失效。
+- 六栋楼的九对新过门分别从梯脚起走，测掉头、攀爬、进门、鼠标折返与同版读档。看[机厂的楼梯](../output/night-camera-review/stair-mill_cellar.png)，落脚时新门仍完整留在画内。另从十个原有场地的门口进去再走出，核对原来的街段和门槛。场地复访用已满足开放条件的状态起测。
+- 晾衣巷、老泵房、别墅大厅、塔顶在每秒 30、60、120 步模拟下分别跑过梯口、折返和停步，检查人物头脚不出画，普通动效和减少动效各走一遍。减少动效时检修梯直接切换到位，仍可辨认能走的一侧。
+
+在第八天的测试档中，把同层可以直通的路连起来，双向量相邻可操作处之间的最大距离。排除自动过缝、反向锁死的门和未开放的场地。西巷旧城 1,045 px、南堤船坞 1,089 px、铆炉厂区 1,102 px、废线商街 1,048 px、银厦天街 1,031 px、北岸灯塔 808 px。这组数字只覆盖六区街段和楼内通路。旧街支巷另测。点位可用不代表每次经过都有值得拿的东西，首次能否看懂配重、复访时还有多少选择，仍需陌生玩家实走。
 
 ## 先到背面，或从正面借道
 
@@ -75,10 +107,25 @@ $review = Join-Path $PWD ("build/atlas-" + (Get-Date -Format yyyyMMdd-HHmmss))
 $env:APPDATA = (New-Item -ItemType Directory -Path "$review/sandbox" -Force).FullName
 godot --headless --path game --script "$PWD/tools/night_atlas.gd" -- "$review"
 node tools/night_atlas.mjs "$review"
-foreach ($suite in 'wing_inquiry','wing_ambush','wing_routes','wing_gear','weapon_mods','field_wheel','yard_breach','trail_content','trail_walk','avenue_distance','street_levels','road_folk','storage','persistence_paths_019','report_recovery','survival_019') {
+foreach ($suite in 'night_routes','night_framing','pressure_ladder','pull_bell','passage','street_density','wing_inquiry','wing_ambush','wing_routes','wing_gear','weapon_mods','field_wheel','yard_breach','trail_content','trail_walk','avenue_distance','street_levels','road_folk','storage','persistence_paths_019','report_recovery','survival_019') {
     godot --headless --audio-driver Dummy --path game --script "res://tests/$suite.gd"
     if ($LASTEXITCODE) { throw $suite }
 }
 ```
 
-房间测试按真实入口坐标分段过门，全开后逐个方向复查 103 条涉及楼内的连接，共 206 个通行方向。另用键鼠测试查看、取消、缺证、错误操作、离场重返、进出密室、现场读档和人物证言。记录未解决的重复感与陌生玩家卡点，别用自动检查数换算可玩时长。规则、内容、字段变更按[同版存档工作流](operations.md#存档与续玩)验证，不迁移旧进度。
+重拍时沿用上面的隔离目录。印花作坊主流程和街面取 1280×720，换边和折返取 960×540 大字深墨，红砖渠取 1680×720。原始视口图见[实机样本](../output/night-camera-review/)。[检修梯测试](../game/tests/pressure_ladder.gd)在三种画幅各走十座工场，键盘和鼠标交替。测试从夹层手轮旁起步，不含从铺门徒步抵达每座工场的路程。
+
+```powershell
+foreach ($size in '1280x720','1680x720','960x540') {
+    $env:FOG_TRAIL_SHOTS = (New-Item -ItemType Directory -Path "$review/$size" -Force).FullName
+    $flags = @('--shots')
+    if ($size -eq '960x540') { $flags += '--large' }
+    godot --audio-driver Dummy --path game --resolution $size --script res://tests/pressure_ladder.gd -- @flags
+    if ($LASTEXITCODE) { throw "pressure_ladder $size" }
+    if ($size -eq '960x540') { continue }
+    godot --audio-driver Dummy --path game --resolution $size --script res://tests/night_routes.gd -- --shots
+    if ($LASTEXITCODE) { throw "night_routes $size" }
+}
+```
+
+房间测试按真实入口坐标分段过门，全开后逐个方向复查 112 条涉及楼内的连接，共 224 个通行方向。另用键鼠测试查看、取消、缺证、错误操作、离场重返、进出密室、现场读档和人物证言。记录未解决的重复感与陌生玩家卡点，别用自动检查数换算可玩时长。规则、内容、字段变更按[同版存档工作流](operations.md#存档与续玩)验证，不迁移旧进度。

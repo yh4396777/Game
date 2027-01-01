@@ -2,10 +2,11 @@ extends RefCounted
 ## System pages use the same type, focus and paper surface as the shop.
 const T=preload("res://ui/theme.gd")
 const KeyMap=preload("res://ui/keymap.gd")
+const Reading=preload("res://ui/reading.gd")
 const HELP=[
 	["场景",[["A  D","行走"],["W  S","上下楼"],["E","就近互动"],["左键","售货区默认操作"],["H","店内交互提示"],["C / 滚轮","视角 / 缩放"],["T","床边就寝"],["Esc","返回 / 暂停"],["F1","操作"]]],
 	["背包",[["Tab / B","背包与装备"],["右键","物品操作"],["R / 滚轮","拖动时旋转"],["F / Shift + F","拖动时镜像"],["Ctrl + 右键","快捷补货"],["Ctrl + A","全选当前容器"],["P / J","手机 / 日志"],["V","查看物品"],["Esc","放回 / 关闭"]]],
-	["对白",[["E / 左键","补全 / 下一句"],["1 — 4","选择回应"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C","提前打烊"]]],
+	["对白",[["E / 点台词","补全 / 下一句"],["1 — 4","选回答"],["方向键 / 回车","选择 / 确认"],["滚轮 / PgUp","回看"],["空格","送客"],["C / 鼠标中键","按住看现场"]]],
 	["夜探",[["Ctrl","静步开关"],["F / L","手电筒"],["R","检视回声匣"],["Q","回声 / 喝止"],["空格","侧闪"],["K","近身回应 / 远程射击"]]]
 ]
 
@@ -66,19 +67,38 @@ static func render(p) -> void:
 				read.focus_mode=Control.FOCUS_NONE if blocked else Control.FOCUS_ALL
 				if p.page=="slots": p._btn("写入","slot_write/"+str(n),w-191,y,149,false,62,px).disabled=p.s.day.pressure>=5 or (blocked and title!="空档")
 			if p.page=="slots" and p.s.day.pressure>=5: p._label("已离港，无法写入。",44,415,w-88,48,T.px(20),T.RUST)
-		"save_error":
-			var w:=908 if big else 704
-			var h:=maxi(342,ceili(T.FONT.get_multiline_string_size(p.arg,0,w-90,px).y)+238)
-			p._card("这次没存上。",w,h,false)
-			p._paragraph(p.arg,44,114,w-90,h-210,px,T.SOFT)
-			p._btn("返回","back",44,h-100,160,false,60,px).grab_focus()
-			if not p.s.flow.modern: p._btn("另存","slots",int(w*.5)-80,h-100,160,false,60,px)
-			if not p.store.auto_blocked(): p._btn("重试","retry",w-204,h-100,160,true,60,T.px(24))
-			elif p.s.flow.modern and p.store.can_repair(): p._btn("保留原档并续存","retry",w-341,h-100,297,true,60,px)
+		"save_error": _save_error(p,px)
 		"keymap": KeyMap.new().setup(p)
 		"sound": _sound(p)
 		"help": _help(p)
 		"license": _license(p)
+
+static func _save_error(p,px:int)->void:
+	var paused:bool=p.store.auto_blocked()
+	var repair:bool=paused and p.s.flow.modern and p.store.can_repair()
+	var title:="已读取另一份存档" if repair else ("自动保存已暂停" if paused else "进度还没保存")
+	var w:=908 if p.large_type else 704
+	var step:=T.px(34)
+	var note:String=p.arg
+	if repair: note+="\n恢复时，无法读取的原档会改名留在原文件夹。"
+	var lines:=Reading.rows(note,w-96,px)
+	var height:=maxi(1,lines.size())*step
+	var top:=104 if p.large_type else 88
+	var gap:=34 if p.large_type else 28
+	var y:=top+height+gap
+	var button_h:=76 if p.large_type else 60
+	p._card(title,w,y+button_h+30,false)
+	var text:Label=p._label("\n".join(lines),44,top,w-88,height,px,T.PAPER)
+	Reading.typeset(text,px,step)
+	var back:Button=p._btn("返回","back",44,y,160,false,button_h,T.px(T.ACTION))
+	back.accessibility_description=title+"。"+note
+	back.grab_focus()
+	if not p.s.flow.modern: p._btn("另存","slots",int(w*.5)-80,y,160,false,button_h,T.px(T.ACTION))
+	if not paused:
+		p._btn("重试","retry",w-204,y,160,true,button_h,T.px(T.ACTION))
+	elif repair:
+		var retry:Button=p._btn("恢复自动保存","retry",w-358,y,314,true,button_h,T.px(T.ACTION))
+		retry.accessibility_description="无法读取的原档会改名留在原文件夹，随后保存眼前的进度。"
 
 static func _sound(p) -> void:
 	var w:=850 if T.large else 704
@@ -159,8 +179,8 @@ static func _help(p) -> void:
 				keys.append([KeyMap.label(KEY_1)+" / 右键","按住换手持，松开选定"])
 			if not p.s.harbor.trail.stories.maps().is_empty(): keys.append([KeyMap.label(KEY_M),"翻看旧纸图"])
 			if p.s.Air.active(p.s):
-				keys.append(["滤罐","剩余时间"])
-				keys.append(["三道墨痕","可承受的伤势"])
+				keys.append([KeyMap.label(KEY_T),"按住查看滤罐余量"])
+				keys.append(["心脏","当前伤势"])
 	if page==0:
 		if not trading: keys.remove_at(3)
 		if intro:
@@ -174,6 +194,9 @@ static func _help(p) -> void:
 			keys[0][1]="背包"
 		if intro: keys.remove_at(6)
 		if not trading: keys.remove_at(4)
+	elif page==2:
+		keys[5][0]=KeyMap.label(KEY_C)+" / 鼠标中键"
+		if f.modern: keys.append([KeyMap.label(KEY_TAB)+" / "+KeyMap.label(KEY_B),"柜台前翻包"])
 	var w:=1020 if T.large else 908
 	var top:=180 if sections.size()>1 else 106
 	var line:=54 if keys.size()>10 else 61
@@ -211,11 +234,5 @@ static func _license(p) -> void:
 	text.add_theme_font_size_override("font_size",T.px(20))
 	for key in ["normal","read_only","focus"]: text.add_theme_stylebox_override(key,StyleBoxEmpty.new())
 	text.add_theme_color_override("font_readonly_color",T.PAPER)
-	var sections:=PackedStringArray(["雾港杂货铺",Engine.get_license_text()])
-	for path in ["OFL.txt","Serif-OFL.txt"]:
-		sections.append(FileAccess.get_file_as_string("res://fonts/"+path))
-	var licenses:=Engine.get_license_info()
-	for k in licenses: sections.append(str(k)+"\n"+str(licenses[k]))
-	for entry in Engine.get_copyright_info(): sections.append(str(entry))
-	text.text="\n\n".join(sections)
+	text.text=preload("res://ui/attribution.gd").body()
 	text.grab_focus()

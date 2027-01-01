@@ -260,6 +260,7 @@ func _workspaces() -> void:
 	g.s.flow.stage="trading"
 	g.s.flow.rank=3
 	g.s.market.flags.shop_rank=3
+	g.s.trade.clues.number=2
 	g.s.day.day=12
 	g.s.day.cash=4000
 	g.s.level=1
@@ -304,7 +305,8 @@ func _workspaces() -> void:
 	var inventory:Dictionary=g.s.inv.items.duplicate(true)
 	_drag_title(card.position+Vector2(92,44),Vector2(-37,10))
 	check(card.position==initial.position+Vector2(-37,10) and card.size==initial.size,"machine position, fixed size")
-	check(g.panel._wash.position==card.position-Vector2(84,64),"backing follows machine")
+	var slate:Node=card.get_node_or_null("WorkSlate")
+	check(slate is NinePatchRect and slate.get_global_rect().is_equal_approx(card.get_global_rect()) and not g.panel._wash,"原木板随设备移动，不再叠一张墨纸")
 	_drag_title(card.position+Vector2(92,44),Vector2(66,0),false,true)
 	check(card.position==initial.position+Vector2(-37,10) and g.panel.arg=="fill:unit_1:bread","escape cancels machine drag")
 	_drag_title(bag.position+bag.size-Vector2(6,6),Vector2(-48,-53))

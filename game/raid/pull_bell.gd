@@ -16,6 +16,7 @@ static func use(s,facing:int) -> String:
 	var row:Dictionary=h.TrailRun.StreetLife.fixture(s)
 	if row.get("kind")!="bell" or row.level!=s.level or absf(s.feet.x-row.x)>47.: return ""
 	var source:float=Watch.EAST if facing>0 else Watch.WEST
+	var moved:bool=h.TrailRun.StreetLife.Chain.pull(h.trail,facing)
 	var heard:=false
 	for guard:Dictionary in run.patrols:
 		if guard.floor!=level or guard.gone or guard.get("marks",3)<=0 or guard.get("live",false): continue
@@ -24,4 +25,4 @@ static func use(s,facing:int) -> String:
 		if guard.get("sense",{}).get("task","pace") not in ["pace","turn","scan"]: continue
 		Patrol.hear(guard,source,level,Patrol.RIGHT)
 		if guard.get("sense",{}).get("task")=="listen": heard=true
-	return "嗒。" if heard else ""
+	return "嗒。" if heard or moved else ""

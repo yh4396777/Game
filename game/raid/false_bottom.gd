@@ -6,6 +6,20 @@ const DAILY:=["pump","silo","relay","annex","underlight"]
 const HIDDEN:=["villa_secret","mill_secret","salon_secret","tower_secret"]
 # 每组只有一处押货。人从到达街段起就在岗，开箱不会凭空刷人。
 const POSTS:=[["sluice","crane"],["tunnel","plaza"],["beacon","roofbar"]]
+# 双封下的普通货从当班用料和私存物里出。锁眼尚在时就已决定，
+# 搬走表层的货、把同名物塞回去都不能改变它。
+const RESERVE:={
+	"sluice":["fitting","pipe","seal","coil"],
+	"crane":["fitting","seal","electronic","insulation"],
+	"tunnel":["test_cell","coil","coffee","bulb"],
+	"plaza":["watch","flask","coffee","oilskin"],
+	"beacon":["test_cell","coil","seal","bulb"],
+	"roofbar":["flask","coffee","watch","oilskin"],
+	"villa_secret":["watch","clock","bulb","test_cell"],
+	"mill_secret":["fitting","seal","coil","insulation"],
+	"salon_secret":["watch","coffee","clock","oilskin"],
+	"tower_secret":["electronic","fitting","cell","seal"]
+}
 
 static func eligible(loc:String) -> bool:
 	if not loc.begins_with("trail_box_"): return false
@@ -87,7 +101,7 @@ static func draw(seed_value:int,date:int,at:String,zone:String) -> Dictionary:
 	elif roll<54:
 		pool=["electronic","filter","seal","spring","coil"]
 	else:
-		pool=["wire","screw","tin","lens"]
+		pool=RESERVE.get(at,["wire","screw","tin","lens"])
 	var kind:String=pool[rng.randi_range(0,pool.size()-1)]
 	return {"kind":kind,"q":rng.randi_range(75 if Grade.is_red(kind) else 45,98)}
 

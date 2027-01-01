@@ -19,6 +19,33 @@ func inspect(id: String) -> void:
 func detail() -> Detail:
 	return g.panel.get_child(0) as Detail
 
+func _read_point(point:Vector2,dragging:=false) -> void:
+	var motion:=InputEventMouseMotion.new()
+	motion.position=point
+	motion.global_position=point
+	if dragging: motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion,true)
+
+func _read_line(index:int,word:String) -> void:
+	var view:=detail()
+	_read_point(view._point(view._page().center(index)))
+	check(view._gloss.visible and word in view._gloss.line,"只翻译指向的原文 "+word)
+
+func _turn_page() -> void:
+	var center:=detail()._stage.get_center()
+	var end:=center+Vector2(172,-21)
+	_left_edge(center,true)
+	_read_point(end,true)
+	check(detail()._drag and detail()._gloss.line.is_empty(),"翻转期间收起翻译")
+	_left_edge(end,false)
+
+func _pad(id:JoyButton) -> void:
+	for down in [true,false]:
+		var event:=InputEventJoypadButton.new()
+		event.button_index=id
+		event.pressed=down
+		root.push_input(event,true)
+
 func papers(stories) -> void:
 	g.world.markers=false
 	g._apply_access({"show_keys":false,"large":false,"ink":false,"quiet_motion":false})
@@ -36,9 +63,16 @@ func papers(stories) -> void:
 	inspect("ticket")
 	var pages:Array=stories.map_ids()
 	detail()._process(.6)
-	click(detail()._flip.get_global_rect().get_center())
+	check(not button("back") and not detail()._gloss.visible,"车票只有原件")
+	_read_line(1,"风井口")
+	_read_point(Vector2(18,25))
+	check(detail()._gloss.line=="","离开原文立即收起")
+	click(detail()._stage.get_center())
+	check(not detail()._near and detail()._front.visible,"轻碰不误翻")
+	_turn_page()
 	await create_timer(.4).timeout
-	check(detail()._reverse.visible and "请让座" in detail()._face_text.text and pages==stories.map_ids(),"车票翻背不重复收图")
+	_read_line(1,"请给")
+	check(detail()._reverse.visible and pages==stories.map_ids(),"车票翻背不重复收图")
 	await shot("detail-ticket-return")
 	key(KEY_ESCAPE)
 
@@ -69,14 +103,90 @@ func fittings(stories) -> void:
 	key(KEY_ESCAPE)
 	inspect("receipt")
 	var recorded:Dictionary=stories.dump().duplicate(true)
-	click(detail()._flip.get_global_rect().get_center())
-	check(detail()._reverse.visible and "铜丝" in detail()._face_text.text and recorded==stories.dump(),"检修单背后可看领料数量")
+	_pad(JOY_BUTTON_X)
+	_pad(JOY_BUTTON_Y)
+	check("领料单" in detail()._gloss.line,"手柄读当前面")
+	_read_line(1,"半斤铜丝")
+	check(detail()._reverse.visible and recorded==stories.dump(),"检修单背后可看领料数量")
 	await shot("detail-receipt-back-large")
 	key(KEY_ESCAPE)
 	inspect("cat")
 	check(detail()._fitting.seen and stories.read.has("cat"),"花卷送回铃舌后才挂上")
 	await shot("detail-bell-return")
 	key(KEY_ESCAPE)
+
+func _pad_take(down:bool)->void:
+	var ev:=InputEventJoypadButton.new()
+	ev.button_index=JOY_BUTTON_A
+	ev.pressed=down
+	root.push_input(ev,true)
+
+func _check_pulling(id:String,suffix:String,stories,kept:Dictionary)->void:
+	inspect(id)
+	var view:=detail()
+	var item:=view._supper
+	var intent:="field_choice/story_"+id
+	check(item.pending and not item.seen and g.panel._choices.is_empty() and view.has_focus(),"无按钮，与实物对焦 "+id)
+	check("按住" in view.accessibility_description and "半天工钱" in view.accessibility_name,"代价与手势可朗读 "+id)
+	check(not view._hint.visible and not view._gloss.visible,"自动焦点不代问 "+id)
+	var text:String=g.panel.get_meta("field_line")
+	check("半天工钱" in text and ("煤钱" in text)==(id=="wage_ticket") and not "他妈" in text and not "饭债" in text and not "书钱" in text,"只说眼前的账 "+id)
+	await shot("detail-"+id+"-preview"+suffix)
+	key(KEY_ENTER)
+	g.command(intent)
+	check(g.panel.visible and stories.dump()==kept and item.travel==0.,"回车、旧命令不能代作决定 "+id)
+	_read_line(0,"晚饭" if item.bell() else "退票")
+	_read_line(1,"半天" if item.bell() else "晚饭")
+	click(view._point(item.handle(0.)),MOUSE_BUTTON_WHEEL_UP)
+	check(view._near,"凑近原物 "+id)
+	_read_line(0,"晚饭" if item.bell() else "退票")
+	await shot("detail-"+id+"-read"+suffix)
+	click(view._point(item.handle(0.)),MOUSE_BUTTON_WHEEL_DOWN)
+	var start:=view._point(item.handle(0.))
+	var mid:=view._point(item.handle(.51))
+	var end:=view._point(item.handle(1.))
+	_read_point(start)
+	check(view.handle_cursor(start)==Input.CURSOR_POINTING_HAND and not view._hint.visible,"关提示仍可抓住 "+id)
+	_left_edge(start,true)
+	_read_point(mid,true)
+	check(item.travel>.42 and item.travel<.6 and not view._gloss.visible,"半程跟手 "+id)
+	await shot("detail-"+id+"-half"+suffix)
+	_left_edge(mid,false)
+	check(item.travel==0. and stories.dump()==kept,"半途松手复位 "+id)
+	for kind in ["focus","outside","escape","other","no_move","miss"]:
+		_left_edge(Vector2(970,477) if kind=="miss" else start,true)
+		if kind!="no_move": _read_point(end,true)
+		match kind:
+			"focus":
+				root.focus_exited.emit()
+				root.focus_entered.emit()
+			"outside": _read_point(Vector2(1512,183),true)
+			"escape": key(KEY_ESCAPE)
+			"other": click(end,MOUSE_BUTTON_RIGHT)
+		_left_edge(end,false)
+		check(item.travel==0. and stories.dump()==kept and g.panel.visible,"复位 %s %s"%[kind,id])
+	key(KEY_F1)
+	check(view._hint.visible and "按住" in view._hint.text,"按需查看操作 "+id)
+	key(KEY_F1)
+	check(not view._hint.visible,"主动说明可收起 "+id)
+	_pad_take(true)
+	view._process(.18)
+	_pad_take(false)
+	check(item.travel==0. and stories.dump()==kept,"手柄早松复原 "+id)
+	_pad_take(true)
+	view._process(.9)
+	_pad(JOY_BUTTON_B)
+	_pad_take(false)
+	check(item.travel==0. and stories.dump()==kept and g.panel.visible,"手柄到底还能反悔 "+id)
+	_left_edge(start,true)
+	_read_point(end,true)
+	check(item.travel==1. and not view.accepts_choice("story_"+id) and not view._hint.visible and stories.dump()==kept,"到底松手前还没交票 "+id)
+	await shot("detail-"+id+"-down"+suffix)
+	_read_point(start,true)
+	_left_edge(start,false)
+	check(item.travel==0. and stories.dump()==kept,"扳回去不交票 "+id)
+	key(KEY_ESCAPE)
+	check(not g.panel.visible and stories.dump()==kept,"回到原地 "+id)
 
 func supper(stories) -> void:
 	g.world.markers=false
@@ -89,6 +199,8 @@ func supper(stories) -> void:
 		inspect(id)
 		detail()._process(.6)
 		await shot("detail-"+id)
+		if id=="apron_lamp":
+			for i in detail()._page().lines.size(): _read_line(i,["饭票","半天","开火","退票的煤钱","当班帮厨"][i])
 		key(KEY_ESCAPE)
 	for large in [false,true]:
 		g._apply_access({"show_keys":false,"large":large,"ink":large,"quiet_motion":large})
@@ -96,32 +208,65 @@ func supper(stories) -> void:
 		inspect("meal_basket")
 		detail()._process(.6)
 		var kept:Dictionary=stories.dump().duplicate(true)
-		check(detail()._supper.ticket and detail()._front.visible and not detail()._reverse.visible and "我妈" in detail()._face_text.accessibility_name and "我儿" not in detail()._face_text.accessibility_name,"学徒写在正面")
-		check("dry dock" in book.objects.meal_basket.front_ink and "干船坞" in detail()._face_text.text.replace("\n",""),"正面英文字迹和中文译文都通往干船坞")
+		var center:=detail()._stage.get_center()
+		check(detail()._supper.ticket and detail()._front.visible and not detail()._gloss.visible,"学徒的字先露出原文")
+		_read_line(2,"干船坞")
+		_read_line(3,"我妈")
 		await shot("detail-meal-front"+suffix)
-		if large:
-			detail()._flip.grab_focus()
-			key(KEY_ENTER)
+		if large: key(KEY_SPACE)
 		else:
-			click(detail()._flip.get_global_rect().get_center())
+			_turn_page()
 			await create_timer(.36).timeout
-		check(detail()._reverse.visible and "我儿" in detail()._face_text.accessibility_name and "我妈" not in detail()._face_text.accessibility_name,"翻面只见母亲的字")
-		check("granary" in book.objects.meal_basket.back_ink and "粮仓外沿" in detail()._face_text.text.replace("\n",""),"背面英文和中文译文都通往粮仓外沿")
-		click(Vector2(320,532))
-		check(detail()._near and "我儿" in detail()._face_text.accessibility_name,"放大不翻回去，朗读跟着当前面")
+		check(detail()._reverse.visible and not detail()._gloss.visible,"翻面先收起原来的译文")
+		_read_line(2,"粮仓外沿")
+		_read_line(3,"我儿")
+		click(center,MOUSE_BUTTON_WHEEL_UP)
+		check(detail()._near and detail()._reverse.visible,"滚轮放大仍在背面")
+		_read_line(3,"我儿")
+		root.focus_exited.emit()
+		check(not detail()._gloss.visible,"失焦收起释读")
+		root.focus_entered.emit()
+		key(KEY_T)
+		check(detail()._gloss.line=="退票存根","键盘按当前纸面逐行读")
 		await shot("detail-meal-reverse"+suffix)
 		click(Vector2(320,532),MOUSE_BUTTON_RIGHT)
 		check(not g.panel.visible and stories.dump()==kept,"看完不交票")
 		for id in ["supper_bell","wage_ticket"]:
-			inspect(id)
-			check(detail()._supper.pending and not detail()._supper.seen and button("back").has_focus(),"交票前先收手 "+id)
-			await shot("detail-"+id+"-preview"+suffix)
-			key(KEY_ENTER)
-			check(not g.panel.visible and stories.dump()==kept,"回车不代作决定 "+id)
+			await _check_pulling(id,suffix,stories,kept)
+	g._apply_access({"show_keys":true,"large":true,"ink":true,"quiet_motion":true})
 	inspect("wage_ticket")
-	press("field_choice/story_wage_ticket")
+	var view:=detail()
+	var start:=view._point(view._supper.handle(0.))
+	check(Main.KeyMap.rebind(KEY_E,KEY_U)=="","拉闸互动键改绑")
+	key(KEY_E)
+	check(view._grip==Detail.Grip.NONE and g.panel.visible,"旧互动键不能动闸")
+	var ev:=InputEventKey.new()
+	ev.keycode=KEY_U
+	ev.physical_keycode=KEY_U
+	ev.pressed=true
+	root.push_input(ev,true)
+	view._process(.27)
+	check(view._supper.travel>.25 and "U" in view.accessibility_description,"改键与朗读同步")
+	ev.pressed=false
+	root.push_input(ev,true)
+	check(view._supper.travel==0. and g.panel.visible,"改键松开能退回")
+	Main.KeyMap.restore({})
+	_read_point(start)
+	check(view._hint.visible and not view._gloss.visible,"只指到铜柄才显示动作")
+	click(start,MOUSE_BUTTON_WHEEL_UP)
+	start=view._point(view._supper.handle(0.))
+	var end:=view._point(view._supper.handle(1.))
+	_left_edge(start,true)
+	_read_point(end,true)
+	check(view._hint.visible and "松手" in view._hint.text,"扳到头给出松手的决定")
+	await shot("detail-wage_ticket-release")
+	_left_edge(end,false)
+	_left_edge(end,false)
 	check(detail()._supper.seen and detail()._supper.first and not detail()._supper.pending,"拉闸后才有赔煤单")
 	await shot("detail-fingerprint")
+	_read_line(0,"退票")
+	await shot("detail-fingerprint-refunds")
+	for i in 5: _read_line(i+1,["煤钱","当班","工钱","下个月","领班"][i])
 	key(KEY_ESCAPE)
 	var final_read:Dictionary=stories.dump().duplicate(true)
 	for id in ["wage_ticket","meal_basket","supper_bell"]:
@@ -164,7 +309,7 @@ func run() -> void:
 	g.step(.4,1)
 	check(s.feet==at and g.world.visible and not g.world.active,"阅读时保留街景，停止移动")
 	await shot("detail-bell")
-	press("back")
+	click(Vector2(42,450))
 	check(not g.panel.visible and s.feet==at,"点击回到原地")
 	inspect("gauge")
 	detail()._process(.6)
@@ -193,7 +338,7 @@ func run() -> void:
 	check(Main.KeyMap.rebind(KEY_E, KEY_U)=="","互动键改绑")
 	inspect("kite_tail")
 	key(KEY_E)
-	check(button("back") and button("back").text.begins_with("U"),"同步返回键位")
+	check(g.panel.visible and not button("back"),"改键后旧互动键不收起")
 	key(KEY_U)
 	check(not g.panel.visible,"改键收起")
 	Main.KeyMap.restore({})

@@ -1,0 +1,6 @@
+FAIL record_quay 39.11 1 ERROR: depot /// ERROR: 手上是值班簿或餐票 depot
+OK record_handling 59.04 0 Record handling 1346 checks, 0 failed
+OK record_visit 47.15 0 Record visit 374 checks, 0 failed
+OK record_live 28.64 0
+OK trace_photos 26.17 0 玻璃上的倒影 272 checks, 0 failed
+OK parcel 25.12 0 Parcel 428 checks, 0 failed

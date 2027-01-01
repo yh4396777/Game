@@ -257,11 +257,12 @@ func shot(label:String) -> void:
 					if b.get_parent()==l.get_parent() and b.visible:
 						check(not l.get_rect().intersects(b.get_rect()),label+" 确认行不压文字 "+l.text)
 			var px:=l.get_theme_font_size("font_size")
-			var title:bool=l.get_meta("handset_heading",false) and l.get_theme_font("font")==preload("res://ui/theme.gd").story() and px==roundi(Handset.HEADING_PX*(1.5 if g.panel.large_type else 1.))
-			check(title or px in [body,detail] or (g.panel.page=="mobile" and px==Handset.CLOCK_PX and l.text.ends_with(":00")),label+" 异常字号 "+str(px)+" "+l.text)
+			var title:bool=l.get_meta("handset_heading",false)
+			check(l.get_theme_font("font")==Handset.T.FONT and l.get_theme_color("font_shadow_color").a==0.,label+" 手机单一字体，无重影 "+l.text)
+			check(px in [body,detail] or (g.panel.page=="mobile" and px==Handset.CLOCK_PX and l.text.ends_with(":00")),label+" 异常字号 "+str(px)+" "+l.text)
 			if l.get_meta("app_title",false):
 				check(l.get_line_count()==1 and px==body and l.position.x==55,label+" 固定应用标题 "+l.text)
-			if title: check(l.get_line_count()==1,label+" 标题换行 "+l.text)
+			if title: check(l.get_line_count()==1 and px==body,label+" 标题与正文同号，单行 "+l.text)
 			if l.get_parent() is Control and l.get_parent().size==Handset.DISPLAY.size:
 				check(l.position.x>=0 and l.get_rect().end.x<=Handset.DISPLAY.size.x+1 and l.get_rect().end.y<=Handset.DISPLAY.size.y+1,label+" 文字超出机身 "+l.text)
 		if g.panel.page=="mobile" and g.s.flow.stage!="intro":
@@ -806,9 +807,13 @@ func _exercise_handset() -> void:
 	check(on_screen("500 mL"),"报价区分同名瓶装水")
 	await shot("big016")
 	hit("add_cart/meal")
-	hit("add_cart/meal")
+	hit("cart_qty/meal")
+	key(KEY_2)
+	key(KEY_ENTER)
 	hit("add_cart/water")
-	check(on_screen("已选 2") and on_screen("已选 1") and not on_screen("点 ＋"),"各行显示清单数量")
+	for pair in [["meal","2 件"],["water","1 件"]]:
+		check(g.panel._choices.any(func(b):return b.get_meta("intent","")=="cart_qty/"+pair[0] and b.text==pair[1]),"订购行直接显示件数 "+pair[0])
+	check(not on_screen("点 ＋"),"不靠说明文字教加购")
 	await shot("cart-quantities")
 	key(KEY_ESCAPE)
 	hit("page/cart")
@@ -817,7 +822,9 @@ func _exercise_handset() -> void:
 	hit("supplier/0")
 	check(s.day.cash==400 and s.flow.deliveries.is_empty(),"no pre-charge")
 	hit("page/cart")
-	hit("remove_cart/meal")
+	hit("cart_qty/meal")
+	key(KEY_1)
+	key(KEY_ENTER)
 	s.day.cash=68
 	g.show_page("cart")
 	var blocked:=false
@@ -843,9 +850,14 @@ func _exercise_handset() -> void:
 	check(g.panel.page=="cart" and g.panel.get_meta("cart").size()==5,"回来时多页清单五种都在")
 	g.panel.set_meta("cart",["meal","water"])
 	g.show_page("cart")
-	hit("add_cart/meal")
+	hit("cart_qty/meal")
+	key(KEY_KP_2)
+	key(KEY_KP_ENTER)
+	check(g.panel.get_meta("cart").count("meal")==2,"余款不足也能先试算两份")
 	s.day.cash=400
-	hit("remove_cart/meal")
+	hit("cart_qty/meal")
+	key(KEY_1)
+	key(KEY_ENTER)
 	check(g.panel.get_meta("cart")==["meal","water"],"减量不把仍有余量的货品挪到另一行")
 	check(on_screen("预计明天到") and on_screen("燕子铁箱") and on_screen("运费 50 G"),"付款前核对运费、日期和取件地点")
 	await shot("cart016")
@@ -954,8 +966,22 @@ func _exercise_handset() -> void:
 	for use_key in [true,false]:
 		hit("market/freight")
 		check(g.panel.arg=="freight" and g.panel._choices.all(func(b):return b.get_meta("intent","")!="market/counter"),"ship schedule has no shortcut into customer orders")
+		if use_key: await shot("call-freight-list")
+		var cash_before:int=s.day.cash
+		hit("market/freight:lumber")
+		check(g.panel.arg=="freight:lumber" and on_screen("木板 × 3") and on_screen("到港") and not on_screen("品质"),"木板核对数量和船期，南堤开柜才验货")
+		var cancel:Array=g.panel.card.find_children("*","Button",true,false).filter(func(b):return b.get_meta("intent","")=="back")
+		check(cancel.size()==1 and cancel[0].text=="先不订" and cancel[0].has_focus(),"付款前能反悔，回车不会购买")
+		if use_key:
+			await shot("call-freight-review")
+			key(KEY_ENTER)
+		elif cancel: click(cancel[0].get_global_rect().get_center())
+		check(g.panel.arg=="freight" and s.day.cash==cash_before and s.market.inbound.is_empty(),"放下报价时不扣钱、不派船")
+		var card:Control=g.panel.card
+		var exits:=card.find_children("*","Button",true,false).filter(func(b):return b.get_meta("intent","")=="back")
+		check(exits.size()==1 and exits[0].text=="×","船期页只需合上")
 		if use_key: key(KEY_ESCAPE)
-		else: hit("back")
+		elif exits: click(exits[0].get_global_rect().get_center())
 		check(g.panel.page=="phone" and g.panel.arg=="05","return to the call")
 	s.flow.flags.lost=true
 	s.harbor.drop_shades(s)
@@ -980,6 +1006,11 @@ func _soup_from_counter() -> void:
 	g.interact("counter_phone")
 	check(g.panel.page=="phone" and s.shop_level()==2,"counter phone opens the Lv.2 dialler")
 	for digit in ["0","1","#"]: hit("pad:"+digit)
+	check(on_screen("旧街摊") and g.panel._choices.all(func(b):return b.get_meta("intent","")!="supplier/0"),"扩店后旧街摊没有变成批发公司")
+	hit("phone")
+	hit("pad:6823017")
+	hit("pad:#")
+	hit("page/suppliers")
 	hit("supplier/0")
 	check(g.panel.page=="supply" and g.panel.get_meta("supplier_index")==0,"named supplier")
 	hit("add_cart/water")

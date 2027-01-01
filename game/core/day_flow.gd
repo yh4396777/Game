@@ -1,6 +1,6 @@
 extends RefCounted
 ## 只保存不能由 Day、Trade 和真实库存还原的里程碑。金币始终由 Day 记账。
-const VERSION := "design-v0.31.0"
+const VERSION := "design-v0.35.0"
 const Growth=preload("res://shop/growth.gd")
 const Prices=preload("res://shop/street_prices.gd")
 const COST := [0,0,390,1100,2800,6400,13600,28000]

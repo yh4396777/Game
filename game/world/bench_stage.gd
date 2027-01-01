@@ -27,6 +27,8 @@ var exploded:=false
 var anchors:={}
 var pivots:={}
 var held_at:=Vector2.ZERO
+var contact:MeshInstance3D
+var desk_surface:MeshInstance3D
 
 func setup(s,device:Dictionary) -> void:
 	d=device
@@ -74,6 +76,7 @@ func setup(s,device:Dictionary) -> void:
 	fill.light_color=Color("b1d6e8")
 	fill.light_energy=.58
 	var mat:=MeshInstance3D.new()
+	desk_surface=mat
 	var desk:=QuadMesh.new()
 	desk.size=Vector2.ONE*24
 	mat.mesh=desk
@@ -94,6 +97,7 @@ func setup(s,device:Dictionary) -> void:
 	rebuild()
 
 func rebuild() -> void:
+	contact=null
 	targets.clear()
 	bounds.clear()
 	pivots.clear()
@@ -122,8 +126,10 @@ func rebuild() -> void:
 	for y in 60:
 		for x in 240:
 			var v:=rng.randf_range(.54,1.04)
-			var col:=Color("89765c")*v
-			col.a=clampf(.96+.11*sin(.09*x)*cos(.21*y)+rng.randf_range(-.05,.08),.78,1.)
+			var col:=Color("998971")*v
+			var rim:=minf(mini(x,239-x),mini(y,59-y))
+			var edge:=smoothstep(-.48,5.3,rim+rng.randf_range(-1.7,1.7))
+			col.a=edge*clampf(.91+.15*sin(.09*x)*cos(.21*y)+rng.randf_range(-.09,.10),.64,1.)
 			grime.set_pixel(x,y,col)
 	for cell in d.clean: wipe(cell,false)
 	patina.update(grime)
@@ -157,10 +163,20 @@ func dust_point(cell:int) -> Vector2:
 	return eye.unproject_position(dust.to_global(Vector3(pos.x,pos.y,.001)))
 
 func wipe(cell:int,update:=true) -> void:
-	grime.fill_rect(Rect2i((cell%20)*12,(cell/20)*12,12,12),Color.TRANSPARENT)
+	# 存档仍记落刷区。毛尖越出边线，重叠处按更干净的一笔保留，重进可还原。
+	var center:=Vector2i((cell%20)*12+6,(cell/20)*12+6)
+	for y in range(maxi(0,center.y-12),mini(60,center.y+12)):
+		for x in range(maxi(0,center.x-12),mini(240,center.x+12)):
+			var dust_pixel:=grime.get_pixel(x,y)
+			if dust_pixel.a==0.: continue
+			var distance:=Vector2(x+.5-center.x,y+.5-center.y).length()
+			var fringe:=smoothstep(7.84,10.35+1.36*sin(3.77*x+2.13*y),distance)
+			dust_pixel.a=minf(dust_pixel.a,fringe)
+			grime.set_pixel(x,y,dust_pixel)
 	if update: patina.update(grime)
 
 func pick(point:Vector2) -> String:
+	contact=null
 	# Ray in each mesh's own frame. Hollow fronts and open backs stay hollow.
 	var origin:=eye.project_ray_origin(point)
 	var direction:=eye.project_ray_normal(point)
@@ -182,6 +198,7 @@ func pick(point:Vector2) -> String:
 			if hit.is_empty(): continue
 			var distance:float=origin.distance_squared_to(mesh.to_global(hit.position))
 			if distance<nearest:
+				contact=mesh
 				key=k
 				nearest=distance
 	return key
@@ -202,8 +219,9 @@ func _mini(part:Dictionary,parent:Node3D) -> Node3D:
 	copy.position=-bounds[slot].get_center()
 	if slot=="screw":
 		copy.position=Vector3.ZERO
-		for n in copy.get_child_count():
-			copy.get_child(n).position.x=float(n)*.31-.155
+		var pair:=model.screw_heads(copy)
+		for n in pair.size():
+			pair[n].position.x=float(n)*.31-.155
 	return cradle
 
 func _place(node:Node3D,part:Dictionary,point:Vector2,pixels:float,angle:float) -> void:
@@ -222,9 +240,16 @@ func sync_table() -> void:
 		var part:Dictionary=bench.locate(d,id)
 		if part.is_empty() or not D.fits(d,part): continue
 		var n:=_mini(part,loose)
-		_place(n,part,anchors[id],100. if part.slot in ["cover","screw"] else 76.,.17)
-		n.visible=id!=held
 		on_table[id]=n
+		place_at(id,anchors[id])
+		n.visible=id!=held
+
+func place_at(pid:String,point:Vector2,pixels:float=0.) ->void:
+	if not on_table.has(pid): return
+	var part:Dictionary=bench.locate(d,pid)
+	if part.is_empty(): return
+	if pixels<=0.: pixels=100. if part.slot in ["cover","screw"] else 76.
+	_place(on_table[pid],part,point,pixels,.17)
 
 func grasp(pid:String,at:Vector2) -> void:
 	release()

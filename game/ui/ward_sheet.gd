@@ -1,5 +1,6 @@
 extends RefCounted
 ## 旧住院单与铅笔画。机位永远在店内，半盏灯被铆着铁皮的窗角遮住。
+const Ink=preload("res://ui/field_ink.gd")
 const T=preload("res://ui/theme.gd")
 const ROOM=preload("res://art/pickup/receipt.png")
 const NUMBER:="573-0914"
@@ -9,49 +10,65 @@ const GRAPHITE:=Color("28292c")
 const BLUE:=Color("304d60")
 const RUST:=Color("852922")
 
-static func draw_sheet(c:CanvasItem,front:bool,r:Rect2,large:bool,deep:bool,cn:=false)->void:
+const PAGE_SIZE:=Vector2(826,544)
+const STAMPS:=[Vector2(642,444),Vector2(657,82)]
+
+static func lettering(front:bool,r:Rect2,large:bool,deep:bool,cn:=false)->Ink:
+	var ink:=Ink.new()
+	var paper:=Transform2D(0.,r.size/PAGE_SIZE,0.,r.position)
+	ink.frame=paper
+	if front:
+		var tone:=Color("111314") if deep else GRAPHITE
+		var face:=T.story()
+		var title:=44 if large else 38
+		var px:=32 if large else 28
+		ink.write(Vector2(47,75),"东岸康复院" if cn else "EAST BANK","东岸康复院",title,BLUE,T.display())
+		ink.write(Vector2(49,112),"义肢科　住院通话单" if cn else "Prosthetics  /  Ward calls","义肢科　住院通话单",px,BLUE,face)
+		ink.write(Vector2(53,176),"维克·雷恩" if cn else "Vic Rane","维克·雷恩",px+4,tone,face if cn else T.LEI)
+		ink.write(Vector2(450,176),"右手" if cn else "Right hand","右手",px,tone,face)
+		for j in 5:
+			var y:=229+j*43
+			ink.write(Vector2(53,y),"03 / %02d"%(11+j),"3 月 %d 日"%(11+j),px,BLUE,face)
+			var origin:=Vector2([234,239,231,236,233][j],y+[1,0,-1,1,-1][j])
+			ink.frame=paper*Transform2D([-.025,.012,-.013,-.007,.018][j],origin)
+			ink.write(Vector2.ZERO,NUMBER,"",px+2,Color(tone,[1.,.92,.95,.9,1.][j]),T.LEI)
+			ink.frame=paper
+			if not j: ink.write(Vector2(491,y-.5),"打错了" if cn else "Wrong number","打错了。",px,tone,T.LEI)
+		ink.frame=paper*Transform2D(-.043,Vector2(57,463))
+		ink.write(Vector2.ZERO,"岚姨　　第四晚" if cn else "Aunt Lan     /     Night four","岚姨　第四晚",px+4,tone,T.LEI)
+		ink.write(Vector2(0,44),"拇指先松。纸没响。" if cn else "Thumb first. The paper stayed quiet.","拇指先松。纸没响。",px+3,tone,T.LEI)
+	ink.frame=paper*Transform2D(-.074,STAMPS[int(front)])
+	var year:="东岸 2083" if cn else "EB   2083"
+	var left:=roundf(-T.display().get_string_size(year,0,-1,34).x*.5)
+	ink.write(Vector2(left,14),year,"东岸　2083 年",34,Color(BLUE,.92),T.display())
+	return ink
+
+static func draw_sheet(c:CanvasItem,front:bool,r:Rect2,large:bool,deep:bool,cn:=false,printed:Ink=null)->void:
 	var crop:=Rect2(169 if front else 937,373,413,272)
 	c.draw_texture_rect_region(ROOM,r,crop,Color("dedfe0"))
-	var paper:=Transform2D(0.,r.size/Vector2(826,544),0.,r.position)
+	var paper:=Transform2D(0.,r.size/PAGE_SIZE,0.,r.position)
 	c.draw_set_transform_matrix(paper)
-	if front: _record(c,paper,large,deep,cn)
-	else: _bridge(c,paper,cn)
-	c.draw_set_transform(Vector2.ZERO)
+	if front: _record(c)
+	else: _bridge(c,paper)
+	c.draw_set_transform_matrix(paper*Transform2D(-.074,STAMPS[int(front)]))
+	for n in 2:
+		c.draw_rect(Rect2(-101,-39,202,78).grow(-5*n),Color(BLUE,.77),false,3. if not n else 1.,true)
+	if not printed: printed=lettering(front,r,large,deep,cn)
+	printed.draw(c)
 
-static func _record(c:CanvasItem,paper:Transform2D,large:bool,deep:bool,cn:bool)->void:
-	var ink:=Color("111314") if deep else GRAPHITE
+static func _record(c:CanvasItem)->void:
 	var fine:=Color(BLUE,.71)
-	var face:=T.story()
-	var title:=44 if large else 38
-	var px:=32 if large else 28
-	c.draw_string(T.display(),Vector2(47,75),"东岸康复院" if cn else "EAST BANK",0,-1,title,BLUE)
-	c.draw_string(face,Vector2(49,112),"义肢科　住院通话单" if cn else "Prosthetics  /  Ward calls",0,-1,px,BLUE)
 	for y in [128,133,195]:
 		c.draw_line(Vector2(45,y),Vector2(783,y),fine,2. if y!=133 else 1.,true)
-	c.draw_string(face,Vector2(53,176),"维克·雷恩" if cn else "Vic Rane",0,-1,px+4,ink)
-	c.draw_string(face,Vector2(450,176),"右手" if cn else "Right hand",0,-1,px,ink)
 	for j in 5:
 		var y:=229+j*43
 		c.draw_line(Vector2(45,y+10),Vector2(782,y+10),Color(BLUE,.37),1.3,true)
-		c.draw_string(face,Vector2(53,y),"03 / %02d"%(11+j),0,-1,px,BLUE)
-		c.draw_string(T.display(),Vector2(235,y),NUMBER,0,-1,px+2,ink)
-		if not j: c.draw_string(face,Vector2(501,y-.5),"打错了" if cn else "Wrong number",0,-1,px,ink)
-		else:
+		if j:
 			var x:=491.+4.*j+8.*sin(j)
 			var mark:=PackedVector2Array([Vector2(x,y-15),Vector2(x+14,y+1),Vector2(x+42,y-28+j)])
 			c.draw_polyline(mark,Color(BLUE,.89),3.1,true)
 			c.draw_polyline(mark.slice(1),Color(BLUE,.75),1.,true)
 	for x in [200,459]: c.draw_line(Vector2(x,195),Vector2(x,411),fine,1.5,true)
-	c.draw_set_transform_matrix(paper*Transform2D(-.043,Vector2(57,463)))
-	c.draw_string(face,Vector2.ZERO,"岚姨　　第四晚" if cn else "Aunt Lan     /     Night four",0,-1,px+4,ink)
-	c.draw_string(face,Vector2(0,44),"拇指先松。纸没响。" if cn else "Thumb first. The paper stayed quiet.",0,-1,px+3,ink)
-	_stamp(c,paper,Vector2(657,82),cn)
-
-static func _stamp(c:CanvasItem,paper:Transform2D,at:Vector2,cn:bool)->void:
-	c.draw_set_transform_matrix(paper*Transform2D(-.074,at))
-	for n in 2:
-		c.draw_rect(Rect2(-101,-39,202,78).grow(-5*n),Color(BLUE,.77),false,3. if not n else 1.,true)
-	c.draw_string(T.display(),Vector2(-91,14),"东岸 2083" if cn else "EB   2083",1,182,34,Color(BLUE,.92))
 
 # 石墨随真实纸页坐标走，翻面和放大不重排。用同一个笔锋画远桥与近处窗框。
 static func _stroke(c:CanvasItem,raw:Array,width:=2.,alpha:=.8,ink:=GRAPHITE)->void:
@@ -85,7 +102,7 @@ static func _shoe(c:CanvasItem,paper:Transform2D,at:Vector2,rot:float,low:float)
 		var x:=5.+k*6.
 		_stroke(c,[Vector2(x,4),Vector2(x-8,10+sin(k)*3)],1.,.43)
 
-static func _bridge(c:CanvasItem,paper:Transform2D,cn:bool)->void:
+static func _bridge(c:CanvasItem,paper:Transform2D)->void:
 	# 窗外斜雨、桥下倒影和吊索是最淡的三层。
 	for i in 86:
 		var start:=Vector2(86.+fposmod(219.55*i,566.),54.+fposmod(13.13*i,239.))
@@ -134,4 +151,3 @@ static func _bridge(c:CanvasItem,paper:Transform2D,cn:bool)->void:
 		_stroke(c,[Vector2(48,349+i*4),Vector2(505,333+i*4),Vector2(770,335+i*3)],2.2,.59)
 	_shoe(c,paper,Vector2(83,482),-.047,0.)
 	_shoe(c,paper,Vector2(222,472),-.171,.8)
-	_stamp(c,paper,Vector2(642,444),cn)

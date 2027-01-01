@@ -38,7 +38,7 @@ static func warning(s,item:Dictionary)->String:
 	if item.kind in ["disc_night","disc_boat"] and item.kind.trim_prefix("disc_") in s.records.current:
 		var spare:bool=s.inv.owned().any(func(other):
 			return other.id!=item.id and other.kind==item.kind and other.home=="" and other.get("order","")=="")
-		if not spare: text+="唱片离架，恢复基础拍点。"
+		if not spare: text+="交出这张，海燕上配好的那一对就得拆开。"
 	return text
 
 static func tag(s,item:Dictionary)->String:
@@ -48,23 +48,3 @@ static func tag(s,item:Dictionary)->String:
 	if item.get("marked",false): return "已标记"
 	if gaps(s,[item.id]): return "订单缺货"
 	return "整机" if item.has("device") else "在播"
-
-# Each consequence names the actual piece. The cargo on the chart is the key.
-static func shipping(s,rows:Array)->PackedStringArray:
-	var notices:=PackedStringArray()
-	var departing:=[]
-	for row in rows:
-		var item:Dictionary=s.inv.items.get(row.uid,{})
-		if not item or row.uid in departing: continue
-		departing.append(row.uid)
-		var changes:=PackedStringArray()
-		var who:String=s.trade.held_for(row.uid)
-		var personal:bool=item.get("personal",false)
-		if who!="": changes.append("取消给"+who+"的留货"+("和自留" if personal else ""))
-		elif personal: changes.append("取消自留")
-		if item.get("marked",false) and not personal: changes.append("清除标记")
-		if item.get("order","")!="" or item.get("order_tags",[]): changes.append("清除订单标记")
-		if item.has("device"): changes.append("连同机内零件送出")
-		if changes: notices.append(s.inv.info(item.kind).name+"　"+"，".join(changes))
-	for shortage in gaps(s,departing): notices.append("发船后，"+shortage)
-	return notices

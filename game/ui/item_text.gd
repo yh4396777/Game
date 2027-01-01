@@ -4,6 +4,7 @@ const Inventory=preload("res://pack/inventory.gd")
 const Consumables=preload("res://pack/consumables.gd")
 const Device=preload("res://shop/device.gd")
 const StockText=preload("res://core/stock_text.gd")
+const Indigo=preload("res://ui/indigo_goods.gd")
 const NAME_PX := preload("res://ui/theme.gd").ITEM
 const RECORDINGS:=["archive_reel","lullaby"]
 
@@ -102,6 +103,9 @@ static func state_text(item:Dictionary,full:=true) -> String:
 	return "　".join(fields)
 
 static func detail(info:Dictionary,item:Dictionary) -> String:
+	match Indigo.study(item):
+		Indigo.ROLL: return "沿着这排浪花裁，正好留出一条衣摆。"
+		Indigo.COAT: return "棉绳一拉，领口就收紧了。布边的浪花留在了下摆。"
 	if item.has("sewn"):
 		return "针脚 %d 分　%s　%s"%[item.sewn.seams,"旧绣" if item.sewn.crest else "素面",
 			"带口袋" if item.sewn.pocket else "补过破口"]

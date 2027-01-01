@@ -1,0 +1,24 @@
+OK ui_contract 6.46 0 UI contract 906 checks, 0 failed
+OK foley 14.57 0 Foley 207 checks, 0 failed
+OK parcel 15.66 0 Parcel 315 checks, 0 failed
+OK record_live 22.70 0
+OK production_ui 18.59 0 Production UI 9038 checks, 0 failed
+OK stock_slip 17.84 0 Stock slip 24764 checks, 0 failed
+OK pilot_channels 1.14 0 PILOT CHANNELS 351 checks / 0 failures
+OK pilot_gangway 16.84 0 Pilot gangway 89 checks, 0 failed
+OK floor_plan 17.82 0 Floor plan 2219 checks, 0 failed
+OK window_display 15.97 0 Vitrine 141 checks 0 failed
+OK consumption_ui 16.44 0
+OK decor 16.65 0 Decor checks · 0 failures
+OK neighbourhood 21.22 0 Neighbourhood 447 checks, 0 failed
+OK opening 18.70 0 Opening checks: 70 passed, 0 failed
+FAIL cases 16.95 1 ERROR: 实机内匣检查需要图形窗口。
+OK item_view 17.69 0 Item view · 227 checks · 0 failures
+OK delivery_019 16.57 0 Delivery 019 134 checks, 0 failed
+OK pilot 17.46 0 Pilot 96 checks, 0 failed
+OK facilities_ui 16.84 0 FACILITIES_UI checks=115 failures=0
+OK field_supply 15.80 0 Field supply 83 checks, 0 failed
+OK overnight 15.90 0 Overnight 76 checks, 0 failed
+OK report_recovery 15.85 0
+OK south_freight 17.36 0 南堤拼舱 514 checks, 0 failed
+OK field_ui 17.95 0 Field UI · 116 checks · 0 failures

@@ -102,7 +102,7 @@ func routes() -> void:
 	check(t.at=="pump" and "金属板" in g.notice.text,"反向过渠同样复核")
 	place("pump",245,1)
 	key(KEY_E)
-	settle(45)
+	pull_bolt()
 	check(t.at=="laundry" and t.doors.get("laundry")=="bolt" and s.inv.items[metal].loc=="bag","两条小路都过不去，仍能从门背抽闩")
 	start(9)
 	add_part("wood")
@@ -124,7 +124,8 @@ func fixture(id:String) -> void:
 	var row:Dictionary=t.SEGMENTS[id]
 	var level:int=Sections.sections[id].box
 	var huge:=id=="forge"
-	g._apply_access({"large":huge,"ink":huge,"quiet_motion":true})
+	g._apply_access({"large":huge,"ink":huge,"quiet_motion":huge,"show_keys":false})
+	g.world.markers=false
 	if huge:
 		add_part("wood")
 		add_part("cup")
@@ -177,10 +178,28 @@ func fixture(id:String) -> void:
 	key(KEY_E)
 	check(on_item(row.bin),"可以再次查看原物 "+id)
 	if not on_item(row.bin): return
-	check(button("salvage_quiet")==null and "拿起" in button("salvage_take").text,"放回的料不必重拆 "+id)
+	var loose:=button("salvage_take")
+	check(button("salvage_quiet")==null and loose.text=="" and g.panel.salvage._action.text=="" and "拿起" in loose.accessibility_name,"放回的料直接拿，不必重拆 "+id)
+	check(loose.get_global_rect().has_point(g.panel.salvage._rack.ASIDE.get_center()),"取回位置就在搁下的这一件上 "+id)
 	await shot("load-lift-"+id)
 	var before:float=s.run.remaining
 	var at:=button("salvage_take").get_global_rect().get_center()
+	if item.kind=="wood":
+		var corner:=loose.global_position+loose.size*Vector2(.90,.87)
+		click(corner)
+		check(item==original and on_item(row.bin) and g.panel.salvage.handle_cursor(corner)<0,"斜板下方空处既不显握手也不拿板")
+	_double_press(at)
+	mouse(at,false)
+	check(item==original and on_item(row.bin),"走近时的第二次点击不会捡走散件 "+id)
+	mouse(at,true)
+	click(at,MOUSE_BUTTON_RIGHT)
+	mouse(at,false)
+	check(item==original and on_item(row.bin),"拿在手上时能用右键放回 "+id)
+	mouse(at,true)
+	_hand_at(Vector2(140,120),true)
+	_hand_at(at,true)
+	mouse(at,false)
+	check(item==original and on_item(row.bin),"拖离后移回来松手也不拿 "+id)
 	mouse(at,true)
 	mouse(Vector2(140,120),false)
 	g.command("salvage_lift")
@@ -199,6 +218,7 @@ func fixture(id:String) -> void:
 	if huge: mouse(at,true)
 	else: use_key(true)
 	check(item==original,"按下还可以反悔 "+id)
+	if not huge: await shot("load-grasp-"+id)
 	var guards:Array=s.run.patrols.duplicate(true)
 	if huge: mouse(at,false)
 	else: use_key(false)

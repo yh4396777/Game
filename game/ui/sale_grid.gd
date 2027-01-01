@@ -1,6 +1,7 @@
 extends Control
 ## Read-only projection of real inventory anchors. Only the trade command
 ## commits units, so reversing a selection never has to undo inventory writes.
+const Study=preload("res://ui/charcoal.gd")
 const T=preload("res://ui/theme.gd")
 const Grid=preload("res://pack/grid.gd")
 const StockGrid=preload("res://ui/stock_grid.gd")
@@ -9,12 +10,16 @@ const Icons=preload("res://ui/icons.gd")
 const ItemText=preload("res://ui/item_text.gd")
 const Reading=preload("res://ui/reading.gd")
 const Prices=preload("res://shop/street_prices.gd")
+const Count=preload("res://ui/count_entry.gd")
 var _locations:Array=[]
 const TITLES:={"bag":"随身包","shelf":"主陈列柜"}
+const MAT=preload("res://art/cash_mat.png")
+const COVER=preload("res://art/chart_wallet.png")
 const PANEL:=Rect2(34,42,564,814)
 const TOTAL:=Rect2(630,637,920,218)
 const CONFIRM:=Rect2(1326,787,208,59)
 const TRIM:=Rect2(1010,787,268,59)
+const UNITS:=Rect2(1066,787,156,59)
 const BACK:=Rect2(653,787,151,59)
 const Till=preload("res://world/till_view.gd")
 const Goods=preload("res://ui/till_goods.gd")
@@ -50,6 +55,12 @@ var _pack_rect:=Rect2()
 var _versions:={}
 var _stale:=""
 var _next_lot:=0
+var _entry:Count
+var _written:={}
+var _count_issue:=""
+var _count_quote:={}
+var _mixed_material:=false
+var _mixed_origin:=false
 
 var _window:=PANEL
 var _filter_rect:=Rect2()
@@ -93,6 +104,11 @@ func setup(panel,read_only:=false) -> void:
 	add_child(_over)
 	_versions=p.get_meta("sale_versions",{})
 	p.set_meta("sale_versions",_versions)
+	# 翻包再回来仍认得手挑和补入。换客、重开买卖时只认这一次的原件快照。
+	if not read_only:
+		var marks:Dictionary=p.get_meta("sale_count_marks",{})
+		if is_same(marks.get("versions"),_versions): _written=marks.written
+		p.set_meta("sale_count_marks",{"versions":_versions,"written":_written})
 	var memory=s.inv.window_layout.get("sale",{})
 	if memory is Dictionary:
 		if memory.get("folded") is Dictionary:
@@ -134,6 +150,9 @@ func _refresh() -> void:
 			_filter=true
 	_prices.clear()
 	_stock.clear()
+	_mixed_material=false
+	_mixed_origin=false
+	var sample:Dictionary={}
 	if _managing:
 		_layout()
 		return
@@ -152,7 +171,14 @@ func _refresh() -> void:
 		for item in rows:
 			if not s.inv.sellable(item): continue
 			_stock.append(item)
-			if not _read_only: _prices[item.id]=s.trade.offer_amount(s.inv,item.id) if not batch or free.has(item.id) else 0.
+			if not _read_only:
+				var permitted:bool=not batch or free.has(item.id)
+				if _guest.has("neighbour"): permitted=s.local_trade.saleable(s,_guest.neighbour,item)
+				_prices[item.id]=s.trade.offer_amount(s.inv,item.id) if permitted else 0.
+			if batch and item.kind==_guest.kind and _eligible(item.id):
+				if sample.is_empty(): sample=item
+				_mixed_material=_mixed_material or item.get("material","")!=sample.get("material","")
+				_mixed_origin=_mixed_origin or item.get("origin","")!=sample.get("origin","")
 	_initial_layout=false
 	_layout()
 	_requote()
@@ -173,7 +199,7 @@ func _layout() -> void:
 			_window.size.y=425
 			_window.position.y=TOTAL.position.y-437
 	var width:=104 if _read_only else 136
-	_filter_rect=Rect2(_window.end.x-width-14,_window.position.y+10,width,53)
+	_filter_rect=Rect2(_window.end.x-width-(29 if _window.size.x>=465. else 14),_window.position.y+10,width,53)
 	_all_rect=Rect2(_filter_rect.position.x-108,_window.position.y+10,108,53)
 	_clear_rect=Rect2(_window.end.x-172,_window.end.y-60,152,50)
 	_pack_rect=Rect2(_window.position.x+14,_window.end.y-60,178,50)
@@ -228,6 +254,7 @@ func _requote() -> void:
 		for uid in _quote.stale:
 			p.sale_ids.erase(uid)
 			_versions.erase(uid)
+			_written.erase(uid)
 		_undo.clear()
 		_quote=s.trade.selection(s.inv,p.sale_ids,_versions,s)
 	_tray=Goods.place(_quote.items,TRAY)
@@ -244,26 +271,112 @@ func _requote() -> void:
 	else: accessibility_description=_stale
 	_redraw()
 
-# 按主柜格序选到下一档，仍可逐件取回。入账只从确认出售走。
-func _fill_lot()->void:
-	if _next_lot==0 or _pending or _drag!="": return
-	_hover=""
-	if _folded.get("shelf",false): _fold_all(false)
-	var add:=[]
-	for item in _stock:
-		if not _eligible(item.id) or item.id in p.sale_ids: continue
-		add.append(item.id)
-		if add.size()+p.sale_ids.size()==_next_lot: break
-	_select(add)
+func _writing()->bool:
+	return is_instance_valid(_entry) and _entry.active
 
-func _fill_order()->void:
-	if _next_lot==0 or _pending or _drag!="": return
-	var available:=mini(_guest.shift_limit,_prices.values().filter(func(v):return v>0).size())
-	var ready:=[]
-	for item in _stock:
-		if _eligible(item.id) and not item.id in p.sale_ids: ready.append(item.id)
-		if p.sale_ids.size()+ready.size()>=available: break
-	_select(ready)
+# 点过的那一包永远留在原选择里。只有输入件数补上的同批货可以按后进先出退回。
+func _batch_signature(item:Dictionary)->Dictionary:
+	var signature:=item.duplicate(true)
+	for key in ["id","loc","x","y","rot"]: signature.erase(key)
+	return signature
+
+# 库存簿、实物货架和台面比较都从这一件取用料。整批一样就不重复抄。
+func _batch_note(item:Dictionary)->String:
+	if not _guest.has("shift_limit") or item.kind!=_guest.kind: return ""
+	var notes:=PackedStringArray()
+	if _mixed_material and item.get("material","")!="": notes.append(ItemText.source(item.material))
+	if _mixed_origin and item.get("origin","")!="": notes.append(ItemText.source(item.origin))
+	return "　".join(notes)
+
+func _picked_as(id:String)->String:
+	if not _guest.has("shift_limit") or id not in p.sale_ids: return ""
+	return "按数补上" if _written.has(id) else "手挑"
+
+func _pick_mark(canvas:CanvasItem,corner:Vector2,step:int,units:Array)->void:
+	var suggested:=_guest.has("shift_limit") and units.any(func(uid):return uid in p.sale_ids and _written.has(uid))
+	if not suggested or units.any(func(uid):return uid in p.sale_ids and not _written.has(uid)):
+		StockGrid.selected(canvas,corner,step)
+		return
+	# 补上的货能改数退回，用空心的铅笔圈，与亲手点下的实勾分开。
+	var center:=corner+Vector2(step-12,12)
+	canvas.draw_circle(center,10.,T.INK,true,-1,true)
+	canvas.draw_arc(center,9.,0,TAU,32,T.GOLD,1.65,true)
+	canvas.draw_polyline(PackedVector2Array([center+Vector2(-5,0),center+Vector2(-1,4),center+Vector2(6,-5)]),T.GOLD,2.,true)
+
+func _available_batch()->Dictionary:
+	var result:={}
+	for item in Prices.batch_stock(s).values():
+		if item.kind!=_guest.kind or not _eligible(item.id): continue
+		var snapshot:Array=s.trade.snapshot(s.inv,item.id)
+		if snapshot.is_empty() or snapshot[3]!=_prices[item.id]: continue
+		result[item.id]=[snapshot,_batch_signature(item)]
+	return result
+
+func _plan_count(n:int,held:Array,available:Dictionary)->String:
+	_count_quote={}
+	if n<0: return ""
+	var unit:String=Prices.SHIFT_GOODS[_guest.kind]
+	if n<1: return "至少填 1 "+unit+"。"
+	if n>_guest.shift_limit: return "这趟最多带 %d %s。"%[_guest.shift_limit,unit]
+	if not s.trade.serving or held!=p.sale_ids or available!=_available_batch():
+		return "柜上的货有变，请重新挑。"
+	var ids:=held.duplicate()
+	var manual:=0
+	for id in held:
+		if not available.has(id) or _versions.get(id)!=available[id][0]:
+			return "刚挑的货有变，请重新核对。"
+		if not _written.has(id): manual+=1
+	if n<manual: return "手挑的 %d %s，先在柜上取回。"%[manual,unit]
+	for i in range(ids.size()-1,-1,-1):
+		if ids.size()<=n: break
+		if _written.has(ids[i]): ids.remove_at(i)
+	if n>ids.size():
+		var mark:Dictionary={}
+		for id in ids if ids else available.keys():
+			if not mark: mark=available[id][1]
+			elif mark!=available[id][1]: return "货色不同，先在柜上挑一"+unit+"。"
+		for item in _stock:
+			if not available.has(item.id) or item.id in ids or mark!=available[item.id][1]: continue
+			ids.append(item.id)
+			if ids.size()==n: break
+	if ids.size()!=n: return "柜上能卖的同批货只有 %d %s。"%[ids.size(),unit]
+	var versions:={}
+	for id in ids: versions[id]=available[id][0]
+	var quote:Dictionary=s.trade.selection(s.inv,ids,versions,s)
+	if quote.error!="": return quote.error
+	_count_quote=quote
+	return ""
+
+func _put_count(_n:int)->void:
+	var ids:Array=_count_quote.items.map(func(item):return item.id)
+	for id in p.sale_ids:
+		if id not in ids:
+			_versions.erase(id)
+			_written.erase(id)
+	for id in ids:
+		if id not in p.sale_ids:
+			_written[id]=true
+			_versions[id]=s.trade.snapshot(s.inv,id)
+	p.sale_ids.assign(ids)
+	_undo.clear()
+	_stale=""
+	if _folded.get("shelf",false): _fold_all(false)
+	_requote()
+
+func _edit_count(first:=-1)->void:
+	if _writing() or _pending or _read_only or _drag!="" or not _guest.has("shift_limit"): return
+	_hover=""
+	var edit:=Count.new()
+	_entry=edit
+	edit.digits=2
+	edit.validate=_plan_count.bind(p.sale_ids.duplicate(),_available_batch())
+	edit.changed.connect(func(_n:int,reason:String):
+		_count_issue=reason
+		_redraw())
+	edit.cancelled.connect(_redraw)
+	edit.committed.connect(_put_count)
+	edit.begin(self,UNITS,T.px(20),Prices.SHIFT_GOODS[_guest.kind],s.inv.info(_guest.kind).name,
+		str(p.sale_ids.size()) if p.sale_ids else "",first)
 
 func _batch_line()->String:
 	var title:String=s.inv.info(_guest.kind).name
@@ -309,11 +422,22 @@ func _select(ids:Array,remove:=false) -> void:
 	_hover=""
 	_undo.clear()
 	_stale=""
+	if _guest.has("neighbour") and not remove and ids.size()>1:
+		var candidates:Array=ids.filter(func(id):return _eligible(id))
+		if candidates.size()>1:
+			_stale="只带一件。你挑哪件？"
+			_redraw()
+			return
 	for id in ids:
 		if remove:
+			_written.erase(id)
 			p.sale_ids.erase(id)
 			_versions.erase(id)
 		elif _eligible(id) and not p.sale_ids.has(id):
+			if _guest.has("neighbour"):
+				p.sale_ids.clear()
+				_versions.clear()
+			_written.erase(id)
 			p.sale_ids.append(id)
 			_versions[id]=s.trade.snapshot(s.inv,id)
 	_requote()
@@ -331,7 +455,7 @@ func _trim() -> void:
 	_requote()
 
 func _submit() -> void:
-	if _pending or _read_only or _drag!="": return
+	if _writing() or _pending or _read_only or _drag!="": return
 	_stale=""
 	_requote()
 	if _stale!="":
@@ -500,7 +624,7 @@ func _rename_bin(id:="kitchen") -> void:
 	field.max_length=8
 	field.text=s.inv.bin_name(id)
 	field.add_theme_font_override("font",T.FONT)
-	field.add_theme_font_size_override("font_size",T.px(19))
+	field.add_theme_font_size_override("font_size",T.px(T.LINE_ITEM))
 	field.text_submitted.connect(func(title:String):
 		s.inv.rename_bin(title,id)
 		field.queue_free()
@@ -524,6 +648,10 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not _read_only and _drag=="":
+		if _guest.has("shift_limit") and (event.keycode==KEY_END or Count.digit(event)>=0):
+			get_viewport().set_input_as_handled()
+			if not event.echo: _edit_count(Count.digit(event))
+			return
 		if _shelf.key(self,event):
 			get_viewport().set_input_as_handled()
 			return
@@ -587,11 +715,6 @@ func _input(event:InputEvent) -> void:
 			if _read_only: return
 			if not event.echo and p.sale_ids: _select([p.sale_ids.back()],true)
 		KEY_DELETE: _trim()
-		KEY_END:
-			if not _guest.has("shift_limit"): return
-			if not event.echo:
-				if event.shift_pressed: _fill_order()
-				else: _fill_lot()
 		KEY_ESCAPE:
 			if _drag!="":
 				_drag=""
@@ -607,6 +730,7 @@ func _input(event:InputEvent) -> void:
 
 func _notification(what:int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		if _writing(): _entry.cancel()
 		_drag=""
 		_hover=""
 		_shelf.abort()
@@ -694,9 +818,9 @@ func _gui_input(event:InputEvent) -> void:
 		_remember()
 		p.command.emit("trade_pack")
 	elif not _read_only and CONFIRM.has_point(_point): _submit()
+	elif not _read_only and _guest.has("shift_limit") and UNITS.has_point(_point): _edit_count()
 	elif not _read_only and TRIM.has_point(_point):
-		if _next_lot: _fill_lot()
-		else: _trim()
+		if not _guest.has("shift_limit"): _trim()
 	elif _frame().has_point(_point):
 		_anchor=_point
 		_start_box=_window
@@ -760,7 +884,7 @@ func _text(c:CanvasItem,at:Vector2,text:String,px:int,tone:Color,width:float,ali
 func _button(r:Rect2,text:String,enabled:=true,accent:=false) -> void:
 	var hot:=r.has_point(_point) and enabled
 	var toolbar:=_managing and r.position.y>_clip.position.y
-	var px:=16 if toolbar else 20
+	var px:=T.CAPTION if toolbar else T.LINE_ITEM
 	if (hot or accent) and enabled:
 		var w:=T.FONT.get_string_size(text,0,-1,T.px(px)).x
 		if toolbar:
@@ -805,7 +929,7 @@ func _on_counter()->void:
 		for j in 5: draw_circle(Vector2.ZERO,box.size.x*(.59-.08*j),Color("08090948"))
 		draw_set_transform(Vector2.ZERO,0.)
 		if item.id==active and not T.reduced: box.position.y-=9.
-		Goods.draw(self,item.kind,box)
+		Goods.draw(self,Study.study(item),box)
 		if item.id==active:
 			Props.caption(self,"放回　·　右键细看" if p.show_keys else "放回",Vector2(foot.x,box.position.y-33),328 if p.show_keys else 160,18)
 	if n<_quote.items.size():
@@ -818,9 +942,36 @@ func _on_counter()->void:
 		T.carbon(self,Rect2(1275,567,235,55),.95)
 		_text(self,Vector2(1275,604),"松开收款" if _drag=="register" else "确认出售",20,T.FOCUS,235,HORIZONTAL_ALIGNMENT_CENTER)
 
+# 货簿与桌边收银垫跟原来的拖拽和落笔区域走。卷起的一行仍露出上沿的铜钉。
+func _mat(area:Rect2)->void:
+	var src:=Rect2(0,MAT.get_height()*.235,MAT.get_width(),MAT.get_height()*.53)
+	var bounds:=area.grow(5.)
+	draw_texture_rect_region(MAT,Rect2(bounds.position+Vector2(0,6),bounds.size),src,Color("080706be"))
+	draw_texture_rect_region(MAT,bounds,src,Color("bfc3c4") if T.deep else Color.WHITE)
+
+func _cover()->void:
+	var sheet:=_frame().grow(6.)
+	var sz:=COVER.get_size()
+	var leaf:=Rect2(sz*Vector2(.47,0.),sz*Vector2(.53,.963))
+	draw_texture_rect_region(COVER,Rect2(sheet.position+Vector2(4,8),sheet.size),leaf,Color("060504bb"))
+	draw_texture_rect_region(COVER,sheet,leaf,Color("9e9fa2") if T.deep else Color.WHITE)
+
 func _draw_bill() -> void:
 	var selected:bool=not _quote.items.is_empty()
 	var budget:int=_guest.get("budget",0)
+	if _writing():
+		_mat(TOTAL)
+		var name_line:String=s.inv.info(_guest.kind).name
+		var unit:String=Prices.SHIFT_GOODS[_guest.kind]
+		if _count_quote and _count_issue=="":
+			var bonus:int=_count_quote.get("lot_pay",0)
+			if bonus: name_line+="　含加价 "+T.money(bonus)
+			_text(self,Vector2(1190,752),"合计　"+T.money(_count_quote.price),T.BODY,T.GOLD,315,HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(self,Vector2(661,696),name_line,22,T.PAPER,835)
+		_text(self,Vector2(661,752),_count_issue if _count_issue!="" else "最多 %d %s"%[_guest.shift_limit,unit],
+			20,T.RUST if _count_issue!="" else T.SOFT,835 if _count_issue!="" else 492)
+		draw_line(Vector2(655,777),Vector2(1520,777),T.RULE,1)
+		return
 	var left:int=budget-_quote.price
 	var warning:String=_stale
 	if warning=="" and selected:
@@ -833,7 +984,8 @@ func _draw_bill() -> void:
 	elif selected and _guest.has("lot"):
 		body+="　含凑单加价 "+T.money(_quote.lot_pay) if _quote.has("lot_pay") else "　再选 %d 件，多收 %d G"%[_guest.lot-_quote.items.size(),Prices.lot_pay(_guest)]
 	var px:=T.px(22)
-	var lines:=Reading.rows(body,850,px,T.story())
+	var face:=T.FONT if selected or _guest.has("shift_limit") else T.story()
+	var lines:=Reading.rows(body,850,px,face)
 	if selected and lines.size()>1:
 		var first:Dictionary=_quote.items.front()
 		lines.assign(["%s等 %d 件"%[preload("res://shop/landed_goods.gd").title(first,s.inv.info(first.kind).name),_quote.items.size()]])
@@ -841,25 +993,25 @@ func _draw_bill() -> void:
 	if not selected and _guest.get("id")=="first":
 		caption="点选或框选" if _prices.values().any(func(n):return n>0) else "柜上没货了"
 	var notice:=warning!=""
-	var show_budget:=str(budget)+" G" not in request
+	var show_budget:=not _guest.has("neighbour") and str(budget)+" G" not in request
 	var price:=T.money(_quote.price)
 	var on_glass:=selected and not _frame().intersects(GLASS) and Till.register_total(self,price,T.GOLD if left>=0 else T.RUST)
 	if selected: _on_counter()
-	var height:=218 if not selected and (notice or lines.size()>1 or show_budget) else 170
-	T.carbon(self,Rect2(TOTAL.position+Vector2(0,218-height),Vector2(TOTAL.size.x,height)),.965)
-	if notice and T.FONT.get_string_size(warning,0,-1,T.px(21)).x>850:
-		var notes:=Reading.rows(warning,570,T.px(21),T.FONT)
+	var height:=218 if not selected and (notice or lines.size()>1 or show_budget) else 178
+	_mat(Rect2(TOTAL.position+Vector2(0,218-height),Vector2(TOTAL.size.x,height)))
+	if notice and T.FONT.get_string_size(warning,0,-1,T.px(T.LINE_ITEM)).x>850:
+		var notes:=Reading.rows(warning,570,T.px(T.LINE_ITEM),T.FONT)
 		var step:=T.px(29)
 		var start:=544-step*notes.size()
 		T.carbon(self,Rect2(626,start-10,611,step*notes.size()+18),.99)
 		for i in notes.size():
-			_text(self,Vector2(646,start+step*(i+.78)),notes[i],21,T.RUST,570)
+			_text(self,Vector2(646,start+step*(i+.78)),notes[i],T.LINE_ITEM,T.RUST,570)
 	elif notice:
-		_text(self,Vector2(661,722),warning,21,T.RUST,854)
+		_text(self,Vector2(661,722),warning,T.LINE_ITEM,T.RUST,854)
 	elif not selected and lines.size()>1:
-		draw_multiline_string(T.story(),Vector2(661,679),body,0,854,px,2,T.PAPER)
+		draw_multiline_string(face,Vector2(661,679),body,0,854,px,2,T.PAPER)
 	else:
-		draw_string(T.story(),Vector2(661,722 if selected else (688 if height==218 else 749)),lines.front() if lines else "",0,850,px,T.PAPER)
+		draw_string(face,Vector2(661,722 if selected else (688 if height==218 else 749)),lines.front() if lines else "",0,850,px,T.PAPER)
 	if selected:
 		var summary:="预算 "+T.money(budget)
 		if left>=0: summary+="　余 "+T.money(left)
@@ -870,15 +1022,21 @@ func _draw_bill() -> void:
 			var extra:=0
 			for value in _quote.premiums.values(): extra+=int(value)
 			summary="预算 %d G　含夜货加价 %d G"%[budget,extra]
+		if _guest.has("neighbour"):
+			summary=_guest.name+"　"+s.local_trade.BONDS[_guest.neighbour].name
 		_text(self,Vector2(661,753),summary,18,T.SOFT,482)
-		_text(self,Vector2(1381 if on_glass else 1138,753),"%d 件"%_quote.items.size(),19,T.PAPER,135,HORIZONTAL_ALIGNMENT_RIGHT)
+		if not _guest.has("shift_limit"):
+			_text(self,Vector2(1381 if on_glass else 1138,753),"%d 件"%_quote.items.size(),T.LINE_ITEM,T.PAPER,135,HORIZONTAL_ALIGNMENT_RIGHT)
 		if not on_glass: _text(self,Vector2(1280,753),price,30,T.RUST if left<0 else T.GOLD,236,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif not notice and show_budget:
 		_text(self,Vector2(660,760),"预算 "+T.money(budget),18,T.SOFT,852,HORIZONTAL_ALIGNMENT_RIGHT)
 	draw_line(Vector2(655,777),Vector2(1520,777),T.RULE,1)
 	_button(BACK,"返回")
-	if left<0 or not _undo.is_empty(): _button(TRIM,"撤销减选" if not _undo.is_empty() else "移除超额商品")
-	elif _next_lot: _button(TRIM,KeyMap.hint(KEY_END,"凑到 %d %s"%[_next_lot,Prices.SHIFT_GOODS[_guest.kind]],p.show_keys))
+	if _guest.has("shift_limit"):
+		var amount:String=str(_quote.items.size())+" "+Prices.SHIFT_GOODS[_guest.kind] if selected else "件数"
+		_button(UNITS,amount)
+		draw_line(UNITS.position+Vector2(13,54),UNITS.end-Vector2(13,5),T.FOCUS if UNITS.has_point(_point) else T.SOFT,1.5)
+	elif left<0 or not _undo.is_empty(): _button(TRIM,"撤销减选" if not _undo.is_empty() else "移除超额商品")
 	if selected or caption!="确认出售":
 		_button(CONFIRM,caption,selected and left>=0 and _quote.error=="" and not _pending,true)
 
@@ -888,8 +1046,8 @@ func _draw() -> void:
 		_draw_bill()
 		_shelf.draw(self)
 		return
-	T.carbon(self,_frame(),.96 if T.deep else .86)
-	draw_string(T.display(),_window.position+Vector2(25,34+T.px(23)*.36),"管理副柜" if _managing else ("库存" if _read_only else "选货"),0,207,T.px(23),T.PAPER)
+	_cover()
+	_text(self,_window.position+Vector2(25,34+T.px(T.BODY)*.36),"管理副柜" if _managing else ("库存" if _read_only else "选货"),T.BODY,T.PAPER,207)
 	if _managing:
 		_button(_filter_rect,"完成")
 		var actions:=_bin_actions()
@@ -930,13 +1088,13 @@ func _draw_stock() -> void:
 			if selected: _clip.draw_line(at+Vector2(1,11),at+Vector2(1,51),T.PAPER,2.)
 			var private_bin:bool=not s.inv.bin_enabled(loc)
 			_text(_clip,at+Vector2(16,40),title,18,T.PAPER if selected else T.SOFT,header.size.x-(92 if private_bin else 22))
-			if private_bin: _text(_clip,at+Vector2(0,40),"私用",16,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
+			if private_bin: _text(_clip,at+Vector2(0,40),"私用",T.CAPTION,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
 			continue
 		var count:="%d/%d 件"%[amount,matches] if amount else "%d 件"%matches
-		var count_width:=T.FONT.get_string_size(count,0,-1,T.px(16)).x
+		var count_width:=T.FONT.get_string_size(count,0,-1,T.px(T.CAPTION)).x
 		var prefix:="＋ " if _folded.get(loc,false) else ""
 		_text(_clip,at+Vector2(4,35),prefix+title,18,T.PAPER,header.size.x-count_width-20)
-		_text(_clip,at+Vector2(0,35),count,16,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(_clip,at+Vector2(0,35),count,T.CAPTION,T.SOFT,header.size.x-8,HORIZONTAL_ALIGNMENT_RIGHT)
 		if not _grids.has(loc): continue
 		var g:Dictionary=_grids[loc]
 		var area:Rect2=g.area
@@ -965,9 +1123,14 @@ func _draw_stock() -> void:
 		var active:=selected>0 or focus
 		StockGrid.footprint(_clip,origin,mask,step,active,item)
 		var light:=StockGrid.light(active,_hover!="" or _cursor!="")
-		Icons.draw_pack(_clip,item.kind,origin,shape,Grid.orientation(item),step,Color(light,light,light,alpha))
+		Icons.draw_pack(_clip,Study.study(item),origin,shape,Grid.orientation(item),step,Color(light,light,light,alpha))
 		var mark:=origin+Vector2(mask[0])*step
-		if selected: StockGrid.selected(_clip,mark,step)
+		if selected:
+			var corner:=mark
+			if _guest.has("shift_limit"):
+				for cell in mask:
+					if cell.y==mask[0].y: corner.x=maxf(corner.x,origin.x+cell.x*step)
+			_pick_mark(_clip,corner,step,units)
 		if item.get("order","")!="" or item.get("order_tags",[]):
 			var tag:=mark+Vector2(4,4)
 			_clip.draw_colored_polygon(PackedVector2Array([tag,tag+Vector2(21,0),tag+Vector2(0,21)]),T.PAPER)
@@ -994,6 +1157,10 @@ func _draw_overlay() -> void:
 	var amount:int=s.inv.stack(_hover).size()
 	if not _grids.has(item.loc): return
 	var fields:=ItemText.facts(s.inv,item)
+	var material:=_batch_note(item)
+	if material!="": fields.push_front(material)
+	var how:=_picked_as(item.id)
+	if how!="": fields.append(how)
 	var offer:=""
 	if _read_only:
 		offer=KeyMap.hint(KEY_ENTER,"打开"+(TITLES[item.loc] if item.loc in TITLES else "货柜"),p.show_keys)
@@ -1020,15 +1187,16 @@ func _draw_overlay() -> void:
 		costs.push_front(ItemText.weight(s.inv.grams_of(item)*amount))
 		if item.has("device") or item.has("sewn"): costs.append(ItemText.detail(info,item))
 	var title:=preload("res://shop/landed_goods.gd").title(item,info.name)+(" × %d"%amount if amount>1 else "")
-	if _cursor==item.id: accessibility_description="　".join([title,offer]+fields+flags+costs)
+	accessibility_description="　".join([title,offer]+fields+flags+costs)
 	var width:=524.
-	var px:=T.px(19)
-	var header:=ItemText.wrap_fields([title,offer],T.FONT,T.px(23),width)
+	var px:=T.px(T.CAPTION)
+	var heading:=T.px(T.BODY)
+	var header:=ItemText.wrap_fields([title,offer],T.FONT,heading,width)
 	var facts:=ItemText.wrap_fields(fields,T.FONT,px,width)
 	var cautions:=ItemText.wrap_fields(flags,T.FONT,px,width)
 	var context:=ItemText.wrap_fields(costs,T.FONT,px,width)
 	var stride:=px+10
-	var height:=52+header.size()*(T.px(23)+10)+(facts.size()+cautions.size()+context.size())*stride
+	var height:=52+header.size()*(heading+10)+(facts.size()+cautions.size()+context.size())*stride
 	var y:=_clip.position.y+_grid_point(item).y-_scroll
 	var x:=_window.end.x+12
 	var sheet:=Vector2(width+48,height)
@@ -1039,6 +1207,10 @@ func _draw_overlay() -> void:
 		# 货物说明先借用格子上下的空位，给顾客、台面和机窗留出视线。
 		var grid:Dictionary=_grids[item.loc]
 		var under:float=y+grid.step*Grid.bounds(info.shape,Grid.orientation(item)).y+8.
+		if _guest.has("shift_limit"):
+			for unit in _stock:
+				var end:=_clip.position.y+_grid_point(unit).y-_scroll+float(grid.step)*Grid.bounds(s.inv.info(unit.kind).shape,Grid.orientation(unit)).y+12.
+				under=maxf(under,end)
 		if under+height<_clip.get_rect().end.y:
 			pos=Vector2(_window.position.x,under)
 		elif y-height>_clip.position.y:
@@ -1046,11 +1218,11 @@ func _draw_overlay() -> void:
 		else:
 			pos=Vector2(minf(pos.x,GLASS.position.x-sheet.x-12),maxf(34.,TRAY.position.y-height-10.))
 	T.carbon(_over,Rect2(pos,sheet),.985)
-	var at:=pos+Vector2(24,29+T.px(23)*.65)
-	_over.draw_string(T.FONT,at,title,0,width,T.px(23),T.PAPER)
+	var at:=pos+Vector2(24,29+heading*.65)
+	_over.draw_string(T.FONT,at,title,0,width,heading,T.PAPER)
 	if offer!="":
-		at.y+=(header.size()-1)*(T.px(23)+10)
-		_over.draw_string(T.FONT,at,offer,HORIZONTAL_ALIGNMENT_RIGHT,width,T.px(23),T.GOLD if _eligible(_hover) else T.SOFT)
+		at.y+=(header.size()-1)*(heading+10)
+		_over.draw_string(T.FONT,at,offer,HORIZONTAL_ALIGNMENT_RIGHT,width,heading,T.GOLD if _eligible(_hover) else T.SOFT)
 	at.y+=9
 	for group in [[facts,T.PAPER],[cautions,T.RUST],[context,T.SOFT]]:
 		for row in group[0]:
@@ -1080,16 +1252,18 @@ func _comparison()->void:
 		shape*=minf(408./shape.x,288./shape.y)
 		var box:=Rect2(center-Vector2(shape.x*.5,shape.y),shape)
 		Props.shadow(_over,center,shape.x)
-		Goods.draw(_over,item.kind,box)
+		Goods.draw(_over,Study.study(item),box)
 		var r:=Rect2(center-Vector2(273,-24),Vector2(546,211))
 		T.carbon(_over,r,.99)
 		var title:=_summary([item])
 		var line:="品相 %d　出价 %s"%[item.q,T.money(int(_prices.get(item.id,0)))]
-		var rows:=Reading.rows(title,498,T.px(21),T.FONT)
+		var rows:=Reading.rows(title,498,T.px(T.BODY),T.FONT)
 		for k in mini(2,rows.size()):
-			_text(_over,r.position+Vector2(24,45+41*k),rows[k],21,T.PAPER,498,HORIZONTAL_ALIGNMENT_CENTER)
+			_text(_over,r.position+Vector2(24,45+41*k),rows[k],T.BODY,T.PAPER,498,HORIZONTAL_ALIGNMENT_CENTER)
 		_text(_over,r.position+Vector2(24,138),line,20,T.GOLD,498,HORIZONTAL_ALIGNMENT_CENTER)
 		var source:String=ItemText.source(item.get("origin",""))
+		var material:=_batch_note(item)
+		if material!="": source=material
 		if T.FONT.get_string_size(source,0,-1,T.px(18)).x<=490:
 			_text(_over,r.position+Vector2(24,182),source,18,T.SOFT,498,HORIZONTAL_ALIGNMENT_CENTER)
 	if items.size()>2: Props.caption(_over,"‹　%d / %d　›"%[_compare_at+1,items.size()],Vector2(675,799),238)

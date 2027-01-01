@@ -9,6 +9,16 @@ const RUN_CYCLE := 154.
 const RUN_SPEED := 332.
 const QUIET_CYCLE := 74.
 const QUIET_SPEED := 82.
+const FIELD_WALK:=118.
+const FIELD_CYCLE:=96.
+
+# 铺子里是踱步，带罐后提步。静步优先于任何速度键，动作仍按脚的实际位移推进。
+static func brisk(s,mode:int,sneak:bool)->bool:
+	return mode==WALK and not sneak and s.harbor.roaming and s.flow.stage=="trading"
+
+static func travel_speed(s,mode:int,sneak:bool,walk_cycle:=CYCLE,run_speed:=RUN_SPEED)->float:
+	if brisk(s,mode,sneak): return FIELD_WALK*walk_cycle/CYCLE
+	return speed(mode,sneak,walk_cycle,run_speed)
 
 static func cycle(mode:int,sneak:bool,walk_cycle:=CYCLE,run_cycle:=RUN_CYCLE) -> float:
 	if sneak: return walk_cycle*QUIET_CYCLE/CYCLE

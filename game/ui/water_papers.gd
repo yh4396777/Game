@@ -63,19 +63,58 @@ static func print_back(c: CanvasItem, r: Rect2) -> void:
 		c.draw_string(T.story(),Vector2(-27,5),"晒相台",HORIZONTAL_ALIGNMENT_CENTER,54,15,shade)
 	c.draw_set_transform(Vector2.ZERO)
 
-static func _paper(c:CanvasItem,at:Vector2,rot:float,rect:Rect2)->void:
-	c.draw_set_transform(at+Vector2(8,12),rot)
-	c.draw_texture_rect(SHEET,rect,false,Color("06080ab0"))
-	c.draw_set_transform(at,rot)
-	c.draw_texture_rect(SHEET,rect,false,Color("e0e0d4"))
+# 证人单也用原件的字框取译文。签名只交给老雷的回答，纸和空白都不接单。
+class Witness extends Control:
+	const Ink=preload("res://ui/field_ink.gd")
+	var ink:=Ink.new()
+	var gloss:=preload("res://ui/print_gloss.gd").new()
+	var at:Vector2
+	var owner_panel
+	const PAPER:=Rect2(-238,-181,476,357)
+	const TEXT:=[
+		["CANTEEN    /    27","旧食堂　第二十七号"],
+		["1   CRATE","一只木箱"],
+		["Counter fittings + sign","柜架和营业牌"],
+		["9   West Lane","西巷九号"]
+	]
 
-static func witness(c:CanvasItem,left:bool)->void:
-	_paper(c,Vector2(1165 if left else 435,243),-.05,Rect2(-238,-181,476,357))
-	var font:=T.story()
-	var px:=T.px(23)
-	c.draw_string(font,Vector2(-145,-105),"CANTEEN    /    27",HORIZONTAL_ALIGNMENT_CENTER,346,px,SEAL)
-	for j in 3:
-		var line:String=["1   CRATE","Counter parts   +   sign","9   West Lane"][j]
-		c.draw_string(font,Vector2(-186,-44+j*47),line,HORIZONTAL_ALIGNMENT_LEFT,-1,px,INK)
-	c.draw_line(Vector2(16,132),Vector2(177,132),Color(INK,.55),1.4)
-	c.draw_set_transform(Vector2.ZERO)
+	func present(p)->void:
+		name="CanteenSlip"
+		owner_panel=p
+		mouse_filter=Control.MOUSE_FILTER_IGNORE
+		at=Vector2(1165 if p.get_meta("paper_right",false) else 435,243)
+		accessibility_name="旧食堂清运单，签名处空着。"
+		size=Vector2(1600,900)
+		p.card.add_child(self)
+		add_child(gloss)
+		visibility_changed.connect(gloss.clear)
+		var px:=T.px(T.BODY)
+		var face:=T.story()
+		ink.at(at,-.05)
+		for i in TEXT.size():
+			var x:=-face.get_string_size(TEXT[i][0],0,-1,px).x*.5 if i==0 else -186.
+			ink.write(Vector2(x,-105 if not i else -46+(i-1)*54),TEXT[i][0],TEXT[i][1],px,SEAL if i==0 else INK,face)
+
+	func _input(event:InputEvent)->void:
+		if not is_visible_in_tree() or not can_process(): return
+		if not owner_panel._flow or owner_panel._flow.reviewing:
+			gloss.clear()
+			return
+		if event is InputEventMouseMotion:
+			gloss.probe(ink,get_global_transform().affine_inverse()*event.position)
+		elif event is InputEventKey and event.pressed and event.keycode in [KEY_T,KEY_TAB] and not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:
+			if not event.echo: gloss.cycle(ink,-1 if event.shift_pressed else 1)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventJoypadButton and event.pressed and event.button_index==JOY_BUTTON_Y:
+			gloss.cycle(ink,1)
+			get_viewport().set_input_as_handled()
+		elif event.is_pressed(): gloss.clear()
+		if gloss.visible: gloss.beside(Rect2(at+PAPER.position,PAPER.size).grow(12))
+
+	func _draw()->void:
+		draw_set_transform(at+Vector2(8,12),-.05)
+		draw_texture_rect(SHEET,PAPER,false,Color("06080ab0"))
+		draw_set_transform(at,-.05)
+		draw_texture_rect(SHEET,PAPER,false,Color("e0e0d4"))
+		draw_line(Vector2(16,132),Vector2(177,132),Color(INK,.55),1.4)
+		ink.draw(self)

@@ -822,7 +822,11 @@ func _info_panel(phase: String,sheet: Dictionary) -> void:
 					var kind: String=basis[i]
 					var name_label: String=s.inv.info(kind).name
 					var y:=247+i*68
-					Icons.draw_item(self,kind,Rect2(1208,y-35,57,50))
+					var model:=kind
+					if kind=="oilskin" and not stock[kind].is_empty():
+						var piece:Dictionary=s.inv.items.get(stock[kind][maxi(selected[kind],0)].id,{})
+						if piece: model=Icons.Charcoal.study(piece)
+					Icons.draw_item(self,model,Rect2(1208,y-35,57,50))
 					var tint:=T.FOCUS if row==i+1 else T.PAPER
 					if row==i+1: T.pointer(self,Vector2(1196,y-10),T.FOCUS,4.)
 					_text(name_label,1276,y,20,tint)

@@ -41,7 +41,7 @@ static func _need(s,order:Dictionary,line:Dictionary,basket:Array) -> Dictionary
 			plan.cart=mini(plan.left,basket.count(kind))
 	return plan
 
-static func buy_error(p,kind:String,local:bool) -> String:
+static func buy_error(p,kind:String,local:bool,draft=null) -> String:
 	var key:String=p.get_meta("sourcing_order","")
 	if key=="": return ""
 	var s=p.s
@@ -49,7 +49,7 @@ static func buy_error(p,kind:String,local:bool) -> String:
 	var order:Dictionary=s.market.orders[key]
 	for line in Lines.rows(order):
 		if line.kind!=kind: continue
-		var need:=_need(s,order,line,p.get_meta("cart",[]))
+		var need:=_need(s,order,line,p.get_meta("cart",[]) if draft==null else draft)
 		if not need.qty: return "现货已够"
 		if not need.left and need.test: return "先验现货"
 		if not need.left: return "已订足量"
@@ -98,96 +98,115 @@ static func _testing(s,count:int) -> String:
 	if available<count: return "电量不够验完，还缺 %d 格。%s"%[count-available,"拿能源券给检测台充电。" if station else "给检测器换块电池。"]
 	return "逐瓶验水，别拆瓶分装。"
 
-# 用同一批次推进逻辑推演连续开工。计算上限时假定及时领货、及时补料。
-static func _possible(s,id:String,line:String,kind:String,due:int,fresh:bool) -> Dictionary:
-	var unit:Dictionary=s.facilities.units[id]
-	var trial:=unit.duplicate(true)
-	var made:=0
-	var first:=0
-	var ready:=0
-	var start:int=s.day.day
-	if trial.batch:
-		var active:Dictionary=s.facilities.forecast(s,id)
-		if not active or not active.day: return {"made":0,"first":0,"ready":0}
-		start=active.day
-		if trial.batch.line==line and start<=due and (not fresh or start==due):
-			ready=int(active.spec.out[kind])
-			first=start
-			made+=ready
-	var lots:=Catalog.lot_capacity(unit,line)
-	var recipe:=Catalog.machine_recipe(unit,line,lots)
-	if recipe.days==0: return {"made":made,"first":first,"ready":ready}
-	if fresh: start=maxi(start,due-int(recipe.days))
-	trial.batch={"line":line,"lots":lots,"left":recipe.days,"last":start,"paused":false}
-	for date in range(start,due):
-		var weather:=preload("res://world/climate.gd").forecast(date,posmod(s.draw_seed,65521))
-		if s.facilities._advance_batch(trial,date+1,weather):
-			made+=int(recipe.out[kind])
-			if not first: first=date+1
-			trial.batch={"line":line,"lots":lots,"left":recipe.days,"last":date+1,"paused":false}
-	return {"made":made,"first":first,"ready":ready}
+# 订单不占料，也不替设备排第二炉。桌上只核已经投下去的货，空机只挑一条眼下能办的路。
+enum Supply { NONE, BUSY, TRY, PAUSED, SHORT, ENOUGH }
 
-static func _craft_source(kind:String,name:String,quality:int) -> String:
-	for tier in [1,2,3]:
-		for plan in Catalog.PLANS:
-			if plan=="tailor": continue
-			for recipe in Catalog.lines_for(plan,tier):
-				var spec:=Catalog.recipe(recipe,tier)
-				if spec.out.has(kind) and spec.quality>=quality:
-					return "%s　%s Lv.%d　每批 %d 件，需 %d 晚"%[name,Catalog.title(plan),tier,spec.out[kind],spec.days]
-	return "%s　需另寻品质 ≥ %d 的现货"%[name,quality]
+static func _current_batch(s,id:String,line:Dictionary,report:Dictionary)->void:
+	var f=s.facilities
+	var unit:Dictionary=f.units[id]
+	var made:Dictionary=f.output(id)
+	var kind:String=line.kind
+	var count:int=made.out[kind]
+	if kind!="distilled" and made.quality<line.min_q:
+		report.problem="这批品质不够"
+		return
+	var batch:Dictionary=unit.batch
+	if not batch.left:
+		var tray:Dictionary=f.tray(s,id)
+		if tray.spoiled:
+			report.problem="托盘上的货坏了"
+			return
+		if line.get("fresh",false) and Food.NIGHTS.has(kind):
+			var age:int=(Food.NIGHTS[kind][0]-tray.life)*int(Food.LIFE/float(Food.NIGHTS[kind][0]))
+			if Food.factor({"age":age})<1.:
+				report.problem="托盘上的货不够新鲜"
+				return
+		report.tray+=count
+		return
+	var pause:String=f._pause_reason(unit,s.weather_name())
+	if pause:
+		report.stopped+=count
+		report.reason=pause
+		return
+	report.started+=count
+	report.left=mini(report.left,batch.left) if report.left else batch.left
+	if unit.tier==3 and batch.line in Catalog.WATER_LINES and batch.left==1 and s.power.energy>=Catalog.BOOST_COST:
+		report.boost=true
+
+static func _next_batch(s,id:String,recipe:String,line:Dictionary,qty:int,nights:int)->Dictionary:
+	var f=s.facilities
+	var unit:Dictionary=f.units[id]
+	var machine:String=unit.name
+	var name:=Catalog.material_name(s.inv,line.kind)
+	if unit.batch: return {"rank":Supply.BUSY,"text":machine+"正做别的货" if unit.batch.left else machine+"的托盘还没腾空"}
+	var rule:Dictionary=f.production.links.get(id,{})
+	if rule and rule.line!=recipe: return {"rank":Supply.BUSY,"text":machine+"在补别的货"}
+	if recipe not in f.production.learned.get(id,[]):
+		return {"rank":Supply.TRY,"text":"可以在%s试做%s"%[machine,name]}
+	var pause:String=f._pause_reason(unit,s.weather_name())
+	if pause: return {"rank":Supply.PAUSED,"text":machine+"未投料，"+pause}
+	var spec:=Catalog.machine_recipe(unit,recipe)
+	var origin:="包里"
+	if rule:
+		# 挂牌的机子只看原补货柜，背包里同名的货不能让它开工。
+		origin="补货柜里"
+		var quote:Dictionary=f.auto_info(s,id)
+		if not quote.ready:
+			var reason:String=quote.status
+			if reason=="已备足" or reason.begins_with("再用掉"): reason="还没到补货的时候"
+			return {"rank":Supply.SHORT,"text":machine+"未投料，"+reason}
+		spec=Catalog.machine_recipe(unit,recipe,quote.lots)
+	else:
+		# 同一台机器可以做肉汤或鱼汤，按实际备料挑。并批也只看一次开机。
+		var lots:=mini(Catalog.lot_capacity(unit,recipe),ceili(float(qty)/spec.out[line.kind]))
+		for n in range(lots,0,-1):
+			spec=Catalog.machine_recipe(unit,recipe,n)
+			var missing:Dictionary=Fluid.shortfall(s.inv,recipe,unit.tier) if recipe in Catalog.WATER_LINES else f.outstanding(s,spec.need,f.available(s,spec.need))
+			if not missing: break
+			if n==1: return {"rank":Supply.SHORT,"text":machine+"未投料，包里缺"+Catalog.list_text(s.inv,missing)}
+	var time:="，通常要 %d 晚"%spec.days if spec.days else "，当场能做好"
+	if spec.days>nights: time="，常规工期赶不上取货"
+	var amount:="%d%s"%[spec.out[line.kind],Lines.unit(line)]
+	return {"rank":Supply.ENOUGH,"text":"%s未投料，%s的料够做 %s%s%s"%[machine,origin,amount,name,time]}
 
 static func _production(s,line:Dictionary,qty:int,due:int) -> Array:
 	var kind:String=line.kind
 	var water:=kind=="distilled"
-	var unit_name:=Lines.unit(line).strip_edges()
 	var pending:=mini(qty,_untested(s,line)) if water else 0
-	var name:String="蒸馏水" if water else s.inv.info(kind).name
 	if pending==qty: return ["整瓶蒸馏水　%d 瓶待验"%pending,_testing(s,qty)]
-	var made:=0
-	var ready:=0
-	var first:=0
-	var first_active:=0
-	var can_boost:=false
-	var machine:=""
-	var materials:=""
+	var name:=Catalog.material_name(s.inv,kind)
+	var each:=Lines.unit(line)
+	var nights:int=due-s.day.day
+	var report:={"tray":0,"started":0,"stopped":0,"reason":"","problem":"","left":0,"boost":false}
+	var next:={"rank":Supply.NONE,"text":"店里还没有能做%s的设备"%name}
 	for id in s.facilities.units:
-		var unit:Dictionary=s.facilities.units[id]
-		if unit.level<0 or unit.has("eta") or not Catalog.PLANS.has(unit.plan) or unit.plan=="tailor": continue
-		for line_id in Catalog.lines_for(unit.plan,unit.tier):
-			var spec:=Catalog.machine_recipe(unit,line_id)
+		var u:Dictionary=s.facilities.units[id]
+		if u.level<0 or u.has("eta") or not Catalog.PLANS.has(u.plan) or u.plan=="tailor": continue
+		if u.batch and Catalog.LINES[u.batch.line][1].has(kind):
+			_current_batch(s,id,line,report)
+			continue
+		for recipe in Catalog.lines_for(u.plan,u.tier):
+			var spec:=Catalog.machine_recipe(u,recipe)
 			if not spec.out.has(kind) or not water and spec.quality<line.min_q: continue
-			if water and unit.tier==3: can_boost=true
-			var projection:=_possible(s,id,line_id,kind,due,line.get("fresh",false))
-			if not machine: machine=Catalog.PLANS[unit.plan][0]
-			made+=int(projection.made)
-			ready+=int(projection.ready)
-			if projection.ready and (first_active==0 or first_active>projection.first): first_active=projection.first
-			if projection.first and (first==0 or first>projection.first):
-				first=projection.first
-				machine=Catalog.PLANS[unit.plan][0]
-				var lots:=mini(Catalog.lot_capacity(unit,line_id),ceili(float(qty-pending)/spec.out[kind]))
-				if lots>1: spec=Catalog.machine_recipe(unit,line_id,lots)
-				var shortfalls:Dictionary=Fluid.shortfall(s.inv,line_id,unit.tier) if water else s.facilities.outstanding(s,spec.need,s.facilities.available(s,spec.need))
-				var action:="同做 %d 批"%lots if lots>1 else "开工"
-				materials=action+"还缺 "+Catalog.list_text(s.inv,shortfalls) if shortfalls else ""
-			break
-	var notes:=[]
-	var pending_text:="%d 瓶待验　"%pending if pending else ""
-	if not machine:
-		notes.append(pending_text+("蒸馏设备和工业净水设备都能用，得备原水和能源券。" if water else _craft_source(kind,name,line.min_q)))
-	elif not made and not can_boost:
-		notes.append(pending_text+"%s赶不及，得另找现成的%s"%[machine,name])
-	else:
-		var gap:=maxi(0,qty-pending-made)
-		var end:="　还缺 %d %s"%[gap,unit_name] if gap else ""
-		var method:="交货前按常规生产"
-		if line.get("fresh",false): method="%s　%s出锅"%[machine,Relative.when(due,s.day.day)]
-		notes.append(pending_text+"%s，最多出 %d %s%s"%[method,made,unit_name,end])
-		if gap and can_boost: notes.append("三级设备加速　每批耗储能 %d 点　酸雨停机时除外"%Catalog.BOOST_COST)
-		elif ready: notes.append("已投料 %d %s　首批%s可领"%[ready,unit_name,Relative.when(first_active,s.day.day)])
-		elif materials!="": notes.append(materials)
-		else: notes.append("%s　首批最早%s可领"%[machine,Relative.when(first,s.day.day)])
+			var option:=_next_batch(s,id,recipe,line,qty-pending,nights)
+			if option.rank>next.rank: next=option
+	var parts:=PackedStringArray()
+	if pending: parts.append("%d 瓶待验"%pending)
+	if report.tray: parts.append("托盘上 %d%s"%[report.tray,each])
+	var working:int=report.started+report.stopped
+	if working: parts.append("已投料 %d%s"%[working,each])
+	if report.stopped:
+		var some:="其中 %d%s"%[report.stopped,each] if report.started else ""
+		parts.append(some+report.reason)
+	if not (report.tray or working):
+		parts.append(report.problem if report.problem and next.rank<Supply.SHORT else next.text)
+	elif report.boost and not report.stopped:
+		parts.append("加速耗储能 %d 点"%Catalog.BOOST_COST)
+	elif report.started and report.left>nights and not report.boost:
+		parts.append("常规工期赶不上取货")
+	if report.tray or working or report.problem and next.rank<Supply.SHORT:
+		parts[0]=name+"　"+parts[0]
+	var notes:=["　".join(parts)]
 	if water: notes.append(_testing(s,qty))
 	return notes
 

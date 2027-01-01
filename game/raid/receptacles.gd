@@ -79,6 +79,55 @@ static func label(loc: String) -> String:
 	if kind(loc)=="salvage": return Salvage.PARTS[style(loc)].name
 	return LOCAL_NAMES.get(style(loc),LABELS[kind(loc)])
 
+# 街上看到的是外壳。已经搜过、还有东西在里面，与只剩空壳分开。
+# 只读此次翻找和实物原址。开局、补货和读档不再另存一份开合记录。
+enum Shell { SHUT, SEARCHED, EMPTY }
+const LIDS:={
+	"parcel":[Vector2(60,42),Vector2(60,44),Vector2(80,57)],
+	"crate":[Vector2(72,54),Vector2(72,57),Vector2(72,82)],
+	"bin":[Vector2(58,70),Vector2(58,72),Vector2(58,99)]
+}
+
+static func shell(inv,loc:String,contents:Array)->Shell:
+	if contents.is_empty(): return Shell.EMPTY
+	for item in contents:
+		if inv.field.examined.get(item.id,0.)>0. or inv.field.sources.has(item.id):
+			return Shell.SEARCHED
+	# 拿了第一件就收手，其余可能还没来得及摸到。
+	for source in inv.field.sources.values():
+		if source[0]==loc: return Shell.SEARCHED
+	return Shell.SHUT
+
+## 只在已补过货的露天箱子完全没有可做的事时略过开箱。
+## 私人物品寄存、旧货原格、地上掉件、未拆铅封、室内线索仍可照常操作。
+static func empty_feedback(s,loc:String)->String:
+	if not s.harbor.roaming or s.harbor.area!="street": return ""
+	var t=s.harbor.trail
+	if loc=="" or not t.stamps.has(loc): return ""
+	if t.road:
+		if Trail.Roads.bin_id(t.road)!=loc: return ""
+	elif t.current().bin!=loc: return ""
+	if kind(loc)=="salvage" or LOCAL_NAMES.has(style(loc)) or s.inv.field.can_stash("bag",loc): return ""
+	if s.inv.list_at(loc) or s.inv.list_at("ground_"+loc) or s.inv.field.loose.has(loc): return ""
+	if t.seals.get(loc,"")=="sealed" or s.case_available(loc): return ""
+	if s.inv.items.values().any(func(item):return item.home==loc): return ""
+	for source in s.inv.field.sources.values():
+		if source[0]==loc: return ""
+	if loc==Trail.LAUNDRY_BOX: return "只剩个空纸盒了。"
+	return label(loc)+"里空了。"
+
+# 基座和脚点固定。只把掀开的盖子和翻出来的纸耳纳入可点击范围。
+static func reach(inv,loc:String,foot:Vector2)->Rect2:
+	var rect:=bounds(loc,foot)
+	var family:=kind(loc)
+	var variant:=style(loc)
+	if not LIDS.has(family) or LOCAL_NAMES.has(variant): return rect
+	var state:=shell(inv,loc,inv.list_at(loc))
+	var lift:=Vector2(0,LIFT.get(variant,0))
+	var measure:Vector2=LIDS[family][state]
+	var size:Vector2=lift+(rect.size-lift)*(measure/SIZE[family])
+	return Rect2(foot-Vector2(size.x*.5,size.y),size)
+
 ## 街景绘制和鼠标命中都从脚点向上量，柜门上沿也能点到。
 static func bounds(loc: String, foot: Vector2) -> Rect2:
 	var variant := style(loc)

@@ -52,10 +52,8 @@ static func use_for(s,item:Dictionary,style:String) -> String:
 		var partner:Dictionary=s.local_trade.BONDS[key]
 		if s.local_trade.dates.get(key,0)!=s.day.day and s.local_trade.eligible(key,item):
 			return partner.name+"正在收这种货。"
-	if style in ["canvas","sewing"]:
-		return "明天主柜散客加价\n布料 +%d G　裁成布贴 +%d G"%[s.flow.counter_book.RAW_PAY,s.flow.counter_book.MADE_PAY]
 	if style=="punch" and s.facilities.units.values().any(func(u):return u.plan=="reclaim" and u.level>=0 and not u.return_spring):
-		return "这根发条能装到分拣台上，每批多做一份修理包。"
+		return "这根发条，跟分拣台的爪槽一样宽。"
 	return PARTS[style].use
 
 static func take(s,loc:String,uid:String,quiet:bool) -> String:

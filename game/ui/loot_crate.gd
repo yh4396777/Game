@@ -201,8 +201,9 @@ func paint_transfers(c: CanvasItem, inv, bag: Dictionary) -> void:
 		var size := roundi(lerpf(moving.step,bag.step,f)*(1.+arc*.065))
 		var shape: String = inv.info(item.kind).shape
 		var rotation := Grid.orientation(item)
-		Icons.draw_pack(c,item.kind,at+Vector2(6,8+arc*14),shape,rotation,size,Color(0,0,0,.5))
-		Icons.draw_pack(c,item.kind,at,shape,rotation,size,Color.WHITE)
+		var model:=Icons.Charcoal.study(item)
+		Icons.draw_pack(c,model,at+Vector2(6,8+arc*14),shape,rotation,size,Color(0,0,0,.5))
+		Icons.draw_pack(c,model,at,shape,rotation,size,Color.WHITE)
 
 func _light(c: CanvasItem, area: Rect2, at: Vector2, radius: float, tone: Color) -> void:
 	if not _beam:
@@ -274,12 +275,16 @@ func paint_box(c: CanvasItem, box: Rect2, area: Rect2) -> void:
 	c.draw_texture_rect_region(PROPS,Rect2(-13,-5,26,49),CLASP,Color(1.3,1.18,.99))
 	c.draw_set_transform(Vector2.ZERO,0)
 
-func search_light(c: CanvasItem, area: Rect2, at: Vector2) -> void:
-	if not area.has_point(at) or T.reduced:
-		at = area.position + area.size * Vector2(.32,.33)
-	var brightness := .27 if lit else .115
-	if T.deep: brightness *= .45
-	_light(c, area, at, area.size.y * (.83 if lit else .65),Color(1.,.85,.53,brightness))
+func search_light(c: CanvasItem, area: Rect2, at: Vector2,hand:=false,oil:=false) -> void:
+	if not lit: return
+	# 正在辨认时跟随取物的手。翻完以后才让指针扫过箱底。
+	if not area.has_point(at) or (T.reduced and not hand):
+		at=area.position+area.size*Vector2(.42,.32)
+	var reach:=minf(area.size.y*.8,area.size.x*.48)
+	var fill:=Color(1.,.72,.41,.21) if oil else Color(.97,.93,.79,.24)
+	if T.deep: fill.a*=.63
+	_light(c,area,at,reach*(1.17 if oil else 1.),fill)
+	if not oil: _light(c,area,at,reach*.52,Color(.95,.96,.93,fill.a*.6))
 
 # A pinhole projection keeps both rails attached to the same axle while
 # bringing the front edge closer to the camera as it passes vertical.

@@ -58,35 +58,30 @@ func run()->void:
 	check(s.market.execute(s,"accept:"+o.id)=="","实接邮局两件雨衣")
 	var first:String=s.inv.add("raincoat","bag",65,"夜探")
 	s.inv.add("raincoat","bag",65,"夜探")
-	var cargo:=[{"port":"R","uid":first}]
-	var expected:Array=s.coast.quote(s,cargo)
-	check(Advice.shipping(s,expected)==PackedStringArray(["发船后，雨巷邮局的雨衣还差 1 件"]),"两件无标记仍需留货")
-	var spare:String=s.inv.add("raincoat","shelf",60,"补货")
-	var cash:int=s.day.cash
-	check(s.coast.sail(s,cargo,expected,s.day.day)!="" and s.day.cash==cash and s.inv.items.has(first),"报价后变动不发船")
-	check(s.market.toggle_tag(s,o.id,first)=="","盖邮局戳")
-	check(Advice.shipping(s,cargo)==PackedStringArray(["雨衣　清除订单标记"]),"三件余两件，只清标记")
-	s.local_trade.progress.R=2
-	s.local_trade.claimed.R=true
 	g._sync(true)
 	await process_frame
-	g.show_page("coast","local")
-	hit("voyage/sample:R")
-	hit("voyage/send:R:"+first)
-	check(shown("清除订单标记") and not shown("还差"),"送样前核对实物")
+	check(Trip.visit(g,"R") and Trip.meet(g),"开船去苇湾找秋婶")
+	if g.panel.page!="quay":
+		await _farewell("Transfer advice")
+		return
+	var table=g.panel.card.trade
+	check(Trip.offer(g,first) and "雨巷邮局的雨衣还差 1 件" in table._warning,"两件无标记仍需留货")
+	var expected:Dictionary=table.quote.duplicate(true)
+	var spare:String=s.inv.add("raincoat","shelf",60,"补货")
+	var cash:int=s.day.cash
+	check(s.coast.sell(s,expected)!="" and s.day.cash==cash and s.inv.items.has(first),"另有替补后旧后果失效")
+	key(KEY_ESCAPE)
+	check(s.market.toggle_tag(s,o.id,first)=="","盖邮局戳")
+	check(Trip.offer(g,first) and "清除订单标记" in table._warning and "还差" not in table._warning,"三件余两件，只清标记")
 	s.inv.remove(spare)
-	hit("voyage/deal:R")
-	check(s.inv.items.has(first) and s.day.cash==cash and s.local_trade.remaining(s)==1,"撤去替补后不能继续用旧报价送样")
+	key(KEY_E)
+	check(s.inv.items.has(first) and s.day.cash==cash and not table.quote,"撤去替补后不能继续用旧报价")
 	check(s.market.toggle_tag(s,o.id,first)=="","去掉邮局戳")
-	g.show_page("coast","sea")
-	hit("voyage/load:R:0")
-	hit("voyage/pick:R:"+first)
-	hit("voyage/cargo")
-	check(shown("雨巷邮局的雨衣还差 1 件"),"发船前显示无标记的真实缺口")
+	check(Trip.offer(g,first) and "雨巷邮局的雨衣还差 1 件" in table._warning,"交货前显示无标记的真实缺口")
 	await _picture("warning")
 	s.inv.add("raincoat","shelf",60,"补货")
-	hit("voyage/sign")
-	check(s.inv.items.has(first) and not s.coast.voyage and s.day.cash==cash,"船单变更后不重复签收")
+	key(KEY_E)
+	check(s.inv.items.has(first) and not s.coast.voyage and s.day.cash==cash,"货变更后不交割")
 	g.queue_free()
 	await process_frame
 	print("Transfer advice ",checks," checks, ",errors," failed")

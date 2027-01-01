@@ -249,8 +249,8 @@ func _panels() -> bool:
 	key(KEY_ESCAPE)
 	check(form.held=="" and form.layout.is_empty() and panel.page=="market","cancel grab")
 	var pos:Vector2=form.global_position
-	mouse(pos+Vector2(95,52),true)
-	mouse(pos+Hold.GRID+Vector2(43,43),false)
+	mouse(pos+form.sample_rect(0).get_center(),true)
+	mouse(pos+form.grid+Vector2(43,43),false)
 	check(form.layout.has("turntable"),"pointer drag")
 	key(KEY_4)
 	key(KEY_ENTER)

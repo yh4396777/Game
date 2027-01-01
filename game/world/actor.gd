@@ -4,6 +4,7 @@ extends Node2D
 signal planted
 
 const Locomotion=preload("res://world/locomotion.gd")
+const Walk=preload("res://world/walk_cycle.gd")
 const CYCLE_PX := Locomotion.CYCLE
 const TREADS := 13
 const ASCEND := .185
@@ -319,7 +320,8 @@ func visit(m,delta: float) -> void:
 	var target := ENTRY if leaving else DESK
 	var distance := position.distance_to(target)
 	position = position.move_toward(target,delta*(156. if leaving else 144.))
-	var walking := position!=target
+	# 最后一步仍有实际位移，到达后的下一拍再收脚。
+	var walking := distance>0.
 	pose(-1 if leaving else 1,walking)
 	if walking: travel("walk",distance-position.distance_to(target))
 	elif leaving:
@@ -330,6 +332,10 @@ func visit(m,delta: float) -> void:
 func pose(facing: int, walking: bool) -> void:
 	var direction := -1 if facing < 0 else 1
 	if direction != _direction:
+		if _role!="player" and walking and _phase=="walk":
+			# 掉头时优先用靠近来路的脚。它已蹬离地面时改由另一脚承重。
+			var rear_down:=fposmod(stride,.5)<=Walk.OFF/Walk.BEATS-.5
+			stride=.25 if (stride<.5)!=rear_down else .75
 		_direction = direction
 	if _role == "patrol":
 		# 巡逻位置由夜探模拟推进。同一物理帧的重复同步不应推进两次。
@@ -367,9 +373,9 @@ func travel(phase: String, distance: float, depth:=0.) -> void:
 		if previous != "idle":
 			stride = 0.25
 		return
-	if distance <= 0: return
-	if _role=="player" and phase=="walk" and previous=="idle":
+	if phase=="walk" and previous=="idle":
 		stride=Locomotion.start(_direction)
+	if distance <= 0: return
 	# 进出平台只转身收脚，不能因横向速度变更额外触发楼梯脚步。
 	if phase=="in":
 		stride=fposmod(lerpf(_turn_phase,_leading_foot,depth),1.)

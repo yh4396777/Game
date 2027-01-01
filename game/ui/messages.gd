@@ -5,12 +5,12 @@ const Stock=preload("res://shop/supplies.gd")
 const Faces=preload("res://world/cast_faces.gd")
 const WATER=preload("res://art/echo.png")
 const SKY=preload("res://art/far.png")
-const TOP=Color("17282d")
-const SEA=Color("b4c8ca")
-const PALE=Color("f1f3eb")
-const JADE=Color("9bcfba")
-const INK=Color("112326")
-const LINE=Color("aec5c630")
+const TOP=Color("181e20")
+const SEA=T.MINT
+const PALE=T.PAPER
+const JADE=T.MINT
+const INK=T.INK
+const LINE=T.RULE
 const ASK:="我交了通行联。车号还在。"
 const PRINT:="该联只登记车辆，不列乘员。请补交门岗留存的副联，须有您本人的签名。"
 const OPENING:="听说你开店了？你确定自己知道怎么跟顾客说话？"
@@ -69,11 +69,11 @@ func setup(phone)->void:
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
 	var bar:=scroll.get_v_scroll_bar()
-	var track:=T.box(Color("0d1a2044"))
+	var track:=T.box(Color(INK,.32))
 	track.set_content_margin_all(5)
 	bar.add_theme_stylebox_override("scroll",track)
 	for state in ["grabber","grabber_highlight","grabber_pressed"]:
-		var grip:=T.box(Color("b9dfd9bd") if state=="grabber" else PALE,Color.TRANSPARENT,0,4)
+		var grip:=T.box(Color(SEA,.8) if state=="grabber" else PALE,Color.TRANSPARENT,0,2)
 		grip.set_content_margin_all(5)
 		bar.add_theme_stylebox_override(state,grip)
 	feed=Control.new()
@@ -107,20 +107,21 @@ func _draw()->void:
 	draw_rect(glass,TOP)
 	var cut:=Vector2(SKY.get_height()*float(W)/H,SKY.get_height())
 	draw_texture_rect_region(SKY,glass,Rect2((SKY.get_size()-cut)*.5,cut))
-	draw_rect(glass,Color("0a181e",.96 if T.deep else (.91 if flat else .52)))
+	draw_rect(glass,Color(INK,.96 if T.deep else (.89 if flat else .68)))
 	draw_rect(Rect2(0,0,W,43 if flat else TOP_H),TOP)
 	if not flat: draw_line(Vector2(0,105),Vector2(W,105),LINE)
 	for i in 4:
 		var bars:=4+i*3
 		draw_rect(Rect2(19+i*6,28-bars,4,bars),SEA)
-	T.text(self,"短信",55,roundi(21+small*.4),small,SEA)
-	T.text(self,"%02d:00"%s.day.hour,310,roundi(21+small*.4),small,SEA,157,HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_string(T.FONT,Vector2(55,roundi(21+px*.4)),"短信",HORIZONTAL_ALIGNMENT_LEFT,180,px,PALE)
+	draw_string(T.FONT,Vector2(310,roundi(21+small*.4)),"%02d:00"%s.day.hour,HORIZONTAL_ALIGNMENT_RIGHT,157,small,SEA)
 	if foot<H:
-		draw_rect(Rect2(0,foot,W,H-foot),Color("102126f9"))
-		draw_line(Vector2(0,foot),Vector2(W,foot),Color("a5d4c450"),1.)
+		draw_rect(Rect2(0,foot,W,H-foot),Color(TOP,.98))
+		draw_line(Vector2(0,foot),Vector2(W,foot),LINE,1.)
 
 func _text(host,body:String,r:Rect2,font:int,color:Color,align:=0)->Label:
 	var l:=T.label(host,body,r,font,color,align)
+	l.add_theme_font_override("font",T.FONT)
 	l.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 	return l
 
@@ -146,19 +147,18 @@ func _face(c:CanvasItem,at:Vector2,r:float,who:String)->void:
 	c.draw_arc(at,r,0,TAU,48,Color("e8f1df66"),1.,true)
 
 func _stamp(line:String)->void:
-	var l:=_text(feed,line,Rect2(12,y,463,small+11),small,PALE,1)
-	l.add_theme_color_override("font_shadow_color",TOP)
+	_text(feed,line,Rect2(12,y,463,small+11),small,PALE,1)
 	y+=small+19
 
 func _bubble(body:String,sent:=false)->void:
 	var same:=previous==int(sent)
 	if previous!=-1: y+=8 if same else 16
-	var width:=mini(359,ceili(T.FONT.get_multiline_string_size(body,0,-1,px).x)+32)
+	var width:=mini(379,ceili(T.FONT.get_multiline_string_size(body,0,-1,px).x)+32)
 	var left:=W-25-width if sent else 81
-	var l:=_text(feed,"",Rect2(left,y,width,1),px,Color.BLACK if T.deep else INK)
+	var l:=_text(feed,"",Rect2(left,y,width,1),px,T.DEEP if T.deep else INK)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var fill:Color=(Color("b7fadd") if T.deep else JADE) if sent else (Color.WHITE if T.deep else PALE)
-	var bg:=T.box(fill,Color.TRANSPARENT,0,7)
+	var fill:Color=JADE if sent else (T.FOCUS if T.deep else PALE)
+	var bg:=T.box(fill,Color.TRANSPARENT,0,3)
 	bg.set_content_margin_all(15.)
 	bg.content_margin_top=6. if T.large else 9.
 	bg.content_margin_bottom=7. if T.large else 10.
@@ -189,7 +189,7 @@ func _key(title:String,cmd:String,r:Rect2,row:=true)->Button:
 	b.add_theme_font_override("font",T.FONT)
 	for state in ["normal","hover","pressed","focus","disabled"]:
 		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-	b.add_theme_color_override("font_color",PALE if row else JADE)
+	b.add_theme_color_override("font_color",PALE if row else T.GOLD)
 	b.draw.connect(_edge.bind(b,row))
 	return b
 
@@ -197,8 +197,8 @@ func _edge(b:Button,row:bool)->void:
 	var box:=Rect2(Vector2.ZERO,b.size)
 	if row: b.draw_line(Vector2(0,b.size.y-1),Vector2(b.size.x,b.size.y-1),LINE)
 	if b.has_focus() or b.is_hovered() or b.button_pressed:
-		b.draw_rect(box,Color(JADE,.28 if b.button_pressed else .12))
-		b.draw_rect(Rect2(0,4,4,b.size.y-8),PALE if T.deep else JADE)
+		b.draw_rect(box,Color(JADE,.19 if b.button_pressed else .095))
+		b.draw_rect(Rect2(2,8,3,b.size.y-16),T.FOCUS if T.deep else T.GOLD)
 
 func _options(rows:Array,heading:="",selected:=0)->void:
 	var step:=70 if T.large else 59
@@ -221,16 +221,16 @@ func _composer(body:String,cmd:String,draft:=false)->void:
 		edit.grab_focus()
 	var l:=_text(self,"",Rect2(22+offset,foot+6,337-offset,H-foot-12),px,PALE)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	l.text=body
+	l.text=body.replace("。车号","。\n车号") if T.large and body==ASK else body
 	l.draw.connect(func():
-		l.draw_line(Vector2(0,l.size.y-6),Vector2(l.size.x,l.size.y-6),Color("82b19e"),1.5,true))
+		l.draw_line(Vector2(0,l.size.y-6),Vector2(l.size.x,l.size.y-6),SEA,1.5,true))
 	l.accessibility_name="待发送　"+body
 	var b:=_key("发送",cmd,Rect2(370,foot+(H-foot-58)*.5,99,58),false)
 	b.accessibility_name="发送　"+body
-	b.add_theme_stylebox_override("normal",T.box(JADE))
+	b.add_theme_stylebox_override("normal",T.box(T.GOLD))
 	b.add_theme_color_override("font_color",INK)
 	for state in ["hover","focus","pressed"]:
-		b.add_theme_stylebox_override(state,T.box(PALE,Color("619483"),3))
+		b.add_theme_stylebox_override(state,T.box(PALE,T.GOLD,3))
 		b.add_theme_color_override("font_"+state+"_color",INK)
 
 func _first()->void:
@@ -303,12 +303,12 @@ func _inbox_row(b:Button,row:Array)->void:
 	if row[3]:
 		b.draw_circle(Vector2(69,mid-21),10,TOP,true,-1,true)
 		b.draw_circle(Vector2(69,mid-21),7,Color("f3b273"),true,-1,true)
-	T.text(b,row[0],93,mid-4,px,PALE,354)
+	b.draw_string(T.FONT,Vector2(93,mid-4),row[0],HORIZONTAL_ALIGNMENT_LEFT,354,px,PALE)
 	var preview:String=row[1].replace("\n"," ")
 	if T.FONT.get_string_size(preview,0,-1,small).x>345:
 		while T.FONT.get_string_size(preview+"…",0,-1,small).x>345: preview=preview.left(-1)
 		preview+="…"
-	T.text(b,preview,93,mid+small+5,small,SEA,350)
+	b.draw_string(T.FONT,Vector2(93,mid+small+5),preview,HORIZONTAL_ALIGNMENT_LEFT,350,small,SEA)
 
 func _neighbour(job:String)->void:
 	var n=s.neighbours

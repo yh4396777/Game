@@ -65,6 +65,9 @@ static func place(items:Array,wood:Rect2)->Array[Rect2]:
 	return boxes
 
 static func draw(c:CanvasItem,kind:String,box:Rect2)->void:
+	if Charcoal.Indigo.CUTS.has(kind):
+		Charcoal.Indigo.draw(c,kind,box,Color.WHITE,false,0,true)
+		return
 	kind=_model(kind)
 	if kind=="empty_tall": kind="empty_bottle"
 	if kind=="plank":

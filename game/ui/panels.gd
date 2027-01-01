@@ -1,4 +1,5 @@
 extends Control
+const SpringJaw=preload("res://ui/spring_jaw.gd")
 const Relative=preload("res://core/relative_time.gd")
 ## Each view is a projection of the session. Only the game controller mutates it.
 signal command(id: String)
@@ -67,7 +68,8 @@ var deep_ink := false:
 	set(value):
 		deep_ink = value
 		T.deep = value
-var _size := 28
+var _size := T.SPEECH
+var look:=preload("res://ui/dialogue_look.gd").new()
 var _phrases: Array[String] = []
 var _reveal: Tween
 var _fade: Tween
@@ -97,7 +99,7 @@ func _category(id: String, value: String) -> String:
 func _focus_scope() -> String:
 	# A bill and its list share one wash but have different keyboard positions.
 	if page=="market" and arg.begins_with("freight:"): return "market/waybill"
-	if page in ["coast","mail"]: return page+"/"+arg
+	if page=="mail": return page+"/"+arg
 	return _category(page,arg)
 
 func _remember() -> void:
@@ -128,7 +130,7 @@ func _present(from: String, origin: Vector2, returning_to_case:bool) -> void:
 	if not fresh: duration=0.
 	elif page in ["market","industry","skills"] and from.begins_with(page+"/") and not first: duration=.095
 	var area:=Rect2()
-	if card and (page=="night" and arg=="filter" or page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]):
+	if card and page not in ["night","routes","dialog","more","talk","bid","reserve","purchase","first_note"]:
 		area=card.get_rect()
 	if area.has_area() and not (card and card.get_meta("own_surface",false)):
 		_wash=InkPage.new()
@@ -151,6 +153,8 @@ func _present(from: String, origin: Vector2, returning_to_case:bool) -> void:
 			sound.cue(sound.SearchSound.opening(arg))
 	elif sound and page=="inspect" and fresh:
 		sound.SearchSound.inspect(sound,s.inv.items.get(arg,{}).get("kind",""))
+	elif sound and fresh and page=="night" and card and card.name=="NightThreshold":
+		sound.cue("latch")
 	elif sound and fresh and page not in ["dialog","more","talk","baker","street_talk","stall_talk","listening","field_talk","phone","radio","trunk","hands","sew","echo","inspect","lock"]:
 		sound.page_turn(_subject if first and wet and not quiet_motion else -1)
 	if page=="pause" and from=="": _focus_memory.erase("pause")
@@ -185,6 +189,7 @@ func setup(session, audio) -> void:
 		pins.bind(self)
 
 func clear(switching:=false) -> void:
+	look.finish(self,false)
 	# 面板可能先于场景消费方向键。换页和收起时，选过图标的那次按下不能延续成走路。
 	if switching or visible:
 		for action in ["harbor_left","harbor_right"]:
@@ -204,7 +209,7 @@ func clear(switching:=false) -> void:
 	_motion=null
 	if not switching:
 		set_meta("handset_shown",false)
-		for transient in ["from_stock","desk_origin","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","coast_link","supply_origin","journal_source","journal_phone","map_phone","retreat_phone"]:
+		for transient in ["from_stock","desk_origin","sourcing_order","sourcing_kind","sourcing_catalog","facility_cart_back","supply_origin","journal_source","journal_phone","map_phone","retreat_phone"]:
 			if has_meta(transient): remove_meta(transient)
 	_remember()
 	_release_reading()
@@ -247,8 +252,9 @@ func clear(switching:=false) -> void:
 	if pins and not switching: pins.refresh(true)
 
 func _draw() -> void:
+	if look.active(): return
 	match page:
-		"pack","night","routes","echo","inspect","radio","lock","trunk","skills","phone","hands","sew","foley","parcel","vitrine":
+		"pack","night","routes","echo","quay","pilot","inspect","radio","lock","trunk","skills","phone","hands","sew","foley","parcel","vitrine":
 			return
 		"first_note":
 			T.shade(self,Rect2(0,0,1230,900),Vector2(.21,.5),.78)
@@ -261,7 +267,7 @@ func _draw() -> void:
 			draw_line(Vector2(236,226),Vector2(686,226),Color("33372eb3"),1.3,true)
 			draw_line(Vector2(236,229),Vector2(686,229),Color("33372e87"),1,true)
 		"dialog","more","talk","bid","reserve","purchase","baker","street_talk","stall_talk","listening","field_talk":
-			if counter_tools and counter_tools._opened: return
+			if counter_tools and (counter_tools._opened or counter_tools.mode!=""): return
 			if _slip.has_area() and not (_flow and _flow.reviewing):
 				Band.paint(self,_slip.position.y,deep_ink)
 		_:
@@ -298,6 +304,10 @@ func _btn(title: String, id: String, x: int, y: int, w: int, accent := false, h 
 	return b
 
 func _hover(b: Button) -> void:
+	# 经过别的按钮不能让笔尖离开正在填写的数字或柜名。按下才交给编辑器决定。
+	const NumberEntry=preload("res://ui/count_entry.gd")
+	var writer:=get_viewport().gui_get_focus_owner()
+	if writer is NumberEntry or writer is LineEdit or writer is TextEdit: return
 	if not _building and not b.disabled and b.is_visible_in_tree(): b.grab_focus()
 
 func _focus_tick() -> void:
@@ -314,6 +324,14 @@ func _input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index==MOUSE_BUTTON_LEFT: _last_hit=ev.position
 	if ev is InputEventKey and ev.pressed: _last_hit=Vector2.INF
 	if not visible: return
+	if look.active() or ((_flow or _speech) and not (counter_tools and counter_tools.busy())):
+		if look.handle(self,ev,[card,counter_tools,_wash],true):
+			# 抬头期间松开进门键也要通知现场，否则下一次按下会被当成长按。
+			if ev is InputEventKey and not ev.pressed and ev.keycode==KeyMap.key(KEY_E): return
+			if _flow: _flow._dragging=false
+			if counter_tools: counter_tools.interrupt()
+			get_viewport().set_input_as_handled()
+			return
 	if pins and ev is InputEventMouse and pins.owns(ev.position) and not (_motion and _motion.captured): return
 	if _motion and _motion.handle(self,ev):
 		get_viewport().set_input_as_handled()
@@ -333,7 +351,7 @@ func _input(ev: InputEvent) -> void:
 		get_child(0).handle(ev)
 		return
 	if _speech and not _responses:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and _slip.has_point(ev.position):
 			advance_line()
 			get_viewport().set_input_as_handled()
 		elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_DOWN]:
@@ -378,11 +396,11 @@ func _area(x: float, y: float, w: float, h: float) -> void:
 	card.size = Vector2(w,h)
 	card.mouse_filter = MOUSE_FILTER_IGNORE
 
-func _card(title: String, w: int, h: int, with_close := true) -> void:
+func _card(title: String, w: int, h: int, with_close := true, title_face:Font=null) -> void:
 	_area(1544-w,450-h*.5,w,h)
 	# Illustrated ink already supplies the panel. A second metal rim hid the painting.
 	if page in ["bid","reserve","purchase","first_note"]: card.draw.connect(T.folio.bind(card,Rect2(0,0,w,h)))
-	if title!="": _label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",T.display())
+	if title!="": _label(title,44,20,w-140,60,T.px(T.TITLE)).add_theme_font_override("font",title_face if title_face else T.display())
 	if with_close:
 		var close:=_btn("×","back",w-90,24,50,false,52,T.px(26))
 		close.accessibility_name="返回"
@@ -446,7 +464,7 @@ func view(id: String, value := "") -> void:
 		add_child(counter_tools)
 		counter_tools.setup(self)
 	_present(from,origin,returning_to_case)
-	if id=="facilities" and s.flow.modern and card:
+	if id=="facilities" and s.flow.modern and card and not card is SpringJaw:
 		_motion=WorkspaceMotion.new()
 		_motion.attach(self)
 		if pins: pins.machine(self)
@@ -461,19 +479,6 @@ func _render(id: String, value: String) -> void:
 	arg = value
 	show()
 	queue_redraw()
-	if id=="chain_grip":
-		_choice("锚链暗门","铁闩在另一头。抓住湿链，可以从门边攀过去。\n系缆手套会磨掉 1 点耐久。","攀过锚链","chain_cross","先不走")
-		return
-	if id=="sewer_wade":
-		var offer:Dictionary=s.harbor.trail.Routes.wade_offer(s)
-		if not offer or arg!=s.harbor.trail.Routes.DRAIN:
-			clear()
-			return
-		var wear:="%s会磨损，耐久 %d → %d。"%[offer.name,offer.left,offer.left-1]
-		_choice("退潮泄水管","西潮还没退尽，门闩在另一头。\n"+wear,"蹚水过去","sewer_cross","先不走")
-		card.position.x=56
-		card.set_meta("wade",offer.action)
-		return
 	if id=="barrier":
 		preload("res://ui/gate_detail.gd").open(self,arg)
 		return
@@ -509,8 +514,11 @@ func _render(id: String, value: String) -> void:
 		add_child(workspace)
 		workspace.setup(self)
 		return
-	if id=="coast":
-		preload("res://ui/coastal.gd").render(self)
+	if id=="pilot":
+		preload("res://ui/pilot.gd").new().setup(self)
+		return
+	if id=="quay":
+		preload("res://world/quay.gd").new().setup(self)
 		return
 	if id in ["neighbours","listening"]:
 		preload("res://ui/neighbourhood.gd").render(self)
@@ -676,10 +684,9 @@ func _render(id: String, value: String) -> void:
 			var write := id=="slot_write"
 			_choice("写入存档" if write else "读取存档",store.slot_info(int(arg))+"\n"+("替换这个位置的记录？" if write else "将离开当前进度。"),"确认写入" if write else "确认读取",("write/" if write else "load/")+arg)
 		"reset":
-			var message:="新局会替换当前进度，无法回到本局。"
-			if store and store.incompatible:
-				message="存档版本不兼容，原文件会另存保留。开始新局后，无法继续之前的进度。"
+			var message:String=store.restart_notice() if store else "新局会替换当前进度，无法回到本局。"
 			_choice("新的故事" if arg=="title" else "重新开始",message,"从第一天开始","new")
+			for action in _choices: action.accessibility_description=message
 			_choices.front().grab_focus()
 		"end":
 			var w:=870 if large_type else 740
@@ -755,6 +762,9 @@ func _asked_cash()->bool:
 	return _history.size()==2 and _history[0]=={"voice":"guest","body":_visitor.line} and _history[1]=={"voice":"reply","body":s.trade.FIRST_ASK}
 
 func _reading_input(ev: InputEvent) -> bool:
+	if ev is InputEventKey and ev.pressed and shortcuts.get(ev.keycode)=="trade_pack" and not (ev.alt_pressed or ev.meta_pressed or ev.ctrl_pressed):
+		if not ev.echo: command.emit("trade_pack")
+		return true
 	if _receipt_scroll and ev is InputEventKey and ev.pressed and ev.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
 		_receipt_scroll.scroll_vertical+=roundi(_receipt_scroll.size.y*.75)*(-1 if ev.keycode==KEY_PAGEUP else 1)
 		return true
@@ -768,6 +778,9 @@ func _reading_input(ev: InputEvent) -> bool:
 # Called before the controller handles even a numeric shortcut. History has
 # no callbacks of its own. The only executable replies are the current ones.
 func conversation_allows(id: String) -> bool:
+	if look.active(): return false
+	if id=="trade_pack":
+		return shortcuts.values().has(id) and not (counter_tools and counter_tools.busy())
 	if id=="pause" and (page in ["dialog","more","talk","goods","retail","shutter","bid","reserve","purchase","booking"] or (page=="market" and (arg=="tao" or arg.begins_with("pickup:")))):
 		if _flow: _preferred[page]=_flow.focus
 		_paused_view={"page":page,"arg":arg,"direct":direct_sale,"expanded":expanded,"answered":_responses,"row":row_page}
@@ -787,11 +800,7 @@ func conversation_allows(id: String) -> bool:
 	if s.trade.queue.is_empty() or not is_same(s.trade.queue.front(),_visitor): return false
 	if _visitor.id=="first" and not _responses: return false
 	if id=="dismiss": return shortcuts.has(KEY_SPACE)
-	if id=="close_early":
-		if not shortcuts.has(KEY_C): return false
-		_origin=page
-		if _flow: _preferred[page]=_flow.focus
-		return true
+	if id=="close_early": return false
 	var actions: Array=_active_answers.actions
 	var which:=actions.find(id)
 	# The direct water shortcut can legally fall through to the stock list.
@@ -923,7 +932,7 @@ func _dialog() -> void:
 	_returning=false
 	var choices:=_responses_data(g)
 	_active_answers=choices
-	_spoken=preload("res://core/stock_text.gd").source(g.more if page=="more" else g.line)
+	_spoken=preload("res://core/stock_text.gd").source(choices.get("spoken",g.more if page=="more" else g.line))
 	if g.id=="first" and page=="dialog" and _asked_cash(): _spoken=s.trade.FIRST_BUDGET
 	if page=="more" and g.get("keepsake","")=="foley" and s.neighbours.tried(s):
 		_spoken="哐当！就是这声！再添风扇和杯子，凑四种声音，录四秒就好。录音机我借您，录好给您 %d G。缺道具能租，一样 %d G。"%[s.foley.FEE,s.foley.RENT]
@@ -934,7 +943,7 @@ func _dialog() -> void:
 	elif s.flow.modern and g.id=="tao" and s.market.orders.has("tao") and g.get("heard",false):
 		_spoken="那瓶水就说定了。今天的我也想看看。"
 	if page=="more" and g.id=="tao":
-		_told="星期四那行是老梁写的。跟我搭班的，靠窗那份饭就是给他留的。" if s.lid_read() and (not s.flow.modern or g.get("lid_story",false)) else g.more.get_slice("\n",0)
+		_told="星期四那行是老梁写的。靠窗那份，留给他。" if s.lid_read() and (not s.flow.modern or g.get("lid_story",false)) else g.more.get_slice("\n",0)
 		var past:=_history.duplicate()
 		var current:=_told
 		if s.flow.modern:
@@ -970,7 +979,7 @@ func _dialog() -> void:
 	card.add_child(_cursor)
 	_cursor.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_cursor.draw.connect(_draw_prompt)
-	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	mouse_default_cursor_shape=Control.CURSOR_ARROW
 	_paginate(_spoken)
 	advance_line()
 
@@ -985,6 +994,10 @@ func _place_phrase() -> void:
 	var last:=T.story().get_string_size(tail,0,-1,_size).x
 	_cursor.position=Vector2(Band.LEFT+last+21,rect.end.y-Band.line()*.48)
 	if _byline: _byline.position=Band.name_rect(y).position
+	var width:=last
+	if count>1:
+		width=maxf(width,T.story().get_string_size(_speech.text.get_slice("\n",0),0,-1,_size).x)
+	rect.size.x=clampf(width+30.,120.,rect.size.x)
 	_slip=rect.grow_individual(29,0,29,9)
 	queue_redraw()
 
@@ -1034,6 +1047,7 @@ func _tao_responses(g:Dictionary)->Dictionary:
 	return {"lines":lines,"actions":actions}
 
 func _shop_responses(g:Dictionary)->Dictionary:
+	if g.has("neighbour"): return preload("res://ui/neighbour_sale.gd").choices(self,g)
 	var lines:=[]
 	var actions:=[]
 	var ask:=Dialogue.question(g)
@@ -1219,26 +1233,8 @@ func _answers(last: String, lines: Array, actions: Array, past:=[]) -> void:
 		var g: Dictionary=s.trade.current()
 		if not g.get("important",false):
 			if "dismiss" in actions: shortcuts[KEY_SPACE]="dismiss"
-			if not s.flow.modern or (g.id!="first" and not s.trade.closing): _close_shop()
 	_bind_trade_pack()
 	queue_redraw()
-
-func _close_shop() -> void:
-	# A separate till action, never a numbered dialogue response.
-	var w:=T.px(172 if show_keys else 120)
-	var h:=T.px(52)
-	var left:=1532-w
-	var top:=844-h
-	var close:=T.button(card,"C　提前打烊" if show_keys else "提前打烊",Rect2(left,top,w,h),command.emit.bind("close_early"),false,T.px(20))
-	close.add_theme_color_override("font_color",T.SOFT)
-	var wash:=Control.new()
-	close.add_child(wash)
-	wash.show_behind_parent=true
-	wash.mouse_filter=MOUSE_FILTER_IGNORE
-	wash.draw.connect(func(): T.carbon(wash,Rect2(0,0,w,h).grow(7),.987 if deep_ink else .77))
-	_flow.service=close
-	close.visible=not _flow.reviewing and not _flow.reading
-	shortcuts[KEY_C]="close_early"
 
 func _reserve_guest() -> void:
 	var item: Dictionary=s.inv.items.get(arg,{})
@@ -1263,9 +1259,9 @@ func _reserve_guest() -> void:
 	if current!="": _btn("取消留货","hold_for/free",w-287,y+23,245,false,step,T.px(22))
 
 func _paginate(body: String) -> void:
-	var count:=2 if large_type else 3
+	var count:=2
 	for beat in body.split("\n",false):
-		var rows:=Reading.rows(beat,int(_speech.size.x),_size)
+		var rows:=Reading.speech(beat,_size)
 		for i in range(0,rows.size(),count):
 			_phrases.append("\n".join(rows.slice(i,i+count)))
 

@@ -2,9 +2,12 @@ extends RefCounted
 ## 小满的母带与工作带分开保存。录音只保存演奏动作及借物凭据。
 const Reel=preload("res://world/foley_audio.gd")
 const Device=preload("res://shop/device.gd")
+const Facilities=preload("res://shop/facilities.gd")
 const FEE:=160
 const RENT:=6
 const MAX_HITS:=96
+const MIN_KINDS:=4
+const MIN_SPAN:=4000
 const NAMES:=["老式电风扇","米粒铁罐","空玻璃瓶","搪瓷杯","旧卷闸门","雨伞","剧场唱机"]
 const MOTION:=["转动","摇晃","吹响","敲击","拉动","轻拍","放针"]
 const SOUNDS:=["轮船发动机","海浪","汽笛","船钟","港口机械","雨棚","换幕信号"]
@@ -18,6 +21,19 @@ var master:=[]
 var draft:=[]
 var layout:=START.duplicate(true)
 var _listener:WeakRef
+
+# 进门和柜台上尚未成交的交换只在眼前有效。读档后仍是原来的工作带。
+class Visit:
+	var date:int
+	var tape:Array
+	var rent:int
+	var approach:=0.
+	var offered:=false
+	var passed:=0.
+	const WALK:=1.85
+	const REACH:=.72
+
+var _visit:Visit
 
 func available() -> int:
 	return 7 if archive_click else 6
@@ -49,22 +65,60 @@ func rental(events:Array) -> int:
 		if item.loan: loans[item.n]=true
 	return loans.size()*RENT
 
-func ready(events:Array) -> bool:
-	if types(events)<4: return false
+# 从第一声到最后一声的尾音。空带、开头的空白和带尾外的余音都不计入。
+func recorded_span(events:Array)->int:
+	if events.is_empty(): return 0
 	var start:=Reel.LIMIT
 	for item in events: start=mini(start,int(item.t))
-	return Reel.length(events)-start>=4000
+	return Reel.length(events)-start
 
-func deliver(s) -> String:
-	if not accepted or delivered or s.away() or s.day.shop=="open": return "收市后再给小满送去。"
-	if not ready(draft): return "至少四种声音，录满四秒。"
-	var cost:=rental(draft)
+func ready(events:Array) -> bool:
+	return types(events)>=MIN_KINDS and recorded_span(events)>=MIN_SPAN
+
+func at_counter(s)->bool:
+	if s.foley!=self or not accepted or delivered or s.day.shop=="open" or s.flow.report or s.ending or s.trade.serving: return false
+	return Facilities.fixed_near(s,"till") and s.trade.clues.has("asked:foley") and not s.neighbours.unread(s,"foley")
+
+func wait_at_counter(s)->Visit:
+	if not at_counter(s) or not ready(draft): return null
+	_visit=Visit.new()
+	_visit.date=s.day.day
+	_visit.tape=draft.duplicate(true)
+	_visit.rent=rental(draft)
+	return _visit
+
+func present(s,v:Visit)->bool:
+	return v!=null and v==_visit and at_counter(s) and v.date==s.day.day and v.tape==draft and v.rent==rental(draft) and ready(draft)
+
+func leave(v:Visit)->void:
+	if v==_visit: _visit=null
+
+func advance(s,v:Visit,dt:float)->void:
+	if not present(s,v):
+		leave(v)
+		return
+	if not is_finite(dt) or dt<=0.: return
+	if v.offered: v.passed=minf(v.passed+dt,Visit.REACH)
+	else: v.approach=minf(v.approach+dt,Visit.WALK)
+
+func pass_tape(s,v:Visit)->bool:
+	if not present(s,v) or v.approach<Visit.WALK or v.offered: return false
+	v.offered=true
+	return true
+
+func deliver(s,v:Visit=null) -> String:
+	if not present(s,v):
+		leave(v)
+		return "带子还没交到小满手里。"
+	if not v.offered or v.approach!=Visit.WALK or v.passed!=Visit.REACH: return "带子还没交到小满手里。"
+	var cost:=v.rent
 	if not s.day.post(FEE,"尾款","小满 · 末班船"): return "款项未入账。"
 	if cost: s.day.post(-cost,"租借","拟音道具")
-	master=draft.duplicate(true)
+	master=v.tape.duplicate(true)
+	leave(v)
 	delivered=s.day.day
-	s.day.record("小满抱走了《末班船》。"+s.neighbours.family_news(s))
-	s.day.record("小满看我能拿旧物录出船声，捎来旧货行的名片。银桥戏院有台旧唱机要出手。")
+	s.day.record("小满在柜台收了《末班船》。"+s.neighbours.family_news(s))
+	s.day.record("小满留下老纪的名片。银桥戏院那台海燕在他车上。")
 	return ""
 
 func play(parent:Node) -> Node:
@@ -113,4 +167,5 @@ func restore(data:Dictionary) -> bool:
 	accepted=data.accepted
 	archive_click=data.archive_click
 	delivered=int(data.delivered)
+	_visit=null
 	return true

@@ -2,6 +2,8 @@ extends RefCounted
 ## 整街坐标固定。先留出箱盖、转身、梯脚和机关占地，再落沿街生活痕迹。
 const Roads=preload("res://raid/avenues.gd")
 const Yards=preload("res://raid/yards.gd")
+const Passage=preload("res://raid/service_passages.gd")
+const Chain=preload("res://raid/chain_ladder.gd")
 const Device=preload("res://shop/device.gd")
 const KINDS:=[
 	["line","rack","trolley","loom","net","mending"],
@@ -35,7 +37,7 @@ static func dark(t,index:int) -> bool:
 	return n>=30 and n<=37 and not t.power.has(key(t.road.line,index))
 
 static func _circuit(line:int,index:int) -> String:
-	return key(line,index)+("/west" if index%Roads.SPAN<33 else "/east")
+	return Chain.circuit(line,index)
 
 static func steaming(t,index:int) -> bool:
 	return not t.road.is_empty() and t.local_steam.has(_circuit(t.road.line,index))
@@ -57,6 +59,19 @@ static func _job(line:int,index:int,alt:bool) -> String:
 	var offset:=posmod(n*stride+zone*3+line+int(alt)*2,ACTIONS.size())
 	return ACTIONS[offset]
 
+# 检修阶的卷筒也带着一根回程索。西岗衔三号维修料，东岗衔一号本站旧货。
+# 只在正常复位的末道机器旁接合，砍断卡扣仍能走梯，不能靠断轴带动卷筒。
+static func _return_drum(work:Dictionary,index:int,t)->Dictionary:
+	if not work or work.id!=Yards.SITES[work.key].work.size()-1: return {}
+	var site:Dictionary=Yards.SITES[work.key]
+	var coupled:bool=work.open and not work.broken
+	var line:int=46 if site.watch==17 else 7
+	var offset:=198 if work.x>site.shaft else -198
+	var loc:=Roads.bin_id({"line":site.line,"index":site.stop*Roads.SPAN+line})
+	return {"level":work.level,"x":work.x+offset,"width":103,"kind":"haul" if coupled else "idler",
+		"variant":site.line,"active":coupled and t.power.has(key(site.line,index)),"index":index,
+		"berth":line,"axle":-offset,"broken":work.broken,"source":loc}
+
 static func groups(s,index:int) -> Array:
 	var t=s.harbor.trail
 	if index<0 or index>=Roads.COUNT or t.road.is_empty(): return []
@@ -68,6 +83,8 @@ static func groups(s,index:int) -> Array:
 	var machine:=Yards.station(s,index)
 	var local:=Yards.find_site(line,index)
 	var neighbor:bool=local!="" and Yards.SITES[local].watch-2==n
+	var chain:bool=local!="" and Yards.SITES[local].watch==n
+	var inlet:bool=local!="" and Chain.inlet(Yards.SITES[local])==n
 	var box:=Roads.bin_id(r)
 	var out:=[]
 	for layer in (2 if deck else 1):
@@ -77,10 +94,17 @@ static func groups(s,index:int) -> Array:
 		if not layer:
 			if n in [17,29,49]: reserve.append(827)
 			if neighbor: reserve.append(preload("res://raid/road_folk.gd").PEOPLE[line].x)
-		if deck.get("stairs",false): reserve.append(deck.x)
-		if mechanism: reserve.append(machine.x)
+		if deck.get("stairs",false) and not chain: reserve.append(deck.x)
+		if mechanism:
+			reserve.append(machine.x)
+			var drum:=_return_drum(machine,index,t)
+			if drum:
+				reserve.append(drum.x)
+				if drum.kind=="haul": drum.empty=not t.due(drum.source,s.day.day) and not s.inv.list_at(drum.source)
+				out.append(drum)
 		var seed_value:=hash([line,index,layer,0x660])&0xffffff
 		var job:=_job(line,index,layer==1) if reserve.is_empty() else ""
+		if inlet and layer and job in ACTIONS: job="steam"
 		# 街边小件不撤去原有操作。双巷门之间的两个位置一边放箱，一边留给原设施。
 		var box_x:float=0.
 		if not layer:
@@ -88,15 +112,22 @@ static func groups(s,index:int) -> Array:
 				box_x=Roads.spots(r,street)[box][0]
 				reserve.append(box_x)
 			for x in Roads.portals(line,index).values(): reserve.append(x)
+			var door:=Passage.spot(s,index)
+			if door:
+				reserve.append(door.x)
+				out.append(door)
 		for j in 3:
 			var spread:=121 if j==1 else 71
 			var x:int=Roads.BASE+roundi((j+.5)*Roads.WIDTH/3.)+posmod(seed_value>>(j*6),spread*2+1)-spread
 			if j==1 and box_x and n==Roads.JUNCTION: x=930 if box_x<Roads.STOP_X else 720
+			# 工场绳架悬在两道导轮之间，拉响后在原机位能看到对侧哪一根梯落下。
+			if chain and layer and j==1: x=(Chain.WEST+Chain.EAST)>>1
 			if layer and ((deck.head and x<deck.x-85) or (deck.tail and x>deck.x+85)): continue
 			var blocked:=false
 			for focus in reserve:
 				if absf(focus-x)<(249. if mechanism else 172.): blocked=true
 			if not layer and n in [17,49] and (absf(x-500.)<89 or absf(x-1120.)<89): blocked=true
+			if chain and j!=1 and (absi(x-Chain.WEST)<128 or absi(x-Chain.EAST)<128): blocked=true
 			var pick:=posmod(seed_value+j*5+index,6)
 			var kind:String=KINDS[line][pick]
 			if job!="" and j==1 and not blocked: kind=job
@@ -104,6 +135,8 @@ static func groups(s,index:int) -> Array:
 			var width:=97 if kind=="drain" else (103 if kind=="haul" else (59 if LABEL.has(kind) else 93+seed_value%42))
 			out.append({"level":level,"x":x,"width":width,"kind":kind,"variant":(seed_value+j)%5,
 				"active":steaming(t,index) if kind=="steam" else t.power.has(key(line,index)),"index":index})
+			if chain and kind=="bell" and index==t.road.index: out.back().rig=true
+			if layer and inlet and kind=="steam": out.back().toward=signi(int(Yards.SITES[local].watch)-n)
 	return out
 
 static func fixture(s) -> Dictionary:
@@ -116,6 +149,9 @@ static func fixture(s) -> Dictionary:
 static func point(s) -> Array:
 	var row:=fixture(s)
 	if not row: return []
+	if row.has("berth"):
+		var rope:="三号索" if row.berth==46 else "一号索"
+		return [row.x,row.level,rope+" · 空" if row.empty else "拉"+rope]
 	return [row.x,row.level,LABEL[row.kind]]
 
 # 收音机不脱离背包。只认收好、试收过港务台的那台实物，柜上播放和手持调谐不替代它。
@@ -135,7 +171,7 @@ static func lines_at_winch(s) -> Array:
 	var radio:=receiver(s)
 	var lines:=[]
 	for slot in BERTHS.size():
-		var direct:bool=BERTHS[slot]==CABLES[n]
+		var direct:bool=BERTHS[slot]==row.get("berth",CABLES.get(n,-1))
 		if not direct and radio=="": continue
 		# 箱号从脚下的站点开始算，不能从面板传入任意街道或站号。
 		var dest:int=road.index-n+BERTHS[slot]
@@ -162,7 +198,7 @@ static func use(s,facing:=1) -> String:
 		"steam":
 			var circuit:=_circuit(r.line,r.index)
 			if row.active: t.local_steam.erase(circuit)
-			else: t.local_steam[circuit]=true
+			else: t.local_steam[circuit]=0
 			return "嗒。"
 		"supply":
 			if row.active: t.power.erase(id)

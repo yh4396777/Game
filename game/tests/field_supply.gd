@@ -99,6 +99,7 @@ func _street()->void:
 	check(s.inv.list_at(bin).all(func(i):return Food.factor(i)>0) and not s.inv.pending_loot(),"新货还在世界里")
 
 func _capture(label:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	var folder:=OS.get_environment("FOG_FIELD_SUPPLY_SHOTS")
 	if folder=="" or DisplayServer.get_name()=="headless": return
 	for n in 4: await process_frame

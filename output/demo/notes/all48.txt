@@ -1,0 +1,52 @@
+OK rules 4.32 0 Results: 205 passed, 0 failed
+OK expedition 14.12 0 Results: 690 passed, 0 failed
+OK play 20.26 0 Results: 289 passed, 0 failed
+OK industry 12.35 0 Results: 312 passed, 0 failed
+OK economy 20.04 0 Economy: 3584 passed, 0 failed
+OK campaign 14.58 0 Campaign checks: 56 passed, 0 failed
+OK storage 6.15 0 Save checks: 300 passed, 0 failed
+OK sound 5.41 0 Sound checks: 46 passed, 0 failed
+OK music 5.68 0 Music checks: 28 passed, 0 failed
+OK visits 5.43 0 Visits: 45 passed, 0 failed
+OK opening 16.25 0 Opening checks: 70 passed, 0 failed
+OK visitor_input 15.43 0 Guest input: 75 passed, 0 failed
+OK visitor_stage 9.98 0 Visitor stage: 44 passed, 0 failed
+OK cast_review 17.39 0
+OK decor 16.90 0 Decor checks · 0 failures
+OK motion 16.24 0 Motion · 0 failures
+OK station 15.69 0 Station 198 passed, 0 failed
+OK stage_matrix 12.54 0 Stage matrix | 564 camera states | 0 stills | 0 failed
+OK climate 15.61 0 Climate: 1154 passed, 0 failed
+OK districts 26.16 0 City: 195 passed, 0 failed
+OK bench_models 0.78 0
+OK cinematic 16.08 0 Cinema: 16 checks, 0 failed
+OK hands 20.33 0 Hands: 1200 passed, 0 failed
+OK stitch 15.45 0
+OK commerce 15.33 0 Commerce: 125 passed, 0 failed
+OK counter_reading 16.82 0 Reading 85 checks, 0 failed
+OK business_ui 18.80 0
+OK field_ui 17.10 0 Field UI · 116 checks · 0 failures
+OK ink_ui 18.70 0 Ink: 2020 checks, 0 errors
+OK item_view 17.39 0 Item view · 227 checks · 0 failures
+OK opening_016 20.44 0 Opening 016 162 checks, 0 failed
+OK overnight 17.56 0 Overnight 76 checks, 0 failed
+OK water_book 20.76 0 Water book 395 checks, 0 failed
+OK side_streets 18.16 0 Side streets 396 checks, 0 failed
+OK raincoat_story 18.54 0 Raincoat story 177 checks, 0 failed
+OK phone_016 19.56 0 Handset 2574 checks, 0 failed
+OK settlement_016 5.99 0 Settlement 2355 checks, 0 failed
+OK facilities 5.99 0 FACILITIES checks=785 failures=0
+OK pack16 16.17 0 PACK16 110 checks 0 failures
+OK record_story 8.01 0
+OK facilities_ui 17.08 0 FACILITIES_UI checks=115 failures=0
+OK record_encounter 5.89 0
+OK record_live 24.52 0
+OK night_resupply_016 15.43 0 Night resupply 016: 448 checks, 0 failed
+OK record_visit 40.67 0 Record visit 374 checks, 0 failed
+OK aid 15.64 0
+OK ui_contract 6.61 0 UI contract 906 checks, 0 failed
+OK report_recovery 15.80 0
+OK typography 17.65 0 Typography 2931 checks, 68 views, 500 text nodes, 0 failed
+OK foley 16.49 0 Foley 207 checks, 0 failed
+OK window_display 17.58 0 Vitrine 141 checks 0 failed
+OK parcel 19.32 0 Parcel 315 checks, 0 failed

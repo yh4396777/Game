@@ -26,7 +26,9 @@ const RESIDENTS := {
 	"family":["buyer",Vector2(1268,615),-1,96.],
 	"steward":["buyer",Vector2(445,315),1,109.],
 	"dealer":["vendor",Vector2(592,765),1,99.],
-	"xiaoman":["buyer",Vector2(499,615),1,97.]
+	"xiaoman":["buyer",Vector2(499,615),1,97.],
+	"announcer":["buyer",Vector2(735,465),-1,104.],
+	"bar":["buyer",Vector2(816,465),-1,100.]
 }
 const HEIGHT := 150.0
 const SHOP := Vector2(959,1089)
@@ -57,6 +59,7 @@ var _colors: Array[Color] = []
 var _pixels := Vector2i.ZERO
 var _frame_size := Vector2.ZERO
 var _handover
+var _cross_arm
 var _works:=preload("res://world/yard_machine.gd").new()
 var _vertical:=preload("res://world/vertical_pose.gd").new()
 
@@ -110,14 +113,16 @@ func _family_at(s,ids:Array) -> void:
 		ids.append("lan")
 		if s.harbor.informed: ids.append("family")
 	if not s.flow.modern or s.flow.stage!="trading": return
-	# 旧磅房的取餐记录会跨夜保留。只有本趟作证或明确为食堂摆桌才离开轮渡。
-	# 两种场次都有过的旧档无法判明本趟的主办人，此时优先保留配餐台。
+	# 今晚谁在秤边，先核对当场约定和还在手里的差事。
 	var r=s.records
-	var witness:bool=r.route=="witness" and r.settled_on==r.trip
-	var meal:bool=r.booked==r.trip and r.flags.has("rack") and not r.flags.has("replay")
+	if here=="depot" and r.has_evidence() and r.trip>r.evidence_on:
+		# 巡楼时已用同一张脸。等人走下楼道，才让他站回秤旁，不能有两个报幕人。
+		var in_aisle:bool=s.run.patrols.any(func(a):return a.floor==2 and (not a.gone or a.delay>0.))
+		if not in_aisle: ids.append("announcer")
+		if r.bar_at_scales(): ids.append("bar")
 	# 交完最后一箱也等玩家离开轮渡才换场，避免人从手边突然消失。
 	var receiving:bool=_receiving_run==s.run.get_instance_id() or s.run.carrying()
-	var visiting:bool=(witness or meal) and table=="" and not receiving and s.run.encounter.freight(s).is_empty()
+	var visiting:bool=not receiving and r.at_scales(s)
 	if here==("depot" if visiting else "ferry"):
 		ids.append("xiaoman")
 		if here=="ferry": _receiving_run=s.run.get_instance_id()
@@ -130,6 +135,10 @@ func _residents_at(m) -> void:
 		opening.ship(m)
 		ids=["stallholder"]
 		if opening.sailor_x<680.: ids.append("neighbour")
+	elif m.places.has("old_barrow"):
+		ids=["dealer"]
+		var visitor:String=m.s.neighbours.theatre.visitor(m.s)
+		if visitor!="": ids.append(visitor)
 	elif m.s.away():
 		match harbor.area:
 			"street":
@@ -153,6 +162,9 @@ func _residents_at(m) -> void:
 			resident.pose(-1,true)
 			resident.travel("walk",absf(previous-resident.position.x))
 		else: resident.pose(spec[2],false)
+		if m.places.has("old_barrow"):
+			resident.position=Vector2(201 if ids[i]=="dealer" else 238,615)
+			resident.pose(1,false)
 		if ids[i]=="stallholder" and m.lens.speaker=="stall": resident.pose(1,false)
 		if harbor.area=="street" and harbor.roaming and not m.stair and m.s.level==1:
 			var gap_x:float=m.player.position.x-resident.position.x
@@ -162,8 +174,12 @@ func _residents_at(m) -> void:
 		if ids[i]=="liang" and harbor.area=="ferry":
 			resident.position=Vector2(832,615)
 			resident.pose(-1,false)
+		if ids[i] in ["announcer","bar"]:
+			resident.pose(1 if m.player.position.x>resident.position.x else -1,false)
 		if ids[i]=="xiaoman":
-			if harbor.area=="depot": resident.position=Vector2(551,465)
+			if harbor.area=="depot":
+				resident.position=Vector2(476,465)
+				resident.pose(1 if m.player.position.x>476 else -1,false)
 			elif harbor.area=="ferry" and (m.lens.speaker=="listening" or m.s.neighbours.table(m.s)!=""):
 				resident.position=Vector2(728,615)
 				resident.pose(1,false)
@@ -224,21 +240,22 @@ func _stage_actor(m,row: Dictionary,chamber: bool) -> void:
 	# onto a stair. One foot plane is retained at both ends of the change.
 	# 摊主和街坊站在通道后排。绕行走前排，不能带着街坊左右滑动或缩放。
 	var fixed:=actor._guest_id in RESIDENTS or actor._guest_id.begins_with("road_")
-	var depth:=lerpf(-72. if fixed else -30.,-132. if fixed else -119.,passing*float(m.stair_depth))
+	# 立体楼板从 z=-32.5 铺到前沿，居民与巡逻者都要站在板上。
+	# 街道和码头只有画出来的地面，保留前后排，再反投影脚点。
+	var solid:bool=m.house.visible
+	var lane:=-25. if solid else (-72. if fixed else -30.)
+	var depth:=lerpf(lane,-132. if fixed else -119.,passing*float(m.stair_depth))
 	# 司机在临街的轮胎旁接人，站在车前沿，给老雷留半步错身。
 	if actor._guest_id=="road_driver": depth=-12.
 	var k := 1.-depth/FOCAL
 	var x := MID.x+(feet.x-MID.x)*k-camera.position.x/UNIT*(k-1.)
-	# Downstairs the floor's upper face is visible. Stand on the rear edge,
-	# never push a boot through that face to match the front edge's screen Y.
-	var y := minf(feet.y,MID.y+(feet.y-MID.y)*k+camera.position.y/UNIT*(k-1.))
-	model.position = point(x,y-.65,depth)
+	var y:=feet.y if solid else MID.y+(feet.y-MID.y)*k+camera.position.y/UNIT*(k-1.)
+	model.position=point(x,y,depth)
 	var ray := camera.position-model.position
 	var yaw := atan2(ray.x,ray.z)
 	var height := 103.
 	if actor._guest_id in RESIDENTS:
 		height = RESIDENTS[actor._guest_id][3]
-	if not fixed: height*=1.-.07*passing
 	model.basis = Basis(Vector3.UP,yaw).scaled_local(Vector3(cos(yaw),1,1)*height*UNIT*k/1.7)
 	var reach := .67 if actor._phase=="reach" else 0.
 	if actor._phase=="hurt": reach=.92
@@ -350,8 +367,7 @@ func _keeper(m, chamber: bool) -> void:
 	var factor := scale_factor*108.0*UNIT/1.7
 	var feet: Vector2 = actor.position
 	# 踏板和脚底使用同一高度；模型的抬腿由 IK 处理。
-	var lift := 0.8
-	player_body.position = point(feet.x,feet.y-lift,z)
+	player_body.position = point(feet.x,feet.y,z)
 	# 消去偏轴镜头的横向放大，人物转身由角色骨架完成。
 	var ray := camera.position-player_body.position
 	var yaw := atan2(ray.x,ray.z)
@@ -367,9 +383,29 @@ func _keeper(m, chamber: bool) -> void:
 	keeper.impact=m.landing_impact
 	keeper.condition(m.s,m.quiet,actor._exposed,m.weather.temperature)
 	var dispatch:bool=m.s.away() and m.s.run.carrying() and not m.stair
+	var contact:bool=m.hand_at in preload("res://raid/wing_routes.gd").WORN_PATHS and m.hand_pull>0. and not dispatch and m.s.away() and not m.stair and m.places.has(m.hand_at) and m.s.run.shaken<=0.
+	if _cross_arm and not contact:
+		_cross_arm.release(keeper)
+		_cross_arm=null
 	if _handover and not dispatch:
 		_handover.release(keeper)
 		_handover=null
+	if contact:
+		if not _cross_arm:
+			_cross_arm=preload("res://world/station_pose.gd").new()
+			_cross_arm.action="brace"
+			_cross_arm.plane=self
+			_cross_arm.pixel=108./461.
+			keeper.station=_cross_arm
+		var x:float=m.places[m.hand_at][0]
+		var grip:=preload("res://world/working_passage.gd").grasp(m.hand_at,feet.x-x,m.hand_pull)
+		_cross_arm.sole=feet
+		_cross_arm.anchor=Vector2(x,feet.y)+grip
+		_cross_arm.facing=1 if _cross_arm.anchor.x>=feet.x else -1
+		_cross_arm.t=.43*smoothstep(.0,.26,m.hand_pull)+.21*m.hand_pull
+		look=_cross_arm.facing
+		phase="idle"
+		lean=0.
 	if dispatch:
 		if not _handover:
 			_handover=preload("res://world/station_pose.gd").new()

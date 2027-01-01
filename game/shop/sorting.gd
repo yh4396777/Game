@@ -39,7 +39,7 @@ const WARM:=16
 static func options(kind:String) -> Array:
 	return ENGINE_USES if kind=="dynamo" else USES
 
-static func quote(s,id:String,use:String) -> Dictionary:
+static func quote(s,id:String,use:String,picks:Dictionary={}) -> Dictionary:
 	var lot:Dictionary=s.inv.items.get(id,{})
 	if not lot.has("landed_from") or use not in options(lot.kind) or not WORK.has(lot.kind): return {}
 	var engine:bool=lot.kind=="dynamo"
@@ -48,6 +48,7 @@ static func quote(s,id:String,use:String) -> Dictionary:
 	if not s.inv.is_owned_location(lot.loc) or lot.home!="": return {}
 	var job:Array=WORK[lot.kind]
 	var plan:={"id":id,"use":use,"kind":lot.kind,"parts":[lot.duplicate(true)],"error":"","detail":"","result":"","day":s.day.day}
+	if picks: plan.picks=picks.duplicate()
 	if not Craft._free(s,lot) or Craft._promised(s,lot):
 		plan.error="已留用或许给客人。"
 	match "pack" if engine and use=="upkeep" else use:
@@ -70,15 +71,13 @@ static func quote(s,id:String,use:String) -> Dictionary:
 			var sum:int=lot.q
 			var cost:int=lot.get("cost",0)
 			for kind in job[1]:
-				var extra:Dictionary={}
 				var name:String=s.inv.info(kind).name
-				for part in s.inv.items.values():
-					if Goods.special_cord(part) or Goods.special_oilskin(part): continue
-					if part.kind!=kind or not Craft._free(s,part) or Craft._promised(s,part): continue
-					if extra.is_empty() or part.q<extra.q or (part.q==extra.q and part.id<extra.id): extra=part
-				if not extra:
+				var pieces:=Craft.options(s,kind)
+				if picks.has(kind): pieces=pieces.filter(func(part):return part.id==picks[kind])
+				if not pieces:
 					missing.append(name)
 					continue
+				var extra:Dictionary=pieces.front()
 				plan.parts.append(extra.duplicate(true))
 				sum+=extra.q
 				cost+=int(extra.get("cost",0))
@@ -124,7 +123,7 @@ static func quote(s,id:String,use:String) -> Dictionary:
 	return plan
 
 static func commit(s,plan:Dictionary) -> String:
-	if not plan or plan!=quote(s,plan.get("id",""),plan.get("use","")): return "眼前的东西变了，重新选一次。"
+	if not plan or plan!=quote(s,plan.get("id",""),plan.get("use",""),plan.get("picks",{})): return "眼前的东西变了，重新选一次。"
 	if plan.error!="": return plan.error
 	var lot:Dictionary=plan.parts[0]
 	var material:=Goods.title(lot,s.inv.info(lot.kind).name)

@@ -109,7 +109,18 @@ func run()->void:
 			check(g.panel._speech.text==t.FIRST_ASK and voice.mouth(.72)==0. and voice.mouth(1.60)>.15,"老雷开口，老丁先听再应")
 			check(absf(voice.stream.get_length()*24.-voice._beats.length())<1.,"问价口型和声音同长")
 			if signed_name:
+				var lens:=InputEventMouseButton.new()
+				lens.position=Vector2(640,277)
+				lens.global_position=lens.position
+				lens.button_index=MOUSE_BUTTON_MIDDLE
+				lens.pressed=true
+				root.push_input(lens,true)
+				check(g.panel.look.active() and not g.panel.card.visible and voice.playing,"老雷还在问时能按住看人")
 				voice._follow_caption(1.62)
+				check(not g.panel._responses and not g.panel.card.visible and voice.playing and voice.mouth(1.62)>.1,"按住期间能看到老丁回答，不能代选")
+				lens.pressed=false
+				root.push_input(lens,true)
+				check(not g.panel.look.active() and g.panel.card.visible and voice.playing and g.panel._spoken==t.FIRST_BUDGET,"松手回到回答，不复读提问")
 				check(g.panel._speech.accessibility_name=="老丁" and g.panel._speech.visible_characters=="有，105 G。".length(),"老丁报钱才换说话人")
 				if DisplayServer.get_name()!="headless" and "--shots" in OS.get_cmdline_user_args():
 					await RenderingServer.frame_post_draw

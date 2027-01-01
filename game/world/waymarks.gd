@@ -7,6 +7,7 @@ const Windows = preload("res://art/cutaways.png")
 const Furnish = preload("res://art/harbor_furniture.png")
 const Garden = preload("res://art/garden.png")
 const Quay = preload("res://art/foreshore.png")
+const Hoist=preload("res://world/harbor_hoist.gd")
 const Walk = preload("res://art/gangway.png")
 const Icons = preload("res://ui/icons.gd")
 const Shop = preload("res://art/opening.png")
@@ -159,12 +160,22 @@ static func quay(c:CanvasItem,id:String,y:float,edge:float) -> void:
 	var tint:=Color("8faab9")
 	match id:
 		"berth":
-			# 码头原画自带远山，接鱼市的天际线前让山色和船尾没进港雾。
-			var source:=Rect2(768,0,904,688)
-			var panel:=Rect2(-95,y-580,1826,581)
-			var u:=(edge-panel.position.x)/panel.size.x
-			feather(c,Pier,Rect2(panel.position,Vector2(panel.size.x*u,panel.size.y)),
-				Rect2(source.position,Vector2(source.size.x*u,source.size.y)),tint,0.,.21,.24)
+			# 留下候船棚和码头前沿。远山、渡口、船尾不再钉在同一块全景照片上。
+			var end:=minf(edge,489.)
+			c.draw_texture_rect_region(Pier,Rect2(-32,y-271,end+32,272),Rect2(591,388,318,299),tint)
+			# 顺着原画的斜屋面裁。屋檐上方露出的天空跟远山一起移动。
+			var eave:=end+73.
+			var outline:=PackedVector2Array([Vector2(-32,310),Vector2(eave,376),Vector2(eave,415),Vector2(-32,415)])
+			var uv:=PackedVector2Array()
+			for i in outline.size():
+				uv.append(Vector2(488. if i==0 or i==3 else 1074.,outline[i].y)/Pier.get_size())
+				outline[i].y=y-264.-(415.-outline[i].y)*.85
+			c.draw_polygon(outline,PackedColorArray([tint]),uv,Pier)
+			_bar(c,Vector2(end-15,y-272),Vector2(end-15,y),15.)
+			_bar(c,Vector2(end-15,y-215),Vector2(end+51,y-278),9.)
+			for x in [481,872,1241]:
+				c.draw_texture_rect_region(Walk,Rect2(x,y-43,393,44),Rect2(12,106,1510,236),tint.darkened(.24))
+			c.draw_texture_rect_region(Quay,Rect2(1235,y-84,349,89),Rect2(0,0,1536,427),tint)
 		"trestle":
 			for x in range(95,1642,312):
 				_bar(c,Vector2(x,y),Vector2(x,y-270),14.)
@@ -341,24 +352,10 @@ static func _hull(c: CanvasItem, y: float) -> void:
 	c.draw_texture_rect_region(Quay,Rect2(1039,y-191,41,73),Rect2(691,444,311,578),Color("ac9573"))
 
 static func _hook(c: CanvasItem, y: float, top: float) -> void:
-	for x in [553,1042]:
-		_bar(c,Vector2(x,y),Vector2(x,top-111),16.)
-		_bar(c,Vector2(x,top-12),Vector2(x+(-68 if x>800 else 68),top-83),8.)
-	for x in range(558,1017,45):
-		_bar(c,Vector2(x,top-108),Vector2(x+22,top-78),5.)
-		_bar(c,Vector2(x+22,top-78),Vector2(x+44,top-108),5.)
-	for v in [top-108,top-78]: _bar(c,Vector2(495,v),Vector2(1104,v),11.)
-	for x in [671,935]: _bar(c,Vector2(x,top-83),Vector2(x,top-44),9.)
-	c.draw_texture_rect_region(Salvage,Rect2(605,top-66,394,201),Rect2(1050,344,478,349),Color("bdc0bf"))
-	var at := Vector2(773,top+88)
-	c.draw_set_transform(at,.24)
-	# 旧布条打结后下垂，迎风的一面比背面的褶子略亮。
-	_panel(c,Cloth,FABRIC,[-6,-5,4,-2,-21,35,-33,32],Color(1.29,.63,.54))
-	_panel(c,Cloth,FABRIC,[-33,32,-21,35,-37,49,-42,45],Color(1.46,.76,.62))
-	_panel(c,Cloth,FABRIC,[-54,17,2,-7,5,4,-48,31],Color(1.83,.86,.61))
-	_panel(c,Cloth,FABRIC,[-83,22,-54,17,-48,31,-81,31],Color(1.36,.68,.52))
-	_panel(c,Cloth,FABRIC,[-10,-7,3,-9,7,4,-7,7],Color(1.5,.79,.62))
-	c.draw_set_transform(Vector2.ZERO)
+	Hoist.span(c,559.,1080.,top-196.,y)
+	# 吊轨吃在检查台下的柱箍上。车轮压住下沿，绳和红布都在下层净空之内。
+	Hoist.rail(c,529.,1105.,top+25.)
+	Hoist.tackle(c,781.,top+25.,119.,true,Color("f2e7d8"))
 
 static func _carriage(c: CanvasItem, y: float) -> void:
 	for x in [410,503,969,1063]:
@@ -388,10 +385,13 @@ static func _garden(c: CanvasItem, y: float, top: float) -> void:
 		_bar(c,edge,Vector2(x,y),10.,Color("656960"))
 		_bar(c,edge+Vector2(0,48),edge+Vector2(offset,0),6.,Color("515754"))
 	_bar(c,Vector2(378,y-318),Vector2(1168,y-318),10.,Color("626765"))
-	for x in [472,527,611,684,848]:
-		var h := 61.+posmod(19*x,34)
-		c.draw_texture_rect_region(Furnish,Rect2(x-h*.56,y-h-46,h*1.12,h),Rect2(1090,328,366,317),Color("a2c29d"))
-	c.draw_texture_rect_region(Garden,Rect2(417,y-62,540,61),Rect2(304,527,981,123),Color("8d9d89"))
+	for x in [506.,682.,859.]:
+		c.draw_texture_rect_region(preload("res://art/west_lane/harbor_structure.png"),Rect2(x-89,y-58,179,60),
+			Rect2(1041,691,481,199),Color("899d8e"))
+	for x in [470,543,623,701,848]:
+		var h:=61.+posmod(19*x,34)
+		_glow(c,Vector2(x,y-52),Vector2(58,11),Color("081214d3"))
+		c.draw_texture_rect_region(Furnish,Rect2(x-h*.5,y-h-53,h,h),Rect2(1104,337,338,333),Color("a2c29d"))
 	_bar(c,Vector2(512,top-107),Vector2(1001,top-107),3.)
 	_panel(c,Cloth,FABRIC,[674,top-106,807,top-106,785,top-22,658,top-30],Color(1.35,1.18,1.01))
 	c.draw_line(Vector2(660,top-33),Vector2(785,top-25),Color("886953"),1.4,true)

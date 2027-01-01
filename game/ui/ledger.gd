@@ -34,9 +34,17 @@ static func back(game) -> bool:
 		return true
 	return false
 
-static func open(p,title:String,w:=1080,h:=742,big_w:=1312,big_h:=760) -> void:
-	p._card(title,big_w if p.large_type else w,big_h if p.large_type else h)
+static func open(p,title:String,w:=1080,h:=742,big_w:=1312,big_h:=760,with_close:=true) -> void:
+	p._card(title,big_w if p.large_type else w,big_h if p.large_type else h,with_close)
 	p.card.set_meta("column_scale",p.card.size.x/float(w))
+
+## 收据合上即回到来处。没有另一项待定的交易时，让回车也落到现成的叉上。
+static func focus_close(p,where:String) -> void:
+	for b in p.card.get_children():
+		if b is Button and b.text=="×" and b.get_meta("intent","")=="back":
+			b.accessibility_name=where
+			b.grab_focus()
+			return
 
 static func col(p,x:int) -> int:
 	return roundi(x*p.card.get_meta("column_scale",1.0))

@@ -391,7 +391,13 @@ func _screens() -> bool:
 	s.market._trace(s.market.options(s,"meal")[0],"陶叔",s.day.day)
 	for arg in ["counter","books","gaps","totals:0:1","shortages","margins","forecast","goals","workdays","offer","stock","canteen","freight","freight:lumber","archive"]:
 		p.view("market",arg)
-		_check(p.card!=null and p.card.get_child_count()>=4 and p.card.get_rect().end.y<900,"screen "+arg)
+		_check(p.card!=null and p.card.get_rect().end.y<900,"screen "+arg)
+		if arg=="canteen":
+			var children:Array=p.card.get_children()
+			var controls:Array=children.filter(func(n):return n is Button)
+			_check(children.any(func(n):return n is Label and "小满" in n.text and "伞" in n.text),"食堂有人有事")
+			_check(controls.size()==1 and controls.front().get_meta("intent","")=="back","没有托付时只合上食堂画面")
+		else: _check(p.card.get_child_count()>=4,"screen details "+arg)
 	for arg in ["line:brewery","line:clinic","line:waterworks","automation","rota"]:
 		p.view("industry",arg)
 		_check(p.card!=null and p.card.get_child_count()>8,"line "+arg)

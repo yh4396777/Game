@@ -50,6 +50,7 @@ static func name_for(id: String) -> String:
 static func face_for(guest: Dictionary) -> String:
 	var id: String = guest.get("id", "")
 	if id=="rain_return": return "rain"
+	if id in ["coast_L","coast_R","coast_T"]: return {"coast_L":"porter","coast_R":"tailor","coast_T":"steward"}[id]
 	if guest.get("pickup")=="milo": return "milo"
 	if guest.has("pickup"):
 		# 老存档中的订单没有顾客 ID，保留陶叔特例并用原名找回其余顾客。

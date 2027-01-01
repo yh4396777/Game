@@ -197,14 +197,14 @@ func _play()->void:
 	for step in 64: game.step(1./60.)
 	await _still("entrance")
 	key(KEY_E)
-	check(_text_present("线手套") and _text_present("棉绳") and _text_present("布贴") and _text_present("0 / 1") and _text_present("1 / 1"),"工位对齐显示缺料和在手实物")
-	check(not _text_present("还缺") and game.panel._choices.any(func(b):return b.text=="查看用料" and b.get_meta("intent","")=="desk/make:0:gloves"),"只留一个查看用料动作")
+	check(_text_present("线手套") and _text_present("棉绳") and _text_present("布贴") and _text_present("缺 1 样料") and _text_present("品质 72"),"工位直接摊开已选原件与空位")
+	check(game.panel._choices.all(func(b):return b.text!="查看用料") and game.panel.card.get_meta("bench_picks").get("cord")==cord,"进门已是原绳，没有重复入口")
 	await _still("gloves")
 	_press_desk("desk/make:0:gloves",true)
-	check(_action("desk_do/make:")=="" and _text_present("缺 1 件") and _text_present("品质 72"),"缺料时只可查看布贴")
+	check(_action("desk_do/make:")=="" and _text_present("裁布贴") and _text_present("品质 72"),"缺料时只可查看布贴")
 	await _still("gloves-missing")
 	for b in game.panel._choices:
-		if b.text=="查看布贴用料":
+		if b.accessibility_name=="缺布贴，裁布贴":
 			click(b.get_global_rect().get_center())
 			break
 	check(game.panel.arg=="make:0:patch" and _action("desk/stock:0:cloth")!="" and s.inv.items.has(cord),"从缺布贴转去看布")
@@ -260,7 +260,8 @@ func _play()->void:
 	game.notice.hide()
 	_press_desk("desk/make:1:gloves")
 	_press_desk("desk/make:0:spare_filter",true)
-	check(_text_present("60 秒") and _text_present("过滤组件") and _text_present("材料成本 26 G"),"出门用途、材料和成本")
+	check(_text_present("出门用掉一只") and _text_present("今晚的滤罐") and not _text_present("秒"),"明确消耗一只备用滤芯，制作用途不报时长")
+	check(_text_present("过滤组件") and _text_present("材料成本 26 G"),"制作前保留材料和成本")
 	await _still("filter")
 	var make:=_action("desk_do/make:spare_filter:")
 	var cash:int=s.day.cash
@@ -276,7 +277,7 @@ func _play()->void:
 	_press_desk("desk/make:0:flashlight",true)
 	await _still("full-ink")
 	game.panel.large_type=true
-	_press_desk("desk/rack",true)
+	_press_desk("desk/make",true)
 	await _still("first-large-ink")
 	game.panel.deep_ink=false
 	_press_desk("desk/make")
@@ -286,11 +287,14 @@ func _play()->void:
 	await _still("book-large")
 	_press_desk("desk/make:0:flashlight",true)
 	await _still("full")
-	_press_desk("desk/make:0:flashlight:fine")
+	_press_desk("material/cell")
+	check(game.panel.card.get_meta("bench_picks").has("cell") and _text_present("品质 88"),"只翻这一节电池")
+	var chosen:Dictionary=game.panel.card.get_meta("bench_picks").duplicate()
 	while s.inv.add("cup","bag",40,"装满背包")!="": pass
 	var before:Dictionary=s.inv.dump()
-	_press_desk(_action("desk_do/make:flashlight:fine:"))
+	_press_desk(_action("desk_do/make:flashlight:low:"))
 	check(before==s.inv.dump() and "背包" in game.notice.text,"满包保护所有材料")
+	check(game.panel.card.get_meta("bench_picks")==chosen and _text_present("品质 88"),"腾包前不把自选的电池换回第一节")
 	await _still("failure")
 	game.queue_free()
 	await process_frame

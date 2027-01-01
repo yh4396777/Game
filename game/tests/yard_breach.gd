@@ -26,11 +26,12 @@ func guarding() -> void:
 	key(KEY_K)
 	check(not g.notice.visible and t.breaches.is_empty(),"空手不击断")
 	arm(0)
+	check(Breach.risk(s)=="","缺弹时没有断轴风险")
 	key(KEY_K)
 	check(not g.notice.visible and t.breaches.is_empty(),"没有弹药")
 	for i in 2: s.inv.add("pellet","bag",53,"测试")
 	move_to(site,site.work[0],54)
-	check(not g._yard_breach.press(g),"超出近距离")
+	check(not g._yard_breach.press(g) and Breach.risk(s)=="","超出近距离")
 	move_to(site,site.work[0],0)
 	var level:int=s.level
 	s.level=Decks.street(s)
@@ -41,6 +42,7 @@ func guarding() -> void:
 	s.run.shaken=0.
 	var guard:Dictionary={"x":s.feet.x+160.,"dir":-1,"floor":s.level,"gone":false,"state":"walk","delay":0.}
 	s.run.patrols.append(guard)
+	check(Breach.risk(s)=="","眼前目标为敌人时不串轴销后果")
 	key(KEY_K)
 	check(s.run.encounter.cycle=="shot" and is_same(s.run.encounter.target,guard),"射程内有敌人时优先战斗")
 	check(t.breaches.is_empty() and s.inv.count_kind("pellet")==1,"仅扣战斗弹药")
@@ -75,7 +77,11 @@ func opening(id:String) -> void:
 		settle(52)
 		check(t.settings.has(id),id+" 保持未完成的原谜题")
 	g.notice.hide()
+	var note:=Breach.risk(s)
+	var rope:="三号索" if site.watch==17 else "一号索"
+	check(rope in note and "这头" in note and "秒" not in note and note==g.world.bearings.name_for(g.world,"road_work"),id+" 只在能打断的轴销边说本地后果")
 	key(KEY_K)
+	check(not Breach.risk(s),id+" 断轴后不再预告")
 	check(not g.panel.visible and not g.notice.visible,id+" 单击直接执行，无预告或说明")
 	check(s.inv.items[s.inv.equipped["武器"]].uses_left==35,id+" 磨损一次")
 	check(t.breaches.has(id) and t.yards.get(id)==site.work.size() and not t.settings.has(id),id+" 持久化并清除旧拨杆")

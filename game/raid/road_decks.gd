@@ -3,6 +3,7 @@ extends RefCounted
 const Roads = preload("res://raid/avenues.gd")
 const Yards = preload("res://raid/yards.gd")
 const Vertical = preload("res://raid/vertical_routes.gd")
+const Chain=preload("res://raid/chain_ladder.gd")
 const Walk = preload("res://art/gangway.png")
 const Details=preload("res://world/deck_details.gd")
 const TINT := [Color("aba58c"),Color("859b9c"),Color("af8e77"),Color("90a297"),Color("819eb8")]
@@ -30,17 +31,39 @@ static func profile(road:Dictionary,index:int) -> Dictionary:
 	var climb:String=CLIMBS[road.line][(zone+2*int(n>30)+int(n==end))%4]
 	return {"offset":offset,"x":x,"head":n==start,"tail":n==end,"stairs":n==start or n==end,"climb":climb}
 
+# 维修班留出的短梯离原梯头至少两块。绕行中途也能从桥下折进街边的货位，
+# 但两侧值守、配电货梯和需要手动修好的货场井口始终保留原条件。
+static func _service(road:Dictionary,index:int,row:Dictionary) -> bool:
+	var n:=index%Roads.SPAN
+	if n not in [13,20,42,47,52]: return false
+	if n==47:
+		if Yards.find_site(road.line,index)!="": return false
+	elif not profile(road,index+(-2 if n in [13,42] else 2)): return false
+	var zone:=floori(index/float(Roads.SPAN))
+	row.stairs=true
+	row.service=true
+	row.climb=["pipe","steps","heap","spiral","pipe"][road.line]
+	row.x=635+posmod(127*zone+91*road.line+37*n,383)
+	return true
+
 # 保存只记机关档位。梯口和承重面由夹层布置决定。
 static func live(s,index:int) -> Dictionary:
 	var t=s.harbor.trail
 	var row:=profile(t.road,index)
 	if row.is_empty() or row.stairs: return row
+	var side:=Chain.side(t,index)
+	if side:
+		row.stairs=true
+		row.chain=true
+		row.climb="pipe"
+		row.x=Chain.WEST if side<0 else Chain.EAST
+		return row
 	if index%Roads.SPAN in [19,45] and t.power.has("%d/%d"%[t.road.line,floori(index/float(Roads.SPAN))]):
 		row.stairs=true
 		row.climb="lift"
 		row.x=740 if index%Roads.SPAN==19 else 1050
 		return row
-	if t.yards.is_empty(): return row
+	if _service(t.road,index,row) or t.yards.is_empty(): return row
 	var spot:=Yards.station(s,index)
 	if spot.get("open",false):
 		var site:Dictionary=Yards.SITES[spot.key]
@@ -66,6 +89,8 @@ static func point(s) -> Array:
 	if not dir: return []
 	var route:=Vertical.point(s,dir)
 	if route.is_empty(): return []
+	var t=s.harbor.trail
+	if Chain.side(t,t.road.index): return [route.entry,s.level,"爬上检修梯" if dir>0 else "爬下检修梯"]
 	return [route.entry,s.level,s.harbor.TrailRun.WAYS[route.kind][0 if dir==1 else 1]]
 
 static func flight(m,dt:float,quiet:bool) -> void:

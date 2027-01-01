@@ -23,19 +23,12 @@ static func update(s,book) -> void:
 
 static func _route(s) -> String:
 	var c=s.coast
-	if c.voyage:
-		var v:Dictionary=c.voyage
-		var next:Dictionary=v.rows[v.paid]
-		var last:Dictionary=v.rows[v.paid-1] if v.paid else {}
-		var start:="从西巷装的货，已经交给船行了。"
-		if last: start=Coast.PORTS[last.port].name+"签了收条，那一笔钱到手了。"
-		return start+"还等%s签收%s。这笔钱，眼下还不能算进明天的货本。"%[Coast.PORTS[next.port].name,s.inv.info(next.kind).name]
-	if c.receipt:
-		var line:String=Coast.PORTS[c.receipt.route[-1]].name+"也签了收条。" if c.receipt.route.length()>1 else "船回港了，货款也收齐了。"
-		if c.receipt.won: line="新航旗挂上了，船也回了港。"
-		return line+"回程只捎一份。等店里空下来，得拿手机挑一样巷里用得着的。"
+	if c.landing!="":
+		if not c.voyage: return "船拴在%s。货还在我包里。"%Coast.PORTS[c.landing].name
+		var sale:Dictionary=c.voyage.rows.back()
+		return "%s收了%s。扣去泊位费，这笔到手 %d G。"%[Coast.PORTS[sale.port].buyer,s.inv.info(sale.kind).name,sale.received-sale.fare]
 	if c.pennants:
-		if c.mode=="": return "头一面航旗绣的是咱铺子的名。船行等我拿主意，往后替人捎信，还是载着展品走？这回签了字，船籍就定了。"
+		if c.mode=="": return "头一面航旗绣的是咱铺子的名。秋婶那边有信袋，孟叔缺船运道具。老船只够跑一份长差。"
 		var course:="替沿岸的人捎信" if c.mode=="mail" else "载着展品跑巡展"
 		if c.pennants.size()==Coast.TIDES.size():
 			var last:="船模上六面旗都挂满了。咱家的船%s，六种潮水都走过了。\n\n妈，我把西巷写上货单了。\n发货人那栏有咱家，收货人那栏也有。"%course
@@ -46,7 +39,7 @@ static func _route(s) -> String:
 	if c.trips:
 		var count:int=c.stamps.size()
 		if s.flow.rank==7: return "船从西巷出去，又带着货回来。要让三家在一面航旗上签字，三件货都得拿得出手，靠岸的次序也得顺着潮水。"
-		return "从前押完一车货，两手空空回来。这趟有了回程货。收货簿上已经有%d处港口盖过章，下一船装什么，先看看那边缺的东西。" % count
+		return "头一回有人当面把货款交到我手里，没经船行。现在有%d处码头认得我的船了。" % count
 	var water:=_water(s)
 	if water!="": return water
 	var key:=_partner(s)
@@ -95,24 +88,23 @@ static func _sample(s,k:String) -> String:
 	var step:int=a.progress.get(k,0)
 	if step==4:
 		var note:String=row.name+"肯拿自己的名声替我向外港作保。"
-		if s.flow.rank<3: return note+"等小铺子扩成社区杂货铺，才够得上船行一批货。"
-		return note+"自家的货也能上船了。打烊后看看沿海货运，挑一件能挣回运费的。"
+		if s.flow.rank<3: return note+"后栈桥的船还得修。铺子扩起来，才付得起修船钱。"
+		return note+"打烊后，把货背去后栈桥。那条船归我开了。"
 	if step==3:
 		var sample:String={"L":"一台能听清港务台的收音机","R":"一件做工扎实的雨衣","T":"一台开到高档也安静的台扇"}[k]
 		return "%s想看看我的手艺，点名要%s。做好了，往外港送货才有人肯替我作保。"%[row.name,sample]
 	if step==1 and not a.claimed.has(k):
-		return "%s看过咱店的货，给我留了%s。打烊后在手机上翻翻街坊生意，能把这份样料领回来。"%[row.name,s.inv.info(row.gift).name]
-	var start:String=row.name+("留下了送样地址。" if step!=1 else "看过咱铺子的货。")
-	if a.dates.get(k)==s.day.day: return start+"今天的样他们收过了。下回得留意"+s.inv.info(row.needs[step][0]).name+"。"
+		return "%s看过咱店的货，给我留了%s。等人下回进店再收。"%[row.name,s.inv.info(row.gift).name]
+	var start:String=row.name+("知道咱们铺子在哪儿了。" if step!=1 else "看过咱铺子的货。")
+	if a.dates.get(k)==s.day.day: return start+"今天买过一件了。下回得留意"+s.inv.info(row.needs[step][0]).name+"。"
 	for item in a.stock(s,k):
 		if item.get("lock",false) or Coast.Advice.warning(s,item)!="": continue
 		var place:String=item.origin.get_slice(" · ",0)
 		var t=s.harbor.trail
 		var source:="手头的"
 		if t.seen.keys().any(func(id): return t.SEGMENTS[id].name==place): source="从"+place+"带回的"
-		var when:="下回" if a.remaining(s)<=0 or not s.coast.available(s) else "这会儿"
-		return start+source+s.inv.info(item.kind).name+"，他们正收。自己用的留够，"+when+"就能托跑腿送个样，当场结钱。"
-	return start+"他们正收"+s.inv.info(row.needs[step][0]).name+"。货架上有了余货，歇业时就能托跑腿送个样，挣点进货钱。"
+		return start+source+s.inv.info(item.kind).name+"，他们正要。留一件，等人上门看看。"
+	return start+"他们要"+s.inv.info(row.needs[step][0]).name+"。有货就摆在柜上，等人来。"
 
 static func _watch(s) -> String:
 	var h=s.harbor

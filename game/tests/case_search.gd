@@ -104,6 +104,102 @@ func rummage() -> void:
 	print("First run ",base-s.run.remaining," filter seconds, ",ids.size()," finds, remaining ",s.run.remaining)
 	g._apply_access({})
 
+const Lids=preload("res://raid/receptacles.gd")
+
+func _in_frame(label:String,box:String,expected:int)->void:
+	var s=g.s
+	var anchor:float=s.harbor.trail.current().box-135.
+	for n in 70:
+		if absf(s.feet.x-anchor)<10.: break
+		g.step(.045,signf(anchor-s.feet.x))
+	settle(19)
+	g.notice.hide()
+	check(not g.world.markers and not g.world.show_keys,label+" 实物可辨，不靠地标或按键")
+	check(not g.panel.visible and Lids.shell(s.inv,box,s.inv.list_at(box))==expected,label+" 实物外壳与余量相符")
+	var copy=Session.new()
+	var ok:bool=copy.restore(JSON.parse_string(JSON.stringify(s.dump())))
+	check(ok and Lids.shell(copy.inv,box,copy.inv.list_at(box))==expected,label+" 同版续玩不另抽外观 "+copy.restore_issue)
+	await shot(label)
+
+func return_to_box()->void:
+	start(2)
+	g._apply_access({"show_keys":false,"quiet_motion":true,"large":"--large" in OS.get_cmdline_user_args(),"ink":"--large" in OS.get_cmdline_user_args()})
+	g.world.markers=false
+	var s=g.s
+	var t=s.harbor.trail
+	var box:String=t.LAUNDRY_BOX
+	cross_edge(1,"laundry")
+	var before:Array=s.inv.list_at(box).duplicate(true)
+	if before.is_empty():
+		check(false,"第一晚进街能看到旧料")
+		return
+	await _in_frame("box-shut",box,Lids.Shell.SHUT)
+	var target:Vector2=g.world.stage.to_global(g.world._objects[box].get_center())
+	click(target)
+	for n in 120:
+		if g.panel.visible: break
+		g.step(1./60.)
+	check(g.panel.page=="pack" and g.panel.arg==box,"关闭标记后仍能点中桌上的盒子")
+	if not g.panel.pack: return
+	g.step(.42)
+	key(KEY_ESCAPE)
+	check(before==s.inv.list_at(box),"中断不拿物")
+	await _in_frame("box-searched",box,Lids.Shell.SEARCHED)
+	approach(box)
+	if not g.panel.pack:
+		check(false,"翻到一半仍可开")
+		return
+	for n in 180:
+		if g.panel.pack.search.current(s.inv)=="": break
+		g.step(.07)
+	key(KEY_F)
+	key(KEY_ESCAPE)
+	check(not Lids.empty_feedback(s,box) and s.inv.list_at(box).is_empty(),"取空仍可归还原件")
+	await _in_frame("box-empty",box,Lids.Shell.EMPTY)
+	var open:Rect2=g.world._objects[box]
+	var raised:=Vector2(open.get_center().x,open.position.y+4.)
+	check(open.size.y>83 and g.world.at_pointer(raised)==box,"取空返回现场后，纸耳上沿也可点 "+str(open)+" "+g.world.at_pointer(raised))
+	click(g.world.stage.to_global(raised))
+	for n in 120:
+		if g.panel.visible: break
+		g.step(1./60.)
+	check(g.panel.page=="pack" and g.panel.arg==box,"原件还在包里时可再开")
+	if not g.panel.pack: return
+	var id:String=before[0].id
+	check(s.inv.move(id,box)=="" and s.inv.items[id]==before[0],"放回原格")
+	key(KEY_ESCAPE)
+	await _in_frame("box-return",box,Lids.Shell.SEARCHED)
+	approach(box)
+	if not g.panel.pack:
+		check(false,"退回原格后可再拿")
+		return
+	key(KEY_F)
+	key(KEY_ESCAPE)
+	cross_edge(-1,"shop")
+	approach("exit")
+	check(not s.away() and s.harbor.last_return.success,"回店才算带回")
+	var sleep:String=s.close_day()
+	check(sleep=="" and s.day.day==3,"隔夜 "+sleep)
+	if sleep!="": return
+	s.day.hour=18
+	s.day.shop="closed"
+	s.flow.acknowledged=s.day.day
+	var leave:String=s.enter("trail")
+	check(leave=="","次夜回街 "+leave)
+	if leave!="": return
+	g._sync(true)
+	settle()
+	cross_edge(1,"laundry")
+	check(t.stamps[box]==2 and s.inv.list_at(box).is_empty() and Lids.empty_feedback(s,box)!="","隔夜没有第二份旧料")
+	await _in_frame("box-revisit",box,Lids.Shell.EMPTY)
+	var saved:Dictionary=s.inv.items.duplicate(true)
+	approach(box)
+	check(not g.panel.visible and g.notice.visible and "空纸盒" in g.notice.text,"复访空壳不过空背包")
+	key(KEY_E)
+	g.interact(box)
+	check(not g.panel.visible and s.inv.items==saved,"重复键和直接调用不发第二份货")
+	g._apply_access({})
+
 func timeout() -> void:
 	start(2)
 	var s=g.s
@@ -170,6 +266,9 @@ func run() -> void:
 	g.set_process(false)
 	await process_frame
 	await rummage()
+	var markers:bool=g.world.markers
+	await return_to_box()
+	g.world.markers=markers
 	timeout()
 	await crossing()
 	await tower()

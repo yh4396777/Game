@@ -73,7 +73,7 @@ func name_for(m,id:String) -> String:
 		if gate.latch=="tram" and not gate.usable and t.at=="pump":
 			return "接电 · 通过电车道" if t.Routes.available(m.s,gate) else "电车道 · 电闩没电"
 		if gate.latch=="anchor" and not gate.usable and t.at=="pump":
-			return "攀锚链 · 手套耐久 −1" if t.Routes.available(m.s,gate) else "湿滑的锚链 · 需要系缆手套"
+			return "湿滑的锚链"
 		var door:Dictionary=_access.get(id,{})
 		if door and door.state=="": return m.s.harbor.TrailRun.Access.DOORS[door.id].name
 		var line:int=t.Roads.between(t.at,gate.dest)
@@ -81,6 +81,17 @@ func name_for(m,id:String) -> String:
 		if not gate.usable and not t.Routes.available(m.s,gate): return "门闩在另一侧"
 		if t.seen.has(gate.dest): return t.SEGMENTS[gate.dest].name
 		return gate.name if gate.axis==0 else ""
+	if id in ["work_west","road_work","work_east"]:
+		if id=="road_work" and m.nearby()==id:
+			var risk:=preload("res://raid/yard_breach.gd").risk(m.s)
+			if risk!="": return risk
+		var machine:Dictionary=m.street.trail_stage.machine
+		if not machine: return ""
+		if not machine.ready: return "卡住了"
+		if m.s.harbor.TrailRun.Yards.Puzzles.at(machine):
+			var labels:Array={"relay":["西岔柄","中岔柄","东岔柄"],"tank":["进水","过水","排空"],"cinema":["左轮","联轴","右轮"]}[machine.key]
+			return labels[m.s.harbor.TrailRun.Yards.Puzzles.LEVERS.find(id)]
+		return str(machine.label).get_slice(" · ",0)
 	if id.begins_with("trail_box_") or id.begins_with("waybox_"):
 		if R.kind(id)=="salvage":
 			var loose:=R.Salvage.loose(m.s,id)
@@ -88,14 +99,17 @@ func name_for(m,id:String) -> String:
 			if m.s.inv.list_at(id).is_empty(): return R.label(id)+" · 已拆"
 		return m.s.harbor.TrailRun.box_label(m.s,id)
 	if id.begins_with("story_"):
+		const CallPost=preload("res://raid/signal_post.gd")
+		if CallPost.ready(m.s,id): return CallPost.site(m.s).label
 		return m.places[id][2]
 	if id in ["level_up","level_down","road_steps","level_drop"]:
 		var dir:int=m.s.harbor.TrailRun.Decks.change(m.s) if id=="road_steps" else (1 if id=="level_up" else -1)
 		var route:Dictionary=m.s.harbor.TrailRun.Vertical.point(m.s,dir,"drop" if id=="level_drop" else "normal")
 		return {"lift":"货梯","escalator":"扶梯","steps":"楼梯","heap":"废料坡","pipe":"攀梯","spiral":"旋梯","drop":"单向落差"}.get(route.get("kind",""),"")
 	match id:
-		"road_board": return t.Roads.name_of(t.platform)+"站"
-		"road_stop": return "回程车站"
+		"road_board": return "搭车去"+t.Roads.name_of(t.platform)
+		"road_stop": return t.Roads.name_of(t.road)+"站 · 回店"
+		"road_cut": return m.places[id][2]
 		"return_crates": return "还箱的伙房车"
 		"road_spur_w","road_spur_e": return ("西巷 · " if id=="road_spur_w" else "东巷 · ")+m.places[id][2]
 		"road_spur_back": return t.Roads.NAMES[t.road.line]
@@ -144,7 +158,11 @@ func _mark(m,c:Node2D,view:Rect2) -> void:
 	var area:Rect2=m._objects[target]
 	var foot:Vector2=m.stage.to_global(m.player.position)
 	var side:=1. if area.get_center().x>=m.player.position.x else -1.
-	var spot:Vector2=m.stage.to_global(area.get_center()+Vector2(.28*side,-.24)*area.size)
+	var anchor:=area.get_center()+Vector2(.28*side,-.24)*area.size
+	if target in ["path_site","road_stop","road_board"]:
+		# 在门框或站柱旁认中文，不把字和圆点印到店招、车站牌上。
+		anchor=Vector2(area.get_center().x+.43*side*area.size.x,area.end.y-62.)
+	var spot:Vector2=m.stage.to_global(anchor)
 	spot=spot.clamp(view.position+Vector2(14,14),view.end-Vector2(14,14))
 	var label:String=m.gate_work.label if m.gate_work else name_for(m,target)
 	var px:=T.px(T.BODY)

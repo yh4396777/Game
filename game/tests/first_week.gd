@@ -3,6 +3,7 @@ extends SceneTree
 ## 模拟查看开局柜包、移动至门口和配送箱、成功撤离，省去寻路、战斗和界面。
 ## 两条路线都从空店开始，钱、库存、订单和升级均走正式规则。第二条还完成来客委托。
 const Session=preload("res://core/session.gd")
+const Contacts=preload("res://shop/street_contacts.gd")
 const Supply=preload("res://shop/supplies.gd")
 const SEEDS:=[23,1,2,3,4,5,6,7,8,9,111,222,333,444,555,678]
 const TRIPS:={2:"ferry",3:"depot",4:"apartment",5:"ferry",6:"depot",7:"apartment",8:"ferry"}
@@ -24,7 +25,7 @@ func success(error:String) -> void:
 
 func _initialize() -> void:
 	for commissions in [false,true]:
-		var route:="送样＋拟音包裹" if commissions else "送样"
+		var route:="到店＋拟音包裹" if commissions else "到店"
 		var reached:=0
 		var cash:=0
 		var minimum:=2147483647
@@ -85,12 +86,10 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 				check(row not in s.flow.deliveries,"配货只签收一次")
 			unload(s)
 		counter(s,commissions)
-		if date==4: street_buy(s,"lamp")
 		if commissions: commission(s)
-		if date!=3: sample(s) # D3 先去机厂取线圈
 		unload(s)
 		if TRIPS.has(date): resupply(s,TRIPS[date])
-		sample(s)
+		restock(s)
 		if s.flow.rank==1 and s.day.cash>=s.flow.COST[2]:
 			success(s.flow.upgrade(s))
 			check(s.flow.rank==2,"升级未生效")
@@ -125,10 +124,12 @@ func week(seed_id:int,commissions:bool) -> Dictionary:
 		check(s.foley.delivered>0 and s.parcel.unread,"录音交付与包裹签收")
 		check(upgrade in [4,5],"完成委托后应在 D4 或 D5 升级")
 	else:
-		check(not s.foley.accepted and not s.parcel.accepted,"送样路线未接额外委托")
+		check(not s.foley.accepted and not s.parcel.accepted,"到店路线未接额外委托")
 	return {"upgrade":upgrade,"cash":s.day.cash}
 
 func counter(s:Session,commissions:bool) -> void:
+	s.level=1
+	s.feet=Vector2(524,615)
 	s.prepare_counter()
 	var t=s.trade
 	success(t.open(s.day,s.market.orders))
@@ -157,6 +158,20 @@ func counter(s:Session,commissions:bool) -> void:
 		if g.seller:
 			success(t.dismiss(s.day))
 			continue
+		if g.has("neighbour"):
+			var a=s.local_trade
+			if a.can_collect(s): a.collect_at_counter(s)
+			var stock:Array=a.stock(s,g.neighbour)
+			if not stock:
+				success(t.dismiss(s.day))
+				continue
+			stock.sort_custom(func(i,j):return a.quote(s,g.neighbour,i)>a.quote(s,g.neighbour,j))
+			var uid:String=stock[0].id
+			var amount:int=a.quote(s,g.neighbour,stock[0])
+			var cash:int=s.day.cash
+			success(t.sell_group(s,[uid],{uid:t.snapshot(s.inv,uid)}))
+			check(s.day.cash==cash+amount and not s.inv.items.has(uid) and a.dates.get(g.neighbour)==date,"街坊当面付钱、原件离柜")
+			continue
 		# D4、D7 距下一班补给船还有两夜，只出售余量。
 		var reserve:=2 if date in [4,7] else 1
 		var spare:={"water_large":0,"water_small":0,"milk":0,"juice":0,"meal":s.inv.count_kind("meal")-reserve,"water":s.inv.count_kind("water")-reserve}
@@ -167,7 +182,8 @@ func counter(s:Session,commissions:bool) -> void:
 		for item in choices:
 			var price:int=t.unit_offer(s.inv,item.id)
 			if price<1: continue
-			var bundle:Dictionary=t.selection(s.inv,picks+[item.id])
+			if t.queue.any(func(guest):return guest.has("neighbour") and s.local_trade.eligible(guest.neighbour,item)): continue
+			var bundle:Dictionary=t.selection(s.inv,picks+[item.id],{},s)
 			if bundle.price>g.budget: continue
 			if item.kind in spare:
 				if spare[item.kind]<=0 or price<9: continue
@@ -186,42 +202,21 @@ func counter(s:Session,commissions:bool) -> void:
 	check(s.flow.ack(s),"打烊报告")
 
 func street_buy(s:Session,kind:String) -> void:
+	s.level=1
+	s.feet=Vector2(s.neighbours.CART_X,615)
 	var old:int=s.inv.count_kind(kind)
 	var price:int=s.neighbours.STOCK[kind]
 	var balance:int=s.day.cash
-	var message:String=s.neighbours.buy(s,kind)
+	var quote:Dictionary=s.neighbours.ask(s,kind)
+	check(not quote.is_empty() and quote.get("amount",0)==-price,"老纪的摊前报价")
+	var message:String=s.neighbours.exchange(s,quote)
 	check(s.inv.count_kind(kind)==old+1 and s.day.cash==balance-price,"旧街摊 "+message)
 
-func sample(s:Session) -> void:
-	var t=s.local_trade
-	for k in t.BONDS:
-		if t.progress.has(k) and not t.claimed.has(k):
-			var result:String=t.gift(s,k)
-			if result!="": check(result=="先腾出空位。" and not t.claimed.has(k),"满包保留样料")
-	if t.remaining(s)==0: return
-	if date==3 and t.stock(s,"L").is_empty(): street_buy(s,"bulb")
-	if date>=5 and t.stage("T") in [0,2] and t.stock(s,"T").is_empty():
-		var source:="tin" if t.stage("T")==0 else "desk_fan"
-		if s.neighbours.stock_day.get(source,0)!=date and s.day.cash>=s.neighbours.STOCK[source]:
-			street_buy(s,source)
-	var best:=0
-	var target:=""
-	var uid:=""
-	# 先完成广播室和旅店的三次递进送样，再给邮局送样。
-	var inn:bool=date>=5 and t.stage("T")<3 and not t.stock(s,"T").is_empty()
-	for k in ["L","R","T"]:
-		if date==2 and k!="L": continue # 牛肉留给开门首客
-		if inn and k!="T": continue
-		for item in t.stock(s,k):
-			var value:int=t.quote(s,k,item)
-			if value>best:
-				target=k
-				uid=item.id
-				best=value
-	if best==0: return
-	var before:int=s.day.cash
-	success(t.handover(s,target,uid,date,best))
-	check(s.day.cash==before+best and not s.inv.items.has(uid) and t.remaining(s)==0,"送样扣货、入账与次数")
+func restock(s:Session)->void:
+	var a=s.local_trade
+	if a.stage("L")>=3 or a.stock(s,"L"): return
+	var goods:String=["cup","bulb","lamp"][a.stage("L")]
+	if goods in s.neighbours.STOCK and s.day.cash>=s.neighbours.STOCK[goods]: street_buy(s,goods)
 
 func unload(s:Session) -> void:
 	# 存放不下就留在包里，下次搜集继续受格数与重量限制。
@@ -243,6 +238,15 @@ func travel_to(s:Session,target:String) -> void:
 	check(s.harbor.area==target,"路线可达 "+target)
 
 func resupply(s:Session,area:String) -> void:
+	if date==2:
+		success(s.enter("trail"))
+		for k in Contacts.visitors(s):
+			s.feet=Vector2(Contacts.SPOTS[k],615)
+			check(Contacts.accept(s,k),"首夜把店址告诉"+k)
+		check(s.flow.flags.has("street_L") and s.local_trade.progress.is_empty(),"只认人，不代卖")
+		s.feet=Vector2(388,615)
+		s.finish(true)
+		return
 	success(s.enter("walk_"+area))
 	var h=s.harbor
 	travel_to(s,area)
@@ -273,8 +277,9 @@ func resupply(s:Session,area:String) -> void:
 func commission(s:Session) -> void:
 	var a=s.foley
 	if a.accepted and not a.delivered:
+		if s.neighbours.unread(s,"foley"): s.trade.clues["read:foley"]=s.day.day
 		for n in [0,3,4,5]: a.draft.append(a.hit(s,n,n*1600,84))
-		success(a.deliver(s))
+		success(preload("res://tests/foley_visit.gd").deliver(s))
 	var p=s.parcel
 	if p.accepted and not p.count and not p.unread and not p.due:
 		success(p.place(s,"lunch",Vector2i(1,0),1))

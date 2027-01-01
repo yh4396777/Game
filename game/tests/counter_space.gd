@@ -207,12 +207,18 @@ func _bulk()->void:
 	if not grid is SaleGrid or not grid._shelf.active:
 		check(false,"转身选一整批")
 		return
-	click(Shelf.LAST.get_center())
+	check("6" in grid._batch_line(),"先看客人最多取几只")
+	click(SaleGrid.UNITS.get_center())
+	key(KEY_KP_6)
+	check(grid._writing() and grid._quote.items.is_empty() and s.day.cash==400,"转身手填只核价，不代选也不收钱")
+	key(KEY_KP_ENTER)
 	check(grid._quote.items.size()==6 and s.day.cash==400 and s.inv.count_kind("bread")==6,"一次装袋只选六只，不收钱")
 	await _capture("space-09-lot")
 	key(KEY_BACKSPACE)
 	check(grid._quote.items.size()==5,"从整单抽出一只")
-	click(Shelf.LAST.get_center())
+	key(KEY_6)
+	key(KEY_ENTER)
+	check(grid._quote.items.size()==6 and s.day.cash==400,"改回六只后再决定收钱")
 	var quote:int=grid._quote.price
 	click(SaleGrid.KEYS.get_center())
 	_frames(25)

@@ -1,21 +1,18 @@
 extends Control
-const Relative=preload("res://core/relative_time.gd")
-## 鼠标和键盘共用一次落格事务。试拆只移动影像，寄件时再复核整单和库存。
+## 在桌上装一次包。只有拉合到末端并松手才会交寄，查看实物不改变装包朝向。
 const Q=preload("res://shop/parcel.gd")
 const Stock=preload("res://core/stock_text.gd")
 const Grid=preload("res://pack/grid.gd")
 const T=preload("res://ui/theme.gd")
+const Leaf=preload("res://ui/paper_leaf.gd")
 const Art=preload("res://ui/postbag.gd")
+const Note=preload("res://ui/postal_note.gd")
+const Gloss=preload("res://ui/print_gloss.gd")
 const ORIGIN=Vector2(180,174)
 const BOARD=Rect2(180,174,500,500)
-const SLIP=Rect2(807,57,728,781)
-const BACK=Rect2(1346,74,152,55)
-const TURN=Rect2(88,764,160,65)
-const FLIP=Rect2(248,764,160,65)
-const LIFT=Rect2(408,764,172,65)
-const NEXT=Rect2(1103,728,384,72)
-const RESET=Rect2(845,728,212,72)
-const STOCK=Rect2(574,764,201,65)
+const NEXT=Rect2(583,712,434,73)
+const PHOTO=Rect2(194,188,472,472)
+const DESK=Rect2(67,35,1466,823)
 var p
 var s
 var order
@@ -28,10 +25,26 @@ var grip:=Vector2i.ZERO
 var anchor:=Vector2i.ZERO
 var dragging:=false
 var message:=""
-var step:=-1
-var flying:=""
-var fly_time:=0.
 var choices:=[]
+var _photo:Leaf
+var _near:=false
+var _peek:=""
+var _angle:=0
+var _turning:=0
+var _twisted:=false
+var _corner_turn:=false
+var _edge_turn:=false
+var _held_cell:=false
+var _outside:=false
+var _down:=Vector2.ZERO
+var _contact:=Vector2.ZERO
+var _bag:TextureRect
+var _pulling:=false
+var _armed:=false
+var _travel:=0.
+var _ticket:Dictionary={}
+var _problem:Dictionary={}
+var _gloss:=Gloss.new()
 
 func setup(host) -> void:
 	p=host
@@ -40,24 +53,122 @@ func setup(host) -> void:
 	job=order.current()
 	size=Vector2(1600,900)
 	mouse_filter=MOUSE_FILTER_STOP
-	texture_repeat=CanvasItem.TEXTURE_REPEAT_ENABLED
-	set_process(false)
-	queue_redraw()
+	_bag=Art.table(self,BOARD.get_center())
+	add_child(_gloss)
+	get_window().focus_exited.connect(_cancel)
+	_refresh()
 
 func _notification(what:int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and p:
 		_cancel()
+
+func _refresh()->void:
+	_problem={}
+	if _active() and order.layout.size()==job.order.size():
+		_problem=order.snag()
+		if not _problem:
+			var check:Dictionary=order.charge(s)
+			if check.has("why"): _problem=check
+	_bag.rotation=Vector2.UP.angle_to(Vector2(job.dir))
+	_bag.visible=_active()
+	for node in get_children():
+		if node.has_meta("bag_shadow"):
+			node.visible=_active()
+			node.rotation=_bag.rotation
+	accessibility_name=Note.spoken(self)
+	queue_redraw()
 
 func _save() -> void:
 	p.command.emit("keepsave")
-	queue_redraw()
+	_refresh()
 
 func _cue(kind:String) -> void:
 	if p.sound: p.sound.cue(kind)
 	queue_redraw()
 
 func _row(i:int) -> Rect2:
-	return Rect2(855,312+77*i,628,76)
+	return Rect2(865+313*(i%2),424+191*floori(i*.5),276,169)
+
+func _bed(i:int)->Rect2:
+	var id:String=job.order[i]
+	var box:=_row(i)
+	var dims:=Vector2(Grid.bounds(Q.GOODS[id][1]))
+	var pitch:=minf(90.,minf(268./dims.x,156./dims.y))
+	if id in ["tag","seal"]: pitch=106.
+	return Rect2(box.get_center()-dims*pitch*.5,dims*pitch)
+
+func _home(at:Vector2)->String:
+	for i in job.order.size():
+		var id:String=job.order[i]
+		if order.layout.has(id) or not _bed(i).grow(5.).has_point(at): continue
+		var r:=_bed(i)
+		var span:=Vector2(Grid.bounds(Q.GOODS[id][1]))
+		var cell:=Vector2i(((at-r.position)/r.size*span).floor().clamp(Vector2.ZERO,span-Vector2.ONE))
+		if cell in Grid.cells(Q.GOODS[id][1]): return id
+	return ""
+
+func _piece_at(at:Vector2)->String:
+	if not _active(): return ""
+	if BOARD.has_point(at): return order.occupied().get(_cell(at),"")
+	return _home(at)
+
+func _can_seal()->bool:
+	return _active() and order.layout.size()==job.order.size() and not _problem
+
+func _track()->Vector2:
+	return Vector2(job.dir).orthogonal()*-1.
+
+func _handle(travel:=0.)->Vector2:
+	return BOARD.get_center()+(Art.GRIP+Vector2(Art.TRACK*travel,0)).rotated(_bag.rotation)
+
+func _on_handle(at:Vector2)->bool:
+	var d:Vector2=(at-_handle(_travel)).rotated(-_bag.rotation)
+	return Geometry2D.get_closest_point_to_segment(d,Vector2(-29,25),Vector2(39,-26)).distance_to(d)<=22.
+
+func _capture()->Dictionary:
+	var items:=[]
+	for pose in order.layout.values():
+		if pose.uid!="": items.append(s.inv.items.get(pose.uid,{}).duplicate(true))
+	return {"job":order.count,"day":s.day.day,"layout":order.layout.duplicate(true),"items":items}
+
+func _start_zip(mouse:bool)->void:
+	_refresh()
+	_down=cursor
+	_ticket=_capture()
+	_pulling=mouse
+	_armed=not mouse and _can_seal()
+	_travel=1. if _armed else 0.
+	_gloss.clear()
+	message="" if _can_seal() else _issue()
+	_cue("click" if _can_seal() else "warn")
+
+func _issue()->String:
+	if _problem: return _problem.why
+	return order.snag().get("why","")
+
+func _slide_zip(at:Vector2)->void:
+	var dist:=(at-_down).dot(_track())/Art.TRACK
+	_travel=clampf(dist,0.,1. if _can_seal() else .12)
+
+func _end_zip(commit:bool)->void:
+	var expected:=_ticket
+	_pulling=false
+	_armed=false
+	_ticket={}
+	_travel=0.
+	if not commit:
+		_cue("paper")
+		return
+	if not _can_seal() or expected!=_capture():
+		message="袋里的东西换过了。"
+	else:
+		message=order.post(s)
+	if message=="":
+		_save()
+		_cue("insert")
+	else:
+		_refresh()
+		_cue("warn")
 
 func _cell(point:Vector2) -> Vector2i:
 	return Vector2i(((point-ORIGIN)/100.).floor())
@@ -66,7 +177,8 @@ func _active() -> bool:
 	return order.accepted and order.due==0 and not order.unread and not order.offered
 
 func _pick(id:String,cell:=Vector2i(-1,-1)) -> void:
-	if not _active() or step>=0: return
+	if not _active() or _armed or _pulling: return
+	_gloss.clear()
 	picked=id
 	message=""
 	dragging=false
@@ -92,7 +204,7 @@ func _change_stock() -> void:
 	uid=choices[(index+1)%choices.size()].id
 	_cue("click")
 
-func _rotate(mirror:=false) -> void:
+func _rotate(mirror:=false,way:=1) -> void:
 	if picked=="": return
 	var shape:String=Q.GOODS[picked][1]
 	var fixed:=anchor+grip
@@ -100,8 +212,9 @@ func _rotate(mirror:=false) -> void:
 		grip.x=Grid.bounds(shape,rot).x-1-grip.x
 		rot=Grid.mirror(rot)
 	else:
-		grip=Grid.rotate_grip(shape,rot,grip)
-		rot=Grid.rotate(rot)
+		for i in (3 if way<0 else 1):
+			grip=Grid.rotate_grip(shape,rot,grip)
+			rot=Grid.rotate(rot)
 	anchor=fixed-grip
 	if not dragging: anchor=anchor.clamp(Vector2i.ZERO,Q.SIZE-Grid.bounds(shape,rot))
 	_cue("click")
@@ -111,6 +224,9 @@ func _put() -> void:
 	dragging=false
 	message=order.place(s,picked,anchor,rot,uid)
 	if message!="":
+		var reason:=message
+		_cancel()
+		message=reason
 		_cue("warn")
 		return
 	picked=""
@@ -125,117 +241,283 @@ func _lift(id:String) -> void:
 	_save()
 
 func _cancel() -> void:
+	_distance(false,cursor)
+	_ticket={}
+	_pulling=false
+	_armed=false
+	_outside=false
+	_travel=0.
+	_turning=0
+	_corner_turn=false
+	_edge_turn=false
 	picked=""
 	dragging=false
 	message=""
-	flying=""
-	step=-1
-	set_process(false)
+	_gloss.clear()
 	queue_redraw()
 
 func _back() -> void:
-	if picked!="" or step>=0: _cancel()
+	if _near: _distance(false,cursor)
+	elif picked!="" or _armed or _pulling or _outside: _cancel()
 	else: p.command.emit("back")
 
+func _offer()->bool:
+	return order.accepted and (order.offered or order.unread)
+
 func _proceed() -> void:
+	if _turning or _pulling or dragging or _near: return
 	if not order.accepted or order.due:
 		p.command.emit("back")
 		return
 	if order.offered:
 		if order.start_next(): _save()
-		return
-	if order.unread:
+	elif order.unread:
 		order.read_reply()
 		job=order.current()
 		_cancel()
 		_save()
-		return
-	if picked!="":
-		_put()
-		return
-	if flying!="":
-		flying=""
-		set_process(false)
-		queue_redraw()
-		return
-	if step==job.order.size():
-		message=order.post(s)
-		step=-1
-		if message=="": _save()
-		_cue("paper" if message=="" else "warn")
-		return
-	var opening:=step<0
-	step=maxi(0,step)
-	message=order.trial(step)
-	if message!="":
-		step=-1
-		_cue("warn")
-		return
-	if opening:
-		_cue("paper")
-		return
-	flying=job.order[step]
-	step+=1
-	fly_time=0.
-	if T.reduced: flying=""
-	else: set_process(true)
-	_cue("paper")
+	elif picked!="": _put()
+	elif _armed: _end_zip(true)
+	else: _start_zip(false)
 
-func _process(delta:float) -> void:
-	fly_time+=delta
-	if fly_time>=.37:
-		flying=""
-		set_process(false)
+func _photo_face(surface:Node2D,back:bool) -> void:
+	surface.draw_set_transform(Vector2.ZERO,0.,PHOTO.size/200.)
+	Art._photo(surface,back,true)
+
+func _detail_rect() -> Rect2:
+	var dim:=Vector2(Grid.bounds(Q.GOODS[_peek][1],_angle))
+	var extent:=dim*minf(640./dim.x,552./dim.y)
+	if _peek in ["tag","seal"]: extent=Vector2.ONE*370.
+	return Rect2(BOARD.get_center()-extent*.5,extent)
+
+func _distance(close:bool,at:Vector2) -> void:
+	if close==_near: return
+	_gloss.clear()
+	_turning=0
+	if close:
+		if dragging or _pulling or _armed or not _active(): return
+		_peek=picked if picked!="" else _piece_at(at)
+		if _peek=="": return
+		_angle=rot if picked!="" else order.layout.get(_peek,{}).get("rot",0)
+		if _peek=="family":
+			_photo=Leaf.new()
+			add_child(_photo)
+			_photo.setup(PHOTO.get_center(),PHOTO.size,_photo_face,p.quiet_motion or T.reduced,-.023,bool(_angle&4))
+			_photo.set_process_input(false)
+			_photo.tap_to_turn=true
+	else:
+		if _photo:
+			_photo.cancel()
+			_photo.hide()
+			_photo.queue_free()
+			_photo=null
+		_angle=0
+		_peek=""
+	_near=close
 	queue_redraw()
 
-func _mouse(event:InputEventMouseButton) -> void:
-	cursor=event.position
-	if not event.pressed:
-		if event.button_index==MOUSE_BUTTON_LEFT and dragging:
-			dragging=false
-			if BOARD.has_point(cursor):
-				anchor=_cell(cursor)-grip
-				_put()
-			else:
-				# A click on a swatch picks it up, ready for a second click.
-				anchor=anchor.clamp(Vector2i.ZERO,Q.SIZE-Grid.bounds(Q.GOODS[picked][1],rot))
+func _twist(mirror:bool,way:=1) -> void:
+	if not _near: _rotate(mirror,way)
+	elif _photo: _photo.flip()
+	else:
+		_angle=Grid.mirror(_angle) if mirror else ((_angle&4)|posmod(_angle+way,4))
+		_gloss.clear()
+		_cue("click")
+
+func _corner(id:String,at:Vector2) -> bool:
+	if id=="": return false
+	var pose:Dictionary=order.layout[id]
+	var q:=at-ORIGIN-Vector2(pose.x,pose.y)*100.
+	var span:=Vector2(Grid.bounds(Q.GOODS[id][1],pose.rot))*100.
+	return minf(q.x,span.x-q.x)<22. and minf(q.y,span.y-q.y)<22.
+
+func _edge(id:String,at:Vector2)->bool:
+	if id=="" or id not in ["ticket","card","slip","map","tag","family"]: return false
+	var pose:Dictionary=order.layout[id]
+	var across:float=at.x-ORIGIN.x-pose.x*100.
+	return minf(across,Grid.bounds(Q.GOODS[id][1],pose.rot).x*100.-across)<19.
+
+func _settle_turn() -> void:
+	var error:String=order.check(picked,anchor,rot)
+	if error=="":
+		_put()
+	else:
+		_cancel()
+		message=error
+		_cue("warn")
+
+func _begin_turn(button:int) -> void:
+	_turning=button
+	_down=cursor
+	_twisted=false
+
+func _motion(at:Vector2) -> void:
+	cursor=at
+	if _pulling:
+		_slide_zip(at)
 		return
-	var cell:=_cell(cursor)
-	var id:String=order.occupied().get(cell,"")
-	match event.button_index:
-		MOUSE_BUTTON_RIGHT:
-			if _active() and id!="" and step<0 and picked=="": _lift(id)
-			else: _back()
-		MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP: _rotate()
-		MOUSE_BUTTON_LEFT:
-			if BACK.has_point(cursor) and step<0 and picked=="": _back()
-			elif NEXT.has_point(cursor) and order.accepted and not order.due: _proceed()
-			elif not _active(): return
-			elif RESET.has_point(cursor) and (step>=0 or picked!=""): _cancel()
-			elif step>=0: return
-			elif TURN.has_point(cursor): _rotate()
-			elif FLIP.has_point(cursor): _rotate(true)
-			elif LIFT.has_point(cursor): _lift(picked)
-			elif STOCK.has_point(cursor): _change_stock()
-			elif BOARD.has_point(cursor):
-				if picked!="":
-					anchor=cell-grip
-					_put()
-				elif id!="":
-					_pick(id,cell)
-					dragging=picked!=""
-			else:
-				for i in job.order.size():
-					if _row(i).has_point(cursor):
-						_pick(job.order[i])
-						dragging=picked!=""
-						break
+	if _armed: return
+	if _turning:
+		var delta:=at-_down
+		if _edge_turn:
+			# 按住宽边从一边掀到另一边，越过中心才算翻面。退回这一侧可当场反悔。
+			var pose:Dictionary=order.layout[picked]
+			var bounds:=Grid.bounds(Q.GOODS[picked][1],pose.rot)
+			var middle:float=ORIGIN.x+(pose.x+bounds.x*.5)*100.
+			_twisted=(_down.x-middle)*(at.x-middle)<0.
+			rot=Grid.mirror(pose.rot) if _twisted else pose.rot
+			anchor=Vector2i(pose.x,pose.y)
+			return
+		if _corner_turn:
+			var center:=ORIGIN+(Vector2(anchor)+Vector2(Grid.bounds(Q.GOODS[picked][1],rot))*.5)*100.
+			var arc:=(_down-center).angle_to(at-center)
+			if absf(arc)>.62:
+				_twist(false,1 if arc>0. else -1)
+				_twisted=true
+				_down=at
+			return
+		if _near:
+			if absf(delta.x)>=72. and not _twisted:
+				_twist(true)
+				_twisted=true
+			elif absf(delta.y)>=72. and absf(delta.y)>absf(delta.x):
+				_twist(false,signi(int(delta.y)))
+				_twisted=true
+				_down=at
+		elif absf(delta.x)>=62. and absf(delta.x)>=absf(delta.y):
+			_twist(false,signi(int(delta.x)))
+			_twisted=true
+			_down=at
+		elif absf(delta.y)>62. and not _twisted:
+			_twist(true)
+			_twisted=true
+		return
+	if not _near and picked!="" and BOARD.has_point(at):
+		anchor=_cell(at)-grip
+		message=""
+	_probe(at)
+
+func _release(button:int) -> void:
+	if _turning:
+		if button==_turning:
+			var tap:=not _twisted and _down.distance_to(cursor)<7.
+			_turning=0
+			if _edge_turn or _corner_turn:
+				_edge_turn=false
+				_corner_turn=false
+				if _twisted and get_viewport_rect().has_point(cursor): _settle_turn()
+				else: _cancel()
+			elif tap:
+				if button==MOUSE_BUTTON_RIGHT: _back()
+				else: _twist(true)
+		elif button==MOUSE_BUTTON_LEFT:
+			# 松掉拿着东西的手时，不能让另一只按键延后落格。
+			_cancel()
+		return
+	if button!=MOUSE_BUTTON_LEFT: return
+	if _outside:
+		_outside=false
+		if not DESK.has_point(cursor) and get_viewport_rect().has_point(cursor): _back()
+		return
+	if _pulling:
+		_slide_zip(cursor)
+		var d:=cursor-_down
+		var aligned:=absf(d.cross(_track()))<=59. and d.dot(_track())<=Art.TRACK+62.
+		_end_zip(_travel>=.94 and aligned and get_viewport_rect().has_point(cursor))
+		return
+	if not dragging: return
+	dragging=false
+	if BOARD.has_point(cursor):
+		anchor=_cell(cursor)-grip
+		if _held_cell and cursor.distance_to(_contact)<7.: return
+		_put()
+	elif _held_cell and get_viewport_rect().has_point(cursor):
+		_lift(picked)
+	elif cursor.distance_to(_contact)>=7.: _cancel()
+
+func _mouse(event:InputEventMouseButton) -> void:
+	cursor=get_global_transform().affine_inverse()*event.position
+	var button:=event.button_index
+	if button==MOUSE_BUTTON_LEFT and event.pressed and event.double_click: return
+	if _photo and (_photo.held or _photo._on_sheet(cursor) and button==MOUSE_BUTTON_LEFT):
+		_photo._input(event)
+		return
+	if not event.pressed:
+		if _edge_turn and button==_turning: _motion(cursor)
+		_release(button)
+		return
+	if _turning or _pulling:
+		if button==MOUSE_BUTTON_RIGHT: _cancel()
+		return
+	if _armed:
+		if button in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: _cancel()
+		return
+	if button in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if _near:
+			if button==MOUSE_BUTTON_WHEEL_DOWN: _distance(false,cursor)
+		elif picked!="":
+			_rotate(false,1 if button==MOUSE_BUTTON_WHEEL_UP else -1)
+		elif button==MOUSE_BUTTON_WHEEL_UP:
+			_distance(true,cursor)
+		return
+	var id:=_piece_at(cursor)
+	if button==MOUSE_BUTTON_RIGHT:
+		if _near: _distance(false,cursor)
+		elif picked!="" and BOARD.has_point(cursor): _begin_turn(button)
+		elif id!="" and picked=="" and BOARD.has_point(cursor): _lift(id)
+		else: _back()
+		return
+	if button!=MOUSE_BUTTON_LEFT: return
+	if _near:
+		if not _photo and _detail_rect().has_point(cursor): _begin_turn(button)
+		else: _distance(false,cursor)
+		return
+	if not DESK.has_point(cursor):
+		_outside=true
+		return
+	if _offer() and NEXT.has_point(cursor):
+		_proceed()
+		return
+	if not _active(): return
+	if picked=="" and _on_handle(cursor):
+		_start_zip(true)
+	elif BOARD.has_point(cursor):
+		_held_cell=picked=="" and id!=""
+		if _held_cell:
+			_pick(id,_cell(cursor))
+			if picked!="" and (_corner(id,cursor) or _edge(id,cursor)):
+				_corner_turn=_corner(id,cursor)
+				_edge_turn=not _corner_turn
+				_begin_turn(button)
+				return
+		_contact=cursor
+		dragging=picked!=""
+	elif id!="":
+		if picked==id and choices.size()>1:
+			_change_stock()
+			return
+		_pick(id)
+		_held_cell=false
+		_contact=cursor
+		dragging=picked!=""
+	elif picked!="": _cancel()
 
 func _keyboard(key:Key) -> void:
 	if key==KEY_ESCAPE: _back()
+	elif _turning or _pulling or dragging or (_photo and _photo._moving()): return
+	elif _armed:
+		if key in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]: _proceed()
+		else: _cancel()
+	elif key in [KEY_Z,KEY_PLUS,KEY_EQUAL,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT]:
+		_distance(not _near if key==KEY_Z else key in [KEY_PLUS,KEY_EQUAL,KEY_KP_ADD],cursor)
+	elif _near:
+		if key in [KEY_R,KEY_F,KEY_LEFT,KEY_RIGHT]: _twist(key==KEY_F,-1 if key==KEY_LEFT else 1)
+		elif key in [KEY_T,KEY_TAB]: _probe(cursor,true)
+		elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]: _distance(false,cursor)
 	elif key in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]: _proceed()
-	elif not _active() or step>=0: return
+	elif not _active(): return
 	elif key>=KEY_1 and key<KEY_1+job.order.size(): _pick(job.order[key-KEY_1])
+	elif key==KEY_T: _probe(cursor,true)
 	elif picked!="":
 		var dirs:={KEY_LEFT:Vector2i.LEFT,KEY_RIGHT:Vector2i.RIGHT,KEY_DOWN:Vector2i.DOWN,KEY_UP:Vector2i.UP}
 		match key:
@@ -245,13 +527,28 @@ func _keyboard(key:Key) -> void:
 			KEY_DELETE,KEY_BACKSPACE: _lift(picked)
 			_:
 				if key in dirs:
+					message=""
 					anchor=(anchor+dirs[key]).clamp(Vector2i.ZERO,Q.SIZE-Grid.bounds(Q.GOODS[picked][1],rot))
 
+func handle_cursor(at:Vector2) -> int:
+	if dragging or _turning or _pulling or (_photo and _photo.held): return Input.CURSOR_DRAG
+	if _near: return Input.CURSOR_MOVE if (_photo._on_sheet(at) if _photo else _detail_rect().has_point(at)) else Input.CURSOR_ARROW
+	if _offer() and NEXT.has_point(at): return Input.CURSOR_POINTING_HAND
+	if not _active() or _armed: return Input.CURSOR_ARROW
+	if picked=="" and _on_handle(at): return Input.CURSOR_MOVE
+	var id:=_piece_at(at)
+	if id!="" and picked=="":
+		if BOARD.has_point(at) and (_corner(id,at) or _edge(id,at)): return Input.CURSOR_HSIZE
+		return Input.CURSOR_MOVE
+	if picked!="" and BOARD.has_point(at): return Input.CURSOR_DRAG
+	if id!="" and id==picked and choices.size()>1: return Input.CURSOR_POINTING_HAND
+	return Input.CURSOR_ARROW
+
 func _input(event:InputEvent) -> void:
-	if not is_visible_in_tree() or not is_inside_tree() or not can_process(): return
+	if not is_visible_in_tree() or not is_inside_tree() or not can_process() or is_queued_for_deletion() or p.page!="parcel": return
 	if event is InputEventMouseMotion:
-		cursor=event.position
-		if picked!="" and BOARD.has_point(cursor): anchor=_cell(cursor)-grip
+		if _photo and _photo.held: _photo._input(event)
+		else: _motion(get_global_transform().affine_inverse()*event.position)
 	elif event is InputEventMouseButton:
 		get_viewport().set_input_as_handled()
 		_mouse(event)
@@ -260,127 +557,75 @@ func _input(event:InputEvent) -> void:
 		if not event.echo or event.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]: _keyboard(event.keycode)
 	if is_inside_tree(): queue_redraw()
 
-func _caption(line:String,y:int,ink:=T.PAPER,px:=22) -> void:
-	draw_multiline_string(T.story(),Vector2(862,y),line,HORIZONTAL_ALIGNMENT_LEFT,617,T.px(px),-1,ink)
+func _geometry(id:String)->Dictionary:
+	if id=="" or not _active(): return {}
+	if _near and _peek==id:
+		var rect:=_detail_rect()
+		return {"at":rect.position,"rot":_angle,"unit":rect.size.x/Grid.bounds(Q.GOODS[id][1],_angle).x}
+	if picked==id: return {"at":ORIGIN+Vector2(anchor)*100.,"rot":rot,"unit":100.}
+	if order.layout.has(id):
+		var pose:Dictionary=order.layout[id]
+		return {"at":ORIGIN+Vector2(pose.x,pose.y)*100.,"rot":pose.rot,"unit":100.}
+	var r:=_bed(job.order.find(id))
+	return {"at":r.position,"rot":0,"unit":r.size.x/Grid.bounds(Q.GOODS[id][1]).x}
+
+func _probe(at:Vector2,keyboard:=false)->void:
+	_gloss.clear()
+	if not _active() or dragging or _turning or _pulling or _armed or _photo: return
+	var id:=_peek if _near else (picked if picked!="" else _piece_at(at))
+	if id not in Art.WORDS: return
+	var part:=_geometry(id)
+	var ink:=Art.imprint(id,part.at,part.rot,part.unit)
+	if keyboard: _gloss.cycle(ink,1)
+	else: _gloss.probe(ink,at)
+
+func _mark_cell(id:String,pose:Dictionary,tone:Color)->void:
+	var cells:Array=order.cells(id,pose)
+	# 只留物件外沿的粉笔痕，凹口与夹缝要看得清。
+	for cell in cells:
+		for d in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			if cell+d in cells: continue
+			var center:=ORIGIN+Vector2(cell)*100.+Vector2(50,50)+Vector2(d)*49.
+			var edge:=Vector2(d).orthogonal()*48.
+			draw_dashed_line(center-edge,center+edge,Color(tone,.84),2.4,9.)
 
 func _tray() -> void:
-	Art.bag(self,BOARD.get_center(),job.dir)
-	var visible_now:Dictionary=order.exposure(step) if step>=0 else {}
-	var lifted:Dictionary={}
+	var taut:=_pulling or _armed or picked=="" and _on_handle(cursor)
+	_bag.material.set_shader_parameter("pull",1. if order.due else _travel)
+	_bag.material.set_shader_parameter("tension",1. if taut and _active() else 0.)
+	_bag.material.set_shader_parameter("ready",1. if _can_seal() else 0.)
+	if not _active(): return
+	if picked!="": Art.seams(self,BOARD.get_center(),job.dir)
 	for i in job.order.size():
 		var id:String=job.order[i]
-		if id==picked or not order.layout.has(id): continue
-		var pose:Dictionary=order.layout[id]
-		if i<step and id!=flying: continue
-		var corner:=ORIGIN+Vector2(pose.x,pose.y)*100
-		if id==flying:
-			lifted=pose
-			continue
-		Art.prop(self,id,corner,pose.rot,100)
-		if step>=0 and not visible_now.has(id):
-			for cell in order.cells(id,pose):
-				draw_rect(Rect2(ORIGIN+Vector2(cell)*100,Vector2(100,100)),Color("171e1cf2"))
-	if lifted:
-		var advance:=smoothstep(0.,.37,fly_time)
-		var at:=ORIGIN+Vector2(lifted.x,lifted.y)*100+Vector2(job.dir)*advance*740.
-		Art.prop(self,flying,at,lifted.rot,100)
+		if id==picked or _near and id==_peek: continue
+		var obj:=_geometry(id)
+		if not order.layout.has(id):
+			if Q.GOODS[id][2]!="" and order.stock(s,id).is_empty():
+				Note.missing(self,_row(i),id)
+				continue
+			var diff:=_bed(i).get_center()
+			if _home(cursor)==id and not _near and picked=="":
+				T.shade(self,_bed(i).grow(21.),Vector2(.51,.55),.63)
+			if p.show_keys: T.text(self,str(i+1),_row(i).position.x-8,diff.y+8,T.px(T.CAPTION),T.SOFT)
+		elif picked=="" and (id==_problem.get("id","") or id==_problem.get("other","")):
+			_mark_cell(id,order.layout[id],T.RUST)
+		Art.prop(self,id,obj.at,obj.rot,obj.unit)
 	if picked!="":
-		var error:String=order.check(picked,anchor,rot)
-		var color:=T.MINT if error=="" else T.RUST
-		var pos:=ORIGIN+Vector2(anchor)*100
-		for cell in Grid.cells(Q.GOODS[picked][1],rot):
-			var r:=Rect2(pos+Vector2(cell)*100,Vector2(100,100))
-			draw_rect(r,Color(color,.16))
-			draw_rect(r.grow(-1),color,false,2)
-		Art.prop(self,picked,pos,rot,100)
-		T.carbon(self,Rect2(76,755,708,82),.92)
-		T.tool(self,TURN,"旋转","R",false,TURN.has_point(cursor))
-		T.tool(self,FLIP,"翻面","F",false,FLIP.has_point(cursor))
-		if order.layout.has(picked): T.tool(self,LIFT,"取回","Del",false,LIFT.has_point(cursor))
-		if choices.size()>1: T.tool(self,STOCK,"换货","Tab",false,STOCK.has_point(cursor))
-
-func _contents() -> void:
-	_caption(job.brief,216,T.PAPER,21)
-	var front:Dictionary=order.exposure(step) if step>=0 else {}
-	for i in job.order.size():
-		var id:String=job.order[i]
-		var row:=_row(i)
-		var title:String=Q.GOODS[id][0]
-		if id==picked or (step<0 and row.has_point(cursor)):
-			draw_rect(row,Color(T.PAPER,.064))
-			T.pointer(self,Vector2(row.position.x+13,row.get_center().y),T.GOLD,5)
-		var y:=row.get_center().y
-		var color:=T.SOFT if step>i else T.PAPER
-		T.text(self,"0"+str(i+1),883,y+9,T.px(18),T.GOLD)
-		var dim:=Vector2(Grid.bounds(Q.GOODS[id][1]))
-		var pitch:=54./maxf(dim.x,dim.y)
-		Art.prop(self,id,Vector2(961,y)-dim*pitch*.5,0,pitch)
-		T.text(self,title,1012,y+9,T.px(20),color)
-		var label:="已放" if order.layout.has(id) else "客人自带"
-		if Q.GOODS[id][2]!="":
-			if order.layout.has(id): label="店货 · 已放"
-			else: label="店里缺货" if order.stock(s,id).is_empty() else "店里出"
-			var ref:String=uid if picked==id else order.layout.get(id,{}).get("uid","")
-			if s.inv.items.has(ref):
-				var item:Dictionary=s.inv.items[ref]
-				var origin:=Stock.source(item.origin).get_slice(" · ",0).left(7)
-				label="%s　品质 %d"%[origin,item.q]
-				if order.layout.has(id) and picked!=id: label="已放　品质 %d"%item.q
-		if step>=0: label="已取" if i<step else ("可取" if front.has(id) else "遮住")
-		T.text(self,label,1143,y+9,T.px(18),T.SOFT,318,HORIZONTAL_ALIGNMENT_RIGHT)
-		draw_line(Vector2(869,y+38),Vector2(1476,y+38),T.RULE)
-	var line:=message
-	var ink:=T.RUST
-	if line=="":
-		ink=T.SOFT
-		if picked!="":
-			line=order.check(picked,anchor,rot)
-			if line!="": ink=T.RUST
-			elif T.hints: line="方向键移动"
-		elif step==job.order.size():
-			line="封口后不可撤回，预计两夜后签收付款。"
-			for id in job.order:
-				if Q.GOODS[id][2]!="": line="扣除%s一件。"%Q.GOODS[id][0]+line
-			ink=T.RUST
-		elif step>0: line=Q.GOODS[job.order[step-1]][3]
-		elif step==0: line="打开包口，只看得见%s。"%Q.GOODS[job.order[0]][0]
+		var pos:=ORIGIN+Vector2(anchor)*100.
+		if dragging and not BOARD.has_point(cursor):
+			pos=cursor-(Vector2(grip)+Vector2(.5,.5))*100.
 		else:
-			line="从金色包口取出，每次只露一件。"
-			if T.hints and not order.layout: line+="\n数字键选件。"
-	_caption(line,662,ink,19)
-	if step>=0 or picked!="": T.tool(self,RESET,"取消" if picked!="" else "重排","Esc",false,RESET.has_point(cursor))
+			var error:String=order.check(picked,anchor,rot)
+			_mark_cell(picked,{"x":anchor.x,"y":anchor.y,"rot":rot},T.MINT if error=="" else T.RUST)
+		Art.prop(self,picked,pos,rot,100)
+	if _near:
+		T.shade(self,Rect2(-105,-65,1050,989),Vector2(.5,.5),.98)
+		if not _photo:
+			var part:=_geometry(_peek)
+			Art.prop(self,_peek,part.at,part.rot,part.unit)
 
 func _draw() -> void:
 	if not p: return
-	T.shade(self,Rect2(-160,-110,1960,1120),Vector2(.46,.54),.85)
 	_tray()
-	T.carbon(self,SLIP,.961)
-	var sender:String=job.from
-	T.text(self,sender,862,112,T.px(18),T.SOFT)
-	if step<0 and picked=="": T.tool(self,BACK,"返回","Esc",false,BACK.has_point(cursor))
-	draw_string(T.story(),Vector2(860,169),job.title,HORIZONTAL_ALIGNMENT_LEFT,414,T.px(32),T.PAPER)
-	if not order.unread: T.text(self,"%d G"%job.price,1270,167,T.px(24),T.GOLD,200,HORIZONTAL_ALIGNMENT_RIGHT)
-	var action:="试拆"
-	if not order.accepted:
-		_caption("还没有人来托寄。",251)
-		return
-	elif order.due:
-		_caption("包裹已寄出，预计%s送到。"%Relative.when(order.due,s.day.day),251)
-		return
-	elif order.unread:
-		_caption("已签收     +%d G"%job.price,246,T.GOLD)
-		_caption("“"+job.letter+"”",354,T.PAPER,25)
-		T.stamp(self,"beacon",Vector2(1378,586),T.GOLD,54)
-		action="收好回信"
-	elif order.offered:
-		_caption(order.introduction(),237,T.PAPER,21)
-		_caption(job.brief,421,T.SOFT,20)
-		_caption(order.materials(s)+"\n寄出两天后签收，款项到账。",584,T.GOLD,19)
-		action="接下委托"
-	else:
-		_contents()
-		if picked!="": action="放下"
-		elif step==job.order.size(): action="封口寄出"
-		elif step>=0: action="取出"+Q.GOODS[job.order[step]][0]
-	draw_rect(NEXT,Color(T.GOLD,.06))
-	T.tool(self,NEXT,"跳过" if flying!="" else action,"Enter",true,NEXT.has_point(cursor))
+	Note.draw(self)

@@ -1,5 +1,6 @@
 extends RefCounted
 const Parts=preload("res://art/loose_parts.gd")
+const Indigo=preload("res://ui/indigo_goods.gd")
 ## 港务旧簿上的炭笔。稀缺看货源，不看当件成色或售价；不写入库存和存档。
 const Studies=preload("res://ui/workbench_studies.gd")
 const PACK=preload("res://art/pack_studies.png")
@@ -55,6 +56,7 @@ const ORIGINALS:=[
 ]
 
 static func rarity(kind:String) -> int:
+	if Indigo.CUTS.has(kind): return 3
 	if kind in ["gloves@braid","cord@hawser"]: return 2
 	var key:=kind.get_slice("@",0)
 	if key in ORIGINALS: return 3
@@ -63,6 +65,8 @@ static func rarity(kind:String) -> int:
 	return 0
 
 static func study(piece:Dictionary) -> String:
+	var dye:=Indigo.study(piece)
+	if dye!="": return dye
 	return "gloves@braid" if piece.get("braided",false) else Parts.piece(piece)
 
 # 没有实体模型的线描沿用旧纸上的排线。各取实物本色，不按稀有度着色。
@@ -78,6 +82,9 @@ static func stock_tint(kind:String)->Color:
 	return Color(1.06,1.04,.99)
 
 static func stock_sample(c:CanvasItem,kind:String,area:Rect2,tone:Color,mirror:bool,quarter:int)->void:
+	if Indigo.CUTS.has(kind):
+		Indigo.draw(c,kind,area,tone,mirror,quarter)
+		return
 	var dye:=tone*stock_tint(kind)
 	if minf(area.size.x,area.size.y)>PITCH and not mirror and quarter==0:
 		_source(c,kind,area,dye,false,0)
@@ -240,6 +247,9 @@ static func _prepare(c:CanvasItem) -> void:
 
 static func item(c:CanvasItem,kind:String,area:Rect2,tone:=Color.WHITE,mirror:=false,quarter:=0) -> void:
 	if not area.has_area(): return
+	if Indigo.CUTS.has(kind):
+		Indigo.draw(c,kind,area,tone,mirror,quarter)
+		return
 	if kind not in ["gloves@braid","cord@hawser","cloth@green"]: kind=kind.get_slice("@",0)
 	if kind=="lockpick" and area.size.x>144:
 		# 桌上的针组直接用原幅排线，避免将背包缩图放大。

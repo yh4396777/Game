@@ -1,5 +1,12 @@
 extends "res://tests/trail_access.gd"
 ## 用现场的鼠标命中、键盘交互和实际过门来验证不同人际关系。
+const WORDS:={
+	"dorm":["丫头","粮","昨晚","十点进门","半夜点名","两点交班","三个孔","领钱","签过字"],
+	"mill":["铺里买过货","拆机队","我来说","Ⅲ号泵","水没断","烧的是断水那台"],
+	"salon":["管家","玻璃船","员工门","递名单","丁香酒","领班下楼","才给Ⅰ号倒酒"],
+	"tower":["七个人都到了","回信","断电","一台能发报","五〇五","Ⅱ号机","电池一直在我手里"]
+}
+
 func visit(id:String,x:int=820) -> void:
 	place(id,x,Sections.base(id))
 	g.world.update_view(.5,true)
@@ -17,10 +24,25 @@ func open_at(id:String,mouse:=false) -> void:
 	var p=g.panel
 	check(p.visible and p.page=="field_talk" and p._flow!=null,"听证人，不打开检视")
 	if not p._flow: return
-	var who:String=g.s.harbor.trail.People.resident(g.s).label
+	var person:Dictionary=g.s.harbor.trail.People.resident(g.s)
+	var who:String=person.label
 	var line:String=p._flow._body.text.replace("\n","")
 	check(p._flow._byline!=null and p._flow._byline.text==who and "「" not in line and not line.begins_with(who),"姓名与证词分排 "+who)
 	check(p._choices.size()==1 and p._choices[0].get_meta("intent","")=="back","问话只需告辞 "+who)
+	var witness:Dictionary=p.get_meta("witness",{})
+	check(not p._flow.reading and line==witness.get("line","") and not line.is_empty(),"证词首屏完整 "+who+" / "+line)
+	var body:Label=p._flow._body
+	check(body.get_theme_font_size("font_size")==T.px(T.SPEECH),"现场证词沿用当前字号 "+who)
+	for row in body.text.split("\n"):
+		check(T.story().get_string_size(row,0,-1,T.px(T.SPEECH)).x<=p.Band.measure(),"证词不越行 "+who+" / "+row)
+	if person.done:
+		for word in WORDS[g.s.harbor.trail.current().wing]:
+			check(word in body.text,"证词的来由和线索不能丢失或拆行 "+who+" / "+word)
+	var response:Button=button("back")
+	if response:
+		var box:=response.get_global_rect()
+		check(response.is_visible_in_tree() and not response.disabled and response.has_focus() and not response.accessibility_name.is_empty(),"告辞可见可选 "+who)
+		check(p._flow._clip.get_global_rect().encloses(box) and box.position.y>=body.get_global_rect().end.y+p.Band.GAP and box.end.y<=p.Band.EDGE,"证词与告辞不遮挡 "+who)
 	if p.large_type: check(p._flow._body.text.split("\n")[-1].length()>3,"大字证词不要留下孤行 "+who)
 	check(p._slip.position.y>=p.Band.TOP and p._flow._body.get_global_rect().position.x==p.Band.LEFT,"现场下沿 "+who)
 
@@ -139,6 +161,7 @@ func evidence(wing:String) -> void:
 	check(not t.restore(invalid) and t.cases[wing]==7,wing+" 拒绝无解锁记录的密室")
 
 func hear(shot_name:String,mouse:=false) -> void:
+	var at:String=g.s.harbor.trail.at
 	open_at("wing_person",mouse)
 	if not g.panel._flow: return
 	var current=g.panel._flow
@@ -151,6 +174,20 @@ func hear(shot_name:String,mouse:=false) -> void:
 	if mouse: click(g.panel._choices[0].get_global_rect().get_center())
 	else: key(KEY_E)
 	check(not g.panel.visible,"告辞回现场 "+shot_name)
+	check(g.s.harbor.trail.at==at and g.s.day.log==day_log and g.s.harbor.trail.sources==sources,"告辞留在原地，不重取证 "+shot_name)
+	if g.panel.visible: key(KEY_ESCAPE) # 已记为失败，防止下一个人的图沿用上一段。
+
+func revisit(shot_name:String,large:bool,mouse:bool)->void:
+	var log_before:Array=g.s.day.log.duplicate()
+	var source_before:Dictionary=g.s.harbor.trail.sources.duplicate()
+	var old_large:bool=g.panel.large_type
+	var old_ink:bool=g.panel.deep_ink
+	g.panel.large_type=large
+	g.panel.deep_ink=large
+	await hear(shot_name,mouse)
+	check(g.s.day.log==log_before and g.s.harbor.trail.sources==source_before,"换字号复访不重复取证 "+shot_name)
+	g.panel.large_type=old_large
+	g.panel.deep_ink=old_ink
 
 func neighbours() -> void:
 	g.panel.show_keys=false
@@ -163,6 +200,7 @@ func neighbours() -> void:
 		check(g.world.places.has("wing_person")== (wing in ["salon","dorm"]),wing+" 在场人物符合当晚背景")
 	visit("dorm_watch")
 	await hear("dorm-keeper",true)
+	await revisit("dorm-keeper-large",true,false)
 	check(not t.cases.has("dorm"),"陌生宿管不提供证言")
 	s.trade.memories.dockworker={"last":"sold","kind":"meal","visits":1,"date":1}
 	visit("dorm_watch")
@@ -188,10 +226,13 @@ func neighbours() -> void:
 	s.harbor.searched.relay_call=true
 	visit("tower_watch",658)
 	inspect("wing_person")
+	await hear("tower-wait-large",true)
+	await revisit("tower-wait",false,false)
 	check(not t.cases.has("tower"),"报平安之前只问接车")
 	s.harbor.searched.relay_lit=true
 	visit("tower_watch",658)
 	await hear("tower-large",true)
+	await revisit("tower",false,false)
 	g.panel.large_type=false
 	g.panel.deep_ink=false
 	check(t.cases.get("tower")==2,"报务员回报故障情报")
@@ -200,6 +241,7 @@ func neighbours() -> void:
 	s.trade.memories.engineer={"last":"booked","order_result":"kept","visits":1,"date":3}
 	visit("mill_watch",658)
 	await hear("mill")
+	await revisit("mill-large",true,true)
 	check(t.cases.get("mill")==2 and s.run.patrols.is_empty(),"工程师担保")
 	visit("mill_evidence")
 	inspect("case_read")
@@ -208,9 +250,14 @@ func neighbours() -> void:
 	s.trade.memories.engineer.order_result="broken"
 	visit("mill_watch",658)
 	check(not g.world.places.has("wing_person") and s.run.patrols.size()==1,"失约没有担保，打手来截工牌")
+	visit("salon_watch")
+	await hear("salon-wait")
+	await revisit("salon-wait-large",true,true)
+	check(not t.cases.has("salon"),"没有供货约定的侍者不作证")
 	s.market.orders["city-club-7"]={}
 	visit("salon_watch")
 	await hear("salon")
+	await revisit("salon-large",true,true)
 	check(t.cases.get("salon")==2,"领班认识受托的供货人")
 	t.cases.salon=7
 	visit("salon_watch")
@@ -253,9 +300,11 @@ func duty() -> void:
 	settle(36)
 	visit("loom",1405)
 	key(KEY_E)
-	key(KEY_2)
-	check(g.world.gate_work.get("action")=="smash" and t.at=="loom","动手前卷闸仍在")
+	key(KEY_DOWN)
+	gate_key(true)
+	check(g.panel.card.action=="smash" and t.at=="loom","动手前卷闸仍在")
 	settle(54)
+	gate_key(false)
 	check(t.at=="vent" and not s.run.patrols[0].peaceful and s.run.patrols[0].state=="alert","破坏卷闸才有理由拦路")
 
 func cross_rooms() -> void:

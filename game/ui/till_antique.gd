@@ -6,14 +6,18 @@ const T=preload("res://ui/theme.gd")
 const Lock=preload("res://ui/lock_tension.gd")
 const OBJECT:=Rect2(47,150,924,600)
 const CENTER:=Vector2(509,450)
+const Band=preload("res://ui/dialogue_band.gd")
+const Props=preload("res://ui/counter_props.gd")
+const SELLER:=Rect2(931,105,158,405)
 const CAPTIONS:={
 	"power":"拨开关","dial":"转动旋钮","contact":"轻推插头","back":"查看背盖螺丝",
 	"wind":"拧表冠","beat":"贴耳听","gears":"细看机芯",
 	"lens":"转动镜头","snap":"按快门","film":"拨开暗盒扣",
 	"wick":"升灯芯","glass":"细看灯罩","seal":"按紧油塞",
-	"lock":"试锁","weigh":"掂量分量","stamp":"查看铅封","spin":"转个面",
-	"quote":"谈价","return":"推回去","cancel":"再看看","leave":"还给货主"}
+	"lock":"试锁","weigh":"掂量分量","stamp":"查看铅封",
+	"quote":"写价","return":"还给货主","cancel":"等等，我再看看。","leave":"您拿回去吧。"}
 var loupe:=false
+var zoom:=1.
 var host
 var s
 var row:Dictionary
@@ -34,7 +38,7 @@ var start:=Vector2.ZERO
 var yaw:=-.21
 var pitch:=.2
 var open:=false
-var chosen:=0
+var tag:=preload("res://ui/price_tag.gd").new()
 var closed:=false
 var keyboard:=false
 var audio_key:=""
@@ -82,11 +86,22 @@ func setup(p)->void:
 	model.rotation=Vector3(pitch,yaw,0)
 	open=row.open
 	model.motion(1.,false,tuning,false,open)
+	add_child(tag)
+	tag.begin(s,row.ask)
+	tag.available=func(): return not closed and stage=="" and lock==null and host.page=="antique" and pressed==""
+	tag.paid.connect(_settle)
+	tag.cancelled.connect(_focus.bind(""))
+	_tag_visible()
 	accessibility_name=row.name
 	accessibility_description="方向键转动，Tab 切换部件，空格动手。"
 	queue_redraw()
 
+func _tag_visible()->void:
+	tag.visible=stage=="" and not lock and (row.kind!="crate" or row.open)
+	tag.allow_enter=hover in ["","drag","quote"]
+
 func interrupt()->void:
+	if is_instance_valid(tag): tag.interrupt()
 	pressed=""
 	speaker.stop()
 	audio_key=""
@@ -95,6 +110,9 @@ func interrupt()->void:
 	queue_redraw()
 
 func back()->bool:
+	if tag.writing:
+		tag.back()
+		return true
 	interrupt()
 	if lock or stage!="":
 		lock=null
@@ -121,70 +139,51 @@ func _draw()->void:
 			draw_arc(pos,25.,PI-.91,PI+.89,18,T.PAPER,2.,true)
 	var side:=T.px(T.BODY)
 	T.shade(self,Rect2(-248,-118,1185,414),Vector2(.38,.48),.98)
-	T.text(self,row.name+"　开价 "+T.money(row.ask),64,78,T.px(T.ACTION),T.PAPER)
+	T.text(self,row.name,64,78,T.px(T.ITEM),T.PAPER)
 	var detail:String=""
 	if lock:
-		detail="卡住了，松松手。" if lock.jam else "试试锁芯"
-	elif stage=="bid": detail="「压得太狠我就不卖了。」"
-	elif stage=="offer": detail="手头 "+T.money(s.day.cash)
-	elif stage=="return": detail="「不收的话，我就拿回去了。」"
+		detail="卡住了，松松手。" if lock.jam else ""
+	elif tag.writing: detail="「你出多少？不合适我就拿走了。」"
+	elif stage=="return": detail=""
 	elif message!="": detail=message
 	elif row.kind=="scrap_radio": detail="「平时我听港务台，九十三点六。」"
 	else: detail=Deal.DETAIL[Deal.ORDER.find(row.kind)].get_slice("。",0)+"。"
 	T.text(self,detail,64,132,side)
 	var focus:String=CAPTIONS.get(hover,"")
 	if hover=="film" and open: focus="扣回暗盒"
-	if hover in model.fittings and stage=="":
+	if hover in model.fittings and stage=="" and not tag.writing:
 		T.text(self,focus,64,184,side,T.GOLD)
 	if stage=="" and row.kind=="scrap_radio" and power and (row.fault!="plug" or timed>0):
 		T.shade(self,Rect2(318,569,409,167),Vector2(.51,.55),.83)
 		T.text(self,"%.1f MHz"%_freq(),369,673,side,T.PAPER,280,HORIZONTAL_ALIGNMENT_CENTER)
-	T.carbon(self,Rect2(49,736,1502,123),.98 if T.deep else .89)
-	var bar:=_buttons()
-	for key in bar:
-		var rect:Rect2=bar[key]
-		var caption:=_label(key)
-		var current:bool=key==hover
-		if current:
-			draw_line(rect.position+Vector2(14,rect.size.y-9),rect.end-Vector2(14,9),T.SOFT,1.5)
-		T.text(self,caption,rect.position.x,rect.get_center().y+.34*T.px(T.ACTION)+(3. if pressed==key else 0.),T.px(T.ACTION),T.FOCUS if current else T.PAPER,rect.size.x,HORIZONTAL_ALIGNMENT_CENTER)
-	if stage=="offer":
-		var pay:int=Deal.bids(row)[chosen]
-		var line:String="还差 %d G"%(pay-s.day.cash) if pay>s.day.cash else "付过还剩 %d G"%(s.day.cash-pay)
-		if message!="": line=message
-		T.text(self,line,85,806,side,T.RUST if message!="" or pay>s.day.cash else T.PAPER)
-	elif stage=="bid":
-		T.text(self,"手头 "+T.money(s.day.cash),64,184,side,T.SOFT)
-	elif lock and T.hints:
-		T.text(self,"左右调针　按住空格试转",83,806,side)
-	elif stage=="" and T.hints:
-		T.text(self,"拖动看另一面" if not keyboard else "Tab 选部件　空格动手",81,806,side,T.SOFT)
+	if tag.writing: return
+	if lock:
+		if T.hints and keyboard: Props.caption(self,"左右调针　按住空格试转",Vector2(540,785),558,T.LINE_ITEM)
+		return
+	if stage=="return":
+		var y:=Band.top(1,2)
+		Band.paint(self,y,T.deep)
+		T.text(self,"不收的话，我就拿回去了。",Band.LEFT,y+T.px(T.SPEECH),T.px(T.SPEECH),T.PAPER)
+		var choices:=_buttons()
+		for option in choices:
+			var rect:Rect2=choices[option]
+			var current:bool=hover==option
+			T.text(self,CAPTIONS[option],rect.position.x,rect.get_center().y+T.px(T.REPLY)*.35,T.px(T.REPLY),T.FOCUS if current else T.SOFT)
+			if current: T.pointer(self,rect.position+Vector2(-16,rect.size.y*.5),T.FOCUS,5)
+	elif hover=="return":
+		Props.caption(self,CAPTIONS["return"],Vector2(1030,565),233,T.LINE_ITEM)
+	elif hover=="quote":
+		Props.caption(self,CAPTIONS.quote,Vector2(1230,637),193,T.LINE_ITEM)
 
 func _buttons()->Dictionary:
-	if lock: return {"cancel":Rect2(1163,750,308,92)}
-	if stage=="bid":
-		var result:={}
-		for i in 4: result["bid"+str(i)]=Rect2(56+293*i,750,287,92)
-		result.cancel=Rect2(1234,750,298,92)
-		return result
-	if stage=="return": return {"cancel":Rect2(825,750,292,92),"leave":Rect2(1168,750,319,92)}
-	if stage=="offer":
-		var result:={"cancel":Rect2(825,750,292,92)}
-		if s.day.cash>=Deal.bids(row)[chosen]: result.pay=Rect2(1148,750,355,92)
-		return result
-	var result:={"spin":Rect2(541,750,284,92),"return":Rect2(847,750,296,92)}
-	if row.kind!="crate" or row.open: result.quote=Rect2(1172,750,307,92)
-	if not T.hints:
-		var width:=1444./result.size()
-		for i in result.size(): result[result.keys()[i]]=Rect2(78+i*width,750,width,92)
+	if lock: return {}
+	if stage=="return": return {"cancel":Band.answer_rect(0,2),"leave":Band.answer_rect(1,2)}
+	if tag.writing: return {}
+	var result:={"return":SELLER}
+	if tag.visible: result.quote=tag.SMALL
 	return result
 
 func _label(key:String)->String:
-	if key=="pay": return "出价  "+T.money(Deal.bids(row)[chosen])
-	if key.begins_with("bid"):
-		var n:=int(key.right(1))
-		var topic:String=["照收","插头","喇叭","接收板"][n] if row.kind=="scrap_radio" else ["照收","小修","翻新","拆件"][n]
-		return topic+"  "+T.money(Deal.bids(row)[n])
 	return CAPTIONS.get(key,"")
 
 func _position(key:String)->Vector2:
@@ -215,6 +214,7 @@ func _hit(at:Vector2)->String:
 
 func _focus(key:String)->void:
 	hover=key
+	_tag_visible()
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND if key not in ["","drag"] else (CURSOR_DRAG if key=="drag" else CURSOR_ARROW)
 	accessibility_name=row.name+"　"+_label(key)
 	accessibility_description="开价 %d G。%s"%[row.ask,message]
@@ -226,8 +226,16 @@ func _change(step:int)->void:
 		for key in model.fittings:
 			if _visible_part(key): choices.append(key)
 	choices.append_array(_buttons().keys())
+	if choices.is_empty(): return
 	var idx:=choices.find(hover)
 	_focus(choices[posmod(idx+step if idx>=0 else 0,choices.size())])
+
+func _zoom(step:int)->void:
+	if lock or stage!="" or pressed!="": return
+	zoom=clampf(zoom+step*.06,.82,1.13)
+	eye.size=(model.size_y-(.47 if loupe else 0.))/zoom
+	if not keyboard: _focus(_hit(point))
+	queue_redraw()
 
 func _turn(x:float,y:float)->void:
 	yaw=fposmod(yaw+x+PI,TAU)-PI
@@ -257,6 +265,7 @@ func _radio()->void:
 func _raise_word(line:String)->void:
 	if Deal.reveal(s,row):
 		row=Deal.offer(s)
+		tag.set_ask(row.ask)
 		message=line
 		bounced=true
 
@@ -328,29 +337,27 @@ func _select(key:String)->void:
 		if _visible_part(key): _part(key)
 		return
 	if not key in _buttons(): return
-	if key=="spin":
-		_turn(PI,0.)
-		_focus("")
-		return
 	interrupt()
 	message=""
 	match key:
 		"cancel": back()
-		"quote": stage="bid"
+		"quote": tag.open()
 		"return": stage="return"
-		"pay","leave":
-			var pay:int=-1 if key=="leave" else Deal.bids(row)[chosen]
-			var result:=Deal.settle(s,row,pay)
-			if result in ["pass","bought","refused"]:
-				closed=true
-				finished.emit(result)
-				return
-			message=result
-		_:
-			if key.begins_with("bid"):
-				chosen=int(key.right(1))
-				stage="offer"
+		"leave":
+			if stage=="return": _settle(-1)
+			return
 	_focus("cancel" if stage!="" else "")
+
+func _settle(pay:int)->void:
+	if closed or not is_visible_in_tree() or host.page!="antique" or not is_same(self,host.antique): return
+	if pay==-1 and stage!="return" or pay!=-1 and (stage!="" or lock or not tag.visible): return
+	var result:=Deal.settle(s,row,pay)
+	if result in ["pass","bought","refused"]:
+		closed=true
+		finished.emit(result)
+		return
+	message=result
+	_focus("")
 
 func _process(dt:float)->void:
 	if not row or closed or not is_visible_in_tree(): return
@@ -381,7 +388,7 @@ func _process(dt:float)->void:
 	if lock or decay or active or not is_equal_approx(model.opened,1. if open else 0.): queue_redraw()
 
 func _gui_input(event:InputEvent)->void:
-	if closed or not row or not event is InputEventMouse: return
+	if closed or not row or tag.writing or not event is InputEventMouse: return
 	point=event.position
 	keyboard=false
 	if event is InputEventMouseMotion:
@@ -398,7 +405,13 @@ func _gui_input(event:InputEvent)->void:
 	if not event is InputEventMouseButton: return
 	if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
 		var key:=_hit(point)
-		if key in ["dial","wind","wick","lens"]: _turn_wheel(key,.005 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -.005)
+		var step:=1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1
+		if pressed!="": return
+		if key in ["dial","wind","wick","lens"]: _turn_wheel(key,step*.005)
+		elif key=="drag" or key in model.fittings: _zoom(step)
+		return
+	if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
+		if not back(): host.command.emit("back")
 		return
 	if event.button_index!=MOUSE_BUTTON_LEFT: return
 	if event.pressed:
@@ -420,9 +433,9 @@ func _gui_input(event:InputEvent)->void:
 	queue_redraw()
 
 func _input(event:InputEvent)->void:
-	if not row or closed or not is_visible_in_tree() or not has_focus() or not event is InputEventKey: return
+	if not row or closed or tag.writing or not is_visible_in_tree() or not has_focus() or not event is InputEventKey: return
 	var key:int=event.keycode
-	if key not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_TAB,KEY_SPACE,KEY_ENTER,KEY_Q,KEY_E]: return
+	if key not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_TAB,KEY_SPACE,KEY_ENTER,KEY_Q,KEY_E,KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT]: return
 	get_viewport().set_input_as_handled()
 	keyboard=true
 	if not event.pressed:
@@ -432,7 +445,8 @@ func _input(event:InputEvent)->void:
 		return
 	if pressed!="" or event.echo and key not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]: return
 	var dir:=1 if key in [KEY_RIGHT,KEY_DOWN,KEY_E] else -1
-	if lock and key in [KEY_LEFT,KEY_RIGHT]:
+	if key in [KEY_EQUAL,KEY_PLUS,KEY_KP_ADD,KEY_MINUS,KEY_KP_SUBTRACT]: _zoom(-1 if key in [KEY_MINUS,KEY_KP_SUBTRACT] else 1)
+	elif lock and key in [KEY_LEFT,KEY_RIGHT]:
 		lock.direction=dir
 	elif lock and key in [KEY_SPACE,KEY_ENTER] and hover!="cancel":
 		lock.pressure=true

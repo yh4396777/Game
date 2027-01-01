@@ -8,8 +8,11 @@ const Stock=preload("res://shop/supplies.gd")
 const Growth=preload("res://shop/growth.gd")
 const Access=preload("res://ui/business_access.gd")
 const Terminal=preload("res://art/terminal.png")
+const STEPS=preload("res://art/gangway.png")
+const TREAD=preload("res://art/pilot_wharf.png")
 const Props=preload("res://art/opening_objects.png")
 const Landmarks=preload("res://world/shop_landmarks.gd")
+const Cart=preload("res://world/old_barrow.gd")
 ## 开业准备及夜间支线共用场景交互点，位置统一为脚下坐标。
 static func places(m) -> void:
 	var s=m.s
@@ -28,7 +31,7 @@ static func places(m) -> void:
 			if f.flags.has("lost") and s.inv.field.state("shades")=="market":
 				a.shades=[653,1,"失物摊 · 铜缝镜腿"]
 		elif s.harbor.area in ["depot","ferry"]:
-			a.records=[602 if s.harbor.area=="depot" else 699,2,"唱片匣"]
+			a.records=[602 if s.harbor.area=="depot" else 699,2,s.records.table_name(s)]
 		return
 	for id in a.keys():
 		if not f.floor_open(s,a[id][1]): a.erase(id)
@@ -60,10 +63,13 @@ static func places(m) -> void:
 		if s.market.orders or s.market.debt or s.market.partner_count(s)>0 or s.market.offer(s):
 			a.board=[422,1,"订单板"]
 		if s.neighbours.can_try_door(s): a.shutter_pull=[352,1,"卷闸拉环"]
+		if s.neighbours.barrow(s): a.old_barrow=[s.neighbours.CART_X,1,"老纪的旧货摊"]
+		if s.neighbours.catch_day and s.neighbours.closed_shop(s): a.eaves_jug=[s.neighbours.JUG_X,1,"檐下的雨水"]
 		if Growth.allows(s,"records"): a.records=[820,2,"唱机工坊"]
 		if not Access.allows(s,"build"): a.erase("build")
-		if Access.allows(s,"desk","rack"): a.handbench=[578,2,"手作台"]
+		if Access.allows(s,"desk","rack"): a.handbench=[s.neighbours.theatre.BENCH_X,2,"手作台"]
 		a.erase("yard")
+		if s.coast.dock_open(s): a.pilot=[1497,1,"登船"]
 		if f.deliveries.any(func(row):return row.eta<=s.day.day): a.delivery=[Stock.DELIVERY_X,1,"配送箱"]
 		if Growth.allows(s,"phone"): a.counter_phone=[569,1,"订购电话"]
 		a.till[2]="收银台" if s.day.shop=="open" else "理货台"
@@ -118,10 +124,14 @@ static func draw(c:Node2D,m) -> void:
 		var paper:=Rect2(734,126,507,973)
 		c.draw_texture_rect_region(SIGNS,Rect2(BOARD.position+Vector2(1.8,2),BOARD.size),paper,Color("080c0eb5"))
 		c.draw_texture_rect_region(SIGNS,BOARD,paper,Color.WHITE if m._hover_id=="board" else Color("d4c9b5"))
+	if m.places.has("old_barrow"): Cart.stall(c,m)
+	if m.places.has("eaves_jug"): Cart.jug(c,m)
 	if m.places.has("records") and s.harbor.area=="depot" and s.away(): s.records.scene(c,s)
 	if not s.away() and Growth.allows(s,"workshop"):
 		Landmarks.bench(c,m._bloom,m.places.has("handbench"),not s.bench.generator.is_empty(),s.power.energy>0)
 	Landmarks.delivery(c,m._bloom,s)
+	if m.places.has("pilot"):
+		_gangway(c,m.house.HATCH,m._bloom)
 	if m.places.has("counter_phone"):
 		c.draw_texture_rect_region(Terminal,Rect2(552,505,34,49),Rect2(323,57,649,804))
 		if s.facilities.fixed_levels.till>=2:
@@ -132,7 +142,20 @@ static func draw(c:Node2D,m) -> void:
 	if s.flow.stage=="walk":
 		_prop(c,WALK_OBJECTS.well,Rect2(36,120,560,449),Color("908986"))
 		_closed_case(c)
-	if m.places.has("broker"): s.records.counter.scene(c,m.places.has("shades"))
+	if m.places.has("broker"): s.records.counter.scene(c,m.places.has("shades"),s)
+
+static func _gangway(c:CanvasItem,hatch:Vector2,pool:Texture2D)->void:
+	# 甲板在种植槽后，上船的铁梯从槽前落到脚边。人物仍在扶手前景。
+	var origin:=hatch+Vector2(11,-16)
+	var old_steps:=Rect2(433,403,693,609)
+	c.draw_texture_rect(pool,Rect2(origin+Vector2(-90,60),Vector2(70,13)),false,Color("06090bbb"))
+	c.draw_set_transform(origin,0.,Vector2(-1,1))
+	c.draw_texture_rect_region(STEPS,Rect2(-2,2,70,75),old_steps,Color("03070ae4"))
+	c.draw_texture_rect_region(STEPS,Rect2(0,0,70,75),old_steps,Color(1.9,1.69,1.39))
+	c.draw_set_transform(Vector2.ZERO)
+	c.draw_texture_rect(pool,Rect2(origin+Vector2(-46,2),Vector2(60,59)),false,Color("efb16932"))
+	# 磨亮的踏边与外港跳板同料，灯下露出一条旧漆。
+	c.draw_texture_rect_region(TREAD,Rect2(origin+Vector2(-73,66),Vector2(21,3)),Rect2(821,618,195,29),Color("e5d1b0"))
 
 # 和近景使用同一块搭扣，木盖落在箱沿上。清仓单钉在盖板上方。
 static func _closed_case(c:Node2D)->void:

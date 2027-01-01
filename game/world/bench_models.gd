@@ -14,6 +14,8 @@ const SEA := "42716d"
 const WOOD_DARK := "542c22"
 
 var pieces := {}
+# 操作台以实际压到的键帽命中。其他展示机仍用装配时的原深度。
+var caps:Dictionary={}
 var plate := Vector3.ZERO
 var plate_size := Vector2.ZERO
 var floor_y := -1.34
@@ -43,9 +45,10 @@ var _phase := 0.
 var _sway := 0.
 const HUB := Vector3(0,.39,0)
 
-func build(model: String, parts: Dictionary, serial: String="") -> void:
+func build(model: String, parts: Dictionary, serial: String="", pressing_title: String="") -> void:
 	for child in get_children(): child.free()
 	pieces.clear()
+	caps.clear()
 	_finishes.clear()
 	_model=model
 	_case_serial=serial
@@ -68,7 +71,7 @@ func build(model: String, parts: Dictionary, serial: String="") -> void:
 	_body=_part("body",Vector3.ZERO)
 	match model:
 		"radio": _radio()
-		"record": _turntable()
+		"record": _turntable(pressing_title)
 		"box": _music_box()
 		"fan": _fan()
 	animate(0.,false,0,false)
@@ -96,6 +99,12 @@ func _fault(slot: String) -> bool:
 
 func set_tuning(ratio: float) -> void:
 	if _needle: _needle.position.x=1.76*(clampf(ratio,0.,1.)-.5)
+
+func screw_heads(assembly:Node3D=null)->Array:
+	if not assembly: return _heads
+	# 风扇的螺钉跟着机头摇摆，和普通机身相比多一层转轴。
+	var holder:Node3D=assembly.get_child(0) if _model=="fan" else assembly
+	return holder.get_children()
 
 func set_turn(turn: float) -> void:
 	for head: Node3D in _heads:
@@ -253,7 +262,7 @@ func _radio() -> void:
 	set_tuning(.2)
 	_dial_knob(Vector3(.733,-.471,.801),.367)
 	_disc(_body,Vector3(1.455,-.552,.746),.185,.086,BRONZE)
-	_disc(_body,Vector3(1.455,-.552,.82),.155,.12,BAKELITE,ENAMEL)
+	caps.band=_disc(_body,Vector3(1.455,-.552,.82),.155,.12,BAKELITE,ENAMEL)
 	_pilot_lamp(Vector3(1.453,-.236,.739))
 	_ink(_body,Vector3(.025,-.55,.736),"FM",.127,BRASS)
 	for sx in [-1,1]:
@@ -358,7 +367,7 @@ func _audio_parts(scale_x: float, y: float, z: float, extra: bool) -> void:
 	_block(tone,Z*.056,Vector3(.534,.51,.025),CREAM,.023)
 	_ink(tone,Z*.075,"旧港 · 合唱\n沈  手制" if is_old else "春城电声",.087,WOOD_DARK)
 
-func _turntable() -> void:
+func _turntable(pressing_title: String="") -> void:
 	_cabinet(4.,1.48,2.707,-.333,"75422d",WOOD,"392824","H Y  2")
 	_audio_parts(1.,-.333,-.961,true)
 	_pilot_lamp(Vector3(.782,-.346,1.385))
@@ -391,7 +400,7 @@ func _turntable() -> void:
 		_disc(pressing,-Z*.017,.391,.012,shade,MATTE,.348)
 		_disc(pressing,Z*.025,.368,.005,CREAM,METAL,.009)
 		_disc(pressing,Z*.025,.091,.005,BRONZE,METAL,.042)
-		_ink(pressing,Vector3(0,.167,.028),"白  帆" if i==0 else "旧港纪念",.145 if i==0 else .119,CREAM)
+		_ink(pressing,Vector3(0,.167,.028),(pressing_title if pressing_title!="" else ("白  帆" if i==0 else "旧港纪念")),.145 if i==0 else .119,CREAM)
 		_ink(pressing,Vector3(0,-.17,.028),"S  3 3" if i==0 else "H Y   0 7",.077,CREAM)
 		_ink(pressing,Vector3(0,.149,-.026),"S 33" if i==0 else "HY 07",.104,CREAM,true)
 		if i==0:
@@ -414,7 +423,8 @@ func _turntable() -> void:
 	_rod(bed,Vector3(tower.x,-.092,.074),Vector3(tower.x,-.092,.371),.041,BRASS)
 	_block(bed,Vector3(tower.x,-.092,.372),Vector3(.23,.074,.026),IRON,.021,METAL)
 	for i in 3:
-		_block(bed,Vector3(1.079+i*.203,-.873,.132),Vector3(.159,.367,.108),CREAM if i!=2 else RED,.031,ENAMEL)
+		var keycap:=_block(bed,Vector3(1.079+i*.203,-.873,.132),Vector3(.159,.367,.108),CREAM if i!=2 else RED,.031,ENAMEL)
+		caps[["record:0","record:1","power"][i]]=keycap
 
 func _music_box() -> void:
 	_cabinet(3.43,1.475,2.018,-.329,"502321",WOOD,SEA,"H B  6")

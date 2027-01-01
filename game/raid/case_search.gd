@@ -1,8 +1,12 @@
 extends RefCounted
 ## 货已在世界格里。翻找只改变能认出哪些实物，不重抽、不搬货。
 const Grid=preload("res://pack/grid.gd")
+const Shift=preload("res://raid/gantry_shift.gd")
 const Air=preload("res://raid/air.gd")
 const Grade=preload("res://raid/find_grade.gd")
+# 箱内辨认取当下较亮的一处光源。试车灯和手电不会把同一件东西加速两遍。
+const TORCH_GAIN:=.24
+const OIL_GAIN:=.14
 const TIMES:={"parcel":1.35,"bin":1.7,"crate":1.85,"locker":2.1,"safe":2.5}
 const SOUND:={"parcel":185.,"bin":365.,"crate":320.,"locker":445.,"safe":410.}
 const Lids=preload("res://raid/receptacles.gd")
@@ -50,18 +54,25 @@ func rustle(s,quiet:bool) -> void:
 	var id:=current(s.inv)
 	if id=="" or _heard==id: return
 	_heard=id
-	s.run.noise(s.feet.x,s.level,handling[1]*(.42 if quiet else 1.))
+	var motor:=Shift.at_case(s,loc)
+	s.run.noise(s.feet.x,s.level,handling[1]*(.42 if quiet else 1.)*lerpf(1.,Shift.RADIUS,motor))
 
 func duration_for(inv,item:Dictionary) -> float:
 	var cells:int=Grid.cells(inv.info(item.kind).shape,Grid.orientation(item)).size()
 	var base:float=handling[0] if handling else TIMES[kind]
 	return base+minf(.9,.22*(cells-1))+Grade.EXTRA[Grade.rank_of(item)]
 
+func light_gain(s)->float:
+	var beam:=0.
+	if s.lit():
+		beam=TORCH_GAIN if s.inv.items[s.torch].kind=="flashlight" else OIL_GAIN
+	return maxf(beam,Shift.LIGHT_GAIN*Shift.at_case(s,loc))
+
 func advance(s,delta:float,quiet:bool) -> bool:
 	if holding_lid: return false
 	var found:=false
 	highlight=maxf(0.,highlight-delta)
-	var left:=delta/(1.38 if quiet else 1.)
+	var left:=delta*(1.+light_gain(s))/(1.38 if quiet else 1.)
 	var inv=s.inv
 	while left>0.:
 		var id:=current(inv)

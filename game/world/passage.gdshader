@@ -6,14 +6,15 @@ uniform bool jamb;
 uniform float remaining;
 
 void fragment() {
-	// 来路侧的街檐或门柱随视线后退，前方地面始终可见。
-	float distance_in = 0.5 + dot(UV - 0.5, direction);
-	float reach = abs(direction.y) > 0.5 ? 0.22 : (jamb ? 0.41 : 0.31);
-	float edge = mix(-0.15, reach, remaining);
-	float d = distance_in - edge;
-	float shade = 1.0 - smoothstep(-0.04, 0.19, d);
-	float post = 1.0 - smoothstep(-0.007, 0.009, d);
-	float rim = smoothstep(-0.031, -0.004, d) * post;
-	vec3 tint = COLOR.rgb + vec3(0.16, 0.14, 0.10) * rim;
-	COLOR = vec4(tint, COLOR.a * (jamb ? 0.67 * post + 0.16 * shade : 0.31 * shade));
+	// 街面连续时只收一层极淡的边影。过门时阴影贴来路两角退去，
+	// 让脚步和前方地面保持可读，不把一根竖柱扫过整幅远景。
+	vec2 uv = UV - vec2(0.5);
+	float inward = 0.5 + dot(uv, direction);
+	float across = abs(dot(uv, vec2(-direction.y, direction.x)));
+	float corner = smoothstep(0.10, 0.52, across);
+	float reach = (jamb ? 0.35 : 0.19) + corner * 0.09;
+	float edge = inward + (1.0 - remaining) * 0.09;
+	float shade = 1.0 - smoothstep(-0.12, reach, edge);
+	float weight = jamb ? mix(0.28, 0.54, corner) : mix(0.05, 0.12, corner);
+	COLOR = vec4(COLOR.rgb, COLOR.a * weight * shade);
 }

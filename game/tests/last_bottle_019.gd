@@ -146,7 +146,7 @@ func _visit(sell:bool) -> void:
 	_key(KEY_TAB)
 	panel=g.panel.pack
 	await process_frame
-	_menu(last,"measure")
+	_menu(last,"drink")
 	panel._consumption._set_amount(200)
 	panel._consumption._ok.pressed.emit()
 	_key(KEY_TAB)
@@ -232,7 +232,8 @@ func _pickup(sell:bool,certified:bool) -> void:
 		if s.trade.current().get("pickup")=="lab": break
 		if s.trade.current().get("important",false): g.command("conclude")
 		else:
-			g.command("close_early")
+			g.command("back")
+			_walk("sign","shutter")
 			_press("shut")
 	check(s.trade.current().get("pickup")=="lab","actual pickup on D24")
 	g.command("collect_order")

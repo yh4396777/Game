@@ -53,9 +53,27 @@ func _read(s,title:=SHOP) -> String:
 
 func _send(s,uid:String) -> void:
 	var a=s.local_trade
+	var t=s.trade
+	s.feet=Vector2(524,615)
+	s.level=1
+	s.day.hour=8
+	s.day.shop="fresh"
+	s.market.morning(s)
+	t.generate(s.day,s.draw_seed,s.market.flags,s.market.orders)
+	t.queue.clear()
+	t.total=0
+	t.vendor=false
+	preload("res://shop/walk_ins.gd")._neighbours(s)
+	if not t.queue:
+		check(false,"邮差来店")
+		return
+	check(t.open(s.day,s.market.orders)=="" and t.start_service()=="","按营业牌接待")
+	t.greet(s)
 	var q:int=a.quote(s,"R",s.inv.items[uid])
 	var cash:int=s.day.cash
-	check(a.handover(s,"R",uid,s.day.day,q)=="" and not s.inv.items.has(uid) and s.day.cash==cash+q,"跑腿收走样品，当场结款")
+	check(t.sell_group(s,[uid],{uid:t.snapshot(s.inv,uid)})=="" and not s.inv.items.has(uid) and s.day.cash==cash+q,"邮差在柜台取走原件，当面收钱")
+	s.day.shop="closed"
+	s.day.hour=18
 
 func _local() -> void:
 	var s=_shop()
@@ -68,7 +86,7 @@ func _local() -> void:
 	check("西巷九号" in start and "楼下原来空着" in start and "上城" not in start and "雨巷邮局" not in start and _read(s,POST)=="","没见到的人和没走过的街不出现")
 	check(s.enter("trail")=="" and "雨巷邮局" not in _read(s),"出门不等于问过邮局")
 	s.feet.x=Contacts.SPOTS.R
-	check(Contacts.accept(s,"R") and "雨巷邮局" in _read(s) and "晾衣巷" not in _read(s),"当面留下送样地址才记下，尚不知货源")
+	check(Contacts.accept(s,"R") and "雨巷邮局" in _read(s) and "晾衣巷" not in _read(s),"当面说了店址才记下，尚不知货源")
 	s.feet.x=t.gates().trail_laundry.x
 	check(s.harbor.cross(s,"trail_laundry")=="" and t.at=="laundry","走到有旧料的木架")
 	var cloth:Array=s.inv.list_at(t.LAUNDRY_BOX).filter(func(item):return item.kind=="cloth")
@@ -79,23 +97,23 @@ func _local() -> void:
 	s.finish(true)
 	var before:Dictionary=s.dump().duplicate(true)
 	var line:=_read(s)
-	check("晾衣巷" in line and s.inv.info("cloth").name in line and "送个样" in line,"亲手带回来，和街坊的需求对上")
+	check("晾衣巷" in line and s.inv.info("cloth").name in line and "等人上门" in line,"亲手带回来，和街坊的需求对上")
 	check(_read(s)==line and s.dump()==before,"翻手记不触发买卖或承诺")
 	s.inv.items[uid].personal=true
 	check("晾衣巷" not in _read(s),"不劝卖自留的东西")
 	s.inv.items[uid].personal=false
 	_send(s,uid)
-	check("留了" in _read(s) and s.inv.info("umbrella").name in _read(s),"只写已留的样料")
-	check(s.local_trade.gift(s,"R")=="" and "下回" in _read(s) and "作保" not in _read(s),"同一天不劝再交，未认手艺不担保")
+	check(s.local_trade.claimed.has("R") and s.inv.count_kind("umbrella")==1,"当面收回礼")
+	check("下回" in _read(s) and "作保" not in _read(s),"同一天不劝再交，未认手艺不担保")
 	for kind in ["cord","raincoat","raincoat"]:
 		s.day.day+=1
 		_send(s,s.inv.add(kind,"bag",76,"试样"))
 		match s.local_trade.progress.R:
-			2: check("送样地址" in _read(s) and s.market.partners.has("clerk"),"收货人已有来由")
+			2: check("知道咱们铺子" in _read(s) and s.market.partners.has("clerk"),"收货人已有来由")
 			3: check("雨衣" in _read(s) and Coast.referral(s,"R")=="","要看实物，尚未作保")
 			4: check("外港作保" in _read(s) and Coast.referral(s,"R")=="雨巷邮局" and "苇湾" not in _read(s),"真有作保，未发船不透露目的港")
 	s.flow.rank=3
-	check("沿海货运" in _read(s),"船行能接货才谈发船")
+	check("后栈桥" in _read(s),"船修好后才写到栈桥，能到现场")
 
 func _water() -> void:
 	var s=_shop()
@@ -139,23 +157,27 @@ func _sea() -> void:
 	for n in 6:
 		while Coast.tide(s,s.day.day) in c.pennants: s.day.day+=1
 		var code:=Coast.tide(s,s.day.day)
-		var draft:=[]
-		for port in code: draft.append({"port":port,"uid":s.inv.add(goods[port],"bag",85,"试航")})
-		var offer:Array=c.quote(s,draft)
-		check(offer.size()==3 and c.sail(s,draft,offer,s.day.day)=="","装船 "+code)
-		if c.voyage.is_empty(): return
-		var pending:=_read(s)
-		check(Coast.PORTS[code[0]].name in pending and Coast.PORTS[code[1]].name not in pending and "到手" not in pending,"第一站未签收")
-		for leg in 3:
-			s.day.day+=1
-			c.morning(s)
-			if leg==0:
-				var one:=_read(s)
-				check("到手" in one and Coast.PORTS[code[1]].name in one and Coast.PORTS[code[2]].name not in one,"只报签收和眼前这一站")
-		check(c.receipt.won and "回程" in _read(s),"回程货待选")
-		check(c.collect(s,code[0],c.trips)=="" and "回程只捎" not in _read(s),"领过不再催领")
+		s.feet=Vector2(1497,615)
+		for port in code:
+			var uid:String=s.inv.add(goods[port],"bag",85,"试航")
+			c.foot=c.BOARD
+			check(c.land(s,c.landing,port),"靠泊 "+port)
+			if not c.voyage:
+				var pending:=_read(s)
+				check(Coast.PORTS[code[0]].name in pending and Coast.PORTS[code[1]].name not in pending and "到手" not in pending,"只记当前港口，不预告结果")
+			c.foot=c.MEET
+			check(c.sell(s,c.offer(s,uid))=="","交货 "+port)
+			var one:=_read(s)
+			check(Coast.PORTS[port].buyer in one and "到手" in one,"老雷只记发生过的买卖")
+		c.foot=c.BOARD
+		check(c.land(s,c.landing,"") and c.receipt.won and "回程只捎" not in _read(s),"亲自返港挂旗，不遥领")
 		if n==0:
-			check("船籍" in _read(s) and c.charter(s,"mail")=="","首旗之后才选船籍")
+			check("长差" in _read(s) and c.charter(s,"mail")!="","有旗但不在现场，不能接差")
+			check(c.land(s,"","R"),"再去苇湾")
+			c.foot=c.WORK
+			check(c.charter(s,"mail")=="","上岸拿起邮袋才接下邮路")
+			c.foot=c.BOARD
+			check(c.land(s,"R",""),"邮船回家")
 		if n<5: check("捎信" in _read(s) and "挂满" not in _read(s),"沿用选定的邮路")
 	check("六面旗" in _read(s) and "西巷写上货单" in _read(s),"六条潮序跑完才收束")
 

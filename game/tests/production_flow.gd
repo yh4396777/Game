@@ -90,7 +90,7 @@ func chain()->bool:
 	supply(s,"grain_seed","kitchen",12)
 	s.power.energy=8
 	# 先授权最下游。净水交接后，无论装机顺序，培养机都能在同一晨取料。
-	for row in [[stove,"meal",3],[grow,"grain",1],[water,"clean",2]]:
+	for row in [[stove,"meal",6],[grow,"grain",3],[water,"clean",4]]:
 		stand(s,row[0])
 		success(f.auto_set(s,row[0],row[1],row[2]))
 		check(f.auto_set(s,row[0],row[1],row[2])!="","重复授权")
@@ -121,14 +121,14 @@ func chain()->bool:
 	check(f.auto_info(s,stove).stock==6 and f.auto_info(s,stove).status.contains("已备足"),"达量等待")
 	advance(s)
 	check(f.auto_receipt(s)=="" and s.power.energy==1,"次日不重报")
-	for key in ["production","learned","links","date","received","bin","limit","line","refuel","auto"]:
+	for key in ["production","learned","links","date","received","bin","target","line","refuel","auto"]:
 		var bad:=snapshot.duplicate(true)
 		if key=="production": bad.facilities.erase(key)
 		elif key=="auto": bad.facilities.units[grow].batch.erase(key)
 		elif key in ["learned","links","date","received"]: bad.facilities.production.erase(key)
 		else: bad.facilities.production.links[water].erase(key)
 		check(not Session.new().restore(bad),"缺少必需状态 "+key)
-	for pair in [["bin","bag"],["limit",0],["limit",4],["refuel",1],["line","grain"]]:
+	for pair in [["bin","bag"],["target",0],["target",1],["target",3.5],["target",100],["refuel",1],["line","grain"]]:
 		var bad:=snapshot.duplicate(true)
 		bad.facilities.production.links[water][pair[0]]=pair[1]
 		check(not Session.new().restore(bad),"无效授权 "+str(pair))
@@ -149,7 +149,7 @@ func blocked()->bool:
 	check(draft.usable=={"grain":1,"water":0} and draft.stock==0,"缺电也能看柜里可投多少，饮水另留")
 	check(not draft.ready and draft.inputs.is_empty() and snapshot==s.dump(),"查看材料不扣料、不改饮水预留")
 	check(f.auto_set(s,stove,"meal",1,"bag")!="" and f.auto_set(s,stove,"soup",1)!="","只取指定柜与已学会配方")
-	success(f.auto_set(s,stove,"meal",2,box,true))
+	success(f.auto_set(s,stove,"meal",4,box,true))
 	check(not f.units[stove].batch and f.auto_info(s,stove).status.contains("饮水还差 1000 mL"),"只留一瓶还差一升，投料另算")
 	var reserve:=supply(s,"water_large","bag")
 	s.inv.items[reserve].proof=1
@@ -205,7 +205,7 @@ func pause()->bool:
 	var ticket:=supply(s,"energy","bag")
 	success(f.charge(s,stove,ticket))
 	for n in 4: supply(s,"grain")
-	success(f.auto_set(s,stove,"bread",2))
+	success(f.auto_set(s,stove,"bread",4))
 	success(f.auto_stop(s,stove))
 	check(s.inv.count_kind("grain")==2 and s.power.energy==4 and not f.units[stove].batch.has("auto"),"停机不撤回已扣料")
 	advance(s)
@@ -230,7 +230,7 @@ func powered()->bool:
 	stand(s,plant)
 	success(f.auto_set(s,plant,"power",1))
 	stand(s,stove)
-	success(f.auto_set(s,stove,"bread",1,"kitchen",true))
+	success(f.auto_set(s,stove,"bread",2,"kitchen",true))
 	check(s.power.energy==0 and not f.units[stove].batch,"没有能源券不能凭空充电")
 	for n in 2:
 		s.day.shop="closed"
@@ -261,7 +261,7 @@ func parallel()->bool:
 	s.power.energy=3
 	for id in [left,right]:
 		stand(s,id)
-		success(f.auto_set(s,id,"bread",1))
+		success(f.auto_set(s,id,"bread",2))
 	check(f.units[left].batch and not f.units[right].batch,"同一柜在制品不重复补货")
 	advance(s)
 	check(s.inv.count_kind("bread")==2 and s.power.energy==2,"整批入柜即停")
@@ -288,7 +288,7 @@ func spoiled()->bool:
 	s.inv.items[reserve].proof=1
 	s.inv.items[reserve].ml=1000
 	var pure:=supply(s,"distilled")
-	success(f.auto_set(s,stove,"soup",1))
+	success(f.auto_set(s,stove,"soup",2))
 	check(not f.units[stove].batch and s.inv.items.has(pure),"过期原料不投")
 	supply(s,"meat")
 	advance(s)
@@ -314,7 +314,7 @@ func restock_after_sale()->bool:
 	s.day.shop="closed"
 	for n in 4: supply(s,"grain","kitchen",5)
 	s.power.energy=5
-	success(s.facilities.auto_set(s,stove,"bread",1))
+	success(s.facilities.auto_set(s,stove,"bread",2))
 	success(s.close_day())
 	var stock:=s.inv.list_at("kitchen").filter(func(i):return i.kind=="bread")
 	check(stock.size()==2 and s.inv.count_kind("grain")==2,"补满一批，下一批仍留作原料")
@@ -413,12 +413,12 @@ func scaled_auto()->bool:
 	s.inv.items[keep].personal=true
 	for n in 5: supply(s,"grain","kitchen",3)
 	s.power.energy=4
-	success(f.auto_set(s,id,"bread",3))
+	success(f.auto_set(s,id,"bread",7))
 	if not u.batch: return false
 	check(u.batch.lots==2 and f.output(id).out.bread==4 and s.power.energy==3,"留用、缺料后缩为两批，共用一点储能")
 	var data:Dictionary=JSON.parse_string(JSON.stringify(s.dump()))
 	check(Session.new().restore(data.duplicate(true)),"并批自动续玩")
-	data.facilities.production.links[id].limit=1
+	data.facilities.production.links[id].target=3
 	check(not Session.new().restore(data),"不可载入超出授权的批次")
 	for n in 5: supply(s,"grain","kitchen",3)
 	advance(s)

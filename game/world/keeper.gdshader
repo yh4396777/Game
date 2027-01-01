@@ -51,13 +51,44 @@ vec2 rubbing(vec3 p) {
 	return vec2(grit,stroke*.79+drag*.55);
 }
 
+// 在这张立绘的眼线与唇线间取两层不同尺度的颜料差。
+// 不把平面上的眼鼻贴到立体脸上，也不继承原画上的固定光源。
+float portrait_stroke(vec3 p) {
+	float x=.5+.0072*p.z+.0022*p.x;
+	float y=mix(face_levels.x,face_levels.z,.45+.008*(25.-p.y));
+	vec2 sample_at=portrait.xy+(face_bounds.xy+face_bounds.zw*vec2(1.-x,y))*portrait.zw;
+	float fine=dot(texture(canvas,sample_at).rgb,vec3(.28,.59,.13));
+	float wash=dot(texture(canvas,sample_at,1.72).rgb,vec3(.28,.59,.13));
+	return clamp((fine-wash)/(.072+wash),-.38,.38);
+}
+
+// 银鬓顺着发束拐入耳后。帽檐在帽身上有一道折影，不从正面重复到脸上。
+vec3 visitor_trim(vec3 dye,vec3 p,float slot) {
+	float dry=sin(1.3*p.z+.53*p.y+.29*p.x+sin(.63*p.z-.32*p.y));
+	float kink=.24*dry+.31*sin(.17*p.y+.25*p.x);
+	if(slot<8.5){
+		float t=.39*p.z+.11*p.x+.06*p.y+kink;
+		float chalk=west_stroke(t,.15)*smoothstep(-.27,.74,dry);
+		float charcoal=west_stroke(1.37*t+.39,.18);
+		float temple=smoothstep(11.,19.,abs(p.z))*(1.-smoothstep(1.,18.,p.x));
+		return dye*(.91-.25*charcoal+.07*dry)+vec3(.13,.125,.12)*chalk*(.29+.76*features.y+.25*temple);
+	}
+	float border=p.y+(.11*p.x+.07*p.z)*(1.-smoothstep(43.,73.,p.y));
+	float brim=smoothstep(42.,44.,border)*(1.-smoothstep(51.,52.5,border));
+	float piping=band(border,51.,.86)+band(border,44.,.81);
+	float nap=west_stroke(.30*p.z+.19*p.x+.024*p.y+.07*kink,.19);
+	dye*=slot>11.5?vec3(.48,.57,.72):vec3(.88,.89,.86);
+	return dye*(1.-.29*brim+.34*piping+.11*dry-.23*nap*brim);
+}
+
 void vertex() {
 	// Only the field meshes pack gesture tags separately from the paint UV.
 	paint_coord=vec3(UV,float(CUSTOM0.z>1.5));
 	if(paint_coord.z>.5) UV=CUSTOM0.xy;
 	if (UV.x>3.5) VERTEX=articulate(VERTEX,UV,NORMAL);
 	else VERTEX=fit_face(VERTEX,COLOR.a,UV);
-	if(UV.x>=2. && UV.x<3.5 && pattern.z>0.) {
+	if(face_bounds.w>0. && UV.x==4.) VERTEX=visitor_neck(VERTEX);
+	if(UV.x>=2. && UV.x<3.5 && pattern.z>0. && UV2.x!=4.) {
 		// Ease in at wrist and hem to keep the seams joined to hands and hips.
 		float rise=1.-smoothstep(.56,1.,UV.y);
 		VERTEX.x*=1.+rise*pattern.w;
@@ -87,6 +118,12 @@ void fragment() {
 	float rain=.5+.5*sin(local.y*.36+sin(local.x*.17)+local.z*.21);
 	vec3 cloth;
 	bool painted=paint_coord.z>.5;
+	// 来客的皮肤、眼球和毛发在第一套 UV 存分件号，第二套留空。
+	// 不能拿老雷的肖像 UV 判断来客是否需要衣料排线。
+	bool visitor=!painted && face_bounds.w>0. && UV.x>3.5;
+	bool eyes=visitor && abs(UV.x-5.)<.1;
+	bool bare=visitor && UV.x<7.5;
+	bool garment=pattern.z>0. && UV.x>=0. && !painted;
 	if (painted) {
 		cloth=texture(keeper_atlas,paint_coord.xy).rgb;
 	} else if (UV.x>3.5) {
@@ -110,15 +147,25 @@ void fragment() {
 		} else {
 			cloth=pigment(local,UV);
 		}
+	} else if (garment && UV2.x==4. && UV.x<1.) {
+		cloth=texture(cuts,(pattern.xy+UV)/3.).rgb*COLOR.rgb*pattern.z;
 	} else if (UV.x>1.99 && pattern.z>0.) {
 		vec2 flat_uv=UV-vec2(2.,0.);
 		float swatch=pattern.y*3.+pattern.x;
 		// The metal brooch, apron strap and fastenings are sewn on one side.
 		// The other half takes its fabric from the plain side seam.
-		float plain=(1.-smoothstep(-3.,1.,local.z))*(1.-smoothstep(.32,.55,flat_uv.x));
+		float plain=(1.-smoothstep(-3.,-.45,local.z))*(1.-smoothstep(.32,.55,flat_uv.x));
 		// The mesh already carries a raised collar. Use the knit below the
 		// pictured collar so the chest doesn't get a second roll of wool.
-		if(swatch==2.){
+		if(swatch==0.){
+			// 拉头居中，齿链从前襟两侧连续取样，反光带仍在同一条腰线上。
+			flat_uv.y+=.155*(1.-smoothstep(.17,.56,flat_uv.y));
+			float zipper=.052+.0056*clamp(local.z,-4.,7.);
+			flat_uv.x=mix(zipper,flat_uv.x,smoothstep(.05,.21,flat_uv.x));
+			plain*=1.-smoothstep(-5.,-2.,local.z);
+		} else if(swatch==3. || swatch==6.){
+			flat_uv.y=mix(.18+.62*flat_uv.y,flat_uv.y,smoothstep(.15,.50,flat_uv.y));
+		} else if(swatch==2.){
 			flat_uv.y=.39+.60*flat_uv.y;
 		}
 		if(swatch==1.){
@@ -127,11 +174,8 @@ void fragment() {
 			flat_uv.x=.072+.91*flat_uv.x;
 		}
 		float seam=.0;
-		if (swatch==0. || swatch==3. || swatch==6.) seam=.052;
+		if (swatch==3. || swatch==6.) seam=.052;
 		flat_uv.x=mix(seam,1.,flat_uv.x);
-		if (swatch==7. || swatch==4. || swatch==6. || swatch==5. || swatch==0.) {
-			flat_uv.x=mix(flat_uv.x,.58+flat_uv.x*.41,plain);
-		}
 		// Pull both sides of a fastened collar from a continuous front.
 		// Mirroring the zipper around the sternum creates a false opening.
 		if (swatch==3.) {
@@ -139,7 +183,13 @@ void fragment() {
 			flat_uv.x+=center*(.15+.12*tanh(local.z*.087));
 		}
 		vec2 patch=(pattern.xy+vec2(.021)+flat_uv*.958)/3.;
-		cloth=texture(cuts,patch).rgb*COLOR.rgb*pattern.z;
+		cloth=texture(cuts,patch).rgb;
+		if (swatch==7. || swatch==4. || swatch==6. || swatch==5. || swatch==0.) {
+			// 拼接两块布的颜色。跨过扣眼时插值 UV 会把整条图案挤到胸前数个像素里。
+			patch.x=(pattern.x+.021+(.58+flat_uv.x*.41)*.958)/3.;
+			cloth=mix(cloth,texture(cuts,patch).rgb,plain);
+		}
+		cloth*=COLOR.rgb*pattern.z;
 	}else {
 		cloth=texture(canvas,portrait.xy+UV*portrait.zw).rgb * COLOR.rgb;
 	}
@@ -166,23 +216,32 @@ void fragment() {
 		polish=leather*(.45+.62*wear+.31*relief_grain);
 	}
 	// 先按主光、顶光和材质把明暗分组。近景的人脸留住眼眶、胡茬和颧骨的中间调。
-	vec2 rub=(painted || close_up)?vec2(0.):rubbing(local);
-	float skin=portrait_uv?.53:1.;
-	bool flesh=painted && (portrait_uv || finish_id==8.);
+	vec2 rub=(painted || close_up || visitor || garment)?vec2(0.):rubbing(local);
+	if(garment && !close_up){
+		// 底料已有织纹，暗部只留随布走的擦痕，避免再叠两层等距斜线。
+		vec2 fibre=vec2(local.z+.57*local.x,local.y+.12*local.z);
+		vec3 tooth=texture(paper_tooth,fibre/vec2(153.,224.)).rgb;
+		rub.x=clamp(.9*(tooth.r-.31)+.59*(tooth.g-.5),-.31,.31);
+	}
+	float skin=bare?.73:(portrait_uv?.53:1.);
+	bool flesh=bare || (painted && (portrait_uv || finish_id==8.));
 	bool beard=painted && abs(UV.x-8.)<.1;
 	bool locks=UV.x<0. && finish_id==6. && !painted && lei_actor;
-	bool hair=locks || (painted && (finish_id==6. || beard));
+	bool hair=locks || (visitor && abs(UV.x-8.)<.1) || (painted && (finish_id==6. || beard));
 	if(locks) cloth=west_hair(COLOR.rgb,UV,UV2,n,local);
+	if(visitor && abs(UV.x-4.)<.1) cloth=visitor_ink(cloth,local,portrait_stroke(local));
+	if(visitor && (hair || abs(UV.x-9.)<.1 || abs(UV.x-12.)<.1)) cloth=visitor_trim(cloth,local,UV.x);
 	if(painted && leather>.5) cloth=vec3(cloth.r*.85,cloth.g*.41,cloth.b*.57);
-	if(flesh && abs(UV.x-4.)<.1) cloth=lei_skin_ink(cloth,local,close_up);
+	if(painted && flesh && abs(UV.x-4.)<.1) cloth=lei_skin_ink(cloth,local,close_up);
 	if(beard) cloth=close_up?mix(cloth,vec3(dot(cloth,vec3(.24,.62,.14))),.4):lei_stubble(cloth,local);
 	if(hair) rub=vec2(0.);
 	float light_plane=dot(n,normalize(key+vec3(.21,.23,-.07)))+.075*rub.x;
-	float wash=max(.065,fwidth(light_plane)*.59);
+	float wash=max((garment || visitor)?.13:.065,fwidth(light_plane)*.59);
 	float lit_plane=smoothstep(.44-wash,.49+wash,light_plane);
 	float half_plane=smoothstep(.00-wash,.13+wash,light_plane);
 	float tone=.22*half_plane+.78*lit_plane;
 	if(painted) tone=mix(tone,smoothstep(-.36,.95,light_plane),(flesh || hair)?.96:.79);
+	if(visitor || garment) tone=mix(tone,smoothstep(-.33,.95,light_plane),bare?.51:(hair?.76:.44));
 	// Low chroma in shadow. Source pigment remains visible on lit folds.
 	float luma=dot(cloth,vec3(.24,.67,.09));
 	cloth=mix(vec3(luma),cloth,.74+.16*ndl);
@@ -201,8 +260,11 @@ void fragment() {
 	if (!alloy) cloth*=1.-.19*moisture;
 	float halftone=mix(ndl,tone,.65*skin);
 	vec3 base=cloth*(skylight*(.68+.22*n.y)+lamp*(.16+.93*halftone)*falloff);
-	if(flesh) base=cloth*(skylight*(.87+.11*n.y)+lamp*(.26+.53*halftone)*falloff);
+	if(bare) base=cloth*(skylight*(.69+.18*n.y)+lamp*(.17+.86*halftone)*falloff);
+	else if(flesh) base=cloth*(skylight*(.87+.11*n.y)+lamp*(.26+.53*halftone)*falloff);
 	if(hair) base=cloth*(skylight*(.82+.075*n.y)+lamp*(.14+.51*halftone)*falloff);
+	if(eyes) base+=vec3(.62,.57,.45)*(1.-blink)*(1.-smoothstep(.01,.38,
+		length(vec2(local.z-sign(local.z)*8.13,local.y-35.6)-vec2(.57,.57))));
 	if(UV.x>5.5) base*=.984+.032*grain;
 	float floor_view=clamp(.34-.66*n.y,0.,1.);
 	base+=cloth*floor_return.rgb*floor_view*(1.+placed*(.66-1.13*height));

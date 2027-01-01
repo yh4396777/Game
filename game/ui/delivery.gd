@@ -141,8 +141,9 @@ func _can_stock() -> bool:
 func _update() -> void:
 	var ids:=_ids()
 	var token:=",".join(ids.map(func(uid):return str(uid)))
-	buttons.bag.visible=not ids.is_empty()
-	buttons.stock.visible=_can_stock()
+	var choosing:=not menu.has_area() and drag!="carry"
+	buttons.bag.visible=choosing and not ids.is_empty()
+	buttons.stock.visible=choosing and _can_stock()
 	buttons.bag.set_meta("intent","receive/"+token)
 	buttons.stock.set_meta("intent","receive_stock/"+token)
 	if ids:
@@ -186,7 +187,7 @@ func collect(g,token:String,restock:bool) -> void:
 		return
 	var report:Dictionary
 	var first_arrival:bool=s.flow.supply_serial==s.flow.deliveries.size()
-	if not restock and drag=="box" and ids==[carry] and bag_grid.has_point(point):
+	if not restock and drag=="placing" and ids==[carry] and bag_grid.has_point(point):
 		var error:=Supply.collect(s,carry,false,_bag_cell(),rotation_id)
 		report={"moved":int(error==""),"remaining":int(error!=""),"reason":error}
 	else:
@@ -248,10 +249,21 @@ func _bag_cell() -> Vector2i:
 
 func _drop_bag() -> void:
 	if not rows.has(carry): return
+	# 松手才把这件货的原编号和落格送给领取事务。预览不改原来的多选。
+	drag="placing"
 	cursor=carry
 	selected.clear()
 	_update()
 	_press("bag")
+
+func _landing()->bool:
+	return bag_visible and bag_grid.has_point(point) and not window.has_point(point)
+
+func _end_drag()->void:
+	drag=""
+	carry=-1
+	hover=-1
+	_update()
 
 func _gui_input(event:InputEvent) -> void:
 	if not event is InputEventMouse: return
@@ -264,7 +276,10 @@ func _gui_input(event:InputEvent) -> void:
 		elapsed=0.
 	_redraw()
 	if event is InputEventMouseMotion:
-		if drag=="move_bag":
+		if drag=="box" and carry>=0 and anchor.distance_to(local)>=5.:
+			drag="carry"
+			_update()
+		elif drag=="move_bag":
 			bag_window.position=initial.position+point-anchor
 			_layout()
 		elif drag=="size_bag":
@@ -287,7 +302,7 @@ func _gui_input(event:InputEvent) -> void:
 		return
 	if not event is InputEventMouseButton: return
 	if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-		if event.pressed:
+		if event.pressed and drag=="":
 			top=clampf(top+step*event.factor*(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),0.,limit)
 			hover=-1
 		return
@@ -295,10 +310,10 @@ func _gui_input(event:InputEvent) -> void:
 	# 拖拽始终由左键完成。交错的右键不能代替松手，也不能把另一件货装包。
 	if drag!="" and event.button_index!=MOUSE_BUTTON_LEFT: return
 	if not event.pressed:
-		if drag=="box":
-			if carry>=0 and not window.has_point(point):
-				if bag_visible and bag_grid.has_point(point): _drop_bag()
-			elif _box().size.length()<5:
+		if drag in ["carry","box"] and carry>=0 and _landing():
+			_drop_bag()
+		elif drag=="box":
+			if _box().size.length()<5:
 				var first:=_at(anchor)
 				if first in selected: minus=true
 				if first!=-1: _select([first])
@@ -308,8 +323,7 @@ func _gui_input(event:InputEvent) -> void:
 			s.inv.window_layout.delivery_bag=[bag_window.position.x,bag_window.position.y,bag_step]
 		elif drag in ["move","size"]:
 			s.inv.window_layout.delivery=[window.position.x,window.position.y,window.size.x,window.size.y]
-		drag=""
-		carry=-1
+		if drag!="": _end_drag()
 		return
 	grab_focus()
 	if not window.has_point(point):
@@ -326,7 +340,8 @@ func _gui_input(event:InputEvent) -> void:
 		return
 	if event.button_index==MOUSE_BUTTON_RIGHT:
 		if uid==-1: return
-		if uid not in selected: cursor=uid; selected.clear()
+		cursor=uid
+		if uid not in selected: selected.clear()
 		_update()
 		if event.ctrl_pressed: _press("stock")
 		else:
@@ -346,27 +361,57 @@ func _gui_input(event:InputEvent) -> void:
 		drag="box"
 		anchor=local
 		minus=event.shift_pressed
-		carry=uid if not minus and not event.ctrl_pressed else -1
+		# 格心抓货，空地、格线与 Ctrl 拖动仍可框选，Shift 框减。
+		var offset:=local.posmod(step)
+		var edge:=step*.10
+		var on_prop:=Rect2(edge,edge,step-edge*2,step-edge*2).has_point(offset)
+		carry=uid if on_prop and not minus and not event.ctrl_pressed else -1
 		if carry>=0:
 			grip=Vector2i(((local-_origin(rows[carry]))/step).floor())
 			rotation_id=Grid.orientation(rows[carry])
 
 func _menu_at(pos:Vector2) -> void:
 	var dims:=Vector2(185,104 if _can_stock() else 52)
-	menu=Rect2(pos.clamp(clip.position,clip.get_rect().end-dims),dims)
+	var high:=clip.get_rect().end-dims
+	var here:=pos.clamp(clip.position,high)
+	# 从物件边缘往空处找位置。菜单不盖住手上那件，优先让旁边几件也露出来。
+	var best:=INF
+	for i in Supply.COLUMNS+1:
+		var at:=Vector2(minf(clip.position.x+i*step+6.,high.x),here.y)
+		var area:=Rect2(at,dims)
+		var score:=at.distance_to(here)
+		for uid in rows:
+			var origin:=clip.position+_origin(rows[uid])-Vector2(0,top)
+			for cell in _cells(rows[uid]):
+				if area.intersects(Rect2(origin+Vector2(cell)*step,Vector2.ONE*step).grow(-3.)):
+					score+=100000. if uid==cursor else 1000.
+		if score<best:
+			best=score
+			menu=area
 	point=menu.position+Vector2(50,26)
 	menu_held=-1
 	hover=-1
 	# 遮住箱底的两个同名按钮。面板外点一下只收起菜单。
 	overlay.mouse_filter=Control.MOUSE_FILTER_STOP
 	grab_focus()
-	_redraw()
+	_update()
+	_describe_menu()
+
+func _describe_menu()->void:
+	if not menu.has_area(): return
+	var active:=_menu_row()
+	accessibility_description=""
+	if active>=0:
+		var action:Button=buttons.bag if active==0 else buttons.stock
+		accessibility_description=action.accessibility_name+"　"+weight
 
 func _close_menu()->void:
+	if not menu.has_area(): return
 	menu=Rect2()
 	menu_held=-1
+	accessibility_description=""
 	overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	overlay.queue_redraw()
+	_update()
 
 func _menu_row()->int:
 	return int((point.y-menu.position.y)/52.) if menu.has_point(point) else -1
@@ -374,6 +419,7 @@ func _menu_row()->int:
 func _menu_pointer(event:InputEvent)->void:
 	if not menu.has_area() or not event is InputEventMouse: return
 	point=event.position
+	_describe_menu()
 	overlay.queue_redraw()
 	if not event is InputEventMouseButton: return
 	if event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]: return
@@ -395,11 +441,9 @@ func _clear_hover() -> void:
 
 func _notification(what:int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		drag=""
-		carry=-1
+		if not buttons: return
 		_close_menu()
-		hover=-1
-		_redraw()
+		_end_drag()
 
 func _input(event:InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
@@ -413,30 +457,34 @@ func _input(event:InputEvent) -> void:
 				KEY_UP,KEY_DOWN,KEY_TAB:
 					var second:=menu.size.y>52 and _menu_row()==0
 					point=menu.position+Vector2(50,78 if second else 26)
+					_describe_menu()
 				KEY_ENTER,KEY_KP_ENTER,KEY_SPACE:
 					var row:=_menu_row()
 					if row>=0: _press("bag" if row==0 else "stock")
 		overlay.queue_redraw()
 		return
-	if event.keycode==KEY_TAB:
+	if event.keycode==KEY_TAB and drag=="":
 		bag_visible=not bag_visible
 		get_viewport().set_input_as_handled()
 		_redraw()
 		return
-	if drag=="box" and carry>=0 and event.keycode in [KEY_R,KEY_F]:
-		rotation_id=((rotation_id+1)%4)|(rotation_id&4) if event.keycode==KEY_R else (rotation_id^4)
-		grip=Grid.cells(s.inv.info(rows[carry].kind).shape,rotation_id)[0]
+	if drag in ["box","carry"] and carry>=0 and event.keycode in [KEY_R,KEY_F]:
+		var shape:String=s.inv.info(rows[carry].kind).shape
+		drag="carry"
+		if event.keycode==KEY_R:
+			grip=Grid.rotate_grip(shape,rotation_id,grip)
+			rotation_id=Grid.rotate(rotation_id)
+		else:
+			grip.x=Grid.bounds(shape,rotation_id).x-1-grip.x
+			rotation_id=Grid.mirror(rotation_id)
 		get_viewport().set_input_as_handled()
-		_redraw()
+		_update()
 		return
 	if get_viewport().gui_get_focus_owner() is Button and event.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
 		return
 	if drag!="":
 		if event.keycode==KEY_ESCAPE:
-			drag=""
-			carry=-1
-			hover=-1
-			_redraw()
+			_end_drag()
 		viewport.set_input_as_handled()
 		return
 	if (event.keycode==KEY_MENU or event.keycode==KEY_F10 and event.shift_pressed) and cursor>=0:
@@ -489,16 +537,29 @@ func _process(delta:float) -> void:
 			_redraw()
 
 func _draw_bag() -> void:
-	T.carbon(self,bag_window.grow(-4),.88 if T.deep else .54)
-	T.rim(self,bag_window)
-	T.text(self,"随身包",bag_window.position.x+25,bag_window.position.y+48,T.px(22),T.PAPER)
-	T.text(self,"×",bag_window.end.x-51,bag_window.position.y+48,T.px(25),T.SOFT)
-	T.text(self,"%.1f / %d kg"%[s.inv.weight()/1000.,s.inv.limit()/1000.],bag_grid.position.x,bag_window.end.y-22,T.px(17),T.SOFT)
-	StockGrid.background(self,bag_grid,s.inv.dimensions("bag"),bag_step,T.deep)
+	T.shade(self,bag_window.grow(122),Vector2(.5,.5),.82)
+	StockGrid.bag(self,bag_window,bag_grid,T.deep)
+	var title_px:=T.px(23)
+	var y:=bag_window.position.y+34+title_px*.36
+	draw_string(T.display(),Vector2(bag_window.position.x+33,y),"随身包",0,128,title_px,T.PAPER)
+	T.text(self,"×",bag_window.end.x-51,y,T.px(25),T.SOFT)
+	var mass:="%.2f/%d kg"%[s.inv.weight()/1000.,s.inv.limit()/1000.]
+	var width:=T.FONT.get_string_size(mass,0,-1,T.px(18)).x
+	var tint:=T.RUST if s.inv.weight()>.9*s.inv.limit() else T.SOFT
+	if width+225.<=bag_window.size.x:
+		T.text(self,mass,bag_window.end.x-width-77,y,T.px(18),tint)
+	else:
+		T.text(self,mass,bag_grid.position.x+6,bag_window.end.y-32,T.px(18),tint)
+	var dims:Vector2i=s.inv.dimensions("bag")
+	StockGrid.background(self,bag_grid,dims,bag_step,T.deep,true)
+	if s.inv.extra_slots>0 and s.inv.extra_slots<dims.x:
+		var extra:int=s.inv.extra_slots
+		var at:=bag_grid.position+Vector2(extra,dims.y-1)*bag_step
+		draw_rect(Rect2(at,Vector2(dims.x-extra,1)*bag_step),Color(T.DEEP,.81))
 	for it in s.inv.list_at("bag"):
 		var pos:=bag_grid.position+Vector2(it.x,it.y)*bag_step
 		StockGrid.footprint(self,pos,_cells(it),bag_step,false,it)
-		Icons.draw_pack(self,it.kind,pos,s.inv.info(it.kind).shape,Grid.orientation(it),bag_step,Color.WHITE)
+		Icons.draw_pack(self,Icons.Charcoal.study(it),pos,s.inv.info(it.kind).shape,Grid.orientation(it),bag_step,Color.WHITE)
 
 func _draw() -> void:
 	if bag_visible: _draw_bag()
@@ -514,19 +575,27 @@ func _draw() -> void:
 			for row in s.flow.deliveries: arrival=mini(arrival,row.eta)
 			if arrival>s.day.day: note="下一箱预计%s到。"%Relative.when(arrival,s.day.day)
 		T.text(self,note,clip.position.x,clip.position.y+50,T.px(20),T.SOFT)
-	var ids:=_ids()
+	var moving:=drag=="carry" and rows.has(carry)
+	var ids:=[carry] if moving else _ids()
 	if ids:
 		var item:Dictionary=rows[ids.front()]
 		var label:String=Supply.title(s,item.kind) if ids.size()==1 else "已选 %d 件"%ids.size()
 		var risk:=ids.any(func(uid):return Goods.factor(rows[uid])<=0)
 		if risk: label+=" · 已变质" if ids.size()==1 else " · 含变质"
-		var width:=window.size.x-(360 if buttons.stock.visible else 205)
+		var width:=window.size.x-(360 if _can_stock() else 205)
+		var detail:=weight
+		var warn:=overweight
+		if moving:
+			width=window.size.x-60
+			var reason:=Supply.can_place(s,item,_bag_cell(),rotation_id) if _landing() else ""
+			warn=reason!=""
+			detail=reason if warn else Text.weight(s.inv.grams_of(item))
 		var px:=T.px(19)
 		var lines:=preload("res://ui/reading.gd").rows(label,floori(width),px,T.FONT)
 		var step_y:=T.px(24)
 		for i in lines.size():
 			T.text(self,lines[i],window.position.x+30,window.end.y-18-(lines.size()-i)*step_y,px,T.RUST if risk else T.PAPER,width)
-		T.text(self,weight,window.position.x+30,window.end.y-18,T.px(16),T.RUST if overweight else T.SOFT,width)
+		T.text(self,detail,window.position.x+30,window.end.y-18,T.px(16),T.RUST if warn else T.SOFT,width)
 
 func _grid() -> void:
 	if not rows: return
@@ -542,8 +611,9 @@ func _grid() -> void:
 		var focused:bool=uid==hover or uid in pending or uid==cursor and not selected
 		var active:bool=focused or uid in selected
 		StockGrid.footprint(clip,origin,cells,step,active,item)
+		if drag=="carry" and uid==carry: continue
 		var light:=StockGrid.light(active,hover>=0)
-		Icons.draw_pack(clip,item.kind,origin,s.inv.info(item.kind).shape,Grid.orientation(item),step,Color(light,light,light))
+		Icons.draw_pack(clip,Icons.Charcoal.study(item),origin,s.inv.info(item.kind).shape,Grid.orientation(item),step,Color(light,light,light))
 		if uid in selected: StockGrid.selected(clip,origin+Vector2(cells[0])*step,step)
 	if drag=="box":
 		var box:=_box()
@@ -556,15 +626,20 @@ func _grid() -> void:
 		clip.draw_rect(Rect2(clip.size.x-7,share*top,5,share*clip.size.y),T.SOFT)
 
 func _overlay() -> void:
-	if drag=="box" and carry>=0 and rows.has(carry) and bag_visible and not window.has_point(point):
+	if drag=="carry" and rows.has(carry):
 		var it:Dictionary=rows[carry]
-		var pos:=point-(Vector2(grip)+Vector2(.5,.5))*bag_step
-		var tint:=T.SOFT
-		if bag_grid.has_point(point):
+		var pitch:=bag_step if _landing() else step
+		var pos:=point-(Vector2(grip)+Vector2(.5,.5))*pitch
+		var tint:=Color.WHITE
+		if _landing():
 			var cell:=_bag_cell()
 			pos=bag_grid.position+Vector2(cell*bag_step)
 			tint=T.MINT if Supply.can_place(s,it,cell,rotation_id)=="" else T.RUST
-		Icons.draw_pack(overlay,it.kind,pos,s.inv.info(it.kind).shape,rotation_id,bag_step,Color(tint,.83))
+			for part in Grid.cells(s.inv.info(it.kind).shape,rotation_id):
+				var box:=Rect2(pos+Vector2(part)*pitch,Vector2.ONE*pitch).grow(-1.)
+				overlay.draw_rect(box,Color(tint,.12))
+				overlay.draw_rect(box,tint,false,2.)
+		Icons.draw_pack(overlay,Icons.Charcoal.study(it),pos,s.inv.info(it.kind).shape,rotation_id,pitch,Color(tint,.93),2.)
 		return
 	if menu.has_area():
 		T.carbon(overlay,menu,1.)
@@ -572,13 +647,16 @@ func _overlay() -> void:
 			var rect:=Rect2(menu.position+Vector2(0,52*n),Vector2(menu.size.x,52))
 			if rect.has_point(point) and menu_held in [-1,n]:
 				overlay.draw_rect(rect,Color(T.MINT,.27 if menu_held==n else .15))
-			T.text(overlay,buttons.bag.text if n==0 else buttons.stock.text,rect.position.x+16,rect.position.y+35,T.px(19))
+			T.text(overlay,buttons.bag.text if n==0 else buttons.stock.text,rect.position.x+16,rect.position.y+35,T.px(20))
 		return
 	if not rows.has(hover) or elapsed<.15 or drag!="": return
 	var item:Dictionary=rows[hover]
-	var lines:=PackedStringArray([Supply.title(s,item.kind)])
-	if _ids()!=[hover]: lines.append(Text.weight(s.inv.grams_of(item)))
-	if item.has("age"): lines.append(Goods.freshness(item))
+	var lines:=PackedStringArray()
+	var current:=_ids()==[hover]
+	if not current:
+		lines.append(Supply.title(s,item.kind))
+		lines.append(Text.weight(s.inv.grams_of(item)))
+	if item.has("age") and (not current or Goods.factor(item)>0.): lines.append(Goods.freshness(item))
 	if item.get("liquid","")!="" and item.ml!=item.capacity: lines.append("%d / %d mL"%[item.ml,item.capacity])
 	if item.get("liquid","")=="water": lines.append(Goods.proof(item))
 	else: lines.append("品质 %d"%item.q)

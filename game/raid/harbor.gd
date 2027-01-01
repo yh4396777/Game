@@ -119,7 +119,7 @@ func flood(day: int) -> Vector2:
 	return Vector2.ZERO
 
 func is_crossing(id: String) -> bool:
-	if roaming and (id in ["road_board","road_east","road_west","road_stop"] or id in TrailRun.Roads.SPURS): return true
+	if roaming and (id in ["road_board","road_east","road_west","road_stop",TrailRun.Passage.NAME] or id in TrailRun.Roads.SPURS): return true
 	if roaming: return id in ["path_site","to_street","sail","bypass_pipe","bypass_drain"] or (id.begins_with("trail_") and trail.gates().has(id))
 	if id in ["boat","sail","to_street","shortcut_home"]: return true
 	if id.begins_with("via_"): return STREET_DOORS.has(id.trim_prefix("via_"))
@@ -366,6 +366,21 @@ func buy_back(s) -> String:
 	s.changed()
 	return ""
 
+# 循声中途换图时，来处归旧街段保管。回来仍朝那只铃走。
+static func _posted_here(actors:Variant,room:String)->bool:
+	const Patrol=preload("res://raid/patrol_sense.gd")
+	if not actors is Array: return false
+	for actor in actors:
+		if not actor is Dictionary: return false
+		if not actor.has("sense"): continue
+		if not Patrol.valid(actor.sense): return false
+		if actor.sense.task!="answer": continue
+		if not room.begins_with("trail:"): return false
+		var place:=room.trim_prefix("trail:")
+		if Patrol.RECEIVERS.get(place)!=actor.sense.point: return false
+		if actor.get("floor")!=TrailRun.Layout.sections[place].box: return false
+	return true
+
 func reconcile(s) -> bool:
 	if not s.flow.modern: return true
 	if not trail.baker.valid(s): return false
@@ -374,6 +389,7 @@ func reconcile(s) -> bool:
 	if roaming:
 		if not s.away() or s.flow.stage!="trading" or trail.current().is_empty(): return false
 		if area!="street" and trail.current().site!=area: return false
+		if not _posted_here(s.run.patrols,trail.Roads.key(trail) if area=="street" else area): return false
 		for actor in s.run.patrols:
 			if actor.get("peaceful")!=trail.People.peaceful(s,actor.floor): return false
 		if area=="street":
@@ -489,6 +505,8 @@ func _record(s, text: String) -> String:
 func inspect(s, id: String) -> String:
 	if not s.run.active(s): return ""
 	if id=="district_event": return city.inspect(s)
+	var empty:=TrailRun.Receptacles.empty_feedback(s,id)
+	if empty!="": return empty
 	if id=="trunk":
 		if area!="apartment" or not s.market.flags.get("trunk",false): return ""
 		if not searched.has(id):
@@ -646,6 +664,8 @@ func restore(data: Dictionary) -> bool:
 	marked = data.marked if data.marked in STREET_DOORS or data.marked in ["street","exit","pier"] else ""
 	visited = data.visited.duplicate(true)
 	searched = data.searched.duplicate(true)
+	for room in data.patrols:
+		if not room is String or not _posted_here(data.patrols[room],room): return false
 	patrols = data.patrols.duplicate(true)
 	shipment = int(data.shipment)
 	ledger_read = data.ledger_read

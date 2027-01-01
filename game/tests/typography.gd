@@ -10,6 +10,7 @@ var normal:={}
 var positions:={}
 var seen:=0
 var views:=0
+var sampled:={}
 var frames:={}
 var outfit:=""
 var _out:=""
@@ -46,7 +47,35 @@ func _sample(view:String,node:Node,buttons:=false)->void:
 	check(node!=null,mode+" 丢失界面 "+view)
 	if not node: return
 	await process_frame
+	var initial:=seen
+	var leak:=preload("res://tests/visible_copy.gd").leak(node)
+	check(leak.is_empty(),mode+" "+view+" 可见内容和朗读 "+leak)
 	_check_tree(view,node)
+	if g.record_desk.visible and node==g.record_desk.controls and g.record_desk.page=="deck":
+		var surface=g.record_desk.surface
+		check(surface.jackets.size()==2,"同一张桌上的两张片套")
+		for id in surface.jackets:
+			var label:Dictionary=surface.sleeve_text(id)
+			var rect:Rect2=label.at
+			var face:Font=label.face
+			var wh:=face.get_string_size(label.body,0,-1,label.px)
+			check(label.px==T.px(T.LINE_ITEM) and face==T.story(),"唱片套同字形同字号")
+			check(wh.x<=rect.size.x and wh.y<=rect.size.y and Rect2(0,0,1600,900).encloses(rect),"手绘片套下的片名不越界")
+			for r in surface.jackets.values(): check(not r.intersects(rect),"实物不压片名")
+			seen+=1
+	if g.record_desk.visible and node==g.record_desk.controls and g.record_desk.page=="mix":
+		var mix=g.record_desk.surface
+		check(mix.cards.size()==2 and mix._order==g.record_desk.draft,mode+" 只摆两张实际拥有的唱片")
+		for key in ["slot:0","slot:1","gear"]:
+			var nameplate:String=mix.label_for(key)
+			check(nameplate!="" and T.story().get_string_size(nameplate,0,-1,T.px(T.BODY)).x<=336,mode+" 配片和随身物原字级完整显示 "+nameplate)
+			seen+=1
+		var switch:Button=mix.buttons.get("accept")
+		check(switch!=null and switch.text=="" and not switch.accessibility_description.is_empty(),mode+" 实物拨杆保留读屏，不用屏幕按钮")
+		if switch:
+			var ink:=T.FONT.get_string_size(switch.accessibility_name,0,-1,T.px(T.LINE_ITEM))
+			check(ink.x<=mix.BRIDGE.size.x and mix.BRIDGE.encloses(switch.get_rect()),mode+" 落闸就地提示不出界")
+			seen+=1
 	if buttons:
 		var rects:=[]
 		for child in node.get_children():
@@ -61,15 +90,17 @@ func _sample(view:String,node:Node,buttons:=false)->void:
 		frames[file]=frames.get(file,0)+1
 		if frames[file]>1: file+="-"+str(frames[file])
 		check(root.get_texture().get_image().save_png(_out.path_join(file+".png"))==OK,view)
+	# 逐机位比较实际文字量，避免用多添按钮凑出最低数量。
+	if not sampled.has(mode): sampled[mode]={}
+	if not sampled[mode].has(view): sampled[mode][view]=[]
+	sampled[mode][view].append(seen-initial)
 	views+=1
 
 func _anchors(node:Node,ids:Array)->void:
-	const VOYAGE_TABS=preload("res://ui/coastal.gd").TABS
 	var prior:=root.gui_get_focus_owner()
 	for id in ids:
 		var matches:=node.get_children().filter(func(b):
-			if b.get_meta("intent","")!=id or not b.is_visible_in_tree(): return false
-			return not id.begins_with("voyage/") or b.text==VOYAGE_TABS[id.get_slice("/",1)])
+			return b.get_meta("intent","")==id and b.is_visible_in_tree())
 		check(matches.size()==1,mode+" 页签不唯一 "+id)
 		if matches.is_empty(): continue
 		var b:Button=matches[0]
@@ -81,30 +112,25 @@ func _anchors(node:Node,ids:Array)->void:
 	if is_instance_valid(prior): prior.grab_focus()
 
 func _shop_rows(controls:Node)->void:
-	var edge:=-1.0
-	var count:=0
 	for b in controls.get_children():
 		var id:String=b.get_meta("intent","")
-		if not id.begins_with("buy:"): continue
-		var price:Label=b.get_child(0)
-		if edge<0: edge=price.get_global_rect().end.x
-		var title_width:=T.FONT.get_string_size(b.text,0,-1,T.px(T.LINE_ITEM)).x
-		check(title_width+20<price.position.x and price.get_global_rect().end.x==edge,"售价右对齐，不盖住货名")
-		check(price.text==T.money(s.records.PRICE[id.get_slice(":",1)]) and price.text in b.accessibility_name,"实付与朗读一致")
-		count+=1
-	check(count==s.records.PRICE.size(),"旧货商全单报价")
+		check(not id.begins_with("buy:") and not id.begins_with("trade:"),"没见来客时工坊不能直接买卖")
 
 func _record()->void:
 	var d:Record=g.record_desk
 	var cash:int=s.day.cash
 	var bag:Dictionary=s.inv.dump()
+	var level:int=s.level
+	var feet:Vector2=s.feet
+	s.level=2
+	s.feet=Vector2(820,465)
 	d.open()
 	d.set_process(false)
 	check(d.visible and d.page=="deck","在同一台实物唱机前")
-	const TABS:=["shop","deck","trial","close"]
+	const TABS:=["shop","deck","mix","close"]
 	_anchors(d.controls,TABS)
 	await _sample("deck",d.controls,true)
-	for action in ["shop","deck","lid","cover","disc","trial","trial:1","manual","deck"]:
+	for action in ["shop","deck","lid","cover","disc","mix","reverse","deck"]:
 		check(action in d.allowed,"找不到唱机操作 "+action)
 		if action not in d.allowed: continue
 		d._act(action)
@@ -113,27 +139,37 @@ func _record()->void:
 			await _sample("shop",d.controls,true)
 			_shop_rows(d.controls)
 		if action=="disc": await _sample("plate",d.controls,true)
-		if action=="trial:1":
-			d.step=d.inputs.size()
-			d._refresh()
-			await _sample("trial",d.controls,true)
-		if action=="manual": await _sample("manual",d.controls,true)
+		if action in ["mix","reverse"]: await _sample(action,d.controls,true)
 		if action=="deck": await _sample("revisit",d.controls,true)
 	key(KEY_ESCAPE)
 	check(not d.visible and s.day.cash==cash and s.inv.dump()==bag,"切页和取消不花钱、不装配、不换货")
 	d.set_process(true)
+	s.level=level
+	s.feet=feet
+	g._sync(true)
 
 func _business()->void:
-	# 在柜台拿起运单。两次换页都走真实按钮，不改变托运结果。
-	const LINKS:=["voyage/local","voyage/sea","voyage/flags"]
 	var cash:int=s.day.cash
-	check(preload("res://tests/shop_gesture.gd").open_book(g,KEY_V),"翻阅理货台上的运单")
-	for tab in ["sea","flags","local","sea"]:
-		hit("voyage/"+tab)
-		_anchors(g.panel.card,LINKS)
-		await _sample(tab,g.panel.card,true)
-	g.panel.clear()
-	check(s.day.cash==cash and s.coast.voyage.is_empty(),"只翻航图，不发船")
+	var original:Dictionary=s.inv.items.duplicate(true)
+	var goods:String=s.inv.add("cell","bag",72,"灯塔备件")
+	if not Trip.visit(g,"L"):
+		check(false,"实船去灯塔 "+str([mode,s.day.shop,s.feet,s.level,g.world.nearby(),s.coast.dock_open(s),g.panel.page,g.focus_lost,g.paused,g.world.stair,g.world.goal]))
+		return
+	await _sample("quay",g.panel.card)
+	check(Trip.meet(g),"上岸见人")
+	var table=g.panel.card.trade
+	await _sample("talk",g.panel.card)
+	check(Trip.offer(g,goods),"当面报价")
+	await _sample("quote",g.panel.card)
+	for line in table.Read.speech(table._talk,T.px(T.SPEECH)):
+		check(T.story().get_string_size(line,0,-1,T.px(T.SPEECH)).x<=table.Band.WIDTH,"栈桥对白边界")
+	check(table.box("cash").end.y<=table.Band.top(2),"实物不压底部对白")
+	key(KEY_ESCAPE)
+	await _sample("retract",g.panel.card)
+	key(KEY_ESCAPE)
+	check(Trip.visit(g,""),"原船返港")
+	s.inv.remove(goods)
+	check(s.day.cash==cash and not s.coast.voyage and s.inv.items==original,"只询价，原货带回")
 	s.market.orders={ORDER.id:ORDER.duplicate(true)}
 	g.show_page("market","counter:"+ORDER.id)
 	hit("market/tags:"+ORDER.id)
@@ -226,7 +262,8 @@ func run()->void:
 	fresh(2)
 	s.level=1
 	s.feet=Vector2(674,615)
-	for kind in ["turntable","disc_night","disc_boat"]: s.records.buy(s,kind)
+	for kind in ["turntable","disc_night","disc_boat"]: s.inv.add(kind,"bag",72,"旧藏")
+	s.records.changed(s)
 	s.inv.add("flashlight","bag",70,"店里")
 	outfit=s.inv.add("cloth","shelf",70,"店里")
 	s.inv.add("cloth","shelf",70,"店里")
@@ -243,7 +280,11 @@ func run()->void:
 		await _business()
 		await _archive()
 		await _wheel()
-	check(views==SIZES.size()*17 and seen>500,"覆盖所有指定页面")
+	var views_by_name:=["deck","shop","revisit","plate","mix","reverse","quay","talk","quote","retract","tag","tagged","stock","ready","slots","wheel"]
+	check(views==SIZES.size()*17,"四档各十六个位置和第二次返回唱机")
+	for style in SIZES:
+		check(sampled[style].has_all(views_by_name) and sampled[style].get("revisit",[]).size()==2,style+" 入口、各页、复访齐全")
+		check(sampled[style]==sampled.normal,style+" 同一进度没有被遮住或丢失的整行")
 	g.queue_free()
 	await process_frame
 	print("Typography ",checks," checks, ",views," views, ",seen," text nodes, ",errors," failed")

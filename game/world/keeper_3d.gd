@@ -71,8 +71,11 @@ var _gesture_release:=0.
 var _hand_target:=Vector3.ZERO
 var attitude:Attitude
 var tools:=preload("res://world/field_tools.gd").new()
+var field_load:=preload("res://world/field_load.gd").new()
 
 func set_stride(cycle: float,height: float,rise:=0.) -> void:
+	# 客人的身形分别缩放了横向和身高。用实际脚下横向单位抵消行进距离。
+	if role!="": cycle*=UNIT/root.basis.x.length()
 	steps.stride(cycle,height,rise)
 
 func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
@@ -92,6 +95,7 @@ func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
 		spine.add_child(rucksack)
 		rucksack.position=gear.BACK
 	if rucksack: rucksack.visible=carried
+	field_load.observe(self,s)
 	if s.has_method("wearing_glasses"): wear_glasses(s.wearing_glasses())
 	posture.x=smoothstep(.06,.9,float(s.inv.weight())/s.inv.LIMIT)
 	posture.z=clampf((3.-s.run.health)*.5 if s.away() else s.day.pressure*.24,0.,1.)
@@ -100,6 +104,9 @@ func condition(s,sneak:=false,outside:=false,air:=INF) -> void:
 	if s.flow.modern:
 		posture.z=maxf(posture.z,clampf((1.0-s.body.pace())*2.0+s.body.illness*.18,0.,1.))
 	posture.w=float(sneak and s.away())
+
+func blocked_load(s,access:Dictionary) -> void:
+	if role=="": field_load.blocked(self,s,access)
 
 const Cast=preload("res://world/cast_faces.gd")
 var guest_name := ""
@@ -146,6 +153,7 @@ func _redress(id: String) -> void:
 	for mat in [surface,finish,complexion]:
 		mat.set_shader_parameter("lei_actor",false)
 	attitude=null
+	field_load.clear()
 	_rest_arm.clear()
 	_gesture_release=0.
 	role=id
@@ -218,7 +226,7 @@ func _process(delta: float) -> void:
 
 func _breathe(recoil: float) -> void:
 	var t:=clock*rhythm+start_offset
-	if steps.walk.active:
+	if steps.walk.active and role=="":
 		# 原地循环的躯干只跟步相，不能在接缝叠上另一个呼吸周期。
 		spine.rotation.z=bend-hips.rotation.z
 		spine.rotation.y=chest_yaw
@@ -276,7 +284,8 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	if walking: step_phase=stride
 	# 站定时演员已重置步相。只保留骨架最后的摆腿，不让下一次蹬地多走半步。
 	steps.transition(self,phase,stride,dt)
-	var flat_walk:=steps.walk.active
+	# 路人和老雷的靴底共用承重轨迹。提篮、戒备和招呼仍用各自的上身表演。
+	var flat_walk:=steps.walk.active and role==""
 	var balance:Vector4=gait.balance(step_phase)*pace if flat_walk else Vector4.ZERO
 	var running:=role=="" and phase=="walk" and not flat_walk
 	var flight:=role=="" and phase in ["in","out","up","down"]
@@ -382,6 +391,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	if rucksack: rucksack.rotation.z=.34*satchel.rotation.z
 	_breathe(recoil)
 	height-=strain.pose(self,lit or tools.lamp or held_tool!="")
+	height-=field_load.pose(self,phase,reach,dt,lit or tools.lamp,held_tool!="")
 	if role=="":
 		var separation:=22.+4.5*pace if flat_walk else 22.
 		joints.Thigh1.position.z=separation
@@ -561,6 +571,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 		if active: curl=lerpf(curl,.04,lean)
 		if light_hand or (sign_id==1 and (grip or role=="tao")): curl=.94
 		elif sign_id==1: curl+=pulse*.65
+		if sign_id==field_load.side: curl=lerpf(curl,.84,field_load.grip)
 		var channel_id:=0 if sign_id>0 else 1
 		grasp[channel_id]=lerpf(grasp[channel_id],curl,blend)
 		for n in 4:
@@ -574,6 +585,9 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	elif strain.guard>0.:
 		_gesture_release=0.
 		strain.protect(self,lit or tools.lamp,held_tool!="",lips,quiet)
+	elif field_load.grip>0.:
+		_gesture_release=0.
+		field_load.brace(self)
 	elif stomach>0. or lips>0.:
 		_gesture_release=stomach+lips
 		_hand_target=Vector3(-48.,30.+2.*sin(quiet*5.),-16.)
@@ -586,7 +600,7 @@ func perform(phase: String,stride: float,facing: int,reach: float,lit: bool,wet:
 	elif _gesture_release>0.:
 		_gesture_release=move_toward(_gesture_release,0.,dt*3.6)
 		if _gesture_release>0.: _rest_hand(_hand_target,_gesture_release)
-	if attitude: attitude.pose(self,phase,reach,lit or held_tool!="" or tools.lamp or strain.guard>0. or strain.tired>.1,dt)
+	if attitude: attitude.pose(self,phase,reach,lit or held_tool!="" or tools.lamp or strain.guard>0. or strain.tired>.1 or field_load.bracing,dt)
 
 # Right palm follows the breathing torso, or wipes across the lower lip.
 # Solve in chest space so turning never reverses which hand is used.

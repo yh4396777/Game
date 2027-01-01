@@ -109,12 +109,42 @@ func clues(s)->Array:
 	var trail:="库存里没找到，查查旧记录。"
 	if s.inv.is_owned_location(item.get("loc")):
 		trail="在%s中。"%{"shelf":"薄柜","bag":"背包","kitchen":"副柜","store":"仓库"}.get(item.loc,"店内货柜")
-	elif not sale.is_empty(): trail="第 %d 日，%s买走了原件。"%[int(sale.date),sale.buyer]
+	elif not sale.is_empty(): trail="%s，%s买走了原件。"%[Relative.when(int(sale.date),s.day.day),sale.buyer]
 	elif s.bench.rack.has(plate.uid): trail="原件还在二楼手作台。"
 	elif s.bench.outside.has(plate.uid): trail="经手作台交给了"+s.bench.outside[plate.uid].get("holder","原主")+"。"
 	for bell in s.harbor.lines.bells.values():
 		if bell.serial==plate.uid: trail+=" 在%s的吊绳上。"%s.harbor.lines.SITES[bell.site].name
 	return [witness_description()+" 当时"+plate.witness+"刚进店。", "背面的铅笔字　%s\n成色 %d，%s。"%[preload("res://core/stock_text.gd").source(plate.origin),int(plate.q),mark(plate.uid)],trail]
+
+# 同款优先。不借用第二件同样的磨痕迫使玩家猜编号。
+func samples(s)->Array:
+	if not plate: return []
+	var ids:=[plate.uid]
+	var traces:=[mark(plate.uid)]
+	for item in s.inv.owned():
+		if ids.size()>=3: break
+		if item.kind==plate.kind and mark(item.id) not in traces:
+			ids.append(item.id)
+			traces.append(mark(item.id))
+	for id in plate.scene:
+		if ids.size()>=3: break
+		if mark(id) not in traces:
+			ids.append(id)
+			traces.append(mark(id))
+	ids.sort()
+	return ids
+
+# 比对只取出当时那一联记录。结账前再查一遍，收据和实物必须仍相符。
+func offer(s,uid:String)->Dictionary:
+	if not active or finished or evidence!=7 or uid!=plate.uid: return {}
+	var item:Dictionary=s.inv.items.get(uid,{})
+	var bench:Dictionary=s.bench.rack.get(uid,{})
+	var outside:Dictionary=s.bench.outside.get(uid,{})
+	var buying:=item.is_empty() and bench.is_empty() and outside.is_empty() and not sale.is_empty()
+	var found:bool=buying or s.inv.is_owned_location(item.get("loc")) or not bench.is_empty()
+	if not found and not item.is_empty(): return {}
+	return {"photo":plate,"stock":item,"device":bench,"outside":outside,"bill":sale,"buying":buying,
+		"cost":int(sale.cost) if buying else 0,"fee":REWARD if found else 35,"date":s.day.day,"trail":clues(s)[2]}.duplicate(true)
 
 func resolve(s,uid:String)->String:
 	if not active or finished or evidence!=7: return "先核实照片、来源和证词。"
@@ -137,5 +167,5 @@ func resolve(s,uid:String)->String:
 	finished=true
 	active=false
 	solved_day=s.day.day
-	s.day.record("旧照寻物 · "+s.inv.info(plate.kind).name+(" 原件已核实，拍照后仍归你。" if found else " 只找到了旧记录。"))
-	return "「是它。能借我拍张照吗？」" if found else "「知道它去了哪儿，也算个交代。」"
+	s.day.record("旧照寻物 · "+s.inv.info(plate.kind).name+(" 客人拍了照，原件留店。" if found else " 只找到了旧记录。"))
+	return "「这就拍好了，您收着。」" if found else "「知道它去了哪儿，也算个交代。」"

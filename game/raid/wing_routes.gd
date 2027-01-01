@@ -6,6 +6,9 @@ const LIGHT_LIMIT:=6000
 const CART:="mill_inside"
 const BROKEN:="cut"
 const DRAIN:="trail_sewer_link"
+const CHAIN:="trail_chain"
+const CHUTE:="trail_dorm_clinic"
+const WORN_PATHS:=[CHAIN,DRAIN,CHUTE]
 const PAIRS:={
 	"villa_inside":["villa_roof","villa_entry"],
 	"dorm_inside":["dorm_clinic","dorm_watch"],
@@ -39,6 +42,20 @@ static func wade_offer(s) -> Dictionary:
 	return {"action":"wade/%d/%s/%d"%[s.day.day,piece.id,n],"left":n,"kind":piece.kind,
 		"slot":"脚部" if piece.kind=="boots" else "躯干","name":Landed.title(piece,s.inv.info(piece.kind).name)}
 
+# 短按看手上这件的磨损。换了同款也要松开重抓，不能沿用旧手势。
+static func wear_offer(s,id:String)->Dictionary:
+	if id not in WORN_PATHS: return {}
+	if id==DRAIN: return wade_offer(s)
+	var h=s.harbor
+	if not s.run.active(s) or s.run.carrying() or s.run.shaken>0. or s.run.slip>0.: return {}
+	var gate:Dictionary=h.trail.gates().get(id,{})
+	if gate.get("latch","")!=("anchor" if id==CHAIN else "dorm_inside") or not available(s,gate): return {}
+	if not h._close(s,gate.x,h.TrailRun.Layout.floor_at(h.trail.at,gate)): return {}
+	var glove:=Gear.worn(s.inv,"手套")
+	var n:=Gear.left(glove)
+	return {"action":"grip/%s/%d/%s/%d"%[gate.latch,s.day.day,glove.id,n],"left":n,"kind":glove.kind,
+		"slot":"手套","name":Landed.title(glove,s.inv.info(glove.kind).name)}
+
 static func available(s,gate:Dictionary) -> bool:
 	if gate.hidden or gate.usable: return false
 	var h=s.harbor
@@ -69,7 +86,9 @@ static func pass_once(s,gate:Dictionary,action:="") -> bool:
 	if not h._close(s,gate.x,h.TrailRun.Layout.floor_at(h.trail.at,gate)): return false
 	match gate.latch:
 		"tram": return action!="" and action==preload("res://raid/dynamo.gd").action(s)
-		"dorm_inside","anchor": return Gear.spend(s.inv,"手套","gloves")
+		"dorm_inside","anchor":
+			var use:=wear_offer(s,"trail_"+gate.dest)
+			return not use.is_empty() and action==use.action and Gear.spend(s.inv,use.slot,use.kind)
 		"sewer_inside":
 			if h.tide(s.day.day)=="low": return action==""
 			var offer:=wade_offer(s)

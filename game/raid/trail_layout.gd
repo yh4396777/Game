@@ -72,7 +72,7 @@ static func move(m,dt:float,axis:int,sneak:bool,mode:=Locomotion.RUN) -> void:
 	var s=m.s
 	var p:Vector2=m.player.position
 	var pace:float=preload("res://pack/return_load.gd").pace(s)
-	var speed:float=Locomotion.speed(mode,sneak)*dt*pace
+	var speed:float=Locomotion.travel_speed(s,mode,sneak)*dt*pace
 	var motion:="walk"
 	var arrived:=""
 	if s.run.shaken>0. and not m.stair:

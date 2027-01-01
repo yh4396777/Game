@@ -1,0 +1,5 @@
+OK record_quay 47.38 0 Record quay 285 checks, 0 failed
+OK record_handling 129.04 0 Record handling 1346 checks, 0 failed
+OK record_visit 65.75 0 Record visit 374 checks, 0 failed
+OK record_live 33.86 0
+OK foley 29.70 0 Foley 207 checks, 0 failed

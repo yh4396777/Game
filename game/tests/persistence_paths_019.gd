@@ -165,13 +165,16 @@ func _night() -> void:
 	var conflict:Dictionary=report.dump()
 	conflict.facilities.units.unit_1.batch.vessels[0]=coffee[0]
 	var reject=_store("night")
-	check(not reject.save(conflict) and coffee[0] in reject.warning and _read("night").facilities.units.unit_1.batch.vessels[0]==batch[0],"conflicting tray UID diagnosed without overwriting live inventory")
+	check(not reject.save(conflict) and coffee[0] not in reject.warning and "容器" in reject.warning and coffee[0] in str(reject.diagnostics) and _read("night").facilities.units.unit_1.batch.vessels[0]==batch[0],"conflicting tray UID diagnosed without overwriting live inventory")
 	var before:int=s.day.cash
 	g.command("ack")
 	g.command("ack")
 	var closed=_read("night")
 	check(closed.flow.report.is_empty() and closed.day.receipts.is_empty() and closed.day.cash==before and not closed.flow.ack(closed),"ack clears detail without replay")
-	g.show_page("night")
+	s.level=1
+	s.feet=Vector2(305,615)
+	g._sync(true)
+	g.interact("door")
 	g.command("depart/trail")
 	var outside=_read("night")
 	check(outside.away() and outside.inv.field.departed==16,"departure checkpoint")
@@ -242,7 +245,13 @@ func _bad_references(base:Dictionary) -> void:
 		_write(path,text)
 		var probe=_store("refs")
 		var backup:Dictionary=probe.load_latest()
-		check(backup.get("run_id")==base.run_id and probe.sequence==1 and issue in probe.warning,"diagnose "+issue+" got "+probe.warning)
+		var diagnostic:String=probe.diagnostics.get(path,"")
+		check(backup.get("run_id")==base.run_id and probe.sequence==1 and issue in diagnostic,"保留诊断 "+issue+" "+diagnostic)
+		_check_copy(probe.warning,issue)
+		if issue=="蓝图": check("drying_rack_missing" in diagnostic,"保留具体蓝图")
+		if issue=="手持物": check("P99999" in diagnostic,"保留具体手持物")
+		if issue=="标记的订单": check("missing-contract" in diagnostic,"保留具体订单")
+		if issue=="原件": check("shades" in diagnostic,"保留具体原件")
 		check(probe.auto_blocked() and not probe.save(base) and FileAccess.get_file_as_string(path)==text,"retain damaged reference "+issue)
 	check(store.save(base)==false,"stale writer does not overwrite changed slot")
 	completed+=1
@@ -353,6 +362,103 @@ func _version_boundary() -> void:
 	await _interrupt()
 	completed+=1
 
+func _check_copy(note:String,issue:String)->void:
+	var expected:String={
+		"缺少订单":"取货人对应的订单","尾款不符":"尾款不符","重复登记":"重复登记",
+		"已有结算记录":"已经结清","对话记录":"对话记录","手持物":"不在背包里",
+		"睡眠结算":"就寝","蓝图":"蓝图","标记的订单":"标记的订单","原件":"原件",
+		"recover":"手里拿着","plans":"蓝图","ending":"终局","writing":"手电筒"
+	}[issue]
+	check(expected in note,issue+" 说清哪项记录有问题 "+note)
+	for internal in ["P99999","P99991","drying_rack_missing","missing-contract","shades","missing","unit_","coffee","sample_bad_plan"]:
+		check(internal not in note,issue+" 只保留可辨认的原因 "+internal)
+
+func _notice_shots(label:String)->void:
+	var note:String=g.panel.arg
+	var id:String=g.panel.page
+	for large in [false,true]:
+		g._apply_access({"large":large,"ink":large,"quiet_motion":true})
+		g.show_page(id,note)
+		await process_frame
+		var visible:=""
+		var foot:=INF
+		for b:Button in g.panel._choices:
+			foot=minf(foot,b.position.y)
+			check(b.get_rect().end.y<=g.panel.card.size.y and b.get_rect().end.x<=g.panel.card.size.x,"操作在纸内 "+label)
+			check(b.get_theme_font("font").get_string_size(b.text,0,-1,b.get_theme_font_size("font_size")).x<=b.size.x,"操作不截字 "+label)
+		for text in g.panel.card.get_children():
+			if text is Label:
+				visible+=text.text
+				check(text.get_rect().end.y<foot and text.get_minimum_size().y<=text.size.y+1.,"原因和补救不压操作 "+label)
+		_check_copy(visible,label)
+		var back=g.panel._choices.front()
+		check(back.get_meta("intent")=="back" and back.has_focus(),"取消优先 "+label)
+		_check_copy(back.accessibility_description,label)
+		if label!="writing":
+			check("改名留在原文件夹" in visible and "原文件夹" in g.panel._choices.back().accessibility_description,"受影响的原档去向 "+label)
+		if id=="save_error":
+			check("原档已保留" in visible if label=="recover" else "原存档未改动" in visible,"说明原档状态 "+label)
+		else: check("不能" in visible,"重新开始不可撤回 "+label)
+		await shot("save-"+label+("-large" if large else ""))
+
+func _notice_fixture(slot:String,coexist:bool,reason:String)->String:
+	var s:=Session.new()
+	s.new_game(802)
+	_morning(s,5)
+	var store=_store(slot)
+	check(store.save(s.dump()),"先写入本版原档 "+slot)
+	var good:String=store.prefix+"1.json"
+	var payload:Dictionary=JSON.parse_string(JSON.parse_string(FileAccess.get_file_as_string(good)).payload)
+	payload.sequence=2
+	match reason:
+		"hand": payload.state.inventory.held="P99999"
+		"plans": payload.state.facilities.tracked="drying_rack_missing"
+		"ending":
+			_write(store.prefix+".ending.pending","{")
+			return store.prefix+".ending.pending"
+	var path:String=store.prefix+"0.json" if coexist else good
+	_write(path,_envelope(payload))
+	return path
+
+func _notice_scenes()->void:
+	var broken:=_notice_fixture("twice",true,"hand")
+	var both=_store("twice")
+	var other:String=both.prefix+"1.json"
+	var payload:Dictionary=JSON.parse_string(JSON.parse_string(FileAccess.get_file_as_string(other)).payload)
+	payload.state.facilities.tracked="drying_rack_missing"
+	_write(other,_envelope(payload))
+	check(both.load_latest().is_empty() and both.auto_blocked(),"两份都损坏时不续读")
+	check("P99999" in both.diagnostics.get(broken,"") and "drying_rack_missing" in both.diagnostics.get(other,""),"两份原档分别留诊断")
+	for issue in ["蓝图","手持物"]: _check_copy(both.restart_notice(),issue)
+	var path:=_notice_fixture("two",true,"hand")
+	var damaged:=FileAccess.get_file_as_string(path)
+	await _open_game("two",false)
+	check(g._has_resume and g.saves.can_repair(),"另一份完好进度可继续")
+	g._title_action("resume")
+	check(g.panel.page=="save_error" and FileAccess.get_file_as_string(path)==damaged,"说明原因时不动原件")
+	await _notice_shots("recover")
+	g.command("back")
+	check(g.saves.auto_blocked() and FileAccess.get_file_as_string(path)==damaged,"返回仍然暂停自动保存")
+	await _interrupt()
+	for reason in ["plans","ending"]:
+		path=_notice_fixture(reason,false,reason)
+		damaged=FileAccess.get_file_as_string(path)
+		await _open_game(reason,false)
+		check(not g._has_resume and g.saves.auto_blocked(),"读不了时不能跳过 "+reason)
+		g._title_action("begin")
+		check(g.panel.page=="reset","重新开始前说明原因 "+reason)
+		await _notice_shots(reason)
+		g.command("back")
+		check(g.opening.visible and FileAccess.get_file_as_string(path)==damaged,"取消保留原件 "+reason)
+		await _interrupt()
+	await _open_game("pending")
+	var state:Dictionary=g.s.dump().duplicate(true)
+	state.world.torch="P99991"
+	check(not g.saves.save(state),"丢失的手电筒不能写入")
+	g._save_failure(g.saves.warning)
+	await _notice_shots("writing")
+	await _interrupt()
+
 func run() -> void:
 	if DirAccess.make_dir_absolute("user://"+folder)!=OK:
 		quit(1)
@@ -362,6 +468,7 @@ func run() -> void:
 	_measure()
 	_interrupted_publish()
 	await _version_boundary()
+	await _notice_scenes()
 	check(completed==6,"all persistence paths ran")
 	if is_instance_valid(g): await _interrupt()
 	var dir:=DirAccess.open("user://"+folder)

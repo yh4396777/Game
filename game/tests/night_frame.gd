@@ -135,11 +135,9 @@ func panels() -> void:
 	check(page_is("lanes"),"从手机翻看刚捡到的旧纸图")
 	await shot("night-map")
 	await resize_window(Vector2i(960,720))
-	var back:=button("back")
-	check(back!=null,"纸图可收起")
-	if back:
-		pixel_click(root.get_final_transform()*back.get_global_rect().get_center())
-	check(g.panel.page=="mobile","改窗口后点收起回到手机")
+	check(not button("back"),"图外留空，收起不再单列按钮")
+	pixel_click(root.get_final_transform()*Vector2(79,443))
+	check(g.panel.page=="mobile","改窗口后点纸外回到手机")
 	key(KEY_ESCAPE)
 	check(not g.panel.visible,"键盘收起手机")
 
@@ -174,6 +172,9 @@ func run() -> void:
 	var uv:Vector4=b._projected.ink.get_shader_parameter("sample_uv")
 	var foot_uv:Vector2=(m.stage.to_global(feet)-Frame.rect(m).position)/Frame.rect(m).size
 	check(foot_uv.distance_to(Vector2(uv.x*uv.z,uv.y*uv.w))<.001,"倒影对应新视口脚点")
+	var zone:Vector4=m._grade.get_shader_parameter("stage_frame")
+	var landed:=Vector2(zone.x,zone.y)+Vector2(zone.z,zone.w)*foot_uv
+	check(landed.distance_to(feet)<.01,"暂停重排后夜灯仍落在原街面")
 	m.player._film=wet
 	m.player._mirror=mirror
 	b._projected.sync(m,m.player,b.keeper,m.stair_depth)

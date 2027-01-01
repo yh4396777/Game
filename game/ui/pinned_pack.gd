@@ -1,4 +1,5 @@
 extends "res://ui/pack_panel.gd"
+const SpringJaw=preload("res://ui/spring_jaw.gd")
 ## A pinned window keeps its geometry and its live inventory when a cabinet or
 ## machine closes. Empty screen space passes through to the shop and its UI.
 const MaterialList=preload("res://ui/facility_bag.gd")
@@ -27,10 +28,13 @@ func _eligible() -> bool:
 	if not host.s.flow.modern or host.s.flow.stage!="trading" or host.s.away(): return false
 	if game.opening.visible or game.layout.visible or game.record_desk.visible or game.paused: return false
 	if host.visible:
-		return host.page=="facilities" and host.arg.get_slice(":",0) in ["fixed","manage","use","fill","samples"]
+		return host.page=="facilities" and not host.card is SpringJaw and host.arg.get_slice(":",0) in ["fixed","manage","use","fill","samples"]
 	return host.s.day.shop!="open" and not host.s.flow.report
 
 func detach() -> void:
+	if is_instance_valid(_toggle) and _toggle.get_parent()==self:
+		remove_child(_toggle)
+		_toggle.queue_free()
 	_list=null
 	_toggle=null
 	_source=""
@@ -91,20 +95,40 @@ func machine(p) -> void:
 	for node in p.get_children():
 		if node is MaterialList:
 			_list=node
-			_toggle=T.button(p.card,"",Rect2(60,672,207,56),_switch,false,T.px(19))
+			_toggle=T.button(self,"只看用料",Rect2(0,0,184,52),_switch,false,T.px(19))
 			_toggle.set_meta("intent","pin_mode")
 			p._choices.append(_toggle)
+			_list.make_room()
 			_view()
 			break
 
 func _switch() -> void:
+	if not is_instance_valid(_list) or not host.visible or not _windows.bag.open: return
 	_contents="" if _contents!="" else "list"
 	_view()
+	_toggle.grab_focus()
+
+func _move_filter()->void:
+	if not is_instance_valid(_toggle) or _toggle.get_parent()!=self: return
+	var bag:Rect2=_windows.bag.rect
+	_toggle.position=bag.end-Vector2(_toggle.size.x+39,72)
+	_toggle.visible=_windows.bag.open and not (_layers.back()=="gear" and _windows.gear.open and _windows.gear.rect.intersects(_toggle.get_rect()))
 
 func _view() -> void:
+	var focused:=get_viewport().gui_get_focus_owner()
+	var from_list:bool=focused and _list.is_ancestor_of(focused)
 	_list.visible=_contents=="list"
 	visible=not _list.visible
-	_toggle.text="随身包" if _list.visible else "材料清单"
+	# 始终随包靠右下角。机身底部只留配料、缺料和开工。
+	var bag:Control=_list if _list.visible else self
+	if _toggle.get_parent()!=bag: _toggle.reparent(bag,false)
+	_toggle.text="看全包" if _list.visible else "只看用料"
+	if _list.visible:
+		_toggle.position=Vector2(278,562)
+		_toggle.show()
+	else:
+		_move_filter()
+		if from_list: _toggle.grab_focus()
 	if _list.visible and _list.get_global_rect().intersects(host.card.get_rect()):
 		var at:Vector2=_list.position
 		at.x=host.card.get_rect().end.x+10 if host.card.position.x<100 else host.card.position.x-_list.size.x*_list.scale.x-10
@@ -112,7 +136,9 @@ func _view() -> void:
 
 func _process(delta:float) -> void:
 	if not is_instance_valid(_list) or not _list.visible: refresh()
-	if visible: super._process(delta)
+	if visible:
+		_move_filter()
+		super._process(delta)
 
 func _has_point(point:Vector2) -> bool:
 	return _windows.values().any(func(w):return w.open and w.rect.has_point(point))
@@ -157,7 +183,9 @@ func _gui_input(event:InputEvent) -> void:
 	if not event is InputEventMouse or not visible: return
 	_pointer=event.position
 	queue_redraw()
-	if _window_input(event): return
+	if _window_input(event):
+		_move_filter()
+		return
 	var uid:=_hover()
 	if uid!=_hover_id:
 		_hover_id=uid
@@ -196,6 +224,52 @@ func _gui_input(event:InputEvent) -> void:
 			return
 		host.command.emit("facility/slot:"+from)
 
+func _carrying()->bool:
+	return _source!="" and _inv.items.has(_source) and _pointer.distance_to(_down)>5.
+
+func _origin(item:Dictionary)->Vector2:
+	return _grids.bag.area.position+Vector2(item.x,item.y)*_grids.bag.step
+
+func _item(item:Dictionary,grid:Dictionary,focus:String)->void:
+	if _source==item.id and _carrying():
+		StockGrid.imprint(self,_origin(item),Grid.cells(_inv.info(item.kind).shape,Grid.orientation(item)),grid.step)
+	else:
+		super._item(item,grid,focus)
+
+# 固定包可以换边。炉前只看手边这件东西，把开工键和留货代价让出来。
+func _material_plan(item:Dictionary)->Dictionary:
+	var bag:Rect2=_windows.bag.rect
+	var panel:Rect2=host.card.get_global_rect()
+	var left:bool=bag.get_center().x<panel.get_center().x
+	if panel.position.x<320.: left=false
+	elif panel.end.x>1280.: left=true
+	var start:=18. if left else panel.end.x+10.
+	var end:=panel.position.x-10. if left else 1582.
+	var w:=minf(end-start,clampf(bag.size.x,320.,640.))
+	var x:=clampf(bag.get_center().x-w*.5,start,end-w)
+	var title:=Landed.title(item,_inv.info(item.kind).name)
+	var fields:=[title,MaterialList.status_for(host.s,item)]
+	if item.get("liquid")=="water": fields.append("%d mL"%item.ml)
+	fields.append_array(ItemText.facts(_inv,item))
+	var px:=T.px(20)
+	var lines:=ItemText.wrap_fields(fields,_font,px,w-40.)
+	var line:=maxi(px+9,ceili(_font.get_height(px)))
+	var h:=line*lines.size()+26.
+	var y:=bag.end.y+8.
+	if y+h>880.:
+		y=bag.position.y-h-8.
+		if y<18.: y=bag.end.y-83.-h if _pointer.y<bag.get_center().y else bag.position.y+74.
+	return {"area":Rect2(x,y,w,h),"px":px,"line":line,"lines":lines}
+
+func _material_detail(item:Dictionary)->void:
+	var plan:=_material_plan(item)
+	var area:Rect2=plan.area
+	T.carbon(self,area,.985)
+	var at:=area.position+Vector2(20,13+ceilf(_font.get_ascent(plan.px)))
+	for row in plan.lines:
+		draw_string(_font,at,row,0,area.size.x-40.,plan.px,T.PAPER)
+		at.y+=plan.line
+
 func _draw() -> void:
 	if not visible or not _inv: return
 	_scale_px=StockGrid.scale_factor(self)
@@ -205,7 +279,9 @@ func _draw() -> void:
 		_draw_window(key)
 		if key=="gear": _draw_gear()
 		else: _draw_grid(key,_hover_id)
-	if _source!="" and _inv.items.has(_source) and _pointer.distance_to(_down)>5.:
-		Charcoal.item(self,Charcoal.study(_inv.items[_source]),Rect2(_pointer-Vector2.ONE*29,Vector2.ONE*58))
+	if _carrying():
+		var item:Dictionary=_inv.items[_source]
+		Icons.draw_pack(self,Charcoal.study(item),_origin(item)+_pointer-_down,_inv.info(item.kind).shape,Grid.orientation(item),_grids.bag.step,Color.WHITE,4.)
 	elif _hover_time>=.15 and _hover_id!="" and _moving=="" and _inv.items.get(_hover_id,{}).get("loc")=="bag":
-		_draw_details(_inv.items[_hover_id],true)
+		if host.visible and is_instance_valid(host.card): _material_detail(_inv.items[_hover_id])
+		else: _draw_details(_inv.items[_hover_id],true)

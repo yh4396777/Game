@@ -84,6 +84,8 @@ func run()->void:
 		check(not s.can_seek_aid() and s.seek_aid()!="","压力不足")
 		s.day.pressure=4 if large else 3
 		s.day.hour=21 if large else 18
+		s.level=1
+		s.feet=Vector2(305,615)
 		s.harbor.shortcuts.apartment=true
 		s.harbor.rewards.append({"kind":"custom","q":100,"day":2})
 		g._sync(true)
@@ -96,9 +98,16 @@ func run()->void:
 		g.show_page("night")
 		await process_frame
 		var aid:=action("aid")
-		check(aid!=null and "放弃夜探" in aid.text and "一餐一水" in aid.text,"求助前告知代价")
+		check(aid!=null and aid.text=="" and "放弃夜探" in aid.accessibility_name and "一餐一水" in aid.accessibility_name,"求助前告知代价")
 		if aid==null: continue
-		if large: aid.grab_focus()
+		g.command("aid")
+		check(s.day.raid=="fresh","门前直接命令不领取")
+		aid.grab_focus()
+		key(KEY_ENTER)
+		check(s.can_seek_aid() and g.panel.card._supper and s.inv.count_kind("meal")==0,"先看小满的饭和水")
+		key(KEY_ESCAPE)
+		check(not g.panel.card._supper and s.can_seek_aid(),"放回不消耗")
+		key(KEY_ENTER)
 		if "--shots" in OS.get_cmdline_user_args():
 			for i in 4: await process_frame
 			await RenderingServer.frame_post_draw

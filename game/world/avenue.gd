@@ -16,6 +16,7 @@ const WALK = preload("res://art/gangway.png")
 const FABRIC = preload("res://art/wardrobe.png")
 const Roads = preload("res://raid/avenues.gd")
 const Marks = preload("res://world/waymarks.gd")
+const Depth=preload("res://world/harbor_depth.gd")
 const WIDTH := Roads.WIDTH
 const LEFT := Roads.BASE
 const WARD := Roads.SPAN
@@ -34,6 +35,7 @@ var _index := -1
 var _y := 0.
 var _bay := Node2D.new()
 var _town := Node2D.new()
+var _mist := Node2D.new()
 var _blocks := Node2D.new()
 var _near := Node2D.new()
 var _rng := RandomNumberGenerator.new()
@@ -42,11 +44,15 @@ var windows:Array[Dictionary]=[]
 var _lamp_scale:=1.
 var _power:Dictionary
 var _powered:=false
+var _gust:=0.
 
 
 func _init() -> void:
 	hide()
-	for layer in [_bay,_town,_blocks,_near]: add_child(layer)
+	for layer in [_bay,_town,_mist,_blocks,_near]: add_child(layer)
+	Depth.soften(_bay)
+	_town.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_mist.draw.connect(_haze)
 	_bay.draw.connect(_panorama)
 	_town.draw.connect(_skyline)
 	_blocks.draw.connect(_street)
@@ -69,7 +75,7 @@ func bind(s) -> void:
 	_line = road.line
 	_blocks.position.y = y
 	_blocks.queue_redraw()
-	for layer in [_bay,_town,_near]:
+	for layer in [_bay,_town,_mist,_near]:
 		layer.position.y = y
 		if changed: layer.queue_redraw()
 	frame(0.,0.)
@@ -81,50 +87,55 @@ func _scroll(pan: float, follow: float, period: int) -> float:
 func weather(air) -> void:
 	var opacity:float=clampf(.88*(1.-air.visibility)+air.intensity*.31,0.,.85)
 	_town.self_modulate=Color(1.,1.,1.,1.-opacity*.46)
+	_mist.modulate.a=.27+.81*opacity
+	_gust=83.*sin(air.drift*.18)
 	_blocks.self_modulate=Color.WHITE.lerp(Color("99b6cd"),opacity*.54)
 	_near.self_modulate=Color.WHITE.lerp(Color("75879e"),opacity*.67)
 
-func frame(pan: float, age: float) -> void:
+func frame(pan: float, _age: float) -> void:
 	if not visible: return
 	_bay.position.x = _scroll(pan,.73,4480)
-	_town.position.x = _scroll(pan,.31,3160)
+	_town.position.x = _scroll(pan,.31,1456)
+	_mist.position.x = _town.position.x+_gust
 	_near.position.x = _scroll(pan,-.14,2960)
-	_town.modulate.a = .94+.035*sin(age*.63)
 
 func _panorama() -> void:
 	var art: Texture2D = PORT if _line in [1,4] else FAR
 	var tint := Color("648099").lerp(TINT[_line],.11)
-	for i in range(-2,3):
-		var x := -320+i*2240
-		_bay.draw_texture_rect(art,Rect2(x,-841,-2240 if i%2 else 2240,1260),false,tint)
-		_bay.draw_rect(Rect2(x,-841,2240,1260),Color("09203844"))
+	Depth.hills(_bay,art,-320.,-841.,2240.,1260.,tint,art==FAR)
+	_bay.draw_rect(Rect2(-4800,-841,11200,1260),Color("09203844"))
 
 func _skyline() -> void:
-	var c := _town
-	# 轮廓层成对重复，烟囱、吊机和房屋占不同高度，留出远处水线。
-	for i in range(-1,2):
-		_rng.seed = 81+_line*1927
-		c.draw_set_transform(Vector2(i*3160-780,0))
-		for slot in 12:
-			if _rng.randf() < .37: continue
-			var x := 120+slot*252
-			var h := _rng.randi_range(91,271)
-			var wall := Color("1a2c39").lightened(_rng.randf_range(.01,.09))
-			var w := _rng.randi_range(96,204)
-			var y := 42-h
-			c.draw_rect(Rect2(x,y,w,h),wall)
-			c.draw_rect(Rect2(x-5,y-4,w+10,5),DARK)
-			if _rng.randf()<.48:
-				c.draw_rect(Rect2(x+18,y-58,16,59),wall)
-				c.draw_rect(Rect2(x+16,y-60,20,6),DARK)
-			for j in range(x+11,x+w-14,19):
-				for k in range(y+10,8,26):
-					if _rng.randf()>=.089: continue
-					var glow := Color("e8b37d84")
-					c.draw_rect(Rect2(j,k,10,15),glow)
-			c.draw_texture_rect_region(ROW,Rect2(x,y,w,h),Rect2(7,10,507,603),Color("6c819657"))
-			c.draw_rect(Rect2(x,y,w,h),Color("30465e4d"))
-	c.draw_set_transform(Vector2.ZERO)
+	var district:int=[0,1,2,0,1][_line]
+	var depth:float=[33.,-12.,43.,65.,-7.][_line]
+	var hue:=Color("8196a2").lerp(TINT[_line],.14)
+	Depth.wharf(_town,district,depth,Color(hue,.72))
+
+func _haze()->void:
+	var hue:=Color("9cbbcd").lerp(TINT[_line],.15)
+	for i in range(-1,3):
+		var x:=i*1456.
+		Marks._glow(_mist,Vector2(x,-97),Vector2(1378,163),Color(hue,.31))
+		Marks._glow(_mist,Vector2(x+561,-53),Vector2(941,81),Color(hue,.28))
+		Marks._glow(_mist,Vector2(x+825,-152),Vector2(881,214),Color(hue,.15))
+
+# 停电只影响同一馈线下的店面和倒影。天边的工厂和海上的船不能随巷口一起断电。
+func _outage(n:int)->void:
+	var shadow:=Color("06101b")
+	var xs:=[0.,79.,float(WIDTH)-79.,float(WIDTH)]
+	var edge:=[0. if n%WARD==30 else 1.,1.,1.,0. if n%WARD==37 else 1.]
+	var ys:=[-392.,-219.,-26.,2.]
+	var strength:=[0.,.49,.77,.69]
+	for ix in 3:
+		for iy in 3:
+			var points:=PackedVector2Array()
+			var tones:=PackedColorArray()
+			for shift in [Vector2i(0,0),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
+				var u:int=ix+shift.x
+				var v:int=iy+shift.y
+				points.append(Vector2(xs[u],ys[v]))
+				tones.append(Color(shadow,edge[u]*strength[v]))
+			_blocks.draw_polygon(points,tones)
 
 func _street() -> void:
 	windows.clear()
@@ -147,12 +158,14 @@ func _street() -> void:
 				var variation := "棚铺宅仓堤湾" if district%3 else "桥车廊厂园堤"
 				kind = variation[_rng.randi_range(0,variation.length()-1)]
 			if n%WARD==Roads.PLATFORM and left<=582 and end>582: kind="湾"
+			elif _line==1 and district==2 and kind not in ["船","堤","桥","塔","讯"]:
+				kind="坞"
 			_bay_front(kind,left,end-left,tint)
 			previous = kind
 			left = end
 		var dim:=n>=0 and n<Roads.COUNT and n%WARD in range(30,38) and not _power.has("%d/%d"%[_line,floori(n/float(WARD))])
 		if dim:
-			_blocks.draw_rect(Rect2(0,-570,WIDTH,572),Color("06101bba"))
+			_outage(n)
 			_reflections.clear()
 		_air_between(n)
 		_ground(main)
@@ -170,6 +183,19 @@ func _bay_front(kind: String, x: int, w: int, tint: Color) -> void:
 	var light := _rng.randi_range(0,6)
 	var mid := x+w*.5
 	match kind:
+		"坞":
+			# 船台先立托架，行吊沿上梁走，露出的船腹和轨道替代临街花篷。
+			_wall(MILL,Rect2(52,19,881,686),x,w,278,tone.darkened(.24))
+			for side in [x+17,x+w-17]: _pipe(side,-292.,0.)
+			for support in [x+w*.17,x+w*.83]:
+				Depth.bank(c,Vector2(support,-87.),w*.25,93.,tone.darkened(.19))
+			Marks._panel(c,HULL,Marks.OXIDE,[x+13,-168,x+w-11,-160,x+w-46,-81,x+36,-81],tone)
+			Marks._panel(c,HULL,Marks.PAINT,[x+23,-122,x+w-23,-117,x+w-27,-108,x+26,-111],Color("ad6844"))
+			# 门框上的通汽管在行车后面，车轮沿独立下翼缘行走，两端搭在立柱上。
+			Depth.joist(c,x-3.,-288.,w+6,52.,tone)
+			Marks.Hoist.rail(c,x+9.,x+w-9.,-240.)
+			Marks.Hoist.tackle(c,mid,-240.,70.,false,tone)
+			_window(mid-62.,-193.,Color("cea669"),88.)
 		"湾","堤","桥":
 			_waterfront(kind,x,w,tone)
 			return
@@ -204,9 +230,7 @@ func _bay_front(kind: String, x: int, w: int, tint: Color) -> void:
 				_awning(x,w,174,tint)
 			if light<3: _window(mid,-148.,Color("efa664"),123.)
 		"廊":
-			var stone := Rect2(66 if light%2 else 907,254,578,247)
-			_wall(ARCADE,stone,x,w,179,tone)
-			c.draw_texture_rect_region(ARCADE,Rect2(x,-325,w,148),Rect2(362,8,718,237),tone.darkened(.21))
+			_arcade(x,w,tone,light%2==1)
 			_window(mid,-99.,tint,171.)
 		"车":
 			_wall(HULL,Rect2(100,191,1120,512),x,w,253,tone)
@@ -226,15 +250,38 @@ func _bay_front(kind: String, x: int, w: int, tint: Color) -> void:
 			c.draw_rect(Rect2(x,-30,w,1),Color("67746d"))
 			for j in range(x+39,x+w-42,78):
 				var plant := _rng.randi_range(43,89)
-				c.draw_texture_rect_region(PLANT,Rect2(j-plant*.5,-27-plant,plant,plant),Rect2(1106,338,344,341),tone)
+				Depth.trough(c,j,0.,78.,31.,tone)
+				c.draw_texture_rect_region(PLANT,Rect2(j-plant*.5,-26-plant,plant,plant),Rect2(1106,338,344,341),tone)
 		"棚","帆":
 			_wall(PIER,Rect2(30 if _rng.randf()<.5 else 701,385,314,304),x,w,186,tone)
 			_stall(x,w,Color("488eae") if kind=="帆" else tint)
 	if light%3==0:
+		_pipe(x,-209.,-176.)
+		_pipe(x+w,-223.,-178.)
 		_cable(x,-202.,x+w,-216.,_rng.randf_range(13.,52.))
 	c.draw_rect(Rect2(x,-mini(h,186),5,mini(h,186)),Color("080e16bb"))
 	if _rng.randf()<.31:
 		c.draw_texture_rect_region(APRON,Rect2(x+17,-65,83,66),Rect2(0,52,486,436),tone.darkened(.2))
+
+func _arcade(x:int,w:int,tone:Color,west:bool)->void:
+	# 沿楼梯升高时会看见整座窗廊。中梁托住窗台，雨管沿转角下到街面。
+	var c:=_blocks
+	var stone:=Rect2(66 if west else 907,247,578,256)
+	c.draw_texture_rect_region(ARCADE,Rect2(x,-181,w,182),stone,tone)
+	c.draw_texture_rect_region(ARCADE,Rect2(x,-325,w,145),Rect2(423,2,646,246),tone.darkened(.21))
+	var rim:=tone.darkened(.13)
+	var pier:=minf(57.,w*.142)
+	Depth.corner(c,x-2.,1.,-327.,1.,pier,rim)
+	Depth.corner(c,x+w+2.,-1.,-327.,1.,pier,rim)
+	Depth.sill(c,x,-314.,w,Depth.INK)
+	Depth.sill(c,x,-177.,w,Depth.INK)
+	# 檐口按跨度分节，避免把铆钉与木枋拉长。
+	var bays:=maxi(1,roundi(w/171.))
+	var step:=(w+16.)/bays
+	for i in bays:
+		c.draw_texture_rect_region(Depth.Frame,Rect2(x-8.+step*i,-335.,step+1.,23.),
+			Rect2(533,160,467,138),rim)
+	c.draw_texture_rect_region(ARCADE,Rect2(x-3.,-184.,w+6.,10.),Rect2(224,243,903,21),rim)
 
 func _wall(tex: Texture2D, source: Rect2, x: int, w: int, h: int, tone: Color) -> void:
 	var c := _blocks
@@ -274,17 +321,11 @@ func _harbor(kind: String, x: int, w: int, tone: Color) -> void:
 	match kind:
 		"船":
 			var edge := minf(160.,w*.4)
-			var src := Rect2(1250,371,395,369)
-			# 船身沿原透视轮廓裁出，保留水面外的驳船桅灯。
-			var points := PackedVector2Array()
-			var uv := PackedVector2Array()
-			for v in [Vector2(.18,1.),Vector2(.04,.6),Vector2(.13,.55),Vector2(.13,.37),Vector2(.45,.26),
-					Vector2(.46,.02),Vector2(.48,.02),Vector2(.5,.26),Vector2(.77,.26),Vector2(.91,.38),
-					Vector2(.91,.6),Vector2(.99,.61),Vector2(.86,1.)]:
-				points.append(Vector2(mid-edge,-193)+v*Vector2(edge*2.,210))
-				uv.append((src.position+v*src.size)/PIER.get_size())
-			c.draw_polygon(points,PackedColorArray([tone]),uv,PIER)
-			_window(mid,-100,Color("d8884f"),58.)
+			var height:=1.22*edge
+			c.draw_texture_rect_region(Depth.Coast,Rect2(mid-edge,10.-height,edge*2.,height),Rect2(9,386,392,244),tone)
+			c.draw_texture_rect_region(WALK,Rect2(x,-31,w,33),Rect2(12,106,1510,236),tone.darkened(.31))
+			c.draw_texture_rect_region(ROPE,Rect2(x,-39,w,49),Rect2(0,0,1536,427),tone.darkened(.38))
+			_window(mid-edge*.17,10.-height*.32,Color("d8884f"),58.)
 		"塔":
 			for side in [-1,1]:
 				_pipe(mid+side*57,-161.,0.)
@@ -314,6 +355,7 @@ func _waterfront(kind: String, x: int, w: int, tone: Color) -> void:
 			c.draw_texture_rect_region(APRON,Rect2(x+w*.56,-56,93,57),Rect2(502,51,507,430),tone.darkened(.1))
 		_cable(x,-246.,x+w,-230.,61.)
 		_pipe(x,-248.,0.)
+		_pipe(x+w,-235.,0.)
 	else:
 		for j in [x+9,x+w-24]: _pipe(j,-264.,0.)
 		for j in range(x+14,x+w-98,81):
@@ -402,9 +444,12 @@ func _foreground() -> void:
 	# 近处的缆绳只掠过脚下和檐口，人物与拾取物保持可见。
 	for n in range(-1,2):
 		var left := -680+2960*n
-		for j in [0,2,3]:
-			var x: int = left+j*740
-			c.draw_texture_rect_region(ROPE,Rect2(x,42,744,182),Rect2(0,0,1536,436),Color("151d26f5"))
+		Depth.foreshore(c,left+93.,32.,511.,_line in [0,1,4])
+		Depth.foreshore(c,left+1667.,43.,565.,_line in [0,1])
 		for x in [left+160,left+1870]:
-			c.draw_line(Vector2(x-530,-712),Vector2(x+311,-228),Color("0d161e"),7.,true)
-			c.draw_line(Vector2(x+311,-228),Vector2(x+1440,-530),Color("0d161e"),5.,true)
+			# 两个锚点都在画外。垂缆的最低处高过上层阀表，不在半空折出硬角。
+			var strand:=PackedVector2Array()
+			for i in 49:
+				var u:=i/48.
+				strand.append(Vector2(x-530.+1970.*u,lerpf(-712.,-530.,u)+1312.*u*(1.-u)))
+			c.draw_polyline(strand,Color("0d161e"),4.8,true)

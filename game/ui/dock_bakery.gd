@@ -165,7 +165,7 @@ static func show(p,id:String,mode:String,n:int)->void:
 	var complete:bool=closed or sent
 	var net:int=Bakery.PRICE*(a.count if sent else n)-Bakery.WAGE
 	var high:bool=a.trips>=2
-	var size:=738 if high else 631
+	var size:=738 if high and not complete else (535 if complete and a.trips==0 else 631)
 	L.open(p,"码头伙房　·　面包",909,size,1118,size)
 	p.card.set_meta("cart_quote",q)
 	var name:String=Cast.person(a.source).name
@@ -195,7 +195,7 @@ static func show(p,id:String,mode:String,n:int)->void:
 		L.right(p,"脚钱  −%d G"%Bakery.WAGE,593,362,267,49,19,T.SOFT)
 		L.right(p,"可收  %d G"%net,593,423,267,52,21,T.MINT)
 	_cart(p,loaded,sent,q.reason=="",id)
-	p._line(516)
+	if not complete or a.trips>0: p._line(516)
 	if not complete:
 		var note:String=q.reason if q.reason!="" else "发车后不能取回。"
 		L.label(p,note,51,536,491,59,18,T.SOFT if q.reason=="" else T.RUST)
@@ -203,14 +203,14 @@ static func show(p,id:String,mode:String,n:int)->void:
 		go.disabled=q.reason!=""
 	elif a.trips==1:
 		L.label(p,"伙房回票　「再送一车，咱们就能谈常供了。」",51,534,810,60,19)
-	else:
-		L.button(p,"回炉边","back",605,536,255,true,60,20)
+	if complete: L.focus_close(p,"回炉边")
 	if high:
-		p._line(613)
+		if not complete: p._line(613)
+		var y:=536 if complete else 631
 		var text:="伙房回票　「以后每天送四个，成吗？」"
 		if active: text="脚夫每天清早到后厨收四个面包。"
-		L.label(p,text,51,631,559,61,18,T.SOFT)
-		L.button(p,"停早班车…" if active else "谈常供…","facility/dock_terms:%s:%d"%[id,n],612,631,252,false,61,20)
+		L.label(p,text,51,y,559,61,18,T.SOFT)
+		L.button(p,"停早班车…" if active else "谈常供…","facility/dock_terms:%s:%d"%[id,n],612,y,252,false,61,20)
 
 static func _ticket(id:String,n:int)->String:
 	return "use:%s:cart:%d"%[id,n]

@@ -45,6 +45,8 @@ const OBJECTS := {
 }
 
 static func object_rect(s, id: String) -> Rect2:
+	if id=="old_barrow": return preload("res://world/old_barrow.gd").STALL
+	if id=="eaves_jug": return preload("res://world/old_barrow.gd").EAVES
 	if s.flow.stage=="walk": return preload("res://world/threshold.gd").WALK_OBJECTS.get(id,Rect2())
 	if id=="handover": return Rect2(582,498,52,111) if s.harbor.area=="ferry" else Rect2(699,508,48,48)
 	if id=="roof_access": return s.facilities.Catalog.LADDER
@@ -82,9 +84,15 @@ static func object_rect(s, id: String) -> Rect2:
 			return Rect2(preload("res://shop/street_contacts.gd").places(s)[id][0]-34,500,68,115)
 		if id.begins_with("waybox_"):
 			var at:float=tr.Roads.spots(tr.road,s.level)[id][0]
-			return preload("res://raid/receptacles.gd").bounds(id,Vector2(at,765-150*s.level))
+			return preload("res://raid/receptacles.gd").reach(s.inv,id,Vector2(at,765-150*s.level))
 		if id=="return_crates" and s.level==s.harbor.TrailRun.Crates.FLOOR and s.harbor.TrailRun.Crates.waiting(s): return preload("res://world/bakery_art.gd").PARKED
-		if id in ["road_board","road_stop"]: return Rect2((tr.Roads.BOARD if id=="road_board" else tr.Roads.STOP_X)-63,618-150*s.level,126,147)
+		if id in ["road_board","road_stop"]:
+			# 站篷的乘车圆牌、站名和长凳。晾衣巷上层梯口不归站棚接手。
+			var platform:int=tr.Roads.BOARD if id=="road_board" else tr.Roads.STOP_X
+			return Rect2(platform-120,619-150*s.level,249,146)
+		if id==s.harbor.TrailRun.Passage.NAME:
+			var door:Array=s.harbor.TrailRun.Passage.place(s)
+			return Rect2(door[0]-49,643-150*door[1],98,122) if door else Rect2()
 		if id in tr.Roads.SPURS and tr.road:
 			var portal:Dictionary=tr.Roads.portals(tr.road.line,tr.road.index)
 			if portal.has(id): return Rect2(portal[id]-38,633-150*s.level,76,132)
@@ -102,9 +110,12 @@ static func object_rect(s, id: String) -> Rect2:
 		if id.begins_with("story_"): return tr.stories.bounds(s,id)
 		if id=="path_site": return Rect2(tr.current().door-46,624-150*levels.base(tr.at),92,141)
 		if id.begins_with("trail_box_"):
-			return preload("res://raid/receptacles.gd").bounds(id,Vector2(tr.current().box,765-150*levels.sections[tr.at].box))
+			return preload("res://raid/receptacles.gd").reach(s.inv,id,Vector2(tr.current().box,765-150*levels.sections[tr.at].box))
 		if id.begins_with("trail_"):
 			var gate: Dictionary=tr.gates()[id]
+			var y:float=765.-150.*levels.floor_at(tr.at,gate)
+			if gate.latch=="anchor": return Rect2(gate.x-53,y-134,106,134)
+			if gate.latch=="sewer_inside": return Rect2(gate.x-48,y-93,96,93)
 			return Rect2(gate.x-42,652-150*levels.floor_at(tr.at,gate),84,113)
 	if id.begins_with("unit_"): return s.facilities.bounds(id)
 	if id=="till" and s.inv.sale_locations(true).size()>3: return Rect2(448,502,264,61)

@@ -80,6 +80,18 @@ func _move(p,point:Vector2) -> void:
 			if absf(at.y-box.position.y)<=10.: at.y=box.position.y
 	_set_rect(p,captured,at,ratio)
 
+# 拖动前按这次按下的实际位置核对。鼠标上次经过的控件可能属于被遮住的另一窗。
+static func _header_control(parent:Node,point:Vector2)->bool:
+	for node in parent.get_children():
+		if node is CanvasItem and not node.is_visible_in_tree(): continue
+		if node is Control:
+			var local:Vector2=node.get_global_transform_with_canvas().affine_inverse()*point
+			var inside:=Rect2(Vector2.ZERO,node.size).has_point(local)
+			if inside and node.mouse_filter!=Control.MOUSE_FILTER_IGNORE: return true
+			if not inside and node.clip_contents: continue
+		if node.get_child_count() and _header_control(node,point): return true
+	return false
+
 func handle(p,ev:InputEvent) -> bool:
 	if captured:
 		if ev is InputEventKey and ev.pressed and ev.keycode==KEY_ESCAPE: cancel(p)
@@ -107,7 +119,7 @@ func handle(p,ev:InputEvent) -> bool:
 		hit.queue_redraw()
 		_save(p,hit)
 		return true
-	elif offset.y>77 or (hit==p.card and offset.x>hit.size.x-98): return false
+	elif offset.y>77 or _header_control(hit,ev.position): return false
 	elif ev.double_click:
 		_set_rect(p,hit,panes[hit].home,1.)
 		_save(p,hit)

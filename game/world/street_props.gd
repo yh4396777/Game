@@ -8,6 +8,8 @@ const Iron=preload("res://art/harbor_fittings.png")
 const Parts=preload("res://art/harbor_props.png")
 const Hide=preload("res://art/wardrobe.png")
 const Steel=preload("res://art/below_deck.png")
+const Rig=preload("res://world/chain_rig.gd")
+const Wheel=preload("res://art/pilot_deck.png")
 const Marks=preload("res://world/waymarks.gd")
 const Quiet=preload("res://ui/theme.gd")
 const INK:=Color("111920")
@@ -56,7 +58,29 @@ static func _mount(c:Node2D,kind:String,v:int,tint:Color) -> void:
 	elif kind in ["glass","lamp"]:
 		c.draw_texture_rect_region(Tools,Rect2(-27,-h+1,54,h),Rect2(506,174,390,250),tint)
 
+# 轴合上时，带子从地上收紧。领空后货签垂下来，坏轴只剩断绳。
+static func _drive(c:Node2D,row:Dictionary,tint:Color)->void:
+	var to_machine:=Vector2(row.axle,-59)
+	var live:bool=row.kind=="haul"
+	var end:=to_machine if not row.broken else Vector2(row.axle*.31,-2)
+	for dy in [0.,8.]:
+		var line:=PackedVector2Array()
+		for j in 17:
+			var t:=j/16.
+			var p:=Vector2(0,-55).lerp(end,t)
+			var sag:=3. if live else (14. if row.broken else 58.)
+			p.y=minf(-2.,p.y+sag*4.*t*(1.-t))-dy
+			line.append(p)
+		c.draw_polyline(line,INK,5.,true)
+		c.draw_polyline(line,(Color("ac9a77") if live else Color("605850"))*tint,1.8,true)
+	if not live or row.empty: return
+	var side:=-signf(row.axle)
+	c.draw_texture_rect(preload("res://art/pilot_hook.png"),Rect2(41*side-14,-91,29,46),false,tint)
+
 static func furnish(c:Node2D,foot:Vector2,row:Dictionary,light,dim:bool,on:bool) -> void:
+	if row.kind=="road_cut":
+		preload("res://world/service_passage_art.gd").draw(c,foot,row,light,dim)
+		return
 	var v:int=row.variant
 	var w:float=row.width
 	var interactive:=Detail.LABEL.has(row.kind)
@@ -68,10 +92,12 @@ static func furnish(c:Node2D,foot:Vector2,row:Dictionary,light,dim:bool,on:bool)
 	if interactive and row.kind not in ["tally","bell","haul"]:
 		_mount(c,row.kind,v,tint)
 	match row.kind:
-		"haul":
+		"haul","idler":
+			if row.has("berth"): _drive(c,row,color)
 			var source:Rect2=preload("res://raid/salvage.gd").PARTS.winch.src
 			var n:int=row.index%Detail.Roads.SPAN
-			var sign_x:=1 if Detail.CABLES[n]>n else -1
+			var sign_x:=1 if row.get("berth",Detail.CABLES.get(n,-1))>n else -1
+			if row.has("berth"): sign_x=-signi(int(row.axle))
 			var post:=Vector2(43*sign_x,-106)
 			_post(c,post.x,114.)
 			c.draw_line(Vector2(0,-51),post,INK,4.,true)
@@ -84,11 +110,14 @@ static func furnish(c:Node2D,foot:Vector2,row:Dictionary,light,dim:bool,on:bool)
 			c.draw_circle(post,9.,INK)
 			c.draw_arc(post,7.,0,TAU,24,METAL,3.,true)
 			c.draw_texture_rect_region(preload("res://art/harbor_salvage.png"),Rect2(-52,-90,104,91),source,color)
-			var slip:=Vector2(36*sign_x,-48)
-			c.draw_line(post,slip,METAL,1.)
-			c.draw_rect(Rect2(slip-Vector2(13,9),Vector2(26,19)),Color("bdb7a5"))
-			for i in 3: c.draw_line(slip+Vector2(-9,-4+4*i),slip+Vector2(7-i*2,-4+4*i),INK,1.)
-			c.draw_circle(post,3.6,Color("bad3c6") if row.active else RED)
+			if row.kind=="haul":
+				var empty:bool=row.get("empty",false)
+				var slip:=Vector2(31*sign_x,-43 if empty else -60)
+				c.draw_line(post,slip,METAL,1.)
+				c.draw_texture_rect(preload("res://art/freight_slip.png"),Rect2(slip-Vector2(15,10),Vector2(30,21)),false,Color("aba9a3") if empty else Color("e6ebeb"))
+				for i in 3: c.draw_line(slip+Vector2(-9,-4+4*i),slip+Vector2(7-i*2,-4+4*i),INK,1.)
+				if empty: c.draw_line(slip+Vector2(-15,9),slip+Vector2(14,-10),RED,3.,true)
+				c.draw_circle(post,3.6,Color("bad3c6") if row.active else RED)
 		"drain":
 			c.draw_texture_rect_region(Steel,Rect2(-47,1,94,9),Rect2(820,134,288,58),Color("5e645f"))
 			for x in range(-39,43,9): c.draw_line(Vector2(x,3),Vector2(x-3,8),INK,2.)
@@ -127,26 +156,18 @@ static func furnish(c:Node2D,foot:Vector2,row:Dictionary,light,dim:bool,on:bool)
 			_post(c,-21.,119.)
 			c.draw_line(Vector2(-24,-117),Vector2(24,-117),INK,6.)
 			c.draw_line(Vector2(-21,-97),Vector2(-3,-117),METAL,3.)
-			c.draw_line(Vector2(8,-117),Vector2(8,-43),METAL,1.6)
-			c.draw_circle(Vector2(8,-103),10.,METAL)
-			c.draw_colored_polygon([Vector2(-2,-104),Vector2(18,-104),Vector2(24,-88),Vector2(-8,-88)],METAL)
-			c.draw_line(Vector2(-9,-88),Vector2(24,-88),IVORY,2.)
-			c.draw_line(Vector2(2,-103),Vector2(0,-91),IVORY,2.,true)
-			c.draw_circle(Vector2(8,-85),4.,INK)
-			c.draw_arc(Vector2(8,-37),6.,0.,TAU,20,RED,3.,true)
+			if not row.get("rig",false): Rig.bell(c,foot)
 		"steam":
+			if row.has("toward"): Rig.inlet(c,row.toward,row.active)
 			c.draw_texture_rect_region(Steel,Rect2(-30,-22,60,23),Rect2(820,134,288,58),color)
 			c.draw_polyline(PackedVector2Array([Vector2(0,-2),Vector2(0,-84),Vector2(24,-84)]),INK,16.)
 			c.draw_polyline(PackedVector2Array([Vector2(-2,-2),Vector2(-2,-86),Vector2(24,-86)]),EDGE,6.)
 			for h in [-12,-63]: c.draw_rect(Rect2(-11,h,22,5),METAL)
-			var hub:=Vector2(0,-48)
-			c.draw_arc(hub,20,0.,TAU,32,INK,6.,true)
-			c.draw_arc(hub,20,0.,TAU,32,RED,3.5,true)
-			for i in 4:
-				var angle:=PI*.5*i+(.7 if row.active else 0.)
-				c.draw_line(hub,hub+Vector2.from_angle(angle)*20.,METAL,3.,true)
-			c.draw_circle(hub,6.,METAL)
-			c.draw_circle(hub,3.,INK)
+			c.draw_set_transform(foot+Vector2(0,-48),1.38 if row.active else -.24)
+			c.draw_texture_rect_region(Wheel,Rect2(-23,-23,47,48),Rect2(166,1,490,503),Color("130b09d8"))
+			c.draw_texture_rect_region(Wheel,Rect2(-24,-25,47,48),Rect2(166,1,490,503),Color("e9c8a5"))
+			c.draw_arc(Vector2.ZERO,20.,-.98,-.41,12,RED,3.2,true)
+			c.draw_arc(Vector2.ZERO,19.,-.98,-.83,4,IVORY,2.,true)
 		"boiler","supply":
 			var box:bool=row.kind=="supply"
 			_post(c,-17.,105.)

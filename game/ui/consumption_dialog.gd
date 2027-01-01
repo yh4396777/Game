@@ -5,17 +5,20 @@ signal finished(error:String, note:String, changed:bool)
 const T = preload("res://ui/theme.gd")
 const C = preload("res://pack/consumables.gd")
 const ItemText = preload("res://ui/item_text.gd")
-const TITLES := {"eat":"食用","drink":"饮用","measure":"喝多少？","pour":"倒入","test":"检测水质","cell":"更换电池"}
+const ItemView = preload("res://ui/item_view.gd")
+const TITLES := {"eat":"食用","drink":"饮用","pour":"倒入","test":"检测水质","cell":"更换电池"}
 var _s
 var _access:Callable
 var _op:String
 var _sample:Dictionary
 var _water:Dictionary={}
-var _measured:=0
+var _draft:Variant=null
 var _targets:Array=[]
 var _choice:OptionButton
-var _qty:SpinBox
-var _slider:HSlider
+var _qty:LineEdit
+var _unit:Label
+var _maximum:=0
+var _ml:=0
 var _preview:Label
 var _risk:Label
 var _ok:Button
@@ -34,7 +37,9 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	# 物名与余量同一行。只有要手选的量或工具才占据中段。
-	var inset:=85 if action in ["eat","drink"] else (46 if action in ["test","cell"] else 0)
+	var inset:=85 if action=="eat" else (0 if action=="pour" else 46)
+	var liquid:=action in ["drink","pour"]
+	var start:=576 if liquid else 428
 	_sheet=Rect2(382,198+inset,836,510-2*inset)
 	var title:String=session.inv.info(item.kind).name
 	var detail:=""
@@ -43,32 +48,42 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 	if item.get("liquid","")=="water": detail+="　"+C.proof(item)
 	if action=="cell": detail="余电 %d 格"%item.battery.charge if item.has("battery") else "未装电池"
 	if action=="eat": detail=C.freshness(item)
-	var warning:=C.warning(item) if action in ["drink","measure"] else ""
+	var warning:=C.warning(item) if action=="drink" else ""
 	var measure_width:=T.FONT.get_string_size(detail,0,-1,T.px(19)).x
-	var w:=666.-measure_width
+	var title_x:=start if liquid else 500
+	var w:=1166.-title_x-measure_width
 	var px:=T.px(ItemText.NAME_PX)
-	var item_title:=T.label(self,title,Rect2(500,224+inset,w,56),px)
+	var item_title:=T.label(self,title,Rect2(title_x,224+inset,w,56),px)
 	item_title.add_theme_font_override("font",T.story())
 	if detail!="": T.label(self,detail,Rect2(1172-measure_width,224+inset,measure_width,56),T.px(19),T.SOFT,HORIZONTAL_ALIGNMENT_RIGHT)
-	_preview=T.label(self,"",Rect2(428,463-inset,744,50),T.px(20))
-	_risk=T.label(self,warning,Rect2(428,519-inset,744,48),T.px(19),T.RUST)
-	var verb:String={"measure":"喝下","drink":"喝下","pour":"倒入","eat":"吃掉","cell":"装入电池","test":"检测水质"}[action]
+	_preview=T.label(self,"",Rect2(start,463-inset,1172-start,50),T.px(20))
+	_risk=T.label(self,warning,Rect2(start,519-inset,1172-start,48),T.px(19),T.RUST)
+	var verb:String={"drink":"喝下","pour":"倒入","eat":"吃掉","cell":"装入电池","test":"检测水质"}[action]
 	_ok=T.button(self,"还是喝" if warning!="" else verb,Rect2(890,601-inset,282,70),_commit,warning=="",T.px(T.ACTION))
-	_ok.add_theme_font_override("font",T.story())
+	_ok.add_theme_font_override("font",T.FONT)
 	_cancel=T.button(self,"算了" if warning!="" else "取消",Rect2(428,601-inset,158,70),cancel)
 	if action=="test":
-		_change=T.button(self,"更换电池",Rect2(621,601-inset,242,70),_switch.bind("cell"),false,T.px(21))
-		_drink=T.button(self,"返回饮用",Rect2(890,601-inset,282,70),_switch.bind("drink"),false,T.px(21))
+		_change=T.button(self,"更换电池",Rect2(621,601-inset,242,70),_switch.bind("cell"))
+		_drink=T.button(self,"返回饮用",Rect2(890,601-inset,282,70),_switch.bind("drink"))
 		_change.hide()
 		_drink.hide()
-	elif action in ["drink","measure"] and item.get("liquid","")=="water" and item.proof==0:
+	elif action=="drink" and item.get("liquid","")=="water" and item.proof==0:
 		if session.inv.items.values().any(func(i):return C.TESTERS.has(i.kind) and access.call(i)):
-			_change=T.button(self,"先验水",Rect2(621,601-inset,242,70),_switch.bind("test"),true,T.px(21))
+			_change=T.button(self,"先验水",Rect2(621,601-inset,242,70),_switch.bind("test"),true,T.px(T.BODY))
+			_change.add_theme_font_override("font",T.FONT)
 	if action in ["pour","test","cell"]:
 		_choice=OptionButton.new()
 		add_child(_choice)
-		_choice.position=Vector2(428,298+inset)
-		_choice.size=Vector2(744,60)
+		_choice.position=Vector2(start,298+inset)
+		_choice.size=Vector2(1172-start,60)
+		_choice.add_theme_font_override("font",T.FONT)
+		var menu:=_choice.get_popup()
+		menu.add_theme_font_override("font",T.FONT)
+		menu.add_theme_font_size_override("font_size",T.px(19))
+		menu.add_theme_color_override("font_color",T.PAPER)
+		menu.add_theme_color_override("font_hover_color",T.FOCUS)
+		menu.add_theme_stylebox_override("panel",T.box(T.INK))
+		menu.add_theme_stylebox_override("hover",T.box(Color(T.MINT,.13)))
 		_choice.add_theme_font_size_override("font_size",T.px(19))
 		_choice.add_theme_stylebox_override("normal",T.box(Color(T.PAPER,.055),T.RULE,1))
 		_choice.add_theme_stylebox_override("focus",T.box(Color(T.MINT,.08),T.FOCUS,2))
@@ -101,28 +116,9 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 			for n in _targets.size(): _choice.set_item_text(n,"%d　%s"%[n+1,_choice.get_item_text(n)])
 		if preferred>=0: _choice.select(preferred)
 		_choice.item_selected.connect(_choose)
-	if action in ["measure","pour"]:
-		_qty=SpinBox.new()
-		add_child(_qty)
-		_qty.position=Vector2(944,379)
-		_qty.size=Vector2(228,64)
-		_qty.min_value=1
-		_qty.max_value=item.ml
-		_qty.value=_measured if action=="measure" and _measured>0 else item.ml
-		_qty.suffix="mL"
-		_slider=HSlider.new()
-		add_child(_slider)
-		_slider.position=Vector2(428,382)
-		_slider.size=Vector2(480,54)
-		_qty.share(_slider)
-		_qty.value_changed.connect(_amount)
-		for n in 4:
-			var step:int=[100,250,500,-1][n]
-			if action=="pour": break
-			var button:=T.button(self,"全部" if step<0 else "%d mL"%step,Rect2(428+n*186,304,168,58),_set_amount.bind(step),false,T.px(20))
-			button.disabled=step>item.ml
-
-		_amount(_qty.value)
+	if liquid:
+		_amount_field(start)
+		_show_vessel()
 	if _choice: _choose(_choice.selected)
 	elif action=="eat":
 		var food:Array=C.FOOD[item.kind]
@@ -136,14 +132,26 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 		if item.kind in ["beef","peach"]: _preview.text+="　留下空罐"
 	elif action=="drink":
 		var gap:=ceili(session.body.WATER-session.body.water)
-		_preview_drink(mini(item.ml,gap))
-	if not _risk.text and action in ["eat","drink","measure","pour"]:
+		_maximum=item.ml
+		if _draft!=null:
+			_qty.text=_draft
+			_typed(_qty.text)
+		elif gap<=0:
+			_typed("")
+		elif warning!="" and gap<item.ml:
+			# 未知的补水率不能换算成确切数字。没有手填时仍按实际水质喝够为止。
+			_qty.placeholder_text="按需"
+			_unit.hide()
+			_ml=-1
+			_preview_drink(-1)
+		else: _set_amount(mini(item.ml,gap))
+	if not _risk.text and action in ["eat","drink","pour"]:
 		var kept:=preload("res://ui/item_text.gd").order_notes(session,item)
 		if kept: _risk.text="这份留给了客人，用了可能得另备一份。"
 		elif item.get("personal",false): _risk.text="这是自留的。"
 	_risk.visible=_risk.text!=""
 	if not _risk.visible: _preview.position.y=_sheet.end.y-229
-	_ok.accessibility_description=_preview.text+"　"+_risk.text
+	_describe()
 	if _choice and _choice.visible and not _choice.disabled: _choice.grab_focus()
 	elif _ok.disabled or _risk.visible: _cancel.grab_focus()
 	else: _ok.grab_focus()
@@ -151,12 +159,98 @@ func open(session,action:String,item:Dictionary,access:Callable,target:String=""
 func _draw() -> void:
 	draw_rect(preload("res://world/night_frame.gd").backdrop(self),Color(T.DEEP,.72))
 	T.carbon(self,_sheet,1.)
-	preload("res://ui/icons.gd").draw_item(self,_sample.kind,Rect2(424,_sheet.position.y+22,62,62))
+	if not _qty: preload("res://ui/icons.gd").draw_item(self,_sample.kind,Rect2(424,_sheet.position.y+22,62,62))
 	var y:=_sheet.end.y-122
 	draw_line(Vector2(428,y),Vector2(1172,y),T.RULE)
 
-func _set_amount(amount:int) -> void:
-	_qty.value=amount if amount>0 else _qty.max_value
+func _show_vessel()->void:
+	# 取检视模型的单帧。图集里的满瓶不能代表刚分装过的余量。
+	var view:=ItemView.new()
+	add_child(view)
+	var tall:bool=_sample.vessel not in ["empty_jug","flask","empty_can"]
+	var height:=265 if tall else 164
+	var center:=Vector2(483,_sheet.get_center().y-59)
+	view.setup(_sample,Rect2(center-Vector2(83,height*.5),Vector2(166,height)),0)
+	view.scene.msaa_3d=Viewport.MSAA_4X
+	view.camera.environment.ambient_light_energy=.54
+	for light in view.scene.get_children():
+		if light is DirectionalLight3D: light.light_energy*=1.42
+	view.angle=Vector2(-.24,.25)
+	view._pose()
+
+func _amount_field(x:int)->void:
+	var y:=344 if _op=="drink" else 375
+	var label:="饮用量" if _op=="drink" else "分装量"
+	T.label(self,label,Rect2(x,y,148,58),T.px(20),T.SOFT)
+	_qty=LineEdit.new()
+	add_child(_qty)
+	_qty.position=Vector2(x+153,y)
+	_qty.size=Vector2(209,58)
+	_qty.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_qty.virtual_keyboard_type=LineEdit.KEYBOARD_TYPE_NUMBER
+	_qty.select_all_on_focus=true
+	_qty.accessibility_name=label+"，毫升"
+	_qty.add_theme_font_override("font",T.FONT)
+	_qty.add_theme_font_size_override("font_size",T.px(T.BODY))
+	for state in ["normal","focus"]:
+		var box:=T.box(Color(T.PAPER,.055))
+		box.border_width_bottom=2
+		box.border_color=T.FOCUS if state=="focus" else T.SOFT
+		_qty.add_theme_stylebox_override(state,box)
+	_qty.add_theme_color_override("font_placeholder_color",T.SOFT)
+	_qty.text_changed.connect(_typed)
+	_qty.text_submitted.connect(func(_text):
+		_sync_input()
+		if _ok.disabled: return
+		if _risk.visible: _cancel.grab_focus()
+		else: _ok.grab_focus())
+	for control in [_cancel,_ok,_change]:
+		if control: control.focus_neighbor_top=control.get_path_to(_qty)
+	_unit=T.label(self,"mL",Rect2(x+382,y,82,58),T.px(20),T.SOFT)
+
+func _set_amount(amount:int)->void:
+	_qty.text=str(amount)
+	_typed(_qty.text)
+
+func _input(event:InputEvent)->void:
+	if _done or not _qty or not _qty.editable or _qty.has_focus() or not is_visible_in_tree(): return
+	# 第一次点数字就可覆盖。再点一次才把光标放进数字中间。
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if not _qty.get_global_rect().has_point(event.position): return
+		_qty.grab_focus()
+		_qty.select_all()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.is_command_or_control_pressed() and not event.alt_pressed:
+		if event.unicode>=48 and event.unicode<=57:
+			_qty.grab_focus()
+			_qty.select_all()
+
+func _sync_input()->void:
+	# LineEdit 会把 text_changed 合并到帧末。输入和确认落在同一帧时也只能按眼前的量。
+	if not _qty or not _qty.editable: return
+	if _qty.text=="" and _ml<0: return
+	_typed(_qty.text)
+
+func _typed(value:String)->void:
+	if _done or not _qty or _qty.text!=value: return
+	_qty.placeholder_text=""
+	_unit.show()
+	_ml=int(value) if value.length()<=6 and value.is_valid_int() and not value.begins_with("+") else 0
+	_ok.disabled=_ml<=0 or _ml>_maximum
+	if _ok.disabled:
+		_preview.text="今天的水已经够了。" if value=="" and _op=="drink" and _s.body.water>=_s.body.WATER else "填 1 到 %d 毫升。"%_maximum
+	elif _op=="drink": _preview_drink(_ml)
+	else:
+		var b:Dictionary=_targets[_choice.selected]
+		_preview.text="倒完　原瓶 %d mL　另一瓶 %d mL"%[_sample.ml-_ml,b.ml+_ml]
+	_describe()
+
+func _describe()->void:
+	_ok.accessibility_description=_preview.text+"　"+_risk.text
+	if _qty:
+		var amount:="按需" if _ml<0 else ("未填" if _qty.text=="" else _qty.text+" 毫升")
+		_ok.accessibility_description=amount+"　"+_ok.accessibility_description
+		_qty.accessibility_description="最多 %d 毫升。"%_maximum+_ok.accessibility_description
 
 func _vessel()->String:
 	match _sample.vessel:
@@ -171,20 +265,11 @@ func _preview_drink(amount:int)->void:
 		# 没验清的水不能按 1 mL 抵 1 mL 预告，也不能泄露真实水质。
 		_preview.text="今天还缺 %d mL 水"%gap if gap else "今天已喝够水"
 		if left>0:
-			_preview.text+="　喝多少取决于水质" if _op=="drink" else "　喝后%s里剩 %d mL"%[_vessel(),left]
+			_preview.text+="　喝多少取决于水质" if amount<0 else "　喝后%s里剩 %d mL"%[_vessel(),left]
 			return
 	else:
-		_ok.text="喝 %d mL"%amount
 		_preview.text="喝后还缺 %d mL 水"%(gap-amount) if gap>amount else ("今天的水就够了" if gap else "今天已喝够水")
 	_preview.text+=("　%s里剩 %d mL"%[_vessel(),left] if left else "　这%s会喝完"%_vessel())
-
-func _amount(value:float) -> void:
-	if _op=="measure":
-		_preview_drink(int(value))
-	elif _choice.selected>=0 and _choice.selected<_targets.size() and not _ok.disabled:
-		var b:Dictionary=_targets[_choice.selected]
-		_preview.text="倒完　原瓶 %d mL　另一瓶 %d mL"%[_sample.ml-value,b.ml+value]
-	_ok.accessibility_description=_preview.text+"　"+_risk.text
 
 func _choose(index:int) -> void:
 	_risk.text=""
@@ -216,31 +301,27 @@ func _choose(index:int) -> void:
 	else:
 		var error:=C.pour_error(_s.inv,_sample,b)
 		_ok.disabled=error!=""
-		_slider.editable=error==""
 		_qty.editable=error==""
 		_preview.text=error
 		if error!="":
 			_ok.accessibility_description=error
 			return
-		_qty.max_value=mini(_sample.ml,b.capacity-b.ml)
-		_qty.value=_qty.max_value
-		_amount(_qty.value)
+		_maximum=mini(_sample.ml,b.capacity-b.ml)
+		_set_amount(_maximum)
 		if b.ml>0 and b.liquid=="water": _risk.text="两瓶混在一起，水质就得重测。"
 	_risk.visible=_risk.text!=""
-	_ok.accessibility_description=_preview.text+"　"+_risk.text
+	_describe()
 
 # 验水、装电池、继续饮用都要单独确认。切换时仍核对原来的水瓶和仪器。
 func _switch(action:String) -> void:
 	if _done: return
 	if action=="test":
-		if _op not in ["drink","measure"]: return
-		if _op=="measure":
-			if _qty.get_line_edit().has_focus(): _qty.apply()
-			_measured=int(_qty.value)
+		if _op!="drink": return
+		_sync_input()
+		_draft=_qty.text if _ml>=0 else null
 	elif _op!="test" or _choice.selected<0: return
 	var item:Dictionary=_targets[_choice.selected] if action=="cell" else _sample
 	if action=="cell": _water=_sample
-	if action=="drink" and (_measured>0 or _s.body.water>=_s.body.WATER): action="measure"
 	if not _access.call(item) or _s.inv.items.get(item.id,{})!=item:
 		_done=true
 		finished.emit("手里的东西换过了，再挑一次。","",false)
@@ -250,7 +331,7 @@ func _switch(action:String) -> void:
 		child.queue_free()
 	_choice=null
 	_qty=null
-	_slider=null
+	_unit=null
 	_change=null
 	_drink=null
 	_targets=[]
@@ -263,9 +344,10 @@ func cancel() -> void:
 	finished.emit("","",false)
 
 func _commit() -> void:
-	if _done or _ok.disabled: return
+	if _done: return
+	_sync_input()
+	if _ok.disabled: return
 	_done=true
-	if _qty and _qty.get_line_edit().has_focus(): _qty.apply()
 	var inv=_s.inv
 	var target:Dictionary=_targets[_choice.selected] if _choice else {}
 	if not _access.call(_sample) or (not target.is_empty() and not _access.call(target)):
@@ -284,9 +366,9 @@ func _commit() -> void:
 				var gap:=ceili(_s.body.FOOD-_s.body.food)
 				note="饱腹还差 %d 点。"%gap if gap else "今天吃饱了。"
 				if _sample.kind in ["beef","peach"]: note+="留下一个空罐。"
-		"drink","measure":
+		"drink":
 			var before:int=_s.body.illness
-			reason=C.drink(inv,_s.body,_sample,int(_qty.value) if _qty else -1)
+			reason=C.drink(inv,_s.body,_sample,_ml)
 			if reason=="":
 				var gap:=ceili(_s.body.WATER-_s.body.water)
 				var left:int=inv.items[_sample.id].ml
@@ -300,8 +382,8 @@ func _commit() -> void:
 						var remark:String=_s.body.illness_remark(_s.day.day)
 						if remark!="": note=remark+("还缺 %d mL 水。"%gap if gap else "")
 		"pour":
-			reason=C.pour(inv,_sample,target,int(_qty.value))
-			note="已倒入 %d mL。"%_qty.value
+			reason=C.pour(inv,_sample,target,_ml)
+			note="已倒入 %d mL。"%_ml
 		"test":
 			reason=C.test_portable(inv,_sample,target)
 			if reason=="":

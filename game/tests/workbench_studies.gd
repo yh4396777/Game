@@ -38,6 +38,18 @@ func gear_pages(big:bool) -> void:
 	check(s.inv.items.has(cell) and s.inv.items.has(wax) and s.day.cash==cash-12,"拆下归还原编号电池")
 	key(KEY_ESCAPE)
 
+func _dial_hold(code:Key,down:bool)->void:
+	var ev:=InputEventKey.new()
+	ev.keycode=code
+	ev.pressed=down
+	root.push_input(ev,true)
+
+func _dial_point(at:Vector2)->void:
+	var ev:=InputEventMouseMotion.new()
+	ev.position=at
+	ev.global_position=at
+	root.push_input(ev,true)
+
 func reserves(big:bool) -> void:
 	var s=night()
 	g._apply_access({"large":big,"ink":big,"quiet_motion":true})
@@ -55,7 +67,42 @@ func reserves(big:bool) -> void:
 	check(hud.accessibility_name=="滤罐 0:20，体力 33，健康 1","剩余零头、体力和受伤同步")
 	check(is_equal_approx(hud._amount[0],19.25/Air.capacity(s)) and is_equal_approx(hud._amount[1],.33),"墨条与实值一致")
 	await shot("wounded"+suffix)
+	var dial=hud.dial
+	var corners:Vector2=dial.get_global_transform()*Vector2.ONE
+	var center:Vector2=dial.get_global_transform()*(dial.size*.5)
+	_dial_point(corners)
+	check(not dial.inspecting() and not dial.low,"表盘外角不冒出数字")
+	_dial_point(center)
+	check(dial.inspecting() and dial.reading=="0:20","悬停核对滤罐实际余量")
+	await shot("hover"+suffix)
+	_dial_point(corners)
+	var bindings=preload("res://ui/keymap.gd")
+	var before:Dictionary=bindings.dump()
+	check(bindings.rebind(KEY_T,KEY_U)=="","滤罐随目标键改绑")
+	_dial_hold(KEY_T,true)
+	check(not dial.inspecting() and not g.panel.visible,"旧键不继续弹字")
+	_dial_hold(KEY_T,false)
+	_dial_hold(KEY_U,true)
+	check(dial.inspecting() and not g.panel.visible and s.run.remaining==19.25,"按住查看只读，不触发就寝")
+	_dial_hold(KEY_U,false)
+	check(not dial.inspecting(),"松手恢复图标")
+	_dial_hold(KEY_U,true)
+	dial._put_away()
+	check(not dial.inspecting(),"失焦后恢复图标")
+	_dial_hold(KEY_U,false)
+	bindings.restore(before)
+	s.run.remaining=9.5
+	g._sync()
+	check(dial.low and dial.reading=="9.5 秒" and not dial.inspecting(),"低余量默认只有警示和缩短的环")
+	await shot("low"+suffix)
+	s.run.remaining=.05
+	g._sync()
+	_dial_hold(KEY_T,true)
+	check(dial.inspecting() and dial.reading=="不足 0.1 秒" and dial.reading in hud.accessibility_name,"不足十分之一秒不显示整秒或零秒")
+	await shot("last"+suffix)
 	key(KEY_TAB)
+	check(not dial.inspecting(),"开包收回手表数字")
+	_dial_hold(KEY_T,false)
 	check(not hud.visible,"查看背包时收起")
 	key(KEY_ESCAPE)
 	check(hud.visible and hud._health==1 and hud._stamina==33,"返回仍显示原有余量")

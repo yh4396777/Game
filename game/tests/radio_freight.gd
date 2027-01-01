@@ -41,7 +41,7 @@ func arrive_with_radio() -> String:
 	s.level=1
 	s.feet=Vector2(305,615)
 	# 此夜二号索的普通货下藏有罗盘，三号索仍只有一个常规货位。
-	s.draw_seed=604
+	s.draw_seed=33566
 	var uid:=repair(s)
 	if uid=="": return ""
 	g._sync(true)
@@ -83,7 +83,8 @@ func listen(uid:String) -> void:
 	var count:int=s.inv.items.size()
 	var air:float=s.run.remaining
 	for mode in ["normal","large","ink"]:
-		g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":false})
+		g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":false,"show_keys":false})
+		g.world.markers=false
 		key(KEY_E)
 		check(manifest(lines[0].loc) and button("wire_2")!=null and g.audio._radio_target>0.,"港务台报本站三箱")
 		if not button("wire_2"): return
@@ -92,12 +93,16 @@ func listen(uid:String) -> void:
 			check(line.loc==Roads.bin_id({"line":0,"index":Roads.SPAN+Life.BERTHS[i]}),"只列本站真实货位")
 			var row:=button("wire_%d"%i)
 			check(R.label(line.loc) in row.accessibility_name,"货号对应原容器")
+			check(row.get_global_rect().has_point(g.panel.salvage.Rig.position(i,false)) and row.text=="","实物悬箱可选，旁边不再列操作清单")
+			check(g.panel.salvage._tags[i].sample!="harbor_compass","夹层不画到外签")
 			for kind in t.cargo(line.loc,s.day.day,s.draw_seed):
 				check(s.inv.info(kind).name in row.accessibility_name,"报货和晚间补货一致")
 			check(s.inv.info("harbor_compass").name not in row.accessibility_name,"未开箱不报出夹层罗盘")
 		key(KEY_RIGHT)
 		check(manifest(lines[1].loc),"右键切到二号")
-		press("wire_2")
+		click(Vector2(1381,172))
+		check(manifest(lines[1].loc),"吊索旁的水面不能切索")
+		click(g.panel.salvage.Rig.position(2,false))
 		check(manifest(lines[2].loc) and button("haul").has_focus(),"点击三号挂索")
 		await shot("radio-"+mode)
 		key(KEY_LEFT)
@@ -123,7 +128,9 @@ func listen(uid:String) -> void:
 	mouse(point,false)
 	check(manifest(lines[2].loc) and not g.panel.salvage.holding() and s.run.remaining==air,"失焦停手，回来仍在同一号")
 	use_key(true)
-	settle(40)
+	settle(106)
+	await shot("radio-cross")
+	check(manifest(lines[2].loc) and t.due(lines[2].loc,s.day.day),"三号越过停放的箱子，仍没入手")
 	key(KEY_ESCAPE)
 	use_key(false)
 	check(not g.panel.visible and s.inv.items.size()==count,"途中放下不生成物资")
@@ -135,7 +142,9 @@ func listen(uid:String) -> void:
 	check(goods==["cord","harbor_compass"],"同一张二号货签含常规货与夹层货")
 	air=s.run.remaining
 	mouse(point,true)
-	settle(239)
+	settle(138)
+	await shot("radio-turn")
+	settle(101)
 	check(manifest(loc) and t.due(loc,s.day.day) and not s.inv.list_at(loc),"拉足四秒才出货")
 	settle(1)
 	mouse(point,false)
@@ -151,6 +160,8 @@ func listen(uid:String) -> void:
 	for it in original:
 		check(s.inv.items[it.id].loc=="bag" and s.inv.field.sources.get(it.id)==[loc,it.x,it.y,it.rot],"报货装包保留货号与原格 "+it.id)
 	key(KEY_E)
+	click(g.panel.salvage.Rig.position(1,false))
+	check(manifest(lines[0].loc),"原箱位已空，不能点水面选索")
 	press("wire_1")
 	check(manifest(loc) and button("haul").disabled and "已空" in button("wire_1").accessibility_name,"收走后货号标空")
 	if DisplayServer.get_name()!="headless": await create_timer(.35).timeout
@@ -180,7 +191,8 @@ func powered(prior:Dictionary) -> void:
 	check(t.power.has(Life.key(0,t.road.index)),"先亲手拉闸送电")
 	t.road.index=prior.origin
 	s.feet.x=Life.fixture(s).x
-	g._apply_access({"large":true,"ink":true,"quiet_motion":false})
+	g._apply_access({"large":true,"ink":true,"quiet_motion":false,"show_keys":false})
+	g.world.markers=false
 	g._sync(true)
 	settle()
 	check(not s.harbor.TrailRun.haul(s,prior),"通电后旧手摇货签失效")
@@ -191,13 +203,23 @@ func powered(prior:Dictionary) -> void:
 	check(water!="" and s.harbor.TrailRun.manifest(s,target)==["water"],"昨日留下的整瓶水仍占唯一货位")
 	s.run.remaining=5.
 	key(KEY_E)
+	var scan:=InputEventMouseMotion.new()
+	scan.position=g.panel.salvage._dial.get_global_rect().get_center()
+	root.push_input(scan,true)
+	g.panel.salvage._check_dial()
+	check(g.panel.salvage._dial.inspecting() and g.panel.salvage._air.visible,"指向低余量表才补充实际读数和后果")
+	await shot("radio-read")
+	scan.position=Vector2(333,808)
+	root.push_input(scan,true)
+	g.panel.salvage._check_dial()
+	check(not g.panel.salvage._dial.inspecting() and not g.panel.salvage._air.visible,"移开后表上不再报秒")
 	key(KEY_UP)
 	check(button("wire_2").has_focus(),"上键移到第三条货索")
 	key(KEY_ENTER)
 	check(manifest(target.loc) and button("haul").has_focus(),"回车挂索")
 	use_key(true,KEY_ENTER)
 	settle(59)
-	check(manifest(target.loc) and t.due(target.loc,s.day.day) and g.panel.salvage._air.visible,"未到一秒不盖戳，能看到滤罐实数")
+	check(manifest(target.loc) and t.due(target.loc,s.day.day) and g.panel.salvage._dial.low and not g.panel.salvage._air.visible,"未到一秒不盖戳，滤罐只有表针示警")
 	await shot("radio-powered")
 	settle(1)
 	use_key(false,KEY_ENTER)

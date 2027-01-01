@@ -30,7 +30,9 @@ static func backdrop(c:Node2D,area:String,night:float,rain:float)->void:
 	var split:=651. if area!="ferry" else 649.
 	var target:=Rect2(221,765-150*floor_id-141,split,142)
 	var sky:=Color("efeae3").lerp(Color("b7ccdf"),night*.77+rain*.19)
-	if area=="subway": sky=Color("d9c5c7")
+	# 旧窗透进冷天光，保留前面的柜台灯，别把墙画里的白天带进夜里。
+	if area=="office": sky=sky.lerp(Color("7b95ac"),night*.79)
+	if area=="subway": sky=Color("d9c5c7").lerp(Color("8f96a3"),night*.72)
 	if area=="scrapyard":
 		source=Rect2(322,518,1194,243)
 		sky=sky.lerp(Color("a8c5b8"),.44)

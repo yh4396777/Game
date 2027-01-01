@@ -1,7 +1,7 @@
 extends "res://tests/street_salvage.gd"
 ## 从打票机拆发条，回店改装分拣台。投料、整批领取和授权续做均走真实按键与鼠标。
 const Catalog=preload("res://shop/facility_catalog.gd")
-const Planning=preload("res://shop/order_planning.gd")
+const Jaw=preload("res://ui/spring_jaw.gd")
 const UNIT:="unit_1"
 
 func _parts(need:Dictionary,loc:="bag")->Array:
@@ -49,7 +49,7 @@ func _guards(uid:String)->void:
 	check(f.fit_spring(s,UNIT,offer)!="","隔夜不得沿用旧报价")
 	s.day.day-=1
 	if offer.trained:
-		check(f.auto_set(s,UNIT,"kits",1)=="" and not f.spring_offer(s,UNIT),"自动补货时不能改装")
+		check(f.auto_set(s,UNIT,"kits",2)=="" and not f.spring_offer(s,UNIT),"自动补货时不能改装")
 		check(f.auto_stop(s,UNIT)=="" and f.spring_offer(s,UNIT)==offer,"停机后再改")
 
 func _seen(text:String)->bool:
@@ -63,7 +63,7 @@ func _save(tray:bool)->void:
 	if not ok: return
 	var f=copy.facilities
 	check(f.units[UNIT].return_spring and f.output(UNIT).out.kit==3,"续玩后仍是三份")
-	check(Planning._possible(copy,UNIT,"kits","kit",copy.day.day+1,false).made==(6 if tray else 3),"订单估产按实际机器算")
+	check(Catalog.machine_recipe(f.units[UNIT],"kits").out.kit==3,"装簧后的实物产量续玩一致")
 	if tray:
 		check(f.claim(copy,UNIT)=="" and f.claim(copy,UNIT)!="" and copy.inv.count_kind("kit")==3,"读回托盘只领一次")
 	for value in [null,1,"true"]:
@@ -74,7 +74,7 @@ func _save(tray:bool)->void:
 
 func _visit(mode:String)->void:
 	g.command("new")
-	g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true})
+	g._apply_access({"large":mode=="large","ink":mode=="ink","quiet_motion":true,"show_keys":false})
 	var s=g.s
 	var f=s.facilities
 	s.flow.stage="trading"
@@ -132,14 +132,51 @@ func _visit(mode:String)->void:
 	await shot("before-"+mode)
 	if not button(open): return
 	press(open)
-	check(button(accept)!=null and button("back").has_focus() and _seen(original.origin) and _seen("取不下来了"),"辨认来历、先说损失，默认先不装")
-	check(_seen("自动补货")==trained,"第一次做修理包前不抢先介绍自动补货")
+	if not g.panel.card is Jaw:
+		check(false,"取到爪槽和原件")
+		return
+	var jaw=g.panel.card
+	var coil:=Jaw.REST.get_center()
+	var slot:=Jaw.SEAT.get_center()
+	var crank:Vector2=jaw.handle()
+	var full:Vector2=jaw.handle(1.)
+	check(button(accept)!=null and button(accept).disabled and button("jaw_seat").has_focus() and original.origin in jaw._stamp and "取不下来了" in jaw._warning,"认得原件，默认不压铆")
+	check(("自动补货" in jaw._warning)==trained,"第一次做修理包前不抢先介绍自动补货")
+	check(g.panel._choices.all(func(b):return b.text=="" and b.accessibility_name!="") and not g.panel._motion,"仅实物，保留读屏，不拖整页")
+	await shot("open-"+mode)
+	g.command(accept)
+	mouse(crank,true)
+	_hand_at(full,true)
+	mouse(full,false)
+	check(not u.return_spring and s.inv.items.has(uid),"空压不装")
+	mouse(coil,true)
+	_hand_at(Vector2(796,520),true)
+	await shot("lift-"+mode)
+	mouse(Vector2(1140,746),false)
+	check(not jaw._seated and s.inv.items.has(uid),"滑出爪槽回到原料位")
+	mouse(coil,true)
+	_hand_at(slot,true)
+	mouse(slot,false)
+	check(jaw._seated and not button(accept).disabled and s.inv.items.has(uid),"试装仍能取回原件")
 	await shot("confirm-"+mode)
-	key(KEY_ENTER if mode=="large" else KEY_ESCAPE)
-	check(button(open)!=null and button(open).has_focus() and s.inv.items.has(uid),"取消回到原按钮，不扣料")
+	g.command(accept)
+	click(crank)
+	check(not u.return_spring and s.inv.items.has(uid),"只点一下摇臂和旧命令都不装")
+	mouse(crank,true)
+	_hand_at(jaw.handle(.54),true)
+	check(absf(jaw._grip-.54)<.01 and not u.return_spring,"手柄跟手")
+	mouse(jaw.handle(.54),false)
+	check(jaw._grip==0. and not u.return_spring,"压到一半松手，原位弹回")
+	click(slot)
+	check(not jaw._seated and s.inv.items.has(uid),"试装件能拿回桌面")
+	key(KEY_ESCAPE)
+	check(button(open)!=null and button(open).has_focus() and s.inv.items.has(uid),"取消回到原位，不扣料")
 	press(open)
+	key(KEY_ENTER)
+	key(KEY_RIGHT)
+	use_key(true)
 	s.inv.items[uid].marked=true
-	press(accept)
+	use_key(false)
 	check(not u.return_spring and s.inv.items.has(uid) and "留着" in g.notice.text,"临时留货，旧确认不得扣除")
 	await shot("reserved-"+mode)
 	s.inv.items[uid].erase("marked")
@@ -148,11 +185,17 @@ func _visit(mode:String)->void:
 	click(g.world.stage.to_global(f.bounds(UNIT).get_center()),MOUSE_BUTTON_RIGHT)
 	check(g.panel.arg=="manage:"+UNIT and button(open)!=null,"右键管理也能改装")
 	press(open)
-	press("back")
+	click(slot,MOUSE_BUTTON_RIGHT)
 	check(g.panel.arg=="manage:"+UNIT and button(open).has_focus(),"返回右键管理的原位")
 	press(open)
+	click(coil)
+	mouse(crank,true)
+	_hand_at(full,true)
 	g._background(true)
+	g.command(accept)
 	g._background(false)
+	mouse(full,false)
+	check(g.panel.card is Jaw and g.panel.card._seated and not g.panel.card._grab and s.inv.items.has(uid),"切出保留试装，放开摇臂")
 	key(KEY_ESCAPE)
 	g.command(accept)
 	check(not u.return_spring and s.inv.items.has(uid),"失焦打断，不得重放确认")
@@ -161,12 +204,24 @@ func _visit(mode:String)->void:
 	key(KEY_E)
 	press(open)
 	if not button(accept): return
-	if mode=="normal": press(accept)
+	if mode=="normal":
+		mouse(coil,true)
+		_hand_at(slot,true)
+		mouse(slot,false)
+		mouse(crank,true)
+		_hand_at(full,true)
+		check(not u.return_spring and s.inv.items.has(uid),"到止点未松手")
+		await shot("press-"+mode)
+		mouse(full,false)
 	else:
-		button(accept).grab_focus()
-		key(KEY_ENTER)
+		key(KEY_E)
+		key(KEY_RIGHT)
+		check(button(accept).has_focus(),"键盘移到摇臂")
+		use_key(true,KEY_ENTER)
+		await shot("press-"+mode)
+		use_key(false,KEY_ENTER)
 	g.command(accept)
-	check(u.return_spring and not s.inv.items.has(uid) and f.auto_set(s,UNIT,"kits",1)!="","实物用掉一次，改装后先手做")
+	check(u.return_spring and not s.inv.items.has(uid) and f.auto_set(s,UNIT,"kits",3)!="","实物用掉一次，改装后先手做")
 	check(Catalog.recipe("kits",1).out.kit==2,"改装不会影响其他分拣台")
 	check(button("facility/fill:"+UNIT+":kits").has_focus(),"改装后光标指向修理包")
 	await shot("after-"+mode)
@@ -214,10 +269,12 @@ func _visit(mode:String)->void:
 	s.power.energy=2
 	var cabinet:=_parts(Catalog.LINES.kits[0],"kitchen")
 	s.inv.items[cabinet[0]].marked=true
-	check(f.auto_set(s,UNIT,"kits",1)=="" and not u.batch and s.power.energy==2,"柜里少一颗能用的螺丝就先不开工")
+	check(f.auto_set(s,UNIT,"kits",3)=="" and not u.batch and s.power.energy==2,"柜里少一颗能用的螺丝就先不开工")
 	check(f.auto_stop(s,UNIT)=="" and cabinet.all(func(id):return s.inv.items.has(id)),"留货、原料和储能全保留")
 	s.inv.items[cabinet[0]].erase("marked")
 	press("facility/auto_open:"+UNIT)
+	key(KEY_3)
+	key(KEY_ENTER)
 	await shot("auto-"+mode)
 	press("facility/auto_set:"+UNIT)
 	check(u.batch and u.batch.has("auto") and s.power.energy==1,"自动同样一批扣一点储能")

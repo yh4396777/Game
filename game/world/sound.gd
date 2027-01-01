@@ -20,6 +20,9 @@ const TRIM := {
 }
 # Delay, main frequency, decay time and strike level.
 const NOTES := {
+	"shift_gong":[[0,218,.026,.090],[.012,1334,.08,.032],[.01,516,.263,.105]],
+	"stand_mic":[[0,132,.024,.165],[.006,523,.044,.055],[.122,121,.027,.135],[.132,342,.052,.039]],
+	"service_gong":[[0,180,.014,.074],[.011,2223,.12,.042],[.01,1092,.328,.068]],
 	"basin":[[0,1180,.035,.031,.09],[.013,675,.046,.073,.026],[.031,1791,.015,.127,.011]],
 	"bell": [[0.14, 733, 0.115, 0.107], [0.28, 980, 0.082, 0.073]],
 	"patience": [[0, 624, 0.06, 0.16]],
@@ -127,6 +130,7 @@ var _signals_held := false
 var _title := false
 var _destination := "harbor"
 var _resume_world := false
+var gantry:=preload("res://world/gantry_motor.gd").new()
 var stage:=preload("res://world/harbor_mix.gd").new()
 var _wind:=0.
 var _rain_strength:=1.
@@ -148,6 +152,7 @@ var _wind_time:=0.
 
 
 func _ready() -> void:
+	add_child(gantry)
 	add_child(_program)
 	add_child(doorway)
 	add_child(awning)
@@ -209,6 +214,7 @@ func end_run() -> void:
 func suspend(value: bool) -> void:
 	_paused = value
 	_impacts=-1
+	gantry.stream_paused=value
 	_program.stream_paused=value
 	score.suspend(value)
 	awning.stream_paused=value
@@ -258,6 +264,7 @@ func sync(s, map, page: String) -> void:
 		elif page!="radio": radio(1. if audible else -1.)
 	score.sync(self,s,map,page)
 	awning.sync(s,page)
+	gantry.sync(self,s)
 	doorway.sync(s,page,score.radio or _counter_radio,score)
 	if _resume_world:
 		# A restored lower floor has no new descent. Keep the day's
@@ -401,6 +408,7 @@ func _legacy(s,ground:String) -> void:
 	_made=s.day.made
 
 func reset_session() -> void:
+	gantry.stop()
 	awning.stop()
 	_impacts=-1
 	_horn_wait=19.

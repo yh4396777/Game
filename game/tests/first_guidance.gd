@@ -251,6 +251,29 @@ func stall_talk(s,suffix:String) -> void:
 	check(p.arg=="notice" and button("stall_price") and button("stall_price").has_focus(),"停在清运单，默认不留名")
 	check("清运单" in stall_text() and "摊前" in stall_text() and "都看得见" in stall_text().replace("\n",""),"签字前知道原因和公开范围")
 	await shot("stall-witness"+suffix)
+	var sheet=p.card.get_node_or_null("CanteenSlip")
+	check(sheet!=null,"清运单交给玩家自己看")
+	if sheet:
+		check(sheet.ink.lines.size()==4 and sheet.gloss.line=="","原件没有常驻中文或翻译按钮")
+		for i in 4:
+			var over:=InputEventMouseMotion.new()
+			over.position=sheet.ink.center(i)
+			over.global_position=over.position
+			over.relative=Vector2(0,4)
+			root.push_input(over,true)
+			var item:Dictionary=sheet.ink.lines[i]
+			check(sheet.gloss.index==i and sheet.gloss.line==item.zh and sheet.gloss.accessibility_name==item.zh,"只译指着的第 %d 行"%i)
+			check(not sheet.gloss.get_rect().intersects(p._slip) and item.rect.size.x<=410,"译文避让回答，英语印字不穿纸边")
+			if i==2: await shot("stall-gloss"+suffix)
+			over.position=Vector2(120,33)
+			root.push_input(over,true)
+			check(not sheet.gloss.visible and sheet.gloss.accessibility_name=="","离开即收")
+		key(KEY_T)
+		check(sheet.gloss.index==0 and button("stall_price").has_focus(),"键盘读原件不挪开拒签项")
+		key(KEY_C)
+		check(not sheet.gloss.visible and not p.look.active(),"抬头后译文不残留")
+		key(KEY_T)
+		check(not s.water_book.public_name and s.day.log==log_before,"读清运单不代签")
 	g._background(true)
 	g.command("stall_name")
 	g._background(false)
@@ -584,7 +607,7 @@ func night_walk(s,suffix:String) -> void:
 	steps(36,1)
 	var stamina:float=s.body.stamina
 	key(KEY_E)
-	check(g.panel.page=="barrier" and button("back") and button("back").has_focus(),"钉板先选退后")
+	check(g.panel.page=="barrier" and g.panel.card.has_focus() and not g.panel.card.selected and not g.panel._choices,"钉板门先留在实物上，不预选撞门")
 	await shot("gate"+suffix)
 	key(KEY_ENTER)
 	check(not g.panel.visible and s.body.stamina==stamina,"回车退后，不扣体力")

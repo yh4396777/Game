@@ -4,6 +4,8 @@ const T=preload("res://ui/theme.gd")
 const Air=preload("res://raid/air.gd")
 const Brush=preload("res://ui/ink_reserve.gdshader")
 const Studies=preload("res://ui/workbench_studies.gd")
+const Dial=preload("res://ui/filter_dial.gd")
+var dial:=Dial.new()
 var _ink:=ShaderMaterial.new()
 var _bar:=ColorRect.new()
 var _amount:=[-1.,-1.]
@@ -19,14 +21,14 @@ func _init() -> void:
 	mouse_filter=MOUSE_FILTER_IGNORE
 	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hide()
+	add_child(dial)
 	add_child(_bar)
 	_bar.mouse_filter=MOUSE_FILTER_IGNORE
 	_ink.shader=Brush
 	_bar.material=_ink
 
 static func clock(seconds:float) -> String:
-	var t:=ceili(maxf(0.,seconds))
-	return "%d:%02d"%[floori(t/60.),t%60]
+	return Dial.clock(seconds)
 
 func _process(delta:float) -> void:
 	if _settle>=1.: return
@@ -54,16 +56,17 @@ func sync(s,blocked:bool) -> void:
 	if id!=_owner:
 		_owner=id
 		_amount=[-1.,-1.]
+	dial.sync(s.run)
 	var frame:=preload("res://world/night_frame.gd").rect(self)
 	var style:=[T.large,T.deep,T.reduced,s.body.stamina<100.,s.run.health<3]
 	if _style!=style:
 		_style=style
 		_bar.visible=style[3]
-		_bar.position=Vector2(247,4) if T.large else Vector2(190,2)
+		_bar.position=Vector2(161,29) if T.large else Vector2(135,25)
 		_bar.size=Vector2(133,40) if T.large else Vector2(108,34)
-		var width:float=_bar.position.x+_bar.size.x if _bar.visible else (189. if T.large else 145.)
+		var width:float=_bar.position.x+_bar.size.x if _bar.visible else dial.size.x
 		if style[4]: width+=114. if T.large else 92.
-		size=Vector2(width,48 if T.large else 38)
+		size=Vector2(width,dial.size.y)
 		_ink.set_shader_parameter("deep",T.deep)
 		if T.reduced:
 			_settle=1.
@@ -74,7 +77,7 @@ func sync(s,blocked:bool) -> void:
 	if cap<=0.: hide(); return
 	_amount[0]=s.run.remaining/cap
 	_level(s.body.stamina/100.)
-	var time:=clock(s.run.remaining)
+	var time:=dial.reading
 	if _time==time and _health==s.run.health and _stamina==floori(s.body.stamina): return
 	_health=s.run.health
 	_stamina=floori(s.body.stamina)
@@ -90,13 +93,12 @@ func _symbol(kind:String,at:Vector2,side:int)->void:
 func _draw() -> void:
 	var px:=T.px(21)
 	var y:=size.y*.5+px*.36
-	T.shade(self,Rect2(Vector2.ZERO,size).grow_individual(44,30,39,32),Vector2(.42,.52),.93)
-	if T.deep: T.carbon(self,Rect2(Vector2.ZERO,size).grow(9),.94)
 	var side:=42 if T.large else 33
 	var center:=Vector2(side*.5,size.y*.5)
-	_symbol("lungs",center,side)
-	T.text(self,"滤罐",side+7,y,px,T.PAPER)
-	T.text(self,_time,side+7+px*2.4,y,px,T.FOCUS)
+	if _bar.visible or _health<3:
+		var lane:=Rect2(dial.size.x+4.,center.y-side*.5,size.x-dial.size.x-4.,side)
+		T.shade(self,lane.grow_individual(29,28,39,27),Vector2(.45,.5),.93)
+		if T.deep: T.carbon(self,lane.grow(6),.94)
 	if _bar.visible: _symbol("boots",Vector2(_bar.position.x-side*.6,center.y),side)
 	if _health<3:
 		var start:=size.x-(77 if T.large else 62)

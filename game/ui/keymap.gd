@@ -6,7 +6,7 @@ const ACTIONS:={
 	KEY_A:["left","向左"],KEY_D:["right","向右"],KEY_SHIFT:["run","按住跑步"],KEY_ALT:["sprint","按住加速跑"],
 	KEY_W:["up","上楼"],KEY_S:["down","下楼"],
 	KEY_E:["use","就近互动"],KEY_TAB:["bag","背包与装备"],KEY_P:["mobile","手机"],KEY_J:["bulletin","日志"],
-	KEY_C:["camera","切换镜头"],KEY_H:["markers","交互提示"],KEY_T:["clock","目标与就寝"],
+	KEY_C:["camera","切换镜头"],KEY_H:["markers","交互提示"],KEY_T:["clock","目标、就寝与滤罐"],
 	KEY_CTRL:["sneak","静步开关"],KEY_SPACE:["evade","侧闪"],KEY_K:["pulse","近身回应"],
 	KEY_Q:["call","回声与喝止"],KEY_R:["echo","回声匣"],KEY_L:["light","手电筒"],KEY_F1:["help","操作说明"],
 	KEY_B:["bag","背包备用键"],KEY_F:["light","照明备用键"],KEY_M:["atlas","翻看旧纸图"],KEY_1:["wheel","按住切换手持"]

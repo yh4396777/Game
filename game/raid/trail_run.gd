@@ -9,6 +9,7 @@ const Bottom=preload("res://raid/false_bottom.gd")
 const Decks = preload("res://raid/road_decks.gd")
 const Vertical = preload("res://raid/vertical_routes.gd")
 const StreetLife=preload("res://raid/streetscape.gd")
+const Passage=preload("res://raid/service_passages.gd")
 const Yards=preload("res://raid/yards.gd")
 const WAYS := {
 	"lift":["乘货梯上行","乘货梯下行"], "escalator":["乘扶梯上行","乘扶梯下行"],
@@ -37,6 +38,8 @@ static func places(s) -> Dictionary:
 		var fixture:=StreetLife.point(s)
 		if fixture: points.street_fixture=fixture
 		if s.level!=street: return points
+		var passage:=Passage.place(s)
+		if passage: points[Passage.NAME]=passage
 		var person:=preload("res://raid/road_folk.gd").point(s)
 		if person: points.road_folk=person
 		var device:=preload("res://world/watch_device.gd").point(s)
@@ -128,6 +131,8 @@ static func _shipment(s,bin_id:String,expired:=[]) -> Dictionary:
 	var left:int=cargo.size()
 	for item in s.inv.items.values():
 		if (item.loc==bin_id or item.home==bin_id) and item.id not in expired:
+			# 断封处的旧货仍占实格，只阻止重新封底，不抵扣另一层的补料。
+			if item.origin.ends_with(Bottom.ORIGIN): continue
 			cargo.erase(item.kind)
 			left-=1
 	return {"cargo":cargo,"left":left}
@@ -187,6 +192,9 @@ static func cross(s, id: String, action := "") -> String:
 	if h.area == "street":
 		if not trail.road.is_empty():
 			if s.level!=Decks.street(s): return ""
+			if id==Passage.NAME:
+				Passage.cross(s)
+				return ""
 			var spot:Array=Roads.spots(trail.road,s.level).get(id,[])
 			if spot.is_empty() or not h._close(s,spot[0],spot[1]): return ""
 			if id in Roads.SPURS:
@@ -234,7 +242,7 @@ static func cross(s, id: String, action := "") -> String:
 		if not gate.usable:
 			if gate.latch=="anchor":
 				if not trail.Routes.available(s,gate): return "湿链抓不住。得把系缆绳缝在手套掌心。"
-				if action!="grip": return ""
+				if not action.begins_with("grip/"): return ""
 			elif not trail.Routes.available(s,gate):
 				if gate.latch=="tram": return "电闩没电了。插座上刻着分洪闸的印记。"
 				if gate.latch=="sewer_inside":

@@ -1,5 +1,6 @@
 extends RefCounted
 ## 钟、阀和表都是留在街上的设施。读过的分支只改变眼前的零件。
+const Ink = preload("res://ui/field_ink.gd")
 const T = preload("res://ui/theme.gd")
 const Iron = preload("res://ui/ironwork.gd")
 const ART = preload("res://art/shore_fittings.png")
@@ -22,6 +23,27 @@ static func _object(c:CanvasItem,src:Rect2,at:Vector2,tint:=Color.WHITE) -> void
 	c.draw_texture_rect_region(ART,Rect2(at+Vector2(3,5),src.size),src,Color("04060a84"))
 	c.draw_texture_rect_region(ART,Rect2(at,src.size),src,tint)
 
+func lettering(ink:Ink,phase:float) -> void:
+	ink.clear()
+	match id:
+		"story_gauge":
+			ink.at(Vector2(324,476))
+			ink.write(Vector2(-65,72),"PRESSURE","压力",21,T.PEN)
+			ink.write(Vector2(-16,98),"bar","巴",18,T.PEN)
+		"story_float":
+			if seen:
+				var tilt:=.12*cos(phase*TAU*1.2)*(1.-phase)
+				ink.at(Vector2(289,333+59*(1.-phase))+Vector2(159,149).rotated(tilt),-.27+tilt)
+				ink.write(Vector2(-28,63),"ICE","冰棚",17,T.PEN)
+				ink.write(Vector2(-34,88),"SHED","冰棚",17,T.PEN)
+		"story_shift_bell":
+			ink.at(Vector2(264,614),.017)
+			ink.write(Vector2(-62,9),"BELL TEST","试铃",19,Color("2d201a"))
+			if not seen:
+				ink.at(Vector2.ZERO)
+				ink.write(Vector2(256,480),"LONG","长夜",13,T.PAPER)
+				ink.write(Vector2(251,496),"NIGHT","长夜",13,T.PAPER)
+
 func draw(c:CanvasItem,phase:float) -> void:
 	var rest:=1.-phase
 	var sway:=cos(phase*TAU*1.2)*rest
@@ -29,8 +51,6 @@ func draw(c:CanvasItem,phase:float) -> void:
 		"story_gauge":
 			c.draw_set_transform(Vector2(324,476))
 			_object(c,GAUGE,Vector2(-191,-189))
-			c.draw_string(T.display(),Vector2(-65,72),"PRESSURE",HORIZONTAL_ALIGNMENT_LEFT,-1,21,T.PEN)
-			c.draw_string(T.story(),Vector2(-16,98),"bar",HORIZONTAL_ALIGNMENT_LEFT,-1,18,T.PEN)
 			for i in 5:
 				var point:=Vector2.from_angle(PI+i*PI/4.)*76.+Vector2(-5,12)
 				c.draw_string(T.story(),point,str(i),HORIZONTAL_ALIGNMENT_LEFT,-1,20,T.PEN)
@@ -45,11 +65,6 @@ func draw(c:CanvasItem,phase:float) -> void:
 			var at:=Vector2(289,333+59*rest if seen else 398)
 			c.draw_set_transform(at,.12*sway if seen else 0.,Vector2.ONE*.88)
 			_object(c,BALL,Vector2(-205,-6),Color.WHITE if seen else Color("747777"))
-			if seen:
-				var anchor:=at+Vector2(159,149).rotated(.12*sway)
-				c.draw_set_transform(anchor,-.27+.12*sway)
-				c.draw_string(T.display(),Vector2(-28,63),"ICE",HORIZONTAL_ALIGNMENT_LEFT,-1,17,T.PEN)
-				c.draw_string(T.display(),Vector2(-34,88),"SHED",HORIZONTAL_ALIGNMENT_LEFT,-1,17,T.PEN)
 		"story_tap":
 			c.draw_set_transform(Vector2(102,278),0.,Vector2.ONE*.66)
 			_object(c,TAP,Vector2.ZERO)
@@ -72,8 +87,6 @@ func draw(c:CanvasItem,phase:float) -> void:
 			var at:=Vector2(126,301)
 			c.draw_set_transform(at,0.,Vector2.ONE*.9)
 			_object(c,SWITCH,Vector2.ZERO)
-			c.draw_set_transform(at+Vector2(138,313),.017)
-			c.draw_string(T.display(),Vector2(-62,9),"BELL TEST",HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color("2d201a"))
 			if seen:
 				var push:=sin(PI*phase)
 				c.draw_set_transform(at+Vector2(132,173))
@@ -83,8 +96,6 @@ func draw(c:CanvasItem,phase:float) -> void:
 				c.draw_line(Vector2(203,419),Vector2(322,526),Color("190d0a"),6,true)
 				c.draw_line(Vector2(204,416),Vector2(322,524),Color("b9966b"),3,true)
 				Iron.disc(c,Vector2(276,482),35,Color("99abba"))
-				c.draw_string(T.display(),Vector2(256,480),"LONG",HORIZONTAL_ALIGNMENT_LEFT,-1,13,T.PAPER)
-				c.draw_string(T.display(),Vector2(251,496),"NIGHT",HORIZONTAL_ALIGNMENT_LEFT,-1,13,T.PAPER)
 	c.draw_set_transform(Vector2.ZERO)
 
 static func _stream(c:CanvasItem,phase:float,level:float) -> void:

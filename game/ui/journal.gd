@@ -23,7 +23,7 @@ var scroll_positions: Dictionary={}
 var active_title:=""
 
 static func render(p) -> void:
-	p._card("港区日志",1312 if p.large_type else 1080,760 if p.large_type else 742)
+	p._card("港区日志",1312 if p.large_type else 1080,760 if p.large_type else 742,true,T.LEI)
 	var book := new()
 	p.card.add_child(book)
 	book._bind(p)
@@ -60,7 +60,7 @@ func _bind(p) -> void:
 	column.size_flags_horizontal=SIZE_EXPAND_FILL
 	for i in records.size():
 		if p.s.flow.modern and (i==0 or records[i].group!=records[i-1].group):
-			var heading:=T.label(column,records[i].group,Rect2(),T.px(17),T.SOFT)
+			var heading:=T.label(column,records[i].group,Rect2(),T.px(T.CAPTION),T.SOFT)
 			heading.custom_minimum_size.y=T.px(36)
 		var b:=T.button(column,records[i].title,Rect2(),_choose.bind(i),false,T.px(22))
 		b.set_meta("custom_focus",true)

@@ -1,190 +1,198 @@
 extends Control
-## Oblong stage, rough till metal reused as the back of the shop sound desk.
+## 脚点是实物贴桌的位置。下列部件都取自同一张原画，用各自的轴和导轨运动。
 const T=preload("res://ui/theme.gd")
-const Icons=preload("res://ui/icons.gd")
+const ART=preload("res://art/foley_instruments.png")
+const TABLE=preload("res://art/sort_bench.png")
 const METAL=preload("res://art/till.png")
-const TEAL=Color("527772")
-const BRASS=Color("c2a676")
-const SHADOW=Color("101518")
-const TRAVEL=Rect2(175,243,805,226)
-const RADII:=[80,52,46,59,85,98,83]
-const HEIGHT:=[84,55,79,42,61,54,41]
+const TRAVEL=Rect2(158,219,843,208)
+const HUB=Vector2(0,-98)
+const ROLL=110.
+const SOLE:=[44.,37.,26.,38.,73.,17.,78.]
+const CUT:=[
+	Rect2(45,9,349,434),Rect2(521,25,285,409),Rect2(1026,7,168,434),Rect2(1384,61,377,357),
+	Rect2(33,472,375,394),Rect2(448,445,427,428),Rect2(896,500,424,340),Rect2(1438,447,231,431)]
+const ORIGIN:=[
+	Vector2(223,433),Vector2(664,418),Vector2(1109,428),Vector2(1541,405),
+	Vector2(222,854),Vector2(662,863),Vector2(1108,823),Vector2(1550,858)]
+const SCALE:=[98./252.,.324,.361,.286,.422,.397,.404,.219]
+const AXLE=Vector2(223,181)
 var fan_phase:=0.
 var slat_lift:=-1.
+var settling:=0.
+var _mask:Image
 
 func point(x:float,y:float) -> Vector2:
-	var p:=TRAVEL.position+Vector2(x,y)*TRAVEL.size*.001
-	p.x=TRAVEL.get_center().x+(p.x-TRAVEL.get_center().x)*(.82+y*.00018)
-	return p
+	var pos:=TRAVEL.position+Vector2(x,y)*TRAVEL.size*.001
+	pos.x=TRAVEL.get_center().x+(pos.x-TRAVEL.get_center().x)*(.88+y*.00012)
+	return pos
 
-func place(at:Vector2) -> Array:
-	var y:=clampf((at.y-TRAVEL.position.y)/TRAVEL.size.y,0.,1.)
-	var x:=.5+(at.x-TRAVEL.get_center().x)/TRAVEL.size.x/(.82+y*.18)
+func place(pos:Vector2) -> Array:
+	var y:=clampf((pos.y-TRAVEL.position.y)/TRAVEL.size.y,0.,1.)
+	var x:=.5+(pos.x-TRAVEL.get_center().x)/TRAVEL.size.x/(.88+y*.12)
 	return [clampi(roundi(x*1000),0,1000),roundi(y*1000)]
 
 func depth(y:float) -> float:
-	return .75+y*.00039
+	return .76+y*.00035
 
-func _oval(at:Vector2,radii:Vector2,tone:Color,width:=-1.) -> void:
-	var path:=PackedVector2Array()
-	var steps:=12 if radii.x<6 else 36
-	for i in steps:
-		path.append(at+Vector2.from_angle(i*TAU/steps)*radii)
-	if width<0: draw_colored_polygon(path,tone)
-	else:
-		path.append(path[0])
-		draw_polyline(path,tone,width,true)
+# 唱机从右侧提手拿起，箱身向左展开，避开前排扇罩。
+func _anchor(n:int) -> Vector2:
+	return ORIGIN[n]+Vector2(153,14) if n==6 else ORIGIN[n]
+
+func touches(n:int,offset:Vector2)->bool:
+	if n==0 and offset.distance_to(HUB)<66.: return true
+	if n==4 and offset.y> -22. and offset.y<=6. and absf(offset.x)<34.: return true
+	var pixel:Vector2=_anchor(n)+offset/SCALE[n]
+	if not CUT[n].has_point(pixel): return false
+	if _mask==null: _mask=ART.get_image()
+	if not _mask or _mask.is_empty(): return true
+	# 给杯耳、伞柄和细铁丝留几像素的落指余地，不挡住前后交叠的物件。
+	for delta in [Vector2.ZERO,Vector2(10,0),Vector2(-10,0),Vector2(0,10),Vector2(0,-10)]:
+		var q:Vector2=pixel+delta
+		if CUT[n].has_point(q) and _mask.get_pixelv(Vector2i(q)).a>.36: return true
+	return false
+
+func _contact(pos:Vector2,r:float)->void:
+	for i in 6:
+		var k:=1.-i*.15
+		draw_set_transform(pos-Vector2(4.*k,0),0,Vector2(1.,.19))
+		draw_circle(Vector2.ZERO,r*k,Color(0.,.012,.018,.24),true,-1,true)
+	draw_set_transform(Vector2.ZERO)
 
 func board() -> void:
-	# Lip, cast shadows, table, wire for the recorder.
-	var table:=PackedVector2Array([Vector2(172,178),Vector2(989,178),Vector2(1125,529),Vector2(39,529)])
-	var uv:=PackedVector2Array([Vector2(.049,.49),Vector2(.699,.49),Vector2(.699,.886),Vector2(.049,.886)])
-	var cold:=Color(.4,.48,.5)
-	draw_polygon(table,PackedColorArray([cold,Color(.56,.60,.64),Color(.82,.68,.54),Color(.70,.72,.7)]),uv,METAL)
-	draw_rect(Rect2(40,509,1084,20),Color("242524"))
-	draw_texture_rect_region(METAL,Rect2(39,529,1086,24),Rect2(32,310,1398,30),Color("878987"))
-	draw_line(Vector2(40,529),Vector2(1124,529),Color("c1baa190"),1.8)
+	var xy:=PackedVector2Array([Vector2(146,149),Vector2(1014,149),Vector2(1116,469),Vector2(40,469)])
+	var uv:=PackedVector2Array([Vector2(.13,.11),Vector2(.68,.11),Vector2(.68,.76),Vector2(.13,.76)])
+	draw_polygon(xy,PackedColorArray([Color("a2acb6"),Color("89919b"),Color("f3dab2"),Color("d6c8b2")]),uv,TABLE)
+	var light:=PackedVector2Array([Vector2(.56,.22),Vector2(.15,.22),Vector2(.15,.62),Vector2(.56,.62)])
+	draw_polygon(xy,PackedColorArray([Color("00000000"),Color("95786949"),Color("c4b19861"),Color("00000000")]),light,TABLE)
+	draw_texture_rect_region(METAL,Rect2(40,469,1076,17),Rect2(32,310,1398,30),Color("8e8171"))
+	draw_line(Vector2(40,469),Vector2(1116,469),Color("c1baa190"),1.6)
 	for n in 5:
 		var left:=point(0,n*250.)
 		var right:=point(1000,n*250.)
-		draw_line(left-Vector2(47,0),left-Vector2(25,0),Color("c1baa190"),1.4)
-		draw_line(right+Vector2(25,0),right+Vector2(47,0),Color("c1baa190"),1.4)
-	T.text(self,"远",162,211,T.px(18),T.SOFT)
-	T.text(self,"近",72,509,T.px(18),T.SOFT)
+		draw_line(left-Vector2(52,0),left-Vector2(31,0),Color("c1baa190"),1.4)
+		draw_line(right+Vector2(31,0),right+Vector2(52,0),Color("c1baa190"),1.4)
+	T.text(self,"远",141,197,T.px(T.CAPTION),T.PAPER)
+	T.text(self,"近",71,448,T.px(T.CAPTION),T.PAPER)
 	var wire:=Curve2D.new()
-	wire.add_point(Vector2(359,548),Vector2.ZERO,Vector2(73,-11))
-	wire.add_point(Vector2(479,516),Vector2(-41,-2),Vector2(33,2))
-	wire.add_point(Vector2(563,522),Vector2(-35,10))
-	draw_polyline(wire.get_baked_points(),SHADOW,6.,true)
-	draw_polyline(wire.get_baked_points(),Color("646258"),1.3,true)
-	draw_set_transform(Vector2(583,514))
-	_oval(Vector2(3,12),Vector2(41,8),Color("05080bb3"))
-	_oval(Vector2(0,8),Vector2(34,8),Color("232424"))
-	_oval(Vector2(0,5),Vector2(33,8),Color("605d52"))
-	draw_rect(Rect2(-4,-25,8,31),Color("b0a590"))
-	draw_rect(Rect2(-3,-25,4,31),Color("4e514d"))
-	_oval(Vector2(0,-32),Vector2(13,22),Color("d9c6a3"))
-	for n in 7:
-		var r:=12-absf(n-3.)
-		draw_line(Vector2(-r,-47+n*5),Vector2(r,-47+n*5),Color("292926"),3.)
-	draw_line(Vector2(-18,-29),Vector2(-14,-10),BRASS,3.)
-	draw_line(Vector2(18,-29),Vector2(14,-10),BRASS,3.)
-	draw_line(Vector2(-14,-10),Vector2(14,-10),BRASS,3.)
-	draw_set_transform(Vector2.ZERO)
+	wire.add_point(Vector2(349,484),Vector2.ZERO,Vector2(72,-9))
+	wire.add_point(Vector2(475,450),Vector2(-41,-2),Vector2(33,2))
+	wire.add_point(Vector2(566,457),Vector2(-35,10))
+	draw_polyline(wire.get_baked_points(),Color("101518"),6.,true)
+	draw_polyline(wire.get_baked_points(),Color("777568"),1.4,true)
 
-func prop(n:int,base:Vector2,k:float,age:float,active:bool,hover:bool) -> void:
-	var amp:=0. if age<0 or T.reduced else exp(-age*2.5)
-	var tilt:float=sin(25.*age)*amp*.27 if n in [1,2,3,5] else 0.
-	var r:float=RADII[n]
-	draw_set_transform(base,0,Vector2.ONE*k)
-	_oval(Vector2(-14,4),Vector2(r*.97,11.),Color("05080b6e"))
-	_oval(Vector2(-5,1),Vector2(r*.73,9.),Color("05080baf"))
-	if active or hover:
-		_oval(Vector2(0,3),Vector2(r,16),T.GOLD if active else T.SOFT,1.7)
-	draw_set_transform(base,tilt,Vector2.ONE*k)
+func microphone()->void:
+	var base:=Vector2(596,458)
+	_contact(base,33.)
+	draw_texture_rect_region(ART,Rect2(base+(CUT[7].position-ORIGIN[7])*SCALE[7],CUT[7].size*SCALE[7]),CUT[7])
+
+func prop(n:int,base:Vector2,k:float,age:float,active:bool,hover:bool,force:int,progress:float)->void:
+	var moving:=age>=0. and not T.reduced
+	var gain:=.42+force*.0058
+	var strength:=exp(-age*3.2)*gain if moving else 0.
+	var tilt:=0.
 	match n:
-		0: _fan(age)
-		1: _tin()
-		2: _bottle()
-		3:
-			draw_texture_rect_region(Icons.ATLAS,Rect2(-58,-86,115,94),Icons.CROPS.cup,Color("d7d3c6"))
-		4: _shutter(amp,age)
-		5: _umbrella(amp,age)
-		6: _deck(age)
+		1: tilt=sin(25.*age)*strength*.22
+		2: tilt=sin(11.*age)*strength*.045
+		3: tilt=sin(38.*age)*strength*.095
+		5: tilt=sin(16.*age)*strength*.074
+	var pivot:=_anchor(n)
+	var seat:Vector2=base+(ORIGIN[n]-pivot)*SCALE[n]*k
+	var shade:Rect2=CUT[n]
+	var shadow_scale:Vector2=Vector2(1.,.20)*SCALE[n]*k
+	var shadow_pos:Vector2=seat+Vector2(8,6)*k+(shade.position-ORIGIN[n])*shadow_scale
+	draw_texture_rect_region(ART,Rect2(shadow_pos,shade.size*shadow_scale),shade,Color("00000080"))
+	_contact(seat,SOLE[n]*k*1.32)
+	if active or hover:
+		var mark:=PackedVector2Array()
+		for j in 23:
+			var curve:=Vector2.from_angle(.2+j*(PI-.4)/22.)*Vector2(SOLE[n]+13.,11.)
+			mark.append(seat+(curve+Vector2(0,3))*k)
+		draw_polyline(mark,T.GOLD if active else T.SOFT,1.9,true)
+	var scale_factor:float=SCALE[n]*k
+	draw_set_transform(base-pivot.rotated(tilt)*scale_factor,tilt,Vector2.ONE*scale_factor)
+	match n:
+		0: _fan()
+		1:
+			_whole(n)
+			if moving:
+				for i in 3:
+					var bean:=Vector2(618+40*i,135+6*(i%2))
+					_disk(bean,Vector2(14,12),0.,Vector2(10*sin(age*18.),-17*absf(sin(age*28.+i)))*strength)
+		4: _shutter(strength,age)
+		5:
+			_slice(Rect2(586,668,100,205))
+			_slice(Rect2(449,445,425,226),Vector2(662,646),sin(age*23.)*strength*.052)
+		6: _deck(progress if moving else -1.)
+		_: _whole(n)
 	draw_set_transform(Vector2.ZERO)
-	if amp>.02:
-		for j in 2: draw_arc(base-Vector2(0,HEIGHT[n]*k),(r+age*48+j*12)*k,-.8,-.14,16,Color(T.GOLD,amp),1.8,true)
 
-func _fan(age:float) -> void:
-	_oval(Vector2.ZERO,Vector2(49,11),Color("172628"))
-	_oval(Vector2(0,-4),Vector2(48,10),TEAL)
-	_oval(Vector2(0,-6),Vector2(42,7),Color("405954"))
-	draw_line(Vector2(0,-7),Vector2(0,-85),Color("1b2c2c"),22.)
-	draw_line(Vector2(-5,-7),Vector2(-5,-85),TEAL,9.)
-	var pivot:=Vector2(0,-98)
-	draw_circle(pivot,72.,Color("19292a"),true,-1,true)
-	var theta:=fan_phase+(0. if age<0 or T.reduced else 11.*age)
-	for n in 4:
-		var tip:=Vector2.from_angle(theta+n*PI*.5)
-		var edge:=tip.orthogonal()
-		var pts:=PackedVector2Array([pivot,pivot+tip*38-edge*24,pivot+tip*56-edge*21,pivot+tip*63-edge*7,pivot+tip*58+edge*18,pivot+tip*47+edge*24])
-		draw_colored_polygon(pts,TEAL)
-		draw_polyline(pts,Color("81928a"),1.4,true)
-	for radius in [71.,67.,49.,29.]:
-		draw_arc(pivot,radius,0.,TAU,52,Color("988c70"),1.7,true)
-	for n in 24:
-		draw_line(pivot,pivot+Vector2.from_angle(n*PI/12.)*68,Color("bfb49b9a"),1.3,true)
-	draw_circle(pivot,17.,Color("a08a61"),true,-1,true)
-	draw_circle(pivot,13.,Color("504b38"),true,-1,true)
-	draw_circle(pivot-Vector2(5,4),3.,Color("baab88"))
+func _whole(n:int)->void:
+	draw_texture_rect_region(ART,CUT[n],CUT[n])
 
-func _tin() -> void:
-	_oval(Vector2.ZERO,Vector2(44,11),Color("4a4138"))
-	draw_rect(Rect2(-44,-106,88,104),Color("857765"))
-	for j in 10:
-		var tone:=Color("352d29").lerp(Color("aa9a80"),sin(.35+j*.28))
-		draw_rect(Rect2(-44+j*8.8,-105,9,103),tone)
-	for h in [0,-5,-38,-44,-50,-56,-62,-96]:
-		var arc:=PackedVector2Array()
-		for i in 25: arc.append(Vector2(0,h)+Vector2.from_angle(i*PI/24.)*Vector2(44,11))
-		draw_polyline(arc,Color("3f3b35"),3.2,true)
-		for i in arc.size(): arc[i].y-=1.8
-		draw_polyline(arc,Color("b6ab93"),1.3,true)
-	_oval(Vector2(0,-105),Vector2(45,12),Color("bfb494"))
-	_oval(Vector2(0,-105),Vector2(42,10),Color("343233"))
-	for n in 34:
-		_oval(Vector2(sin(n*61.4)*36,-103+sin(n*31.77)*6),Vector2(3.3,1.4),Color("decba3"))
+# 部件坐标均采用原图像素。旋转只作用于所截取的部件，底架与支点不动。
+func _piece(vertices:PackedVector2Array,pivot:=Vector2.ZERO,turn:=0.,shift:=Vector2.ZERO,tint:=Color.WHITE)->void:
+	var dst:=PackedVector2Array()
+	var uv:=PackedVector2Array()
+	var tex_size:=ART.get_size()
+	for v in vertices:
+		dst.append(pivot+(v-pivot).rotated(turn)+shift)
+		uv.append(v/tex_size)
+	draw_polygon(dst,PackedColorArray([tint]),uv,ART)
 
-func _bottle() -> void:
-	draw_colored_polygon(PackedVector2Array([Vector2(-34,0),Vector2(-34,-87),Vector2(-14,-111),Vector2(-12,-156),Vector2(12,-156),Vector2(14,-111),Vector2(34,-87),Vector2(34,0)]),Color("36584dcc"))
-	_oval(Vector2.ZERO,Vector2(34,9),Color("1c2925"))
-	_oval(Vector2(0,-4),Vector2(34,9),Color("849989"),2.)
-	draw_line(Vector2(-27,-78),Vector2(-27,-13),Color("aac6abbb"),5.)
-	draw_line(Vector2(-26,-84),Vector2(-12,-104),Color("dbe3c6"),4.)
-	draw_line(Vector2(-7,-112),Vector2(-7,-151),Color("8ca18d"),3.)
-	draw_line(Vector2(25,-87),Vector2(25,-14),Color("15241ebf"),7.)
-	draw_line(Vector2(18,-51),Vector2(18,-20),Color("87a98a"),1.8)
-	for y in [-154,-159]:
-		_oval(Vector2(0,y),Vector2(15,4),Color("1e2725"))
-		_oval(Vector2(0,y),Vector2(15,4),Color("a5bba5"),2.)
+func _slice(rect:Rect2,pivot:=Vector2.ZERO,turn:=0.,shift:=Vector2.ZERO)->void:
+	_piece(PackedVector2Array([rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)]),pivot,turn,shift)
 
-func _shutter(amp:float,age:float) -> void:
-	draw_rect(Rect2(-84,-149,168,151),SHADOW)
-	for sign_x in [-1,1]:
-		draw_rect(Rect2(sign_x*83-7,-149,14,151),Color("665849"))
-		draw_line(Vector2(sign_x*83,-149),Vector2(sign_x*83,0),Color("a89778"),2.)
-	var lift:=slat_lift if slat_lift>=0 else absf(sin(age*5.))*amp*111.
-	for n in 10:
-		var y:float=-14.*n-lift-14.
-		if y< -155.: break
-		draw_texture_rect_region(METAL,Rect2(-78,y,156,12),Rect2(325+32*n,311,186,31),Color("a0998f"))
-	draw_texture_rect_region(METAL,Rect2(-96,-168,192,23),Rect2(524,305,289,35))
-	draw_rect(Rect2(-18,-lift-17,36,10),Color("ac9c7f"))
-	draw_rect(Rect2(-15,-lift-13,30,6),Color("382d22"))
+func _disk(mid:Vector2,radii:Vector2,turn:=0.,shift:=Vector2.ZERO)->void:
+	var xy:=PackedVector2Array()
+	var uv:=PackedVector2Array()
+	for i in 40:
+		var r:=i*TAU/40.
+		xy.append(mid+shift+Vector2.from_angle(r+turn)*radii)
+		uv.append((mid+Vector2.from_angle(r)*radii)/ART.get_size())
+	draw_polygon(xy,PackedColorArray([Color.WHITE]),uv,ART)
 
-func _umbrella(amp:float,age:float) -> void:
-	draw_line(Vector2(10,-128),Vector2(-17,-17),Color("ccae80"),3.,true)
-	draw_arc(Vector2(-27,-17),11,0,PI,20,Color("987449"),6.,true)
-	var crown:=Vector2(10,-120+amp*sin(age*23)*7.)
-	for n in 6:
-		var p:=Vector2(-99+33*n,-50-absf(3.-n)*10.)
-		var q:=Vector2(-66+33*n,-50-absf(2.-n)*10.)
-		var r:Vector2=p.lerp(q,.5)-Vector2(0,9)
-		var rib:=crown.lerp(p,.5)+Vector2(0,-21)
-		var other:=crown.lerp(q,.5)+Vector2(0,-21)
-		var shape:=PackedVector2Array([p,rib,crown,other,q,r])
-		draw_colored_polygon(shape,Color("592e29").lerp(Color("9c5640"),sin((n+1)*.47)))
-		draw_polyline(shape.slice(0,3),Color("d29877"),1.,true)
-		draw_line(p,p+Vector2(0,4),BRASS,2.)
+func _fan()->void:
+	_slice(Rect2(92,336,250,107))
+	_slice(Rect2(206,211,34,128))
+	_disk(AXLE,Vector2(63,63))
+	# 原图铜叶、护网和底座分层。手握轴外的铜叶可以沿任意方向转动。
+	var blade:=PackedVector2Array([Vector2(212,172),Vector2(157,148),Vector2(128,131),Vector2(111,109),
+		Vector2(112,89),Vector2(125,70),Vector2(145,62),Vector2(166,65),Vector2(184,79),Vector2(202,111),Vector2(219,159)])
+	for j in 4:
+		_piece(blade,AXLE,fan_phase+j*PI*.5,Vector2.ZERO,Color.WHITE.darkened(.08*(j%3)))
+		var rim:=PackedVector2Array()
+		for i in 19: rim.append(AXLE+Vector2.from_angle((18*j+i)*TAU/72.)*176.)
+		for i in range(18,-1,-1): rim.append(AXLE+Vector2.from_angle((18*j+i)*TAU/72.)*144.)
+		_piece(rim)
+	for i in 8: _slice(Rect2(76,177,130,7),AXLE,i*PI*.25)
+	_disk(AXLE,Vector2(31,31))
 
-func _deck(age:float) -> void:
-	draw_rect(Rect2(-81,-76,162,76),Color("3f291d"))
-	draw_rect(Rect2(-81,-88,162,72),Color("80533a"))
-	_oval(Vector2(-15,-52),Vector2(56,30),Color("17191b"))
-	for n in 6: _oval(Vector2(-15,-52),Vector2(49-4*n,26-2*n),Color("423f3d"),1.3)
-	_oval(Vector2(-15,-52),Vector2(14,7),Color("b0654b"))
-	draw_line(Vector2(56,-76),Vector2(15,-32),BRASS,4.)
-	var angle:=0. if age<0 or T.reduced else 5.*age
-	draw_circle(Vector2(-15,-52)+Vector2.from_angle(angle)*Vector2(26,14),2.3,T.PAPER)
-	draw_line(Vector2(-65,-7),Vector2(-14,-7),BRASS,2.)
-	draw_circle(Vector2(63,-8),4.,BRASS)
+func _shutter(strength:float,age:float)->void:
+	var lift:=slat_lift if slat_lift>=0. else maxf(settling,absf(sin(age*5.))*strength*ROLL)
+	var distance:float=lift/SCALE[4]
+	var opening:=Rect2(78,536,286,314)
+	draw_texture_rect_region(TABLE,opening,Rect2(1240,224,310,360),Color("434348"))
+	# 一片片收进顶梁，叶片间距不因升降而改变。两根木轨和上轴留在原处。
+	var source:=Rect2(78,536+distance,286,314-distance)
+	_slice(source,Vector2.ZERO,0.,Vector2(0,-distance))
+	_slice(Rect2(34,535,50,330))
+	_slice(Rect2(359,535,49,330))
+	_slice(Rect2(34,469,375,79))
+	var rail:=Rect2(80,822-distance,283,30)
+	draw_texture_rect_region(ART,rail,Rect2(80,822,283,30))
+	var grip:=Rect2(179,808-distance,86,40)
+	draw_texture_rect_region(ART,grip,Rect2(1070,706,59,46))
+
+func _deck(progress:float)->void:
+	_whole(6)
+	if progress<0: return
+	var turn:=progress*TAU
+	_disk(Vector2(1085,606),Vector2(46,28),turn)
+	# 唱头在臂端放下，贴槽向里走，松开后抬起。圆盘的轴心与木箱保持静止。
+	var head:=PackedVector2Array([Vector2(1160,630),Vector2(1207,606),Vector2(1228,602),Vector2(1216,635),
+		Vector2(1193,655),Vector2(1177,661),Vector2(1164,648)])
+	var uv:=PackedVector2Array()
+	for pt in head: uv.append(Vector2(2170.-pt.x,pt.y)/ART.get_size())
+	draw_polygon(head,PackedColorArray([Color.WHITE]),uv,ART)
+	var lever:=.28*maxf(0.,1.-progress*6.)+.13*sin(progress*PI)
+	_piece(head,Vector2(1225,609),lever)

@@ -42,6 +42,7 @@ func click(at:Vector2)->void:
 	button(at,false)
 
 func shot(label:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,label,check)
 	if DisplayServer.get_name()=="headless" or "--shots" not in OS.get_cmdline_user_args(): return
 	for i in 5: await process_frame
 	await RenderingServer.frame_post_draw
@@ -195,11 +196,16 @@ func integrated()->void:
 	s.trade.clues["asked:vitrine"]=s.day.day
 	s.trade.clues["read:vitrine"]=s.day.day
 	g._sync(true)
-	g.show_page("counter_stock")
-	g.command("neighbours")
-	g.command("keep/stock")
-	for kind in Lens.STUDY: g.command("stall/"+kind)
+	var gesture=preload("res://tests/shop_gesture.gd")
+	check(gesture.stand(g,"old_barrow"),"旧货车在门外")
+	gesture.tap(g,KEY_E)
+	var cart=g.panel.card.get_meta("old_stall")
+	for kind in Lens.STUDY:
+		click(cart.slots[kind].get_center())
+		click(cart.CASH.get_center())
 	check(s.inv.owned().size()==5,"five charged goods")
+	gesture.tap(g,KEY_ESCAPE)
+	check(gesture.open_book(g,KEY_N),"拿着买来的旧货回柜台")
 	g.command("keep/vitrine")
 	g.command("agree/vitrine")
 	g.command("studio/vitrine")

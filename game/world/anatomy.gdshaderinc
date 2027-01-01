@@ -62,6 +62,44 @@ vec3 articulate(vec3 p,vec2 slot,inout vec3 n) {
 	return p;
 }
 
+// 来客头模的下端接在领口里。个别宽脸底环仍带着肩头两翼，
+// 转头时会穿出领口。仅收颈根，保留下颌、耳朵和不同人物的脸宽。
+vec3 visitor_neck(vec3 p) {
+	float base=1.-smoothstep(-.8,4.7,p.y);
+	float width=abs(p.z);
+	p.z-=sign(p.z)*max(0.,width-15.1)*base*.92;
+	return p;
+}
+
+// 墨线随眉弓、眼袋和颧骨走。年龄来自原角色的鬓色，日晒沿鼻梁和颧骨加深。
+// grain 只取自该角色肖像的局部笔触，灯光和五官仍由头模给出。
+vec3 visitor_ink(vec3 dye,vec3 p,float grain) {
+	float z=abs(p.z);
+	float y=p.y;
+	float age=features.y;
+	float tanline=features.z;
+	float front=1.-smoothstep(-20.,-7.,p.x);
+	float side=band(z,10.,8.);
+	float wear=(.24+.82*age+.57*tanline)*front;
+	float lid=front*side*band(y,36.9-.027*(z-9.)*(z-9.),.92);
+	float waterline=front*side*band(y,33.2+.036*(z-9.)*(z-9.),.68);
+	float brow=front*band(z,9.,7.6)*band(y,39.2+.33*z-.020*z*z,.97+tanline);
+	float bag=side*band(y,31.4+.074*(z-9.)*(z-9.),.72);
+	float fold=band(z,7.+.46*(21.-y),.94)*band(y,18.,6.);
+	float bridge=band(z,1.8+.26*(y-40.),.63)*band(y,41.9,4.7);
+	float arch=band(z,3.,9.)*band(y,46.5+.48*sin(.4*z),.63);
+	float ridge=front*band(z,11.,8.)*band(y,28.+.23*z,2.4);
+	float nose=front*band(z,3.,1.94)*band(y,23.2,.97);
+	float whisker=front*band(z,4.,8.)*band(y,20.3-.24*z,2.3)*features.x;
+	float stubble=(1.-smoothstep(10.,16.+.41*z,y))*smoothstep(0.,9.,y)*features.x;
+	dye*=1.-.49*lid-.24*brow-.34*nose-.20*whisker;
+	dye*=1.-wear*(.31*bag+.34*fold+.23*bridge+.17*arch);
+	dye+=vec3(.082,.062,.039)*(ridge+.72*waterline);
+	dye+=vec3(.058,.018,.008)*tanline*front*side*band(y,30.,13.);
+	dye*=1.+grain*(.28+.29*age+.67*(stubble+whisker));
+	return dye;
+}
+
 vec3 pigment(vec3 p,vec2 slot) {
 	float z=abs(p.z);
 	float noise=sin(1.63*p.z+1.1*p.y+sin(.8*p.x))*.34+cos(.9*p.x+.73*p.y)*.33;

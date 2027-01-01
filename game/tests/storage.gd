@@ -119,6 +119,9 @@ func _reject_versions() -> bool:
 		{"schema":18,"content":23,"rules":20,"design":"0.25.0"},
 		{"schema":19,"content":24,"rules":20,"design":"0.26.0"},
 		{"schema":20,"content":25,"rules":21,"design":"0.27.0"},
+		{"schema":24,"content":29,"rules":26,"design":"0.31.0"},
+		{"schema":25,"content":30,"rules":27,"design":"0.32.0"},
+		{"schema":25},{"content":30},{"rules":27},{"design":"0.32.0"},
 		{"rules":Store.RULES+1},{"content":Store.CONTENT+1},{"design":"0.18.0"}]
 	for field in Store.FORMAT:
 		variants.append({field:null})
@@ -155,7 +158,8 @@ func _repair()->bool:
 	var data:=JSON.stringify(payload)
 	var incorrect:=JSON.stringify({"payload":data,"digest":data.sha256_text()})
 	_raw(broken,incorrect)
-	_check(not store.load_latest().is_empty() and "wrong" in store.warning and store.auto_blocked(),"identify missing blueprint")
+	_check(not store.load_latest().is_empty() and "蓝图" in store.warning and "wrong" not in store.warning and store.auto_blocked(),"说明蓝图问题，不显示程序名")
+	_check("wrong" in store.diagnostics.get(broken,""),"保留损坏文件的蓝图编号供核查")
 	_check(not store.recover("different") and FileAccess.get_file_as_string(broken)==incorrect,"wrong run cannot archive")
 	_raw(broken,"{")
 	_check(not store.recover(game.run_id),"do not repair a changed file")

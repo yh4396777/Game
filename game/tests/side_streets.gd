@@ -77,6 +77,26 @@ func _return_visits(s,refund:bool) -> void:
 	Journal.new().collect(s)
 	check(s.dump()==complete,"翻手记不推进故事、不重复给钱")
 
+func _press_use(down:bool,code:=KEY_E)->void:
+	var ev:=InputEventKey.new()
+	ev.pressed=down
+	ev.keycode=code
+	ev.physical_keycode=code
+	root.push_input(ev,true)
+
+func _controller(down:bool)->void:
+	var ev:=InputEventJoypadButton.new()
+	ev.pressed=down
+	ev.button_index=JOY_BUTTON_A
+	root.push_input(ev,true)
+
+func _pull(pad:=false) -> void:
+	if pad: _controller(true)
+	else: _press_use(true)
+	var detail=g.panel.get_child(0)
+	detail._process(.8)
+	check(detail._supper.travel==1. and not detail.accepts_choice(g.panel.arg),"扳到底也要松手才算")
+
 func _branch(refund:bool) -> void:
 	g.command("new")
 	g._apply_access({"large":refund,"ink":refund,"show_keys":false,"quiet_motion":refund})
@@ -109,39 +129,58 @@ func _branch(refund:bool) -> void:
 		key(KEY_ESCAPE)
 		check(st.read.has(id) and not g.panel.visible,"完成后可回现场 "+id)
 	_look("palm_wheel","after")
-	press("back")
+	key(KEY_ESCAPE)
 	var pending:Dictionary=st.dump()
 	_look(opposite,"preview")
 	click(Vector2(912,470),MOUSE_BUTTON_RIGHT)
 	check(st.dump()==pending and not g.panel.visible,"右键取消")
 	_look(chosen,"preview")
-	check(root.gui_get_focus_owner()==button("back"),"默认先不决定")
+	check(g.panel._choices.is_empty() and root.gui_get_focus_owner()==g.panel.get_child(0),"默认只摸到实物")
 	await shot(chosen+"-choice")
 	key(KEY_DOWN)
-	check(button(act) and root.gui_get_focus_owner()==button(act),"方向键选中 "+chosen)
+	key(KEY_ENTER)
+	g.command(act)
+	check(not button(act) and st.dump()==pending,"旧方向键、回车与命令不能交票 "+chosen)
 	key(KEY_ESCAPE)
 	g.command(act)
 	check(st.dump()==pending and not g.panel.visible,"关闭后旧选择无效")
 	_look(chosen,"preview")
-	key(KEY_DOWN)
+	_pull()
 	g._background(true)
 	g.command(act)
 	g._background(false)
-	if g.paused: key(KEY_ESCAPE)
-	check(st.dump()==pending and not g.panel.visible,"失焦暂停后回到现场，不交票")
+	_press_use(false)
+	check(st.dump()==pending and g.panel.visible and g.panel.get_child(0)._supper.travel==0.,"失焦收手仍在原物，不交票")
+	key(KEY_ESCAPE)
 	_look(chosen,"preview")
-	key(KEY_ENTER)
-	check(st.dump()==pending and not g.panel.visible,"再次查看默认仍收手")
+	_pull()
+	key(KEY_ESCAPE)
+	_press_use(false)
+	check(st.dump()==pending and g.panel.visible,"拉到底仍可反悔")
+	key(KEY_ESCAPE)
+	_look(chosen,"preview")
+	_pull()
+	g.command("back")
+	_look(opposite,"preview")
+	_press_use(false)
+	g.command(act)
+	check(st.dump()==pending and g.panel.arg=="story_"+opposite,"按下后换场，松手不能代交任何一头")
+	key(KEY_ESCAPE)
 	_look(chosen,"preview")
 	g.command("field_choice/story_"+opposite)
+	_pull()
 	s.feet.x+=48
-	check(st.confirm(s,"story_"+chosen)=="","越界不能交票")
+	_press_use(false)
+	check(st.confirm(s,"story_"+chosen)=="" and st.dump()==pending,"越界松手不能交票")
 	s.feet.x-=48
 	check(st.dump()==pending and not _note(s,"送船人的晚饭").contains(book.objects[chosen].line),"另一头的命令无效，预览不写结局")
-	if refund: press(act)
-	else:
-		key(KEY_DOWN)
-		key(KEY_ENTER)
+	_pull(refund)
+	g.command(act)
+	check(st.dump()==pending,"拉到底仍不能从旁发命令")
+	for i in 2:
+		if refund: _controller(false)
+		else: _press_use(false)
+	g.command(act)
 	check(g.panel.get_meta("field_line")==book.objects[chosen].line and not button(act),"确认后才看结果")
 	await shot(chosen+"-result")
 	key(KEY_ESCAPE)

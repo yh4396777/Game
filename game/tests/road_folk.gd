@@ -217,6 +217,9 @@ func family() -> void:
 	s.harbor._arrive(s,"depot")
 	household("depot","ferry","老梁在安置点，小满在配餐台")
 	s.records.flags.rack=true
+	s.records.hosted="rack"
+	s.records.route="receipt"
+	s.records.settled_on=s.records.trip-1
 	s.records.booked=s.records.trip-1
 	household("depot","ferry","上次已取餐不会永久驻留")
 	s.records.booked=s.records.trip
@@ -227,7 +230,9 @@ func family() -> void:
 	check(g.world.building._residents.any(func(a):return a.visible and a._guest_id=="xiaoman"),"取完最后一箱不在眼前消失")
 	household("depot","depot","本趟在旧磅房摆餐桌")
 	s.records.flags.replay=true
-	household("depot","ferry","酒吧与食堂都有记录时不擅自派到仓库")
+	household("depot","depot","以前播过但今晚交了饭，小满仍在桌边")
+	s.records.hosted="bar"
+	household("depot","ferry","本次是酒吧的节目，不能把上次摆餐的记录当成今晚")
 	s.records.trip+=1
 	household("depot","ferry","下一趟回配餐台")
 	s.harbor.driver_found=true

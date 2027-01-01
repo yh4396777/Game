@@ -44,6 +44,7 @@ func report(stage:String)->void:
 	check(not g.paused and not g._auto_failure and g.world.process_mode==Node.PROCESS_MODE_INHERIT,stage+" 恢复运行")
 
 func shot(name:String)->void:
+	preload("res://tests/visible_copy.gd").review(root,name,check)
 	if not "--shots" in OS.get_cmdline_user_args(): return
 	for i in 4: await process_frame
 	await RenderingServer.frame_post_draw
